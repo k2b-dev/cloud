@@ -918,7 +918,7 @@ A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
-=> { key, head: () => JSX, meta?, count?, action? }` (tinted group rows;
+=> { key, head: () => JSX, meta?, count?, action? }` (36 px group rows on the surface;
 `action` is one quiet text action after the head and figures, also on the phone), `sort: { column,
 direction }` (the column sorted now: an arrow and darker words in its head,
 `aria-sort` on it), `phone(row) => { lines, avatar?, time?, marks?

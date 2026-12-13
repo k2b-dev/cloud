@@ -9,7 +9,7 @@ import { type AuditErasureInput, AuditErasureInputSchema, AuditErasureReceiptSch
 import { auditImageInventory } from "../engine/audit-images";
 import { schemaGuard } from "../engine/ddl";
 import { GridsDbError } from "../engine/store";
-import { type BaseCaller, basePermission } from "./access";
+import { type BaseCaller, requireBase } from "./access";
 import { checkAuditImageRetention } from "./audit-retention";
 import { checkDestructionClaim, type DestructionClaim } from "./destruction-contracts";
 import { actorIdOf } from "./people";
@@ -30,7 +30,7 @@ export class DestructionStateUnavailable extends Error {
 async function mutate<T>(
   baseId: string,
   caller: BaseCaller,
-  run: (tx: SQL, generation: number, object: string) => Promise<Result<T>>,
+  run: (tx: SQL, baseId: string, generation: number, object: string) => Promise<Result<T>>,
   claim?: DestructionClaim,
 ): Promise<Result<T>> {
   if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
@@ -38,15 +38,16 @@ async function mutate<T>(
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [base] = await tx<{ generation: number; object: string | null; purge_started_at: Date | null }[]>`
       SELECT generation,object,purge_started_at FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
-    const permission = base ? await basePermission(baseId, caller, tx) : "none";
-    if (permission === "none") return fail(err.notFound("Base"));
-    if (permission !== "admin") return fail(err.forbidden("This needs Manage."));
-    if (base!.purge_started_at) return fail(err.conflict("The base is being removed."));
+    const admitted = base ? await requireBase(baseId, caller, "admin", tx) : null;
+    if (!base || !admitted) return fail(err.notFound("Base"));
+    if (!admitted.id) return fail(err.forbidden("This needs Manage."));
+    baseId = admitted.id;
+    if (base.purge_started_at) return fail(err.conflict("The base is being removed."));
     if (claim) {
       const allowed = await checkDestructionClaim(tx, baseId, claim);
       if (!allowed.ok) return allowed;
     }
-    return run(tx, base!.generation, base!.object ?? baseId);
+    return run(tx, baseId, base.generation, base.object ?? baseId);
   });
 }
 
@@ -62,11 +63,11 @@ export async function prepareAuditDestruction(
 ): Promise<Result<void>> {
   const { generation, ...selection } = input;
   const parsed = AuditErasureInputSchema.safeParse(selection);
-  if (!parsed.success || !Number.isSafeInteger(generation) || generation < 0) return fail(err.badInput("Invalid image selection."));
   return mutate(
     baseId,
     caller,
-    async (tx, current) => {
+    async (tx, baseId, current) => {
+      if (!parsed.success || !Number.isSafeInteger(generation) || generation < 0) return fail(err.badInput("Invalid image selection."));
       if (current !== generation) return changed();
       const actor = actorIdOf(caller.actor);
       const value = JSON.stringify(parsed.data);
@@ -111,7 +112,7 @@ export async function beginAuditDestruction(
     return await mutate(
       baseId,
       caller,
-      async (tx, generation, object) => {
+      async (tx, baseId, generation, object) => {
         const [confirmation] = await tx<{ state: State; selection: unknown }[]>`SELECT state,selection
         FROM grids.content_destructions WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid
           AND generation=${generation} AND created_by=${actorIdOf(caller.actor)} AND state IN ('pending','unknown','destroyed')`;
@@ -196,7 +197,7 @@ export async function resetUnstartedContent(baseId: string, jobId: string, gener
 /** Only a never-started confirmation can be cancelled without retaining the restore barrier. */
 export function cancelPendingAuditDestruction(baseId: string, jobId: string, caller: BaseCaller): Promise<Result<void>> {
   if (!z.uuid().safeParse(jobId).success) return Promise.resolve(fail(err.badInput("Invalid destruction job.")));
-  return mutate(baseId, caller, async (tx) => {
+  return mutate(baseId, caller, async (tx, baseId) => {
     const [row] = await tx`UPDATE grids.content_destructions SET
       updated_at=clock_timestamp(), state='cancelled',resolved_by=${actorIdOf(caller.actor)}
       WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid
@@ -238,7 +239,7 @@ export async function reconcileAuditDestruction(
     return await mutate(
       baseId,
       caller,
-      async (tx, generation, object) => {
+      async (tx, baseId, generation, object) => {
         const [row] = await tx<{ state: State; generation: number; selection: unknown; created_by: string }[]>`
         SELECT state,generation,selection,created_by FROM grids.content_destructions
         WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid

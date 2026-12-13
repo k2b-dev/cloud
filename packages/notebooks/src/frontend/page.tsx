@@ -1,8 +1,9 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { auth, expectUserBackedActor, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { notebooksService } from "@/service";
 import { ssr } from "../config";
+import { notebookPermissions } from "../permissions";
 import NotebooksStart from "./_components/overview/NotebooksStart.island";
 import { notebooksPageMessages } from "./messages";
 import { startTarget } from "./start-target";
@@ -19,7 +20,11 @@ const rank = (id: string) => (START_ORDER.includes(id) ? START_ORDER.indexOf(id)
 export default ssr<AuthContext>(async (c) => {
   const user = expectUserBackedActor(c);
   const { t } = notebooksPageMessages.resolve([getLocale(c)]);
-  const target = await startTarget(user.id, c.req.raw.headers.get("Cookie") ?? undefined);
+  const target = await startTarget(
+    user.id,
+    c.req.raw.headers.get("Cookie") ?? undefined,
+    notebookPermissions(auth.getAuthority(c), c.req.raw.signal),
+  );
   if (target) {
     // A command link ("New note" from another app) lands here; the notebook page takes it over. `recent` is the
     // rail's former link, still in bookmarks, and means what this redirect does anyway.

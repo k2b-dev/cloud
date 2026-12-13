@@ -26,7 +26,7 @@ import type { CodeContext } from "../src/code/access";
 import { activateCodeVersion, processCodeActivation, readCodeActivation } from "../src/code/activation";
 import { codeAuthoringServices } from "../src/code/authoring";
 import { CODE_RSQL_BUDGETS, type CodeDatabaseClient, createCodeDatabaseClient } from "../src/code/database-client";
-import { resolveCodePermissions } from "../src/code/permissions";
+import { createCodeResourceContext } from "../src/code/permissions";
 import { codeRequestVersion, requestCodeRoute } from "../src/code/requests";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
 import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
@@ -213,7 +213,7 @@ suiteFor(
               "code.ts": `import { app } from "@sdk"; import * as forbidden from "@k2b/stdlib/${suffix}"; app.get("/", c => c.json(forbidden)); export default app;`,
             },
           },
-          await resolveCodePermissions(codeId, context, "write"),
+          createCodeResourceContext(context),
         );
         expect(checked.result).toMatchObject({
           ok: false,
@@ -242,7 +242,7 @@ app.get("/", async c => c.json({ tax: money.taxFromNet(money.fromMinor(10000, "E
         phase = `check ${name}`;
         const checked = await codeAuthoringServices.check(
           { codeId, entry: "code.ts", files: { "code.ts": source! } },
-          await resolveCodePermissions(codeId, context, "write"),
+          createCodeResourceContext(context),
         );
         if (!checked.result.ok) throw new Error(JSON.stringify(checked.result.diagnostics));
         measured[name!] = Buffer.byteLength(checked.result.bundle);
@@ -256,23 +256,20 @@ app.get("/", async c => c.json({ tax: money.taxFromNet(money.fromMinor(10000, "E
           baseVersionId: null,
           files: { "code.ts": financeSource },
         },
-        await resolveCodePermissions(codeId, context, "write"),
+        createCodeResourceContext(context),
       );
       if (submitted.submission.status === "pending")
-        await decideCodeVersion(
-          submitted.submission.binding,
-          { outcome: "approved" },
-          await resolveCodePermissions(submitted.submission.binding.codeId, context, "read"),
-        );
+        await decideCodeVersion(submitted.submission.binding, { outcome: "approved" }, createCodeResourceContext(context));
       phase = "activate";
       const activation = await activateCodeVersion(
         { codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() },
-        await resolveCodePermissions(codeId, context, "activation"),
+        createCodeResourceContext(context),
       );
       await processCodeActivation(activation.id, { restoreAuthority: async () => context });
-      expect(
-        await readCodeActivation({ codeId, activationId: activation.id }, await resolveCodePermissions(codeId, context, "read")),
-      ).toMatchObject({ state: "active", failure: null });
+      expect(await readCodeActivation({ codeId, activationId: activation.id }, createCodeResourceContext(context))).toMatchObject({
+        state: "active",
+        failure: null,
+      });
       const version = await codeRequestVersion(codeId);
       phase = "execute";
       const answer = await requestCodeRoute({

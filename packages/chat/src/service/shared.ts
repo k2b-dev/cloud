@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
 import { z } from "zod";
-import { type ConversationContext, conversationAccess, messages, readConversation } from "./access";
+import { type ConversationContext, conversationAccess, messages } from "./access";
 import {
   MAX_MESSAGE_ATTACHMENTS,
   MAX_MESSAGE_LINKS,
@@ -36,7 +36,7 @@ const decodeCursor = (cursor: string) => {
   }
 };
 const list = async (input: ConversationContext & { query?: unknown }): Promise<Result<z.infer<typeof SharedPageSchema>>> => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
   const parsed = SharedQuerySchema.safeParse(input.query ?? {});
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
@@ -44,7 +44,7 @@ const list = async (input: ConversationContext & { query?: unknown }): Promise<R
   const cursor = query.cursor ? decodeCursor(query.cursor) : null;
   if (query.cursor && !cursor) return fail(err.badInput(messages(input).invalidInput));
   return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const allowed = await readConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.data.read(db);
     if (!allowed.ok) return allowed;
     const thread = query.thread && query.thread !== "general" ? await findThread(db, allowed.data.id, query.thread, input) : null;
     if (query.thread && query.thread !== "general" && !thread) return threadNotFound(input);
@@ -65,7 +65,7 @@ const list = async (input: ConversationContext & { query?: unknown }): Promise<R
       AND ${threadFilter} AND ${kindFilter} AND ${cursor ? db`seq <= ${cursor.seq}` : db`true`}
       ORDER BY seq DESC LIMIT ${SHARED_PAGE_SIZE + 2}`;
     const rows = query.thread === undefined ? await visibleMessages(db, input, scanned) : scanned;
-    const views = await messageViews(db, rows, input.conversationId, input.accessSubject, input.locale);
+    const views = await messageViews(db, rows, admission.data.id, input.accessSubject, input.locale);
 
     const candidates: { item: SharedItem; position: number }[] = [];
     for (const [index, row] of rows.entries()) {

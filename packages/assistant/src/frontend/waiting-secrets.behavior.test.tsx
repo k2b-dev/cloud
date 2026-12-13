@@ -39,7 +39,6 @@ test("the waiting page lists open secret requests, so its count never stands bes
           initial={{ items: [], nextCursor: null, count: 0, elsewhere: 0 }}
           initialAutomations={[]}
           questions={() => [secret]}
-          total={() => 1}
           onJump={(question) => jumps.push(question)}
           timeZone="Europe/Berlin"
         />

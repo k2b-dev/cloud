@@ -4,6 +4,7 @@ import { notebooksService } from "@/service";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
+import { testPermissions } from "../permissions.test-fixture";
 import { startTarget } from "./start-target";
 
 // What `/app/notebooks` costs before it renders (W2, the first start): a person without a notebook pays one list of one
@@ -43,7 +44,7 @@ databaseTest("a person without a notebook reaches the first start after one boun
   try {
     const targets: (string | null)[] = [];
     const statements = await meter.during(async () => {
-      targets.push(await startTarget(newcomer, undefined));
+      targets.push(await startTarget(newcomer, undefined, testPermissions(newcomer)));
     });
     expect(targets).toEqual([null]);
     expect(statements.length).toBe(START_NEW);
@@ -58,14 +59,14 @@ databaseTest("a person who comes back opens the notebook used last, and the cost
   try {
     const targets: (string | null)[] = [];
     const statements = await meter.during(async () => {
-      targets.push(await startTarget(regular, cookie(last!.short_id)));
+      targets.push(await startTarget(regular, cookie(last!.short_id), testPermissions(regular)));
     });
     expect(targets).toEqual([last!.short_id]);
     expect(statements.length).toBe(START_LAST);
     // without a cookie (or with one for a notebook that is gone): the first by name, one bounded list
     const firsts: (string | null)[] = [];
     const fallback = await meter.during(async () => {
-      firsts.push(await startTarget(regular, cookie("gone0000")));
+      firsts.push(await startTarget(regular, cookie("gone0000"), testPermissions(regular)));
     });
     const [byName] = await sql<{ short_id: string }[]>`
       SELECT short_id FROM notebooks.notebooks WHERE id = ANY(${notebookIds}::uuid[]) ORDER BY LOWER(name) LIMIT 1`;
@@ -81,4 +82,32 @@ databaseTest("a person who comes back opens the notebook used last, and the cost
  * returns to the notebook used last pays that notebook and the reading of their access to it.
  */
 const START_NEW = 2;
-const START_LAST = 3;
+const START_LAST = 2;
+
+databaseTest("the notebook list agrees with exact access and membership shares its SQL", async () => {
+  const meter = await meterSql();
+  try {
+    for (const userId of [newcomer, regular]) {
+      const permissions = testPermissions(userId);
+      const listed = await notebooksService.notebook.list({ userId, pagination: { page: 1, perPage: 20 } });
+      for (const notebookId of notebookIds) {
+        const expected = listed.items.some((item) => item.id === notebookId);
+        expect(
+          await meter.during(async () => {
+            expect((await notebooksService.notebook.permission.get({ notebookId, permissions })) !== "none").toBe(expected);
+          }),
+        ).toHaveLength(1);
+        expect(
+          await meter.during(async () => {
+            expect((await notebooksService.notebook.access.memberPermission({ notebookId, permissions })) !== "none").toBe(expected);
+            expect((await notebooksService.notebook.permission.get({ notebookId, permissions, requiredLevel: "admin" })) !== "none").toBe(
+              expected,
+            );
+          }),
+        ).toEqual([]);
+      }
+    }
+  } finally {
+    await meter.close();
+  }
+});

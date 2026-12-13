@@ -93,6 +93,7 @@ export async function loadCodeActivityReadModel(
   context: CodeResourceContext,
 ): Promise<CodeActivityReadModel> {
   const input = codeReadModelContracts.activity.input.parse(raw);
+  const { code } = await readCode(input.codeId, context);
   try {
     // PostgreSQL interprets numeric offsets with POSIX signs; accept named zones only.
     if (/^[+-]/.test(input.timeZone)) throw new RangeError("Offset time zone");
@@ -100,7 +101,6 @@ export async function loadCodeActivityReadModel(
   } catch {
     throw new CodeDataError("BAD_INPUT", "Invalid time zone.");
   }
-  const { code } = await readCode(input.codeId, context);
   const data = await readCodeActivityData(input);
   const manifest = CodeCheckedVersionManifestSchema.safeParse(data.manifest);
   // Each recent result carries its own reference. The consumer resolves at most six names in

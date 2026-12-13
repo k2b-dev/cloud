@@ -2,7 +2,6 @@ import { sql } from "@k2b/cloud";
 import { aiProjects } from "@k2b/cloud/ai";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { requirePermission } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
@@ -10,7 +9,7 @@ import { z } from "zod";
 import { codeChatDestination, ownedActiveChat, personalCodeRun } from "../ai-code-chat";
 import { type CodeContext, CodeDataError, codePerson } from "./access";
 import { CodeIdSchema } from "./contracts";
-import type { CodeResourceContext } from "./permissions";
+import { type CodeResourceContext, requireCodeView } from "./permissions";
 import type { CodeRow } from "./store";
 
 const messages = i18n.define({
@@ -193,14 +192,14 @@ async function presentBinding(row: BindingRow, context: CodeContext, db: SQL, lo
   };
 }
 export async function getCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.read.input>, context: CodeResourceContext) {
-  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  await requireCodeView(input.codeId, context);
   const binding = await readCodeChatBinding(input.codeId, sql);
   if (!binding) throw new CodeDataError("NOT_FOUND", "Code not found.");
   return presentBinding(binding.code, context, sql, binding.chat);
 }
 /** The Action transport retains idempotent responses; the revision serializes distinct requests and reviews. */
 export async function reviewCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.set.input>, context: CodeResourceContext) {
-  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  await requireCodeView(input.codeId, context);
   return sql.begin(async (db) => {
     const row = await bindingRow(input.codeId, db);
     const user = requireCodeChatOwner(row, context);
@@ -212,7 +211,7 @@ export async function reviewCodeChatBinding(input: z.infer<typeof codeChatBindin
   });
 }
 export async function setCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.set.input>, context: CodeResourceContext) {
-  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  await requireCodeView(input.codeId, context);
   return sql.begin(async (db) => {
     const row = await bindingRow(input.codeId, db);
     const user = requireCodeChatOwner(row, context);

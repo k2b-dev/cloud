@@ -7,7 +7,7 @@ import {
   capabilityActionPolicy,
   resolveCapabilityResourceReader,
 } from "@k2b/cloud/contracts";
-import { requirePermission } from "@k2b/cloud/server";
+import { type Authorized, authorizedId } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { z } from "zod";
 import { type CodeContext, CodeDataError, codePerson } from "./access";
@@ -26,7 +26,7 @@ import { readCodeDetails } from "./database";
 import { simulateCodeEvent } from "./event-preview";
 import { listCodeRunsWithEvents } from "./events";
 import { resolveCodeOwner } from "./owner-lookup";
-import { type CodeResourceContext, resolveCodePermissions } from "./permissions";
+import { type CodeResourceContext, codeEdit, requireCodeEdit } from "./permissions";
 import { effectiveCodePolicy, previewCodePolicy, readCodePolicy, updateCodePolicy } from "./policy";
 import { type CodePolicyRow, codeOperationPolicyRow, isCodeAiOperation } from "./policy-contracts";
 import { publicRouteReadRefusals } from "./public-route-reads";
@@ -66,8 +66,8 @@ async function versionText(
     offset = page.content.nextOffset;
   } while (true);
 }
-async function pull(codeId: string, context: CodeResourceContext): Promise<CodeAuthoringData<"pull">> {
-  requireCodeSourcePermission(context);
+async function pull(authorization: Authorized<typeof codeEdit, "read">, context: CodeResourceContext): Promise<CodeAuthoringData<"pull">> {
+  const codeId = authorizedId(authorization, codeEdit, "read");
   const { code } = await readCode(codeId, context);
   const latest = (await listCodeVersions({ codeId, limit: 1 }, context)).items[0];
   const files: Record<string, string> = {};
@@ -227,8 +227,10 @@ export const codeAuthoringServices = {
       files,
     };
   },
-  pull: (input: CodeAuthoringInput<"pull">, context: CodeResourceContext) => pull(input.codeId, context),
-  async pullAll(input: CodeAuthoringInput<"pullAll">, context: CodeContext): Promise<CodeAuthoringData<"pullAll">> {
+  async pull(input: CodeAuthoringInput<"pull">, context: CodeResourceContext) {
+    return pull(await requireCodeSourcePermission(input.codeId, context), context);
+  },
+  async pullAll(input: CodeAuthoringInput<"pullAll">, context: CodeResourceContext): Promise<CodeAuthoringData<"pullAll">> {
     if (!codePerson(context).roles.includes("admin")) throw new CodeDataError("FORBIDDEN", "Cloud administration required for pull --all.");
     // One resource Code per page bounds source material; other owner kinds are excluded in the store.
     const page = await listCodes({ ownerKind: "resource", cursor: input.cursor, limit: 1 }, context);
@@ -237,8 +239,7 @@ export const codeAuthoringServices = {
       if (code.owner.kind !== "resource") continue;
       // Unfiltered lists intentionally skip live owner providers. Resolve editorship at the source boundary.
       try {
-        const resolved = await resolveCodePermissions(code.id, context, "source");
-        items.push(await pull(code.id, resolved));
+        items.push(await codeAuthoringServices.pull({ codeId: code.id }, context));
       } catch (error) {
         if (error instanceof CodeDataError && error.code === "NOT_FOUND") continue;
         throw error;
@@ -374,8 +375,7 @@ export const codeAuthoringServices = {
     return codeAuthoringServices.push(input, context);
   },
   async resubmit(input: CodeAuthoringInput<"resubmit">, context: CodeResourceContext): Promise<CodeAuthoringData<"resubmit">> {
-    if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
-    const latest = await pull(input.codeId, context);
+    const latest = await pull(await requireCodeEdit(input.codeId, context), context);
     if (latest.config.baseVersionId !== input.baseVersionId)
       throw new CodeDataError("CONFLICT", "A newer Code version exists. Read the current state before submitting again.");
     return codeAuthoringServices.push(

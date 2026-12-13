@@ -10,6 +10,7 @@ import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/
 import { Hono } from "hono";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { testCaller } from "../../../v2/access.test-fixture";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
@@ -93,7 +94,7 @@ describe("Grids v2 views on the page route", () => {
       managesGroupIds: [],
       ipa: null,
     };
-    return { actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId: id } };
+    return testCaller({ actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId: id } });
   };
   const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
     if (!result.ok) throw new Error(result.error.message);

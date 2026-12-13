@@ -349,7 +349,9 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
                   gapsMenu()
                 ) : view() === "my-shifts" ? (
                   // the subscription has no other place: a symbol with its name as the hint stays on the phone too
-                  <Button icon="calendar-share" keep label={t().subscribeCalendar} onClick={() => setSubscribing(true)} />
+                  calendarUrl() ? (
+                    <Button icon="calendar-share" keep label={t().subscribeCalendar} onClick={() => setSubscribing(true)} />
+                  ) : undefined
                 ) : undefined,
               )
         }

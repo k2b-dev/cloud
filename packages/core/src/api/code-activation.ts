@@ -7,7 +7,7 @@ import { codeActivationContracts } from "../code/activation-contracts";
 import { codeAuthoringContracts } from "../code/authoring-contracts";
 import { listCodeCleanupJobs } from "../code/lifecycle";
 import { codeLifecycleContracts } from "../code/lifecycle-contracts";
-import { resolveCodePermissions } from "../code/permissions";
+import { type CodeResourceContext, createCodeResourceContext } from "../code/permissions";
 import { readCodeReview } from "../code/review";
 import { CodeVersionError, withdrawCodeVersion } from "../code/versions";
 
@@ -15,9 +15,9 @@ import { CodeVersionError, withdrawCodeVersion } from "../code/versions";
 export const createCodeActivationRoutes = () => {
   const router = new Hono<AuthContext>();
   router.use("*", middleware.noTransform(), auth.requireRole("authenticated"));
-  const run = async <T>(context: CodeContext, action: (ctx: CodeContext) => Promise<T>) => {
+  const run = async <T>(context: CodeContext, action: (ctx: CodeResourceContext) => Promise<T>) => {
     try {
-      return Response.json({ data: await action(context) }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ data: await action(createCodeResourceContext(context)) }, { headers: { "cache-control": "no-store" } });
     } catch (error) {
       if (error instanceof CodeOwnerUnavailableError)
         return Response.json(
@@ -53,30 +53,21 @@ export const createCodeActivationRoutes = () => {
       auth.requireOAuthScope("write", "admin"),
       middleware.openapi({ tags: ["Code"], summary: "Start one durable Code activation" }),
       v("json", codeActivationContracts.activate.input),
-      async (c) =>
-        run(context(c), async (ctx) =>
-          activateCodeVersion(c.req.valid("json"), await resolveCodePermissions(c.req.valid("json").codeId, ctx, "activation")),
-        ),
+      async (c) => run(context(c), async (ctx) => activateCodeVersion(c.req.valid("json"), ctx)),
     )
     .post(
       "/activation/preview",
       auth.readOnly,
       middleware.openapi({ tags: ["Code"], summary: "Check what switching on a Code version would do for this person" }),
       v("json", codeActivationContracts.preview.input),
-      async (c) =>
-        run(context(c), async (ctx) =>
-          previewCodeActivation(c.req.valid("json"), await resolveCodePermissions(c.req.valid("json").codeId, ctx, "activationPreview")),
-        ),
+      async (c) => run(context(c), async (ctx) => previewCodeActivation(c.req.valid("json"), ctx)),
     )
     .post(
       "/activation/read",
       auth.readOnly,
       middleware.openapi({ tags: ["Code"], summary: "Read a durable Code activation" }),
       v("json", codeActivationContracts.read.input),
-      async (c) =>
-        run(context(c), async (ctx) =>
-          readCodeActivation(c.req.valid("json"), await resolveCodePermissions(c.req.valid("json").codeId, ctx, "read")),
-        ),
+      async (c) => run(context(c), async (ctx) => readCodeActivation(c.req.valid("json"), ctx)),
     )
     .post(
       "/review",
@@ -84,10 +75,7 @@ export const createCodeActivationRoutes = () => {
       middleware.openapi({ tags: ["Code"], summary: "Read the review of a Code version without its places in the source" }),
       v("json", codeAuthoringContracts.review.input),
       // The chat's version card shows a decision, its message and comments as text: no file or line in this answer.
-      async (c) =>
-        run(context(c), async (ctx) =>
-          readCodeReview(c.req.valid("json"), await resolveCodePermissions(c.req.valid("json").codeId, ctx, "source"), { anchors: false }),
-        ),
+      async (c) => run(context(c), async (ctx) => readCodeReview(c.req.valid("json"), ctx, { anchors: false })),
     )
     .post(
       "/withdraw",
@@ -97,7 +85,7 @@ export const createCodeActivationRoutes = () => {
       // The browser learns only that it worked; the receipt with the version's files stays with `cld`.
       async (c) =>
         run(context(c), async (ctx) => {
-          await withdrawCodeVersion(c.req.valid("json"), await resolveCodePermissions(c.req.valid("json").codeId, ctx, "write"));
+          await withdrawCodeVersion(c.req.valid("json"), ctx);
           return { withdrawn: true as const };
         }),
     )
@@ -106,9 +94,6 @@ export const createCodeActivationRoutes = () => {
       auth.requireOAuthScope("write", "admin"),
       middleware.openapi({ tags: ["Code"], summary: "Cancel an unfinished Code activation" }),
       v("json", codeActivationContracts.cancel.input),
-      async (c) =>
-        run(context(c), async (ctx) =>
-          cancelCodeActivation(c.req.valid("json"), await resolveCodePermissions(c.req.valid("json").codeId, ctx, "activation")),
-        ),
+      async (c) => run(context(c), async (ctx) => cancelCodeActivation(c.req.valid("json"), ctx)),
     );
 };

@@ -29,7 +29,7 @@ import type { CodeContext } from "../src/code/access";
 import { activateCodeVersion, processCodeActivation, readCodeActivation } from "../src/code/activation";
 import { codeAuthoringServices } from "../src/code/authoring";
 import { readGeneratedFile } from "../src/code/files/cache";
-import { resolveCodePermissions } from "../src/code/permissions";
+import { createCodeResourceContext } from "../src/code/permissions";
 import { codeRequestVersion, requestCodeRoute } from "../src/code/requests";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
 import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
@@ -225,23 +225,17 @@ export default app;`;
       const codeId = created.config.codeId;
       const submitted = await codeAuthoringServices.submit(
         { codeId, entry: "code.ts", baseVersionId: null, files: { "code.ts": source } },
-        await resolveCodePermissions(codeId, context, "write"),
+        createCodeResourceContext(context),
       );
       if (submitted.submission.status === "pending")
-        await decideCodeVersion(
-          submitted.submission.binding,
-          { outcome: "approved" },
-          await resolveCodePermissions(submitted.submission.binding.codeId, context, "read"),
-        );
+        await decideCodeVersion(submitted.submission.binding, { outcome: "approved" }, createCodeResourceContext(context));
       phase = "activate";
       const activation = await activateCodeVersion(
         { codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() },
-        await resolveCodePermissions(codeId, context, "activation"),
+        createCodeResourceContext(context),
       );
       await processCodeActivation(activation.id);
-      expect(
-        await readCodeActivation({ codeId, activationId: activation.id }, await resolveCodePermissions(codeId, context, "read")),
-      ).toMatchObject({
+      expect(await readCodeActivation({ codeId, activationId: activation.id }, createCodeResourceContext(context))).toMatchObject({
         state: "active",
         failure: null,
       });

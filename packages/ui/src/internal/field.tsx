@@ -1,15 +1,17 @@
 import { createUniqueId, type JSX, Show } from "solid-js";
 import type { FieldProps } from "../inputs/field-contract";
 import { resolveMaybeAccessor } from "../inputs/field-contract";
+import { useUiMessages } from "../intl/messages";
 
 export type FieldMeta = {
   controlId: string;
   labelId: string;
   descriptionId: string;
   errorId: string;
+  requiredId?: string;
 };
 
-export const createFieldMeta = (id?: string): FieldMeta => {
+export const createFieldMeta = (id?: string, role?: "button" | "group"): FieldMeta => {
   const generatedId = createUniqueId();
   const controlId = id ?? `k2b-field-${generatedId}`;
 
@@ -18,6 +20,8 @@ export const createFieldMeta = (id?: string): FieldMeta => {
     labelId: `${controlId}-label`,
     descriptionId: `${controlId}-description`,
     errorId: `${controlId}-error`,
+    // Buttons and groups cannot expose aria-required. Describe the state in words instead.
+    requiredId: role ? `${controlId}-required` : undefined,
   };
 };
 
@@ -33,6 +37,20 @@ type FieldLayoutProps = {
 
 export function Field(props: FieldLayoutProps): JSX.Element {
   const error = () => resolveMaybeAccessor(props.error);
+  // Keep the existing hydration boundary for ordinary fields. Only button and group fields need extra text.
+  const control = () => {
+    const children = props.children;
+    if (!props.meta.requiredId) return children;
+    const messages = useUiMessages();
+    return [
+      children,
+      <Show when={props.required}>
+        <span hidden id={props.meta.requiredId}>
+          {messages().required}
+        </span>
+      </Show>,
+    ];
+  };
   const label = () => (
     <Show
       when={props.labelFor !== false}
@@ -78,7 +96,7 @@ export function Field(props: FieldLayoutProps): JSX.Element {
           {props.description}
         </p>
       </Show>
-      {props.children}
+      {control()}
       <Show when={error()}>
         <p class="k2b-field__error" id={props.meta.errorId} role="alert" aria-live="polite">
           {error()}
@@ -92,6 +110,7 @@ type FieldAriaOwner = Pick<FieldProps, "aria-describedby" | "aria-label" | "desc
 
 export const fieldDescribedBy = (meta: FieldMeta, owner: FieldAriaOwner): string | undefined =>
   [
+    owner.required ? meta.requiredId : undefined,
     owner["aria-describedby"],
     owner.description ? meta.descriptionId : undefined,
     resolveMaybeAccessor(owner.error) ? meta.errorId : undefined,
@@ -99,12 +118,15 @@ export const fieldDescribedBy = (meta: FieldMeta, owner: FieldAriaOwner): string
     .filter(Boolean)
     .join(" ") || undefined;
 
-export const fieldControlAria = (meta: FieldMeta, owner: FieldAriaOwner) => ({
+export const fieldControlAria = (meta: FieldMeta, owner: FieldAriaOwner, textId?: string) => ({
   get "aria-label"() {
     return owner.label ? undefined : owner["aria-label"];
   },
   get "aria-labelledby"() {
-    return owner.label ? meta.labelId : undefined;
+    // A field label alone replaces the button's visible words. A self-reference includes an explicit aria-label.
+    if (!textId) return owner.label ? meta.labelId : undefined;
+    const label = owner.label ? meta.labelId : owner["aria-label"] ? meta.controlId : undefined;
+    return label ? `${label} ${textId}` : textId;
   },
   get "aria-describedby"() {
     return fieldDescribedBy(meta, owner);
@@ -113,6 +135,6 @@ export const fieldControlAria = (meta: FieldMeta, owner: FieldAriaOwner) => ({
     return resolveMaybeAccessor(owner.error) ? ("true" as const) : undefined;
   },
   get "aria-required"() {
-    return owner.required || undefined;
+    return meta.requiredId ? undefined : owner.required || undefined;
   },
 });

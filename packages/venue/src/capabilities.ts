@@ -9,7 +9,7 @@ import {
   type UniversalSearchInput,
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
-import { requirePermission } from "@k2b/cloud/server";
+
 import { err, fail, ok } from "@k2b/stdlib";
 import type { z } from "zod";
 import { type VenueAccessScope, venueAccessScopeFor } from "./access-control";
@@ -40,7 +40,7 @@ import {
 import { venueCapabilityPresentation } from "./capability-presentation";
 import type { ShiftAssignment, Venue } from "./contracts";
 import { venueMessages } from "./messages";
-import { resolveVenuePermissions } from "./permissions";
+import { resolveVenuePermissions, venueRule } from "./permissions";
 import { type UpcomingSlotSummary, venueService } from "./service";
 import { resolvePersonalAssignment } from "./service/public-resources";
 import { notifyShiftCancelled } from "./shift-notices";
@@ -83,7 +83,8 @@ const pageResult = <T>(items: T[], offset: number, limit: number) => {
   return { data, page: capabilityPage(hasMore ? encodeCursor(offset + data.length) : undefined) };
 };
 
-const scopeFor = (context: CapabilityExecutionContext) => venueAccessScopeFor(context.actor, context.accessSubject);
+const scopeFor = (context: CapabilityExecutionContext) =>
+  context.authority ? venueAccessScopeFor(context.authority, context.signal) : fail(err.forbidden("Access denied"));
 
 const mapVenue = (venue: CapabilityVenue) => ({
   id: venue.publicId,
@@ -116,7 +117,7 @@ const requireVenue = async (
   });
   if (!venue.ok) return typeof venueId === "string" && venue.error.status === 403 ? fail(err.notFound("Venue")) : venue;
   const allowed =
-    requirePermission(resolved.data.permissions, "venue", permission).ok ||
+    (await resolved.data.permissions.require(venueRule, resolved.data.id, permission)).ok ||
     (allowPublic && venue.data.publicEnabled && !scope.serviceAccountResourceId);
   if (!allowed) return fail(err.notFound("Venue"));
   const publicId = typeof venueId === "string" ? venueId : (await venueService.publicResources.projectVenues([venue.data]))[0]!.id;
@@ -352,7 +353,7 @@ const runAssignmentRead = async (input: z.infer<typeof AssignmentReadInputSchema
   if (!scope.ok) return scope;
   const resolved = await resolveVenuePermissions({ id: target.venueId }, scope.data, "none");
   if (!resolved.ok) return resolved;
-  const allowed = requirePermission(resolved.data.permissions, "venue", "read", err.notFound("Venue"));
+  const allowed = await resolved.data.permissions.require(venueRule, target.venueId, "read", err.notFound("Venue"));
   if (!allowed.ok) return allowed;
   const assignment = await venueService.assignments.getPersonalById(target.venueId, resolved.data.permissions, target.id, context.user.id);
   if (!assignment.ok) return assignment;

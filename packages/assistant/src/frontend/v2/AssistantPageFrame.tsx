@@ -99,7 +99,6 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
                   onJump={(question) => void w.jumpToQuestion(question)}
                   initialAutomations={w.approvalsRendered() ? w.props.initialAutomations : undefined}
                   timeZone={w.props.timeZone}
-                  total={() => w.waiting().total}
                 />
               )
             : w.mainView() === "code" && !w.codeDetailShown()

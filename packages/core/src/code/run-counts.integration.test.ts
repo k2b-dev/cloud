@@ -12,7 +12,7 @@ import { migrate as migrateActivation } from "../migrate/core/code-activation";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import type { CodeContext } from "./access";
 import type { Code, CodeRun } from "./contracts";
-import { resolveCodePermissions } from "./permissions";
+import { createCodeResourceContext } from "./permissions";
 import {
   CODE_ROUTE_COUNT_ITEMS,
   codeRouteRunCountsQuery,
@@ -91,7 +91,7 @@ databaseSuite()("Code failure and route counts", () => {
         manifest: { entrypoints },
         baseVersionId,
       },
-      await resolveCodePermissions(codeId, ctx(), "write"),
+      createCodeResourceContext(ctx()),
     );
   const run = async (
     state: CodeRun["state"],
@@ -124,7 +124,7 @@ databaseSuite()("Code failure and route counts", () => {
     code = await createCode({ owner: { kind: "person", userId: ids.owner }, title: "Route counts" }, ctx());
     // Duplicate names cannot multiply counts; historical run names cannot introduce routes.
     versionId = (await version(code.id, [route("page"), route("page"), route("unused"), { kind: "manual", entrypoint: "daily" }])).id;
-    await addCodeShare(code.id, { type: "user", userId: ids.reader }, "reader", await resolveCodePermissions(code.id, ctx(), "write"));
+    await addCodeShare(code.id, { type: "user", userId: ids.reader }, "reader", createCodeResourceContext(ctx()));
     await run("failed", "2026-10-24T11:59:59.999Z"); // Outside the seven-day window.
     await run("failed", "2026-10-24T12:00:00.000Z", "page", "path", "wall_clock_limit");
     await run("succeeded", "2026-10-30T08:00:00.000Z");
@@ -159,14 +159,14 @@ databaseSuite()("Code failure and route counts", () => {
     expect(result).toMatchObject({ ok: true, data: { data: expected } });
     expect(
       codeRunCountContracts.failures.data.parse(
-        await countCodeRunFailures({ codeId: code.id }, await resolveCodePermissions(code.id, ctx(ids.reader), "read")),
+        await countCodeRunFailures({ codeId: code.id }, createCodeResourceContext(ctx(ids.reader))),
       ),
     ).toEqual(expected);
     expect(
-      (await countCodeRunFailures({ codeId: code.id, days: 1 }, await resolveCodePermissions(code.id, { ...ctx(), locale: "de" }, "read")))
-        .latestFailure?.reason,
+      (await countCodeRunFailures({ codeId: code.id, days: 1 }, createCodeResourceContext({ ...ctx(), locale: "de" }))).latestFailure
+        ?.reason,
     ).toBe("Zeitlimit erreicht");
-    expect((await countCodeRunFailures({ codeId: code.id, days: 1 }, await resolveCodePermissions(code.id, ctx(), "read"))).failed).toBe(2);
+    expect((await countCodeRunFailures({ codeId: code.id, days: 1 }, createCodeResourceContext(ctx()))).failed).toBe(2);
   });
 
   test("groups only HTTP calls of manifest routes and retains zero counts", async () => {
@@ -180,17 +180,13 @@ databaseSuite()("Code failure and route counts", () => {
     const result = await aiCapabilities.queries["code.run.routes"].run({ codeId: code.id, days: 7 }, queryContext(ctx(ids.reader)));
     expect(result).toMatchObject({ ok: true, data: { data: expected } });
     expect(
-      codeRunCountContracts.routes.data.parse(
-        await countCodeRouteRuns({ codeId: code.id }, await resolveCodePermissions(code.id, ctx(), "read")),
-      ),
+      codeRunCountContracts.routes.data.parse(await countCodeRouteRuns({ codeId: code.id }, createCodeResourceContext(ctx()))),
     ).toEqual(expected);
-    expect((await countCodeRouteRuns({ codeId: code.id, days: 1 }, await resolveCodePermissions(code.id, ctx(), "read"))).items[0]).toEqual(
-      {
-        entrypoint: "page",
-        calls: 5,
-        failed: 1,
-      },
-    );
+    expect((await countCodeRouteRuns({ codeId: code.id, days: 1 }, createCodeResourceContext(ctx()))).items[0]).toEqual({
+      entrypoint: "page",
+      calls: 5,
+      failed: 1,
+    });
   });
 
   test("uses the running manifest ahead of a newer proposal, including while paused", async () => {
@@ -198,12 +194,10 @@ databaseSuite()("Code failure and route counts", () => {
     await sql`UPDATE code.codes SET active_version_id=${versionId}::uuid,state='paused' WHERE id=${code.id}`;
     try {
       expect(
-        (await countCodeRouteRuns({ codeId: code.id }, await resolveCodePermissions(code.id, ctx(), "read"))).items.map(
-          (item) => item.entrypoint,
-        ),
+        (await countCodeRouteRuns({ codeId: code.id }, createCodeResourceContext(ctx()))).items.map((item) => item.entrypoint),
       ).toEqual(["page", "unused"]);
       await sql`UPDATE code.codes SET active_version_id=NULL,state='draft' WHERE id=${code.id}`;
-      expect((await countCodeRouteRuns({ codeId: code.id }, await resolveCodePermissions(code.id, ctx(), "read"))).items).toEqual([
+      expect((await countCodeRouteRuns({ codeId: code.id }, createCodeResourceContext(ctx()))).items).toEqual([
         { entrypoint: "proposal", calls: 0, failed: 0 },
       ]);
     } finally {
@@ -215,19 +209,19 @@ databaseSuite()("Code failure and route counts", () => {
 
   test("returns empty counts without versions or runs, and tolerates a legacy manifest without entrypoints", async () => {
     const empty = await createCode({ owner: { kind: "person", userId: ids.owner }, title: "Empty" }, ctx());
-    expect(await countCodeRunFailures({ codeId: empty.id }, await resolveCodePermissions(empty.id, ctx(), "read"))).toEqual({
+    expect(await countCodeRunFailures({ codeId: empty.id }, createCodeResourceContext(ctx()))).toEqual({
       failed: 0,
       latestFailure: null,
     });
-    expect(await countCodeRouteRuns({ codeId: empty.id }, await resolveCodePermissions(empty.id, ctx(), "read"))).toEqual({
+    expect(await countCodeRouteRuns({ codeId: empty.id }, createCodeResourceContext(ctx()))).toEqual({
       items: [],
       truncated: false,
     });
     await createCodeVersion(
       { codeId: empty.id, sourceFiles: { "code.ts": "export {};" }, bundle: "export {};", manifest: {}, baseVersionId: null },
-      await resolveCodePermissions(empty.id, ctx(), "write"),
+      createCodeResourceContext(ctx()),
     );
-    expect(await countCodeRouteRuns({ codeId: empty.id }, await resolveCodePermissions(empty.id, ctx(), "read"))).toEqual({
+    expect(await countCodeRouteRuns({ codeId: empty.id }, createCodeResourceContext(ctx()))).toEqual({
       items: [],
       truncated: false,
     });
@@ -278,32 +272,26 @@ databaseSuite()("Code failure and route counts", () => {
 
   test("reuses Code authorization and the exact access subject, with bounded windows", async () => {
     for (const count of [countCodeRunFailures, countCodeRouteRuns]) {
-      await expect(
-        (async () => count({ codeId: code.id }, await resolveCodePermissions(code.id, ctx(ids.stranger), "read")))(),
-      ).rejects.toMatchObject({ code: "NOT_FOUND" });
-      await expect(
-        (async () => count({ codeId: "c_missing" }, await resolveCodePermissions("c_missing", ctx(), "read")))(),
-      ).rejects.toMatchObject({ code: "NOT_FOUND" });
-      await expect(
-        (async () => count({ codeId: code.id, days: 8 }, await resolveCodePermissions(code.id, ctx(), "read")))(),
-      ).rejects.toThrow();
-      await expect(
-        (async () => count({ codeId: code.id, days: 0 }, await resolveCodePermissions(code.id, ctx(), "read")))(),
-      ).rejects.toThrow();
-      await expect(
-        (async () => count({ codeId: code.id, days: Number.NaN }, await resolveCodePermissions(code.id, ctx(), "read")))(),
-      ).rejects.toThrow();
+      await expect((async () => count({ codeId: code.id }, createCodeResourceContext(ctx(ids.stranger))))()).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+      await expect((async () => count({ codeId: "c_missing" }, createCodeResourceContext(ctx())))()).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+      await expect((async () => count({ codeId: code.id, days: 8 }, createCodeResourceContext(ctx())))()).rejects.toThrow();
+      await expect((async () => count({ codeId: code.id, days: 0 }, createCodeResourceContext(ctx())))()).rejects.toThrow();
+      await expect((async () => count({ codeId: code.id, days: Number.NaN }, createCodeResourceContext(ctx())))()).rejects.toThrow();
       // The actor is the reader; grants come only from the request's access subject.
       const differentSubject = ctx(ids.reader);
       differentSubject.authority.accessSubject = { type: "user", userId: ids.stranger };
-      await expect(
-        (async () => count({ codeId: code.id }, await resolveCodePermissions(code.id, differentSubject, "read")))(),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect((async () => count({ codeId: code.id }, createCodeResourceContext(differentSubject)))()).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
       const noScope = ctx(ids.reader);
       noScope.authority.credentialKind = "oauth";
-      await expect(
-        (async () => count({ codeId: code.id }, await resolveCodePermissions(code.id, noScope, "read")))(),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect((async () => count({ codeId: code.id }, createCodeResourceContext(noScope)))()).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
     }
   });
 
@@ -314,13 +302,11 @@ databaseSuite()("Code failure and route counts", () => {
         [ctx(), 3],
         [ctx(ids.reader), 3],
       ] as const) {
-        const base = await meter.during(async () => readCode(code.id, await resolveCodePermissions(code.id, context, "read")));
+        const base = await meter.during(async () => readCode(code.id, createCodeResourceContext(context)));
         expect(base).toHaveLength(budget);
         for (const days of [1, 7])
           for (const count of [countCodeRunFailures, countCodeRouteRuns]) {
-            const statements = await meter.during(async () =>
-              count({ codeId: code.id, days }, await resolveCodePermissions(code.id, context, "read")),
-            );
+            const statements = await meter.during(async () => count({ codeId: code.id, days }, createCodeResourceContext(context)));
             expect(statements.length).toBe(base.length + 1);
           }
         console.info(`Code counts SQL budget: readCode=${base.length}, each count=${base.length + 1}`);

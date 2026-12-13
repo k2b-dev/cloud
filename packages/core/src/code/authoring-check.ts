@@ -1,10 +1,9 @@
 import { listCapabilityCatalog } from "@k2b/cloud/capabilities/server";
 import { CODE_CHECK_LIMITS, type CodeCheckDiagnostic, type CodeCheckRequest, type CodeSdkOptions, generateCodeSdk } from "@k2b/cloud/code";
 import type { CapabilityManifest, CodeCheckedVersionManifest } from "@k2b/cloud/contracts";
-import { requirePermission } from "@k2b/cloud/server";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
 import { CodeDataError } from "./access";
-import type { CodeResourceContext } from "./permissions";
+import { type CodeResourceContext, requireCodeEdit } from "./permissions";
 import { isCodeAiOperation } from "./policy-contracts";
 import { createRunnerCodeCheckHost } from "./runner-jobs";
 import { codeAuthor, readCode } from "./store";
@@ -15,7 +14,7 @@ export async function loadCodeSdkCatalog(
   context: CodeResourceContext,
 ): Promise<{ manifests: CapabilityManifest[]; options: CodeSdkOptions }> {
   codeAuthor(context);
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  await requireCodeEdit(codeId, context);
   const { code } = await readCode(codeId, context);
   const manifests: CapabilityManifest[] = [];
   let cursor: string | undefined;

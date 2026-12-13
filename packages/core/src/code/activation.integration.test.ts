@@ -39,7 +39,7 @@ import { cleanupCodeActivation, codeActivationCleanupOutbox } from "./activation
 import * as authoringChecks from "./authoring-check";
 import { chatPageManifest } from "./chat-pages.test-fixture";
 import type { Code } from "./contracts";
-import { resolveCodePermissions } from "./permissions";
+import { createCodeResourceContext } from "./permissions";
 import * as explanations from "./read-model/explanation";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { codeBundleHash, codeSourceHash, findCode, insertCodeRun, readCode } from "./store";
@@ -199,17 +199,14 @@ suiteFor("database", "nats")("durable Code activation", () => {
     };
     return submitCodeVersion(
       { codeId: code.id, sourceFiles, bundle, manifest: CodeCheckedVersionManifestSchema.parse(manifest), baseVersionId },
-      await resolveCodePermissions(code.id, owner, "write"),
+      createCodeResourceContext(owner),
     );
   }
   async function start(code: Code, versionId: string, ctx = owner) {
-    return activateCodeVersion(
-      { codeId: code.id, versionId, activationId: crypto.randomUUID() },
-      await resolveCodePermissions(code.id, ctx, "activation"),
-    );
+    return activateCodeVersion({ codeId: code.id, versionId, activationId: crypto.randomUUID() }, createCodeResourceContext(ctx));
   }
   const status = async (code: Code, id: string) =>
-    readCodeActivation({ codeId: code.id, activationId: id }, await resolveCodePermissions(code.id, owner, "read"));
+    readCodeActivation({ codeId: code.id, activationId: id }, createCodeResourceContext(owner));
   test("a batch of N displayed versions and a targeted invalidation have a fixed SQL budget, without detail refreshes", async () => {
     const code = await newCode();
     const saved: Array<{ codeId: string; versionId: string }> = [];
@@ -597,27 +594,24 @@ suiteFor("database", "nats")("durable Code activation", () => {
     const code = await newCode();
     const submitted = await version(code, [], null, "item.change", undefined, true);
     const input = { codeId: code.id, versionId: submitted.version.id };
-    expect(
-      (await previewCodeActivation(input, await resolveCodePermissions(input.codeId, owner, "activationPreview", deps.readOwner))).pages,
-    ).toBeNull();
+    expect((await previewCodeActivation(input, createCodeResourceContext(owner, deps.readOwner))).pages).toBeNull();
     await sql`UPDATE code.codes SET state='active',active_version_id=${input.versionId}::uuid WHERE id=${code.id}`;
-    const links = (
-      await previewCodeActivation(input, await resolveCodePermissions(input.codeId, owner, "activationPreview", deps.readOwner))
-    ).pages;
+    const links = (await previewCodeActivation(input, createCodeResourceContext(owner, deps.readOwner))).pages;
     expect(links?.pages.map(({ title, path }) => ({ title, path }))).toEqual([
       { title: "Lieferscheine", path: "/" },
       { title: "Archiv", path: "/archive" },
     ]);
     expect(links?.homeUrl).toBe(`/code/${code.id}/`);
     await sql`UPDATE code.codes SET state='paused' WHERE id=${code.id}`;
-    expect(
-      (await previewCodeActivation(input, await resolveCodePermissions(input.codeId, owner, "activationPreview", deps.readOwner))).pages,
-    ).toBeNull();
+    expect((await previewCodeActivation(input, createCodeResourceContext(owner, deps.readOwner))).pages).toBeNull();
     await sql`UPDATE code.codes SET state='active' WHERE id=${code.id}`;
     await sql`UPDATE auth.access SET permission='read' WHERE id IN (SELECT access_id FROM code.shares WHERE code_id=${code.id})`;
     await expect(
       (async () =>
-        previewCodeActivation(input, await resolveCodePermissions(input.codeId, owner, "activationPreview", async () => null)))(),
+        previewCodeActivation(
+          input,
+          createCodeResourceContext(owner, async () => null),
+        ))(),
     ).rejects.toThrow("Code not found");
   });
 
@@ -628,7 +622,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
       await sql`UPDATE code.codes SET state='active',active_version_id=${submitted.version.id}::uuid WHERE id=${code.id}`;
       const preview = await previewCodeActivation(
         { codeId: code.id, versionId: submitted.version.id },
-        await resolveCodePermissions(code.id, administrator, "activationPreview", async () => null),
+        createCodeResourceContext(administrator, async () => null),
       );
       expect(preview.allowed).toEqual({ allowed: true });
       expect(preview.pages).toBeNull();
@@ -646,7 +640,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
           (
             await previewCodeActivation(
               { codeId: code.id, versionId: submitted.version.id },
-              await resolveCodePermissions(code.id, guest, "activationPreview", deps.readOwner),
+              createCodeResourceContext(guest, deps.readOwner),
             )
           ).pages,
         ).toBeNull();
@@ -668,27 +662,18 @@ suiteFor("database", "nats")("durable Code activation", () => {
           [
             "preview",
             async () =>
-              previewCodeActivation(
-                { codeId: item.id, versionId: saved.version.id },
-                await resolveCodePermissions(item.id, owner, "activationPreview", deps.readOwner),
-              ),
+              previewCodeActivation({ codeId: item.id, versionId: saved.version.id }, createCodeResourceContext(owner, deps.readOwner)),
           ],
-          ["start", async () => activateCodeVersion(input, await resolveCodePermissions(item.id, owner, "activation", deps.readOwner))],
+          ["start", async () => activateCodeVersion(input, createCodeResourceContext(owner, deps.readOwner))],
           [
             "read",
             async () =>
-              readCodeActivation(
-                { codeId: item.id, activationId: input.activationId },
-                await resolveCodePermissions(item.id, owner, "read", deps.readOwner),
-              ),
+              readCodeActivation({ codeId: item.id, activationId: input.activationId }, createCodeResourceContext(owner, deps.readOwner)),
           ],
           [
             "cancel",
             async () =>
-              cancelCodeActivation(
-                { codeId: item.id, activationId: input.activationId },
-                await resolveCodePermissions(item.id, owner, "activation", deps.readOwner),
-              ),
+              cancelCodeActivation({ codeId: item.id, activationId: input.activationId }, createCodeResourceContext(owner, deps.readOwner)),
           ],
         ] as const) {
           const statements = await meter.during(call);
@@ -743,7 +728,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
           expect(
             await previewCodeActivation(
               { codeId: code.id, versionId: submitted.version.id },
-              await resolveCodePermissions(code.id, owner, "activationPreview", deps.readOwner),
+              createCodeResourceContext(owner, deps.readOwner),
             ),
           ).toMatchObject({
             versionId: submitted.version.id,
@@ -946,7 +931,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     const policy = { version: 1, apps: ["example"], operations: ["capability.query:item.read"], actions: "deny" };
     await sql`UPDATE auth.mandates SET policy=${JSON.stringify(policy)}::text::jsonb
       WHERE workload_id=${first.version.id}`;
-    expect((await readCode(code.id, await resolveCodePermissions(code.id, administrator, "read"))).code.needsReconfirmation).toBe(true);
+    expect((await readCode(code.id, createCodeResourceContext(administrator))).code.needsReconfirmation).toBe(true);
     const [before] = await sql`SELECT id,policy,revision::int,state FROM auth.mandates WHERE workload_id=${first.version.id}`;
     expect(before).toMatchObject({ policy, state: "active" });
     // Submitting alone leaves the old entry and its exact policy in force.
@@ -960,7 +945,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
       policy,
       revision: Number(before!.revision) + 1,
     });
-    expect((await readCode(code.id, await resolveCodePermissions(code.id, administrator, "read"))).code.needsReconfirmation).toBe(false);
+    expect((await readCode(code.id, createCodeResourceContext(administrator))).code.needsReconfirmation).toBe(false);
     const [audit] = await sql`SELECT metadata FROM audit.events WHERE action='core.code.activated' AND request_id=${nextActivation.id}`;
     expect(audit?.metadata.pausedLegacyMandateIds).toEqual([before!.id]);
     expect((await sql`SELECT state,policy FROM auth.mandates WHERE workload_id=${next.version.id}`)[0]).toMatchObject({
@@ -1028,25 +1013,19 @@ suiteFor("database", "nats")("durable Code activation", () => {
       (async () =>
         activateCodeVersion(
           { codeId: code.id, versionId: submitted.version.id, activationId: crypto.randomUUID() },
-          await resolveCodePermissions(code.id, oauth, "activation"),
+          createCodeResourceContext(oauth),
         ))(),
     ).rejects.toMatchObject({ code: "FORBIDDEN", message: "Personal Code activation requires its owner's browser session." });
     expect(
-      (
-        await previewCodeActivation(
-          { codeId: code.id, versionId: submitted.version.id },
-          await resolveCodePermissions(code.id, oauth, "activationPreview"),
-        )
-      ).allowed,
+      (await previewCodeActivation({ codeId: code.id, versionId: submitted.version.id }, createCodeResourceContext(oauth))).allowed,
     ).toEqual({
       allowed: false,
       reason: "credential",
     });
     const queued = await start(code, submitted.version.id);
-    expect(
-      (await cancelCodeActivation({ codeId: code.id, activationId: queued.id }, await resolveCodePermissions(code.id, oauth, "activation")))
-        .state,
-    ).toBe("rolling_back");
+    expect((await cancelCodeActivation({ codeId: code.id, activationId: queued.id }, createCodeResourceContext(oauth))).state).toBe(
+      "rolling_back",
+    );
     const key = context();
     key.authority.credentialKind = "api_key";
     key.authority.scopes = ["write"];
@@ -1057,7 +1036,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
         (async () =>
           activateCodeVersion(
             { codeId: code.id, versionId: submitted.version.id, activationId: crypto.randomUUID() },
-            await resolveCodePermissions(code.id, invalid, "activation"),
+            createCodeResourceContext(invalid),
           ))(),
       ).rejects.toMatchObject({
         code: "FORBIDDEN",
@@ -1204,7 +1183,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     const switched = await sql<{ version_id: string; updated_at: Date }[]>`SELECT version_id,updated_at FROM code.activations
       WHERE code_id=${code.id} AND state='active'`;
     const at = (id: string) => switched.find((row) => row.version_id === id)!.updated_at.toISOString();
-    const listed = (await listCodeVersions({ codeId: code.id, limit: 20 }, await resolveCodePermissions(code.id, owner, "read"))).items;
+    const listed = (await listCodeVersions({ codeId: code.id, limit: 20 }, createCodeResourceContext(owner))).items;
     const ran = (id: string) => listed.find((item) => item.version.id === id)?.active;
     expect(ran(next.version.id)).toEqual({ from: at(next.version.id), until: null });
     expect(ran(first.version.id)).toEqual({ from: at(first.version.id), until: at(next.version.id) });
@@ -1226,7 +1205,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     try {
       const preview = await previewCodeActivation(
         { codeId: code.id, versionId: submitted.version.id },
-        await resolveCodePermissions(code.id, owner, "activationPreview", async (asked, ctx) => {
+        createCodeResourceContext(owner, async (asked, ctx) => {
           expect(asked).toEqual(code.owner);
           placeReads.push(ctx);
           return { title: "Owner", admin: false };
@@ -1235,7 +1214,8 @@ suiteFor("database", "nats")("durable Code activation", () => {
       expect(preview).not.toHaveProperty("rows");
       // Only the owner's own reader, once, as the viewing person: no service account and no administrator path.
       expect(placeReads).toHaveLength(1);
-      expect(placeReads[0]!.authority).toBe(owner.authority);
+      expect(placeReads[0]!.authority).toEqual(owner.authority);
+      expect(Object.isFrozen(placeReads[0]!.authority)).toBe(true);
       // The card lists the Code page's targets from registry manifests: the own place first, every target new.
       if (code.owner.kind !== "resource") throw new Error("Expected resource Code");
       const target = (id: string, own: boolean) =>
@@ -1284,7 +1264,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     let reads = 0;
     const preview = await previewCodeActivation(
       { codeId: code.id, versionId: submitted.version.id },
-      await resolveCodePermissions(code.id, owner, "activationPreview", () => {
+      createCodeResourceContext(owner, () => {
         reads++;
         return answer();
       }),
@@ -1302,7 +1282,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     const reads: string[] = [];
     const preview = await previewCodeActivation(
       { codeId: code.id, versionId: submitted.version.id },
-      await resolveCodePermissions(code.id, context(nextOwnerId), "activationPreview", async (_owner, ctx) => {
+      createCodeResourceContext(context(nextOwnerId), async (_owner, ctx) => {
         reads.push(ctx.authority.accessSubject.type === "user" ? ctx.authority.accessSubject.userId : "");
         return { title: "Lager Nord", admin: true };
       }),
@@ -1319,7 +1299,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
       (async () =>
         previewCodeActivation(
           { codeId: code.id, versionId: submitted.version.id },
-          await resolveCodePermissions(code.id, { ...owner, signal: ended.signal }, "activationPreview", () => {
+          createCodeResourceContext({ ...owner, signal: ended.signal }, () => {
             reads++;
             ended.abort();
             return new Promise<never>(() => {});
@@ -1383,14 +1363,14 @@ suiteFor("database", "nats")("durable Code activation", () => {
     const meter = await meterSql();
     try {
       const waiting = await meter.during(async () => {
-        await expect(
-          processCodeActivation(activation.id, {
-            ...deps,
-            readOwner: async () => {
-              throw unavailable;
-            },
-          }),
-        ).rejects.toBe(unavailable);
+        const attempt = processCodeActivation(activation.id, {
+          ...deps,
+          readOwner: async () => {
+            throw unavailable;
+          },
+        });
+        await expect(attempt).rejects.toBeInstanceOf(CodeOwnerUnavailableError);
+        await expect(attempt).rejects.toThrow(unavailable.message);
       });
       expect(waiting.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
       expect(await status(code, activation.id)).toMatchObject({ state: "waiting", failure: { code: "activation_retry" } });
@@ -1412,6 +1392,16 @@ suiteFor("database", "nats")("durable Code activation", () => {
       await meter.close();
     }
   });
+  test("cancellation locks and looks up the same authorized Code despite a changed request ID", async () => {
+    const code = await newCode(),
+      other = await newCode();
+    const activation = await start(code, (await version(code)).version.id);
+    const input = { codeId: code.id, activationId: activation.id };
+    const pending = cancelCodeActivation(input, createCodeResourceContext(owner, deps.readOwner));
+    input.codeId = other.id;
+    expect((await pending).state).toBe("rolling_back");
+  });
+
   test("enqueue and cancel remain available during an owner check; cancellation prevents the atomic switch", async () => {
     const code = await newCode(),
       submitted = await version(code),
@@ -1429,14 +1419,9 @@ suiteFor("database", "nats")("durable Code activation", () => {
     try {
       await entered.promise;
       expect((await start(code, submitted.version.id)).state).toBe("pending");
-      expect(
-        (
-          await cancelCodeActivation(
-            { codeId: code.id, activationId: activation.id },
-            await resolveCodePermissions(code.id, owner, "activation"),
-          )
-        ).state,
-      ).toBe("rolling_back");
+      expect((await cancelCodeActivation({ codeId: code.id, activationId: activation.id }, createCodeResourceContext(owner))).state).toBe(
+        "rolling_back",
+      );
     } finally {
       release.resolve();
       await worker;
@@ -1458,7 +1443,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
       (
         await activateCodeVersion(
           { codeId: code.id, versionId: submitted.version.id, activationId: activation.id },
-          await resolveCodePermissions(code.id, owner, "activation"),
+          createCodeResourceContext(owner),
         )
       ).id,
     ).toBe(activation.id);
@@ -1473,18 +1458,14 @@ suiteFor("database", "nats")("durable Code activation", () => {
     await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${code.id},${share!.id}::uuid)`;
     const preview = await previewCodeActivation(
       { codeId: code.id, versionId: submitted.version.id },
-      await resolveCodePermissions(code.id, context(nextOwnerId), "activationPreview"),
+      createCodeResourceContext(context(nextOwnerId)),
     );
     expect(preview.activated).toMatchObject({ byYou: false, byName: "Activation owner" });
     const hidden = context(nextOwnerId);
     if (hidden.authority.actor.kind === "user") hidden.authority.actor.user.roles = ["guest"];
     expect(
-      (
-        await previewCodeActivation(
-          { codeId: code.id, versionId: submitted.version.id },
-          await resolveCodePermissions(code.id, hidden, "activationPreview"),
-        )
-      ).activated?.byName,
+      (await previewCodeActivation({ codeId: code.id, versionId: submitted.version.id }, createCodeResourceContext(hidden))).activated
+        ?.byName,
     ).toBeNull();
   });
 

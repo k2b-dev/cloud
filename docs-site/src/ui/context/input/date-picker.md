@@ -271,9 +271,9 @@ field label.
 
 Provide a visible `label` or a specific placeholder. A plain trigger exposes dialog
 and expanded state, and direct JSX descriptions and errors are connected to it.
-A button's label replaces its content, so the trigger also names its shown
-value, or the placeholder, as its description: a plain picker with
-`aria-label="Due"` reads as **Due** followed by the date.
+The trigger’s accessible name includes the label and the visible value or
+placeholder. A plain picker with `aria-label="Due"` reads as **Due** followed
+by the date.
 
 With `optionalTime`, **Add time** is a button with its visible name, and
 the icon-only **Remove time** button carries that name as its label.

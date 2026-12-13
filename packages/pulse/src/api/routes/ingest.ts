@@ -1,4 +1,5 @@
 import { type AuthContext, auth, err, fail, getLocale, respond } from "@k2b/cloud/server";
+import { oauthScopeByOperation } from "@k2b/cloud/server/middleware/auth";
 import { type Context, Hono } from "hono";
 import { describeRoute, validator } from "hono-openapi";
 import { pulseService } from "../../service";
@@ -9,6 +10,7 @@ import { IngestBatchSchema } from "../schemas";
 
 const routes = new Hono<AuthContext>().post(
   "/ingest",
+  oauthScopeByOperation,
   ingestTimeout,
   auth.requireRole("authenticated"),
   describeRoute({

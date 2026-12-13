@@ -8,6 +8,7 @@ import { assistantMessages } from "../messages";
 import { useAssistantCopy } from "../ui-copy";
 import { type AssistantNavOptions, createAssistantNav } from "./assistant-nav";
 import { assistantV2Messages } from "./assistant-v2-messages";
+import { openInPlace } from "./open-in-place";
 
 /**
  * The chat and its tabs scroll inside themselves, so they fill the Canvas without asking for their own height.
@@ -99,7 +100,7 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
       ? {
           label: project.name,
           href: assistantProjectHref(props.nav.basePath, project.id),
-          onNavigate: () => void props.nav.openProject(project.id),
+          onNavigate: openInPlace(() => props.nav.openProject(project.id)),
         }
       : { label: t().waitingForYou, href: `${props.nav.basePath}?approvals=1`, onNavigate: () => props.nav.openApprovals() };
   };
@@ -171,6 +172,7 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
         {(chat) => (
           <Suspense>
             <ChatDetails
+              basePath={props.nav.basePath}
               conversation={chat()}
               project={props.nav.projects().find((project) => project.id === chat().projectId)}
               onClose={() => setDetailsOf(null)}

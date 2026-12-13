@@ -13,6 +13,7 @@ import {
   err,
   fail,
   getLocale,
+  hasCredentialScope,
   jsonResponse,
   middleware,
   ok,
@@ -119,7 +120,7 @@ const requireUserBackedActor = (c: Context<AuthContext>) => {
   return ok(user);
 };
 
-const getVenueAccessSubject = (c: Context<AuthContext>) => venueAccessScopeFor(c.get("actor"), c.get("accessSubject"));
+const getVenueAccessSubject = (c: Context<AuthContext>) => venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
 
 const requireVenue = async (c: Context<AuthContext>, publicId: string, permission: PermissionLevel) => {
   const subject = getVenueAccessSubject(c);
@@ -127,7 +128,7 @@ const requireVenue = async (c: Context<AuthContext>, publicId: string, permissio
   const resolved = await resolveVenuePermissions(publicId, subject.data, permission);
   if (!resolved.ok) return resolved;
   const venue = await venueService.venues.read(resolved.data);
-  return venue.ok ? ok({ venue: venue.data, permissions: resolved.data.permissions }) : venue;
+  return venue.ok ? ok({ venue: venue.data, permissions: resolved.data.permissions, scope: subject.data }) : venue;
 };
 
 const resolveOwned = async (
@@ -158,7 +159,8 @@ root
 const CalendarLinkSchema = z.object({ href: z.string() });
 
 const calendarRoutes = new Hono<AuthContext>()
-  .get("/my", auth.requireRole("authenticated"), auth.requireOAuthScope("write", "admin"), async (c) => {
+  .get("/my", auth.requireRole("authenticated"), async (c) => {
+    if (!hasCredentialScope(auth.getAuthority(c), VENUE_APP_ID, "write", "admin")) return respond(c, fail(err.forbidden("Access denied")));
     const user = requireUserBackedActor(c);
     if (!user.ok) return respond(c, user);
     return respond(c, ok({ href: await venueService.ical.url(await venueService.ical.getOrCreateToken(user.data.id)) }));
@@ -422,11 +424,9 @@ const venueRoutes = new Hono<AuthContext>()
     const venue = await adminVenue(c, c.req.valid("param").id);
     if (!venue.ok) return respond(c, venue);
     const body = c.req.valid("json");
-    const subject = getVenueAccessSubject(c);
-    if (!subject.ok) return respond(c, subject);
     return respond(
       c,
-      () => venueService.access.grant(venue.data.venue.id, venue.data.permissions, body.principal, body.permission, subject.data),
+      () => venueService.access.grant(venue.data.venue.id, venue.data.permissions, body.principal, body.permission, venue.data.scope),
       201,
     );
   })
@@ -434,21 +434,17 @@ const venueRoutes = new Hono<AuthContext>()
     const param = c.req.valid("param");
     const venue = await adminVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    const subject = getVenueAccessSubject(c);
-    if (!subject.ok) return respond(c, subject);
     const { permission } = c.req.valid("json");
     return respond(c, () =>
-      venueService.access.update(venue.data.venue.id, venue.data.permissions, param.accessId, permission, subject.data, getLocale(c)),
+      venueService.access.update(venue.data.venue.id, venue.data.permissions, param.accessId, permission, venue.data.scope, getLocale(c)),
     );
   })
   .delete("/:id/access/:accessId", v("param", AccessParamSchema), async (c) => {
     const param = c.req.valid("param");
     const venue = await adminVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    const subject = getVenueAccessSubject(c);
-    if (!subject.ok) return respond(c, subject);
     return respond(c, () =>
-      venueService.access.revoke(venue.data.venue.id, venue.data.permissions, param.accessId, subject.data, getLocale(c)),
+      venueService.access.revoke(venue.data.venue.id, venue.data.permissions, param.accessId, venue.data.scope, getLocale(c)),
     );
   })
   .get(
@@ -495,8 +491,6 @@ const venueRoutes = new Hono<AuthContext>()
       const venue = await adminVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
       const data = c.req.valid("json");
-      const subject = getVenueAccessSubject(c);
-      if (!subject.ok) return respond(c, subject);
 
       return respond(
         c,
@@ -520,7 +514,7 @@ const venueRoutes = new Hono<AuthContext>()
               venue.data.permissions,
               { type: "service_account", serviceAccountId: serviceAccount.data.id },
               data.permission,
-              subject.data,
+              venue.data.scope,
             )
             .catch(async (error: unknown) => {
               await cleanupServiceAccount();

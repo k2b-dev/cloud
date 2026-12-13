@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.73.1](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.73.0...npm-ui-v0.73.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ui:** centre controls in v2 heads ([#6447](https://github.com/k2b-dev/cloud/issues/6447)) ([6f5de2e](https://github.com/k2b-dev/cloud/commit/6f5de2e1d572fa8f35bf4ef2d86c0d3a82cf69a6))
+* **ui:** name the file dropzone by its text and ignore content under a rolled head ([#6448](https://github.com/k2b-dev/cloud/issues/6448)) ([01d1886](https://github.com/k2b-dev/cloud/commit/01d1886a05d2893e73811f36c689aee59ce7d3a0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.41.1 to 0.41.2
+
+## [0.73.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.72.0...npm-ui-v0.73.0) (2026-12-12)
+
+
+### Features
+
+* **ui:** lighter lines, a muted neutral and calm surfaces in v2 ([#6434](https://github.com/k2b-dev/cloud/issues/6434)) ([e16097b](https://github.com/k2b-dev/cloud/commit/e16097b98a46929df422eecd36b31ef5367005ca))
+
+
+### Bug Fixes
+
+* **spaces:** keep the phone calendar on the day it shows when the view menu opens ([#6343](https://github.com/k2b-dev/cloud/issues/6343)) ([929e0f8](https://github.com/k2b-dev/cloud/commit/929e0f88d9b0100fd7963eb619ec18a8bb1b373b))
+* **ui:** keep stacked panes inside the phone viewport ([#6294](https://github.com/k2b-dev/cloud/issues/6294)) ([9c37791](https://github.com/k2b-dev/cloud/commit/9c3779136828be58a213793bb25582b9550bd33b))
+* **ui:** prevent navigation through disabled segment links ([#6296](https://github.com/k2b-dev/cloud/issues/6296)) ([c5a1bcc](https://github.com/k2b-dev/cloud/commit/c5a1bccb2b53c301e979274495b4dcdf9b8e5574))
+* **ui:** remove extra lines below table groups and final rows ([#6298](https://github.com/k2b-dev/cloud/issues/6298)) ([5ce4448](https://github.com/k2b-dev/cloud/commit/5ce44480934ab1d1e1fc8efc4e1ba7f06b048d70))
+* **ui:** share one line between a filter bar and its table ([#6299](https://github.com/k2b-dev/cloud/issues/6299)) ([424d1d3](https://github.com/k2b-dev/cloud/commit/424d1d3b7c6e60ee23476db31467faddf5f909e2))
+* **ui:** show the full keyboard focus ring on table links ([#6297](https://github.com/k2b-dev/cloud/issues/6297)) ([cf40e2f](https://github.com/k2b-dev/cloud/commit/cf40e2fdbac2cf4a13e9a8914981a24ac75af256))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.41.0 to 0.41.1
+
+## [0.72.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.71.0...npm-ui-v0.72.0) (2026-12-12)
+
+
+### Features
+
+* **ui:** let a Nav fold start open ([#6277](https://github.com/k2b-dev/cloud/issues/6277)) ([55fbcd1](https://github.com/k2b-dev/cloud/commit/55fbcd1f19fc5676f7a178076a60795068906784))
+
+
+### Bug Fixes
+
+* **ui:** browser tests name the setup step that stalled ([#6317](https://github.com/k2b-dev/cloud/issues/6317)) ([df508c1](https://github.com/k2b-dev/cloud/commit/df508c10fecba6bcdd62ecded470f5274a7e83f7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.40.0 to 0.41.0
+
 ## [0.71.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.70.0...npm-ui-v0.71.0) (2026-12-11)
 
 

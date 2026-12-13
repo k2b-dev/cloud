@@ -5,7 +5,7 @@ import { type CodeRunTokenClaims, signCodeRunToken } from "@k2b/cloud/code/run-t
 import type { RunnerLease, RunnerOutcome } from "@k2b/cloud/code/runner";
 import { CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
 import { AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
-import { ratelimit, requirePermission } from "@k2b/cloud/server";
+import { ratelimit } from "@k2b/cloud/server";
 import { audit, coreSettings } from "@k2b/cloud/services";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
 import type { SQL } from "bun";
@@ -15,7 +15,7 @@ import { requireCodeRunFence } from "./bridge";
 import { checkCodeEventBeforeRun } from "./event-access";
 import { closeCodeOutput, openCodeOutput, persistCodeOutput, renewCodeOutput } from "./output";
 import { checkCodeOwnerBeforeRun } from "./owner-check";
-import type { CodeResourceContext } from "./permissions";
+import { type CodeResourceContext, requireCodeEdit } from "./permissions";
 import {
   CODE_RUN_HEARTBEAT_MS,
   CODE_RUN_LEASE_MS,
@@ -193,7 +193,7 @@ async function enqueue(
 export async function startCodeRun(request: CodeStartRequest, context: CodeResourceContext): Promise<CodeStartResult> {
   const input = CodeStartRequestSchema.parse(request);
   const person = codePerson(context, true);
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  await requireCodeEdit(input.codeId, context);
   const result = await sql.begin((db) =>
     enqueue({ ...input, requestKey: `manual:${input.idempotencyKey}`, initiator: { userId: person.id, requestId: context.requestId } }, db),
   );

@@ -18,19 +18,20 @@ afterAll(async () => {
   await browser?.close();
 });
 
-for (const width of [1440, 390])
-  for (const kind of ["status", "block", "inline", "list"] as const)
+for (const width of [1440, 560, 390])
+  for (const kind of ["status", "filter", "separate", "block", "inline", "list"] as const)
     for (const phone of [false, true])
       test(`${width}, ${kind}, phone=${phone}: the table head owns the block's one closing line`, async () => {
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         try {
-          const markup = renderToString(() => createComponent(TableHeadLineFixture, { kind, phone }));
+          // At 560 px only the rule generated from the column widths applies. At 390 px only the shared CSS applies.
+          const markup = renderToString(() => createComponent(TableHeadLineFixture, { kind, phone, sized: width === 560 }));
           await page.setContent(
             `<!doctype html><html lang="en"><head><style>${css}</style><style>html,body{margin:0;height:100%}.frame{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div class="frame">${markup}</div></body></html>`,
           );
           await settled(page);
           const lines = await page.evaluate(() => {
-            const bars = [...document.querySelectorAll(".k2-pane .k2-bar")];
+            const bars = [...document.querySelectorAll(".k2-pane .k2-bar, .k2-pane .k2-fbar")];
             const table = document.querySelector(".k2-table-scroll");
             const head = table?.querySelector("th");
             return {
@@ -41,7 +42,7 @@ for (const width of [1440, 390])
           });
           const tableShown = kind !== "list" && (!phone || width === 1440);
           expect(lines.table).toBe(tableShown);
-          expect(lines.bars).toBe(tableShown ? 0 : 1);
+          expect(lines.bars).toBe(tableShown && kind !== "separate" ? 0 : 1);
           if (tableShown) expect(lines.head).toEqual(["0px", "1px"]);
         } finally {
           await page.close();

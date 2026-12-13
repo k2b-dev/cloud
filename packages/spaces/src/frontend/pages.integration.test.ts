@@ -225,7 +225,7 @@ const paths = (fixture: Fixture) => ({
  * member or column. Every page pays the signed-in person and the shell's screen preferences, and once the ids of the
  * Spaces the person reaches (1), which the overview's work, activity and sidebar filter by; a Space page also its
  * sidebar (2: the shown Spaces with the count for "+n more", and "My work"; before 4, with every Space), its
- * permission, detail, projections and the people it can assign. The board reads all its columns in one batch: one
+ * permission (one statement shared by membership and wormhole checks), detail, projections and the people it can assign. The board reads all its columns in one batch: one
  * count, one windowed page read and one hydration of 6, so 8 lists cost what 1 does (before: 8 per column, up to twice
  * that filtered). A filter that leaves a list empty skips its hydration. A Space page no longer reads a pulse (1 less
  * on every Space view, 28.11.): the views dropped the stat strip and the description above them, so nothing shows it.
@@ -240,20 +240,20 @@ const STATEMENTS = {
   home: 8,
   "home today": 8,
   "home upcoming": 8,
-  list: 40,
-  table: 39,
-  kanban: 39,
-  "kanban filtered": 39,
-  "kanban one column": 36,
-  "kanban one column filtered": 27,
-  month: 36,
-  week: 36,
-  day: 46,
-  "list with item": 56,
+  list: 35,
+  table: 34,
+  kanban: 34,
+  "kanban filtered": 34,
+  "kanban one column": 31,
+  "kanban one column filtered": 22,
+  month: 31,
+  week: 31,
+  day: 41,
+  "list with item": 51,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
-  settings: 28,
+  settings: 25,
   // Only Integrations reads destination columns: fixed for 6 or 100 reachable Spaces.
-  "settings integrations": 34,
+  "settings integrations": 29,
   calendar: 9,
   "calendar month": 9,
   // The account admin field removes two group-mapping reads from the administration's first view (17 → 15).

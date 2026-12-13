@@ -1,3 +1,6 @@
+import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
+import { capabilityHttp } from "../../../../scripts/fixtures/capability-http";
+import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
@@ -6,16 +9,17 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun
 import { appAccess, sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, CloudRuntime } from "@k2b/cloud/contracts";
 import { createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
-import { type AuthContext, auth, type PermissionSet, userFromActor } from "@k2b/cloud/server";
+import * as cloudPermissions from "@k2b/cloud/server";
+import { type AuthContext, auth, userFromActor } from "@k2b/cloud/server";
 import { get as getSetting, serviceAccountCredentials } from "@k2b/cloud/services";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
+import { z } from "zod";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { contactsCapabilities } from "../capabilities";
-import * as bookPermissions from "../permissions";
 import * as contactLive from "../service/live";
 import { contactsLiveChannels } from "../service/live-channels";
 import "../frontend/_components/ssr-test-plugin";
@@ -111,6 +115,7 @@ const capabilityContext = async (subject: Subject): Promise<CapabilityExecutionC
   const probe = new Hono<AuthContext>().get("/whoami", auth.requireRole("authenticated"), (c) => {
     const actor = c.get("actor");
     captured = {
+      authority: auth.getAuthority(c),
       actor,
       accessSubject: c.get("accessSubject"),
       user: userFromActor(actor),
@@ -217,6 +222,62 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
   let b: Book;
   let c: Book;
 
+  test("issued personal keys cap favorite actions and preserve full-access keys", async () => {
+    const target = await book("Personal key control", owner);
+    const sessionToken = owner.headers.cookie?.replace("session_token=", "");
+    if (!sessionToken) throw new Error("Missing fixture sign-in");
+    const keys = await personalApiKeys(owner.id, sessionToken);
+    accounts.push(keys.accountId);
+    const http = capabilityHttp("contacts", contactsCapabilities);
+    const issued = await app.request(`/api/contacts/books/${target.shortId}/api-keys`, {
+      method: "POST",
+      headers: { ...owner.headers, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Write-only resource key", permission: "write" }),
+    });
+    expect(issued.status).toBe(201);
+    const resourceKey = z
+      .object({ token: z.string(), credential: z.object({ serviceAccountId: z.string(), scopes: z.array(z.string()) }) })
+      .parse(await issued.json());
+    accounts.push(resourceKey.credential.serviceAccountId);
+    expect(resourceKey.credential.scopes).toEqual(["write"]);
+    const query = (headers: Record<string, string>) =>
+      http.request("/api/capabilities/v1/queries/contacts/book.read", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ input: { id: target.shortId } }),
+      });
+    expect((await query({ authorization: `Bearer ${resourceKey.token}` })).status).toBe(200);
+    for (const [tier, headers] of [
+      ["read", keys.read],
+      ["write", keys.write],
+      ["full", keys.full],
+    ] as const) {
+      expect((await app.request(`/api/contacts/books/${target.shortId}`, { headers })).status).toBe(200);
+      expect((await query(headers)).status).toBe(200);
+      const state = () => sql`SELECT
+        (SELECT jsonb_agg(f) FROM contacts.contact_favorites f WHERE user_id = ${owner.id}::uuid) AS favorites,
+        (SELECT count(*)::int FROM events.outbox WHERE app_id = 'contacts') AS outbox,
+        (SELECT count(*)::int FROM notifications.events) AS notifications,
+        (SELECT count(*)::int FROM audit.events WHERE outcome = 'allowed' AND action LIKE 'contacts.%') AS audits`;
+      const before = await state();
+      const response = await http.request("/api/capabilities/v1/actions/contacts/favorite.set", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          target: { type: "contacts.book", id: target.shortId },
+          input: { contactId: target.contactId, favorite: tier !== "full" },
+        }),
+      });
+      if (tier === "read") {
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({ code: "FORBIDDEN" });
+        expect(await state()).toEqual(before);
+      } else {
+        expect({ status: response.status, body: response.ok ? "" : await response.text() }).toEqual({ status: 200, body: "" });
+      }
+    }
+  });
+
   beforeAll(async () => {
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket });
     origin = publicCloudOrigin(await getSetting<string>("app.url"));
@@ -321,6 +382,110 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
     }
   });
 
+  test("book creation requires a write credential before making changes", async () => {
+    const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: owner.id });
+    if (!delegated.ok) throw new Error(delegated.error.message);
+    accounts.push(delegated.data.id);
+    const state = () => sql`SELECT
+      (SELECT count(*)::int FROM contacts.books) AS books,
+      (SELECT count(*)::int FROM auth.access) AS grants,
+      (SELECT count(*)::int FROM events.outbox WHERE app_id = 'contacts') AS outbox,
+      (SELECT count(*)::int FROM audit.events WHERE outcome = 'allowed' AND action LIKE 'contacts.%') AS audits`;
+    for (const id of [await account("standalone"), delegated.data.id]) {
+      const token = await apiToken(id, ["openid", "read"]);
+      const before = await state();
+      const response = await app.request("/api/contacts/books", {
+        method: "POST",
+        headers: { ...token.headers, "content-type": "application/json" },
+        body: JSON.stringify({ name: "Scope creation" }),
+      });
+      expect(response.status).toBe(403);
+      expect(await state()).toEqual(before);
+    }
+    const token = await apiToken(delegated.data.id, ["openid", "read", "write"]);
+    for (const headers of [token.headers, owner.headers]) {
+      const response = await app.request("/api/contacts/books", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ name: "Scope creation" }),
+      });
+      expect(response.status).toBe(200);
+      const result = z.object({ id: z.string() }).parse(await response.json());
+      const [row] = await sql<{ id: string }[]>`SELECT id FROM contacts.books WHERE short_id = ${result.id}`;
+      if (!row) throw new Error("Missing created book");
+      books.push({ id: row.id, shortId: result.id, contactId: "", suffix: "" });
+    }
+  });
+
+  test("account and read-authorized mutations reject Read credentials before domain queries", async () => {
+    const administrator = await capabilityContext(admin);
+    if (!administrator.user) throw new Error("Missing administrator");
+    const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: administrator.user.id });
+    if (!delegated.ok) throw new Error(delegated.error.message);
+    const token = await apiToken(delegated.data.id, ["openid", "read"]);
+    const meter = await meterSql();
+    try {
+      for (const [method, path] of [
+        ["POST", "/books"],
+        ["PUT", "/favorites/Absent/Absent"],
+        ["POST", "/books/Absent/contacts/Absent/addresses/Absent/locate"],
+        ["POST", "/admin/books/Absent/access"],
+        ["PATCH", "/admin/books/Absent/access/Absent"],
+        ["DELETE", "/admin/books/Absent/access/Absent"],
+      ] as const) {
+        const statements = await meter.during(async () => {
+          expect((await app.request(`/api/contacts${path}`, { method, headers: token.headers })).status).toBe(403);
+        });
+        expect(statements.filter((statement) => /\bcontacts\./.test(statement))).toEqual([]);
+      }
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("delegated Read credentials retain reads and deny writes without effects", async () => {
+    const target = await book("Delegated scope", owner);
+    const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: owner.id });
+    if (!delegated.ok) throw new Error(delegated.error.message);
+    accounts.push(delegated.data.id);
+    const token = await apiToken(delegated.data.id, ["openid", "read"]);
+    const path = `/api/contacts/books/${target.shortId}`;
+    expect((await app.request(path, { headers: token.headers })).status).toBe(200);
+    for (const scope of ["openid", "contacts:write", "contacts:admin"]) {
+      const scoped = await apiToken(delegated.data.id, [scope]);
+      for (const url of [path, "/api/contacts/books"]) {
+        expect((await app.request(url, { headers: scoped.headers })).status).toBe(403);
+      }
+    }
+    const state = () => sql`SELECT name,
+      (SELECT count(*)::int FROM contacts.contacts WHERE book_id = ${target.id}::uuid) AS contacts,
+      (SELECT count(*)::int FROM events.outbox WHERE app_id = 'contacts') AS outbox,
+      (SELECT count(*)::int FROM audit.events WHERE outcome = 'allowed'
+        AND (actor_user_id = ${owner.id}::uuid OR actor_uid = ${delegated.data.id})) AS audits
+      FROM contacts.books WHERE id = ${target.id}::uuid`;
+    for (const [suffix, method, body] of [
+      ["/contacts", "POST", { firstName: "Delegated contact" }],
+      ["", "PATCH", { name: "Distinct delegated rename" }],
+    ] as const) {
+      const before = await state();
+      const response = await app.request(path + suffix, {
+        method,
+        headers: { ...token.headers, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(response.status, method).toBe(403);
+      expect(await state()).toEqual(before);
+      const control = await app.request(path + suffix, {
+        method,
+        headers: { ...owner.headers, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(control.status, method).toBe(200);
+      expect(await state()).not.toEqual(before);
+      expect((await app.request(path, { headers: token.headers })).status).toBe(200);
+    }
+  });
+
   test("the homepage cursor covers an access change during permission resolution", async () => {
     const place = await book("Interleaved snapshot", owner);
     const context = await capabilityContext(reader);
@@ -333,22 +498,13 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
       cursors.push(cursor);
       return cursor;
     });
-    const resolve = bookPermissions.resolveBookPermissions;
-    type Entry = Parameters<typeof resolve>[0];
-    function interleave(input: Entry & { targetBookId: string | null }): Promise<PermissionSet<"book" | "target">>;
-    function interleave(input: Entry & { members: true }): Promise<PermissionSet<"book" | "members">>;
-    function interleave(input: Entry): Promise<PermissionSet<"book">>;
-    async function interleave(input: Entry & { targetBookId?: string | null; members?: true }) {
-      const permissions = await ("targetBookId" in input
-        ? resolve({ ...input, targetBookId: input.targetBookId ?? null })
-        : input.members
-          ? resolve({ ...input, members: true })
-          : resolve(input));
+    const resolve = cloudPermissions.getEffectivePermissions;
+    const permissionSpy = spyOn(cloudPermissions, "getEffectivePermissions").mockImplementation(async (input, db) => {
+      const permissions = await resolve(input, db);
       await sql`DELETE FROM auth.access WHERE id = ${grantId}::uuid`;
       topic.publish({ v: 1, k: place.id, a: true });
       return permissions;
-    }
-    const permissionSpy = spyOn(bookPermissions, "resolveBookPermissions").mockImplementation(interleave);
+    });
     const viewer = { id: `user:${context.user.id}`, actor: context.actor, accessSubject: context.accessSubject, scopes: [] };
     const engine = createLiveEngine({ appId: "contacts", topic: () => topic, channels: contactsLiveChannels });
     const frame = Promise.withResolvers<string>();
@@ -436,6 +592,38 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
       owner: { settings: 200, access: 200, apiKeys: 200 },
     });
   });
+
+  test("user OAuth caps book grants for export, import preview, settings and forwarded lists", () =>
+    withAdminOAuth(
+      async ({ userId, readHeaders, adminHeaders }) => {
+        await grant(b.id, { userId }, "admin");
+        const post = (path: string, input: object, headers = readHeaders) => {
+          const body = JSON.stringify(input);
+          return api.request(`/books/${b.shortId}/${path}`, {
+            method: "POST",
+            headers: { ...headers, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) },
+            body,
+          });
+        };
+        const exported = await post("contacts/bulk/export.vcf", { contactIds: [b.contactId] });
+        expect(exported.status).toBe(200);
+        expect(await exported.text()).toContain("BEGIN:VCARD");
+        const vcard = { format: "vcard", content: "BEGIN:VCARD\nVERSION:3.0\nFN:Example\nEND:VCARD" };
+        expect((await post("import/preview", vcard)).status).toBe(403);
+        expect((await api.request(`/books/${b.shortId}/settings-context`, { headers: readHeaders })).status).toBe(403);
+        const listed = await capabilityHttp("contacts", contactsCapabilities).request("/api/capabilities/v1/queries/contacts/book.list", {
+          method: "POST",
+          headers: { ...readHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ input: { query: b.suffix, minimumPermission: "read", limit: 100 } }),
+        });
+        expect(listed.status).toBe(200);
+        expect(await listed.json()).toMatchObject({ data: [{ id: b.shortId, permission: "read" }] });
+        const preview = await post("import/preview", vcard, adminHeaders);
+        expect(preview.status).toBe(200);
+        expect(await preview.json()).toMatchObject({ candidates: [expect.anything()] });
+      },
+      { admin: false },
+    ));
 
   test("a Cloud admin without a grant is denied for tags, notes, favorites, and import but can administer book access", async () => {
     const base = `/api/contacts/books/${b.shortId}`;

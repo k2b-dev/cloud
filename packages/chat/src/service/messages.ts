@@ -5,15 +5,7 @@ import { decodeHTML } from "entities";
 import type { z } from "zod";
 import { wakeChatEvents } from "../app-events";
 import { quoteExcerpt } from "../system-messages";
-import {
-  type ChatContext,
-  type ConversationContext,
-  type ConversationRow,
-  messages as catalog,
-  conversationAccess,
-  readConversation,
-  subjectPrincipal,
-} from "./access";
+import { type ChatContext, type ConversationContext, messages as catalog, conversationAccess, subjectPrincipal } from "./access";
 import {
   CHANGES_PAGE_SIZE,
   ChangesQuerySchema,
@@ -35,7 +27,7 @@ import { validateMentions } from "./mentions";
 import { mutateMessage } from "./message-mutations";
 import { appendMessage, type MessageRow, messageViews } from "./message-store";
 import { notificationOutbox } from "./notification-delivery";
-import { openParticipant } from "./read-state";
+import { openAdmittedParticipant } from "./read-state";
 import { discussionIncomplete, discussionStopped } from "./resource-access";
 import { canReadThread, visibleMessages, visibleThreadIdPage } from "./thread-access";
 import { threadStates } from "./thread-state";
@@ -124,32 +116,33 @@ export const resolveSources = async (
   });
 };
 const send = async (input: Input & { input: unknown; replayHash?: string }): Promise<Result<Sent> | RateLimited> => {
-  const admission = conversationAccess(input, "write");
+  const admission = await conversationAccess(input, "write");
   if (!admission.ok) return admission;
   const parsed = parse(SendMessageSchema, input.input, input);
   if (!parsed.ok) return parsed;
   const data = parsed.data;
-  const found = await existing(sql, input.conversationId, input, data.clientId);
+  const found = await existing(sql, admission.data.id, input, data.clientId);
   if (found && !(await canReadThread(sql, input, found.thread_id))) return threadNotFound(input);
   if (found && input.replayHash !== undefined && found.client_input_hash !== input.replayHash)
     return fail({ code: "IDEMPOTENCY_CONFLICT", status: 409, message: catalog(input).messageReplayConflict });
   if (found)
-    return ok({ message: (await messageViews(sql, [found], input.conversationId, input.accessSubject, input.locale))[0]!, created: false });
-  const limited = await checkWriteRate(input);
+    return ok({ message: (await messageViews(sql, [found], admission.data.id, input.accessSubject, input.locale))[0]!, created: false });
+  const limited = await checkWriteRate({ ...input, conversationId: admission.data.id });
   if (limited) return limited;
 
   const result = await sql.begin(async (db): Promise<Result<Sent>> => {
-    const [locked] = await db<ConversationRow[]>`SELECT * FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-    if (!locked) return fail({ code: "NOT_FOUND", status: 404, message: catalog(input).notFound });
-    const current = { ...locked, permission: admission.data };
+    await db`SELECT id FROM chat.conversations WHERE short_id = ${admission.data.id} FOR UPDATE`;
+    const access = await admission.data.current(db);
+    if (!access.ok) return access;
+    const current = access.data;
     // A concurrent retry of the same clientId may have committed while this one waited for the lock.
-    const retry = await existing(db, input.conversationId, input, data.clientId);
+    const retry = await existing(db, admission.data.id, input, data.clientId);
     if (retry && !(await canReadThread(db, input, retry.thread_id))) return threadNotFound(input);
     if (retry && input.replayHash !== undefined && retry.client_input_hash !== input.replayHash)
       return fail({ code: "IDEMPOTENCY_CONFLICT", status: 409, message: catalog(input).messageReplayConflict });
     if (retry)
       return ok({
-        message: (await messageViews(db, [retry], input.conversationId, input.accessSubject, input.locale))[0]!,
+        message: (await messageViews(db, [retry], admission.data.id, input.accessSubject, input.locale))[0]!,
         created: false,
       });
 
@@ -185,7 +178,7 @@ const send = async (input: Input & { input: unknown; replayHash?: string }): Pro
       replyToSeq,
       quotes,
     });
-    return ok({ message: (await messageViews(db, [row], input.conversationId, input.accessSubject, input.locale))[0]!, created: true });
+    return ok({ message: (await messageViews(db, [row], admission.data.id, input.accessSubject, input.locale))[0]!, created: true });
   });
   if (result.ok && result.data.created) {
     chatLive.wake();
@@ -195,12 +188,12 @@ const send = async (input: Input & { input: unknown; replayHash?: string }): Pro
   return result;
 };
 const list = async (input: Input & { query?: unknown }) => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
   const parsed = parse(MessageQuerySchema, input.query ?? {}, input);
   if (!parsed.ok) return parsed;
   return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const allowed = await readConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.data.read(db);
     if (!allowed.ok) return allowed;
     const query = parsed.data;
     const thread = query.thread && query.thread !== "general" ? await findThread(db, allowed.data.id, query.thread, input) : null;
@@ -216,7 +209,7 @@ const list = async (input: Input & { query?: unknown }) => {
     const full = candidates.length === MESSAGE_PAGE_SIZE || discussionStopped(input);
     return ok({
       ...(discussionIncomplete(input) ? { incomplete: true as const } : {}),
-      items: await messageViews(db, rows, input.conversationId, input.accessSubject, input.locale),
+      items: await messageViews(db, rows, admission.data.id, input.accessSubject, input.locale),
       seqHead,
       rev: Number(allowed.data.rev),
       ...(query.after !== undefined
@@ -231,21 +224,21 @@ const list = async (input: Input & { query?: unknown }) => {
 const snapshot = async (
   input: Input & { messageId?: string; thread?: string },
 ): Promise<Result<Omit<z.infer<typeof ChatSnapshotSchema>, "cursor">>> => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
   const parsed = parse(SnapshotQuerySchema, { message: input.messageId, thread: input.thread }, input);
   if (!parsed.ok) return parsed;
-  const opened = await openParticipant(input);
+  const opened = await openAdmittedParticipant(admission.data);
   if (!opened.ok) return opened;
   await prepareSystemReaderCounts(input);
   return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const allowed = await readConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.data.read(db);
     if (!allowed.ok) return allowed;
     const selector = parsed.data.thread;
     const thread = selector && selector !== "general" ? await findThread(db, allowed.data.id, selector, input) : null;
     if (selector && selector !== "general" && !thread) return threadNotFound(input);
     const conversation = await projectConversation(
-      { ...input, ...(selector !== undefined ? { selectedThread: thread?.id ?? null } : {}) },
+      { ...input, conversationId: admission.data.id, ...(selector !== undefined ? { selectedThread: thread?.id ?? null } : {}) },
       allowed.data,
       db,
     );
@@ -292,6 +285,7 @@ const snapshot = async (
     const list = await projectThreads(
       {
         ...input,
+        conversationId: admission.data.id,
         query: allowed.data.kind === "system" && selector === undefined ? { short: "true" } : undefined,
         selectedThread: selector === "general" ? "general" : thread?.short_id,
       },
@@ -303,7 +297,7 @@ const snapshot = async (
       conversation: conversation.data,
       page: {
         ...(discussionIncomplete(input) ? { incomplete: true as const } : {}),
-        items: await messageViews(db, rows, input.conversationId, input.accessSubject, input.locale),
+        items: await messageViews(db, rows, admission.data.id, input.accessSubject, input.locale),
         seqHead,
         rev: Number(allowed.data.rev),
         from: candidates.length === MESSAGE_PAGE_SIZE || discussionStopped(input) ? Number(candidates[0]?.seq ?? seqHead + 1) : 1,
@@ -315,9 +309,9 @@ const snapshot = async (
   });
 };
 const get = async (input: Input & { messageId: string }) => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
-  const allowed = await readConversation({ ...input, required: "read" });
+  const allowed = await admission.data.read(sql);
   if (!allowed.ok) return allowed;
   const parsed = parse(MessageIdSchema, input.messageId, input);
   if (!parsed.ok) return parsed;
@@ -325,17 +319,17 @@ const get = async (input: Input & { messageId: string }) => {
     MessageRow[]
   >`SELECT * FROM chat.messages WHERE conversation_id = ${allowed.data.id}::uuid AND short_id = ${parsed.data}`;
   return row && (await canReadThread(sql, input, row.thread_id))
-    ? ok((await messageViews(sql, [row], input.conversationId, input.accessSubject, input.locale))[0]!)
+    ? ok((await messageViews(sql, [row], admission.data.id, input.accessSubject, input.locale))[0]!)
     : fail({ code: "NOT_FOUND", message: catalog(input).messageNotFound, status: 404 });
 };
 const changes = async (input: Input & { query: unknown }) => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
   const parsed = parse(ChangesQuerySchema, input.query, input);
   if (!parsed.ok) return parsed;
   await prepareSystemReaderCounts(input);
   return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const allowed = await readConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.data.read(db);
     if (!allowed.ok) return allowed;
     const afterRev = parsed.data.afterRev;
     const head = Number(allowed.data.rev);
@@ -354,7 +348,7 @@ const changes = async (input: Input & { query: unknown }) => {
       rev: more ? Number(candidates.at(-1)?.rev ?? afterRev) : head,
       more,
       conversation: conversation?.data ?? null,
-      messages: await messageViews(db, rows, input.conversationId, input.accessSubject, input.locale),
+      messages: await messageViews(db, rows, admission.data.id, input.accessSubject, input.locale),
     });
   });
 };

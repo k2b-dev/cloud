@@ -317,7 +317,7 @@ suite("personal read state", () => {
   test("a service account without access cannot read or create a participant", async () => {
     const owner = await f.person();
     const chat = await f.fixture(owner);
-    const credential = await f.credential();
+    const credential = await f.credential(undefined, ["openid", "read", "write"]);
     for (const action of ["read", "unread"]) {
       const response = await f.request(credential, `/${chat.shortId}/${action}`, "POST", action === "read" ? { seq: 1 } : {});
       expect(response.status).toBe(404);

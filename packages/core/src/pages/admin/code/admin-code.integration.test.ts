@@ -16,7 +16,7 @@ import * as access from "../../../code/access";
 import * as authoringChecks from "../../../code/authoring-check";
 import type { CodeSourceFiles } from "../../../code/contracts";
 import { databaseDeletionDate } from "../../../code/database-deadline";
-import { resolveCodePermissions } from "../../../code/permissions";
+import { createCodeResourceContext } from "../../../code/permissions";
 import { readCodePolicySnapshot, updateCodePolicy } from "../../../code/policy";
 import { CODE_SETTINGS, codeSettings } from "../../../code/settings";
 import { codeBundleHash, codeSourceHash, insertCodeRun } from "../../../code/store";
@@ -131,7 +131,7 @@ const pendingCode = async (id: string, owner: keyof typeof people, title: string
   await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title,created_by) VALUES(${id},'person',${people[owner]}::uuid,${title},${people[owner]}::uuid)`;
   return submitCodeVersion(
     submission(id, source(id.length + title.length), null),
-    await resolveCodePermissions(submission(id, source(id.length + title.length), null).codeId, context(people[owner], false), "write"),
+    createCodeResourceContext(context(people[owner], false)),
   );
 };
 
@@ -224,30 +224,18 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       VALUES('c_place1','resource','example.item','lager-nord',${account!.id}::uuid,'Lager zählen',${people.lea}::uuid)`;
     versions.c_place1 = await submitCodeVersion(
       submission("c_place1", source(7), null),
-      await resolveCodePermissions(submission("c_place1", source(7), null).codeId, context(people.lea, false), "write"),
+      createCodeResourceContext(context(people.lea, false)),
     );
-    await decideCodeVersion(
-      versions.c_pins01!.binding,
-      { outcome: "approved" },
-      await resolveCodePermissions(versions.c_pins01!.binding.codeId, reviewer, "read"),
-    );
-    await decideCodeVersion(
-      versions.c_pins02!.binding,
-      { outcome: "approved" },
-      await resolveCodePermissions(versions.c_pins02!.binding.codeId, context(people.ada), "read"),
-    );
+    await decideCodeVersion(versions.c_pins01!.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
+    await decideCodeVersion(versions.c_pins02!.binding, { outcome: "approved" }, createCodeResourceContext(context(people.ada)));
     await decideCodeVersion(
       versions.c_pins03!.binding,
       { outcome: "rejected", comment: "Bitte ohne Löschen." },
-      await resolveCodePermissions(versions.c_pins03!.binding.codeId, reviewer, "read"),
+      createCodeResourceContext(reviewer),
     );
     versions.c_pins01v2 = await submitCodeVersion(
       submission("c_pins01", `${source(1)}\nexample.item.change();`, versions.c_pins01!.version.id),
-      await resolveCodePermissions(
-        submission("c_pins01", `${source(1)}\nexample.item.change();`, versions.c_pins01!.version.id).codeId,
-        context(people.lea, false),
-        "write",
-      ),
+      createCodeResourceContext(context(people.lea, false)),
     );
     for (const [code, state] of [
       ["c_pins01", "succeeded"],
@@ -412,11 +400,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       // Two more people's Code, one decided by the second admin, another policy change and another unused database.
       versions.c_pins07 = await pendingCode("c_pins07", "kai", "Urlaubsplan");
       versions.c_pins08 = await pendingCode("c_pins08", "eva", "Bestellungen");
-      await decideCodeVersion(
-        versions.c_pins08!.binding,
-        { outcome: "approved" },
-        await resolveCodePermissions(versions.c_pins08!.binding.codeId, context(people.ada), "read"),
-      );
+      await decideCodeVersion(versions.c_pins08!.binding, { outcome: "approved" }, createCodeResourceContext(context(people.ada)));
       const current = await readCodePolicySnapshot();
       await updateCodePolicy(
         {

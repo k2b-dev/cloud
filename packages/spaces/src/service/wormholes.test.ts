@@ -1,13 +1,15 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { PermissionLevel } from "@k2b/cloud/server";
+import { createPermissionContext } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
+import { testAuthority, testRequest } from "../permissions.test-fixture";
 import * as columns from "./columns";
 import * as spaces from "./spaces";
-import { actorForUser, create, listDestinations, transfer, type WormholeActor } from "./wormholes";
+import { create, listDestinations, remove, reorder, transfer, update, type WormholeActor } from "./wormholes";
 
 type Fixture = {
   sourceSpaceId: string;
@@ -83,10 +85,7 @@ const cleanup = async (fixture: Fixture) => {
   `;
 };
 
-const actorFor = (fixture: Fixture): WormholeActor => ({
-  subject: { type: "user", userId: fixture.actorUserId },
-  resourceBoundSpaceId: null,
-});
+const actorFor = (fixture: Fixture): WormholeActor => testRequest(fixture.actorUserId);
 
 suite("Spaces wormholes", () => {
   test("destination columns keep their payload and order in a constant read budget (DATA-13)", async () => {
@@ -110,12 +109,16 @@ suite("Spaces wormholes", () => {
       }
       const several = await meter.during(read);
       console.log(`wormhole destinations: one=${one.length}, several=${several.length} statements`);
-      expect(one).toHaveLength(4);
+      expect(one).toHaveLength(3);
       expect(several.length).toBe(one.length);
       const destinations = await read();
       if (!destinations.ok) throw new Error(destinations.error);
       const reachable = (
-        await spaces.listPage({ subject: actorFor(fixture).subject, requiredLevel: "admin", pagination: { page: 1, perPage: 50 } })
+        await spaces.listPage({
+          subject: actorFor(fixture).authority.accessSubject,
+          requiredLevel: "admin",
+          pagination: { page: 1, perPage: 50 },
+        })
       ).items.filter((space) => space.id !== fixture.sourceSpaceId);
       expect(destinations.data).toEqual(
         await Promise.all(
@@ -156,16 +159,94 @@ suite("Spaces wormholes", () => {
     }
   });
 
-  test("builds a user actor without account-level access shortcuts", () => {
-    expect(actorForUser({ id: crypto.randomUUID() })).toMatchObject({
-      subject: { type: "user" },
-      resourceBoundSpaceId: null,
-    });
+  test("an update keeps the original actor, wormhole and changes while awaiting Admin", async () => {
+    const fixture = await createFixture();
+    try {
+      const { sourceSpaceId, targetColumnId } = fixture;
+      const actor = actorFor(fixture);
+      const [other] = await sql<{ id: string }[]>`
+        INSERT INTO spaces.columns (short_id, space_id, name, rank)
+        VALUES (${newShortId()}, ${fixture.targetSpaceId}::uuid, 'Other', 2048) RETURNING id
+      `;
+      const first = await create({ sourceSpaceId, actor, data: { targetColumnId, color: "#6366f1" } });
+      const second = await create({ sourceSpaceId, actor, data: { targetColumnId: other!.id, color: "#6366f1" } });
+      if (!first.ok || !second.ok) throw new Error("Expected two wormholes");
+      const input = { actor, sourceSpaceId, id: first.data.id, data: { targetColumnId, color: "#22c55e" } };
+      const pending = update(input);
+      input.id = second.data.id;
+      input.actor = testRequest(fixture.keptUserId);
+      actor.authority.accessSubject = input.actor.authority.accessSubject;
+      input.data.targetColumnId = other!.id;
+      input.data.color = "#ef4444";
+      expect(await pending).toMatchObject({
+        ok: true,
+        data: { id: first.data.id, target: { columnId: targetColumnId }, color: "#22c55e" },
+      });
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
+  test("reordering uses the original Space and order even if the caller changes both", async () => {
+    const fixture = await createFixture();
+    try {
+      const actor = actorFor(fixture);
+      const created = await create({
+        sourceSpaceId: fixture.sourceSpaceId,
+        data: { targetColumnId: fixture.targetColumnId, color: "#6366f1" },
+        actor,
+      });
+      if (!created.ok) throw new Error(created.error);
+      const input = { actor, sourceSpaceId: fixture.sourceSpaceId, wormholeIds: [created.data.id] };
+      const pending = reorder(input);
+      input.sourceSpaceId = fixture.targetSpaceId;
+      input.wormholeIds[0] = fixture.targetColumnId;
+      expect((await pending).ok).toBe(true);
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
+  test("deletion keeps the requested row and rechecks Admin after waiting for its lock", async () => {
+    const fixture = await createFixture();
+    try {
+      const actor = actorFor(fixture);
+      const created = await create({
+        sourceSpaceId: fixture.sourceSpaceId,
+        data: { targetColumnId: fixture.targetColumnId, color: "#6366f1" },
+        actor,
+      });
+      if (!created.ok) throw new Error(created.error);
+      const input = { actor, sourceSpaceId: fixture.sourceSpaceId, id: created.data.id };
+      const { pending } = await sql.begin(async (tx) => {
+        const [owner] = await tx<
+          { pid: number }[]
+        >`SELECT pg_backend_pid() AS pid FROM spaces.wormholes WHERE id=${input.id}::uuid FOR UPDATE`;
+        const pending = remove(input);
+        const deadline = Date.now() + 2000;
+        while (true) {
+          const [waiting] = await sql`SELECT 1 FROM pg_stat_activity WHERE ${owner!.pid}::int=ANY(pg_blocking_pids(pid))`;
+          if (waiting) break;
+          if (Date.now() >= deadline) throw new Error("Deletion did not wait for the wormhole");
+          await Bun.sleep(10);
+        }
+        await tx`UPDATE auth.access SET permission='write' WHERE id=${fixture.accessIds[0]!}::uuid`;
+        return { pending };
+      });
+      expect(await pending).toMatchObject({ ok: false, status: 403 });
+      await sql`UPDATE auth.access SET permission='admin' WHERE id=${fixture.accessIds[0]!}::uuid`;
+      const deleting = remove(input);
+      input.id = crypto.randomUUID();
+      input.sourceSpaceId = fixture.targetSpaceId;
+      expect((await deleting).ok).toBe(true);
+    } finally {
+      await cleanup(fixture);
+    }
   });
 
   test("does not grant implicit destination access", async () => {
     const fixture = await createFixture("none");
-    const actor = actorForUser({ id: fixture.actorUserId });
+    const actor = actorFor(fixture);
     try {
       const created = await create({
         sourceSpaceId: fixture.sourceSpaceId,
@@ -306,10 +387,11 @@ suite("Spaces wormholes", () => {
       expect(denied.ok).toBe(false);
       if (!denied.ok) expect(denied.status).toBe(403);
 
+      const authority = testAuthority({ type: "service_account", serviceAccountId: crypto.randomUUID() }, fixture.sourceSpaceId);
       const resourceBound = await create({
         sourceSpaceId: fixture.sourceSpaceId,
         data: { targetColumnId: fixture.targetColumnId, color: "#6366f1" },
-        actor: { ...actorFor(fixture), resourceBoundSpaceId: fixture.sourceSpaceId },
+        actor: { authority, permissions: createPermissionContext(authority) },
       });
       expect(resourceBound.ok).toBe(false);
       if (!resourceBound.ok) expect(resourceBound.status).toBe(403);

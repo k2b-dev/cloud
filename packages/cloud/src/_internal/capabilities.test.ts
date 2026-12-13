@@ -2030,7 +2030,7 @@ for (const kind of ["query", "action", "review"] as const) {
   });
 }
 
-test("capability execution caps OAuth actions even for direct and delegated callers", async () => {
+test("capability execution caps credential actions even for direct and delegated callers", async () => {
   const compiled = compileCapabilities("example", example());
   for (const credentialKind of ["oauth", "invocation", "session", "api_key"] as const) {
     for (const scopes of [[], ["read"], ["write"], ["admin"]]) {
@@ -2051,9 +2051,10 @@ test("capability execution caps OAuth actions even for direct and delegated call
           authority: { actor, accessSubject: context.accessSubject, credentialKind, scopes },
         },
       });
-      const allowed = credentialKind === "session" || credentialKind === "api_key" || scopes.includes("write") || scopes.includes("admin");
+      const allowed = credentialKind === "session" || scopes.includes("write") || scopes.includes("admin");
       expect(result.ok).toBe(allowed);
-      if (!allowed) expect(result).toMatchObject({ ok: false, error: { code: "FORBIDDEN", status: 403 } });
+      if (!allowed)
+        expect(result).toMatchObject({ ok: false, error: { code: "FORBIDDEN", message: "Insufficient credential scope", status: 403 } });
     }
   }
 });

@@ -1,5 +1,4 @@
 import { sql } from "@k2b/cloud";
-import { requirePermission } from "@k2b/cloud/server";
 import { audit, logger } from "@k2b/cloud/services";
 import { createPgOutbox, type OutboxRow } from "@k2b/cloud/services/outbox";
 import type { SQL } from "bun";
@@ -14,7 +13,7 @@ import {
   refreshDatabaseDeadline,
   refreshDatabaseDeadlines,
 } from "./database-deadline";
-import type { CodeResourceContext } from "./permissions";
+import { type CodeResourceContext, codeDatabase, withCodeWrite } from "./permissions";
 
 export { databaseDeletionDate, readUnusedDatabaseDays } from "./database-deadline";
 
@@ -93,14 +92,13 @@ async function detach(db: SQL, codeId: string, now: Date, days: number, expected
 export async function deleteUnusedCodeDatabase(raw: z.input<typeof unusedDatabaseInput>, context: CodeResourceContext) {
   const input = unusedDatabaseInput.parse(raw);
   const person = codePerson(context, true);
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  const removed = await sql.begin(async (tx) => {
-    await tx`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
+  const removed = await withCodeWrite(context, codeDatabase, input.codeId, async (codeId, tx) => {
+    await tx`SELECT id FROM code.codes WHERE id=${codeId} FOR UPDATE`;
     // A repeated confirmation for an already detached incarnation is a successful no-op.
-    const [old] = await tx`SELECT id FROM code.database_deletions WHERE code_id=${input.codeId} AND namespace=${input.namespace}`;
-    const [current] = await tx<{ namespace: string }[]>`SELECT namespace FROM code.databases WHERE code_id=${input.codeId}`;
+    const [old] = await tx`SELECT id FROM code.database_deletions WHERE code_id=${codeId} AND namespace=${input.namespace}`;
+    const [current] = await tx<{ namespace: string }[]>`SELECT namespace FROM code.databases WHERE code_id=${codeId}`;
     if (!current || (old && current.namespace !== input.namespace)) return true;
-    return detach(tx, input.codeId, new Date(), 0, input, person.id);
+    return detach(tx, codeId, new Date(), 0, input, person.id);
   });
   if (!removed) throw new CodeDataError("CONFLICT", "The database is in use, has changed, or is busy. Reload before trying again.");
   return { deleted: true as const };

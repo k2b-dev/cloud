@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.85.1](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.85.0...npm-cloud-v0.85.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ui:** name the file dropzone by its text and ignore content under a rolled head ([#6448](https://github.com/k2b-dev/cloud/issues/6448)) ([01d1886](https://github.com/k2b-dev/cloud/commit/01d1886a05d2893e73811f36c689aee59ce7d3a0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.73.0 to 0.73.1
+    * @k2b/stdlib bumped from 0.41.1 to 0.41.2
+    * @k2b/editor bumped from 0.20.0 to 0.20.1
+
+## [0.85.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.84.0...npm-cloud-v0.85.0) (2026-12-12)
+
+
+### Features
+
+* **cloud:** page through AI memories with an offset ([#6342](https://github.com/k2b-dev/cloud/issues/6342)) ([7377d7e](https://github.com/k2b-dev/cloud/commit/7377d7e86c965ac4730e30979c05e4a2b3317343))
+
+
+### Bug Fixes
+
+* **cloud:** honor application scopes and enforce preview permissions ([#6449](https://github.com/k2b-dev/cloud/issues/6449)) ([5159e63](https://github.com/k2b-dev/cloud/commit/5159e63b275ed3d99d7434cad222efd05da35fd2))
+* **ui:** remove extra lines below table groups and final rows ([#6298](https://github.com/k2b-dev/cloud/issues/6298)) ([5ce4448](https://github.com/k2b-dev/cloud/commit/5ce44480934ab1d1e1fc8efc4e1ba7f06b048d70))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.72.0 to 0.73.0
+    * @k2b/stdlib bumped from 0.41.0 to 0.41.1
+    * @k2b/editor bumped from 0.19.2 to 0.20.0
+
+## [0.84.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.83.0...npm-cloud-v0.84.0) (2026-12-12)
+
+
+### Features
+
+* **cloud:** check resource permissions once per request with typed proofs ([#6307](https://github.com/k2b-dev/cloud/issues/6307)) ([01e11bf](https://github.com/k2b-dev/cloud/commit/01e11bf8b1142256fcff87587ffb6647b10a67aa))
+* **cloud:** let a permission context honour the application's own credential scopes ([#6310](https://github.com/k2b-dev/cloud/issues/6310)) ([f91b407](https://github.com/k2b-dev/cloud/commit/f91b407eda09434db14b5e3bbcd1c00b2c18dbe9))
+* **cloud:** resolve entry-established permission minimums ([#6268](https://github.com/k2b-dev/cloud/issues/6268)) ([b0e4d11](https://github.com/k2b-dev/cloud/commit/b0e4d11d0ee366c3d5ee96f18bb909c084eb84af))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.71.0 to 0.72.0
+    * @k2b/stdlib bumped from 0.40.0 to 0.41.0
+    * @k2b/editor bumped from 0.19.1 to 0.19.2
+
 ## [0.83.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.82.0...npm-cloud-v0.83.0) (2026-12-11)
 
 

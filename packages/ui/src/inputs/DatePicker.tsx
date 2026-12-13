@@ -4,7 +4,7 @@ import { batch, createEffect, createMemo, createRoot, createSignal, For, type JS
 import { Dynamic, isServer } from "solid-js/web";
 import { prefersMenuSheet } from "../actions/phone-sheet";
 import { readDialogCall } from "../feedback/dialog-call";
-import { createFieldMeta, Field, fieldControlAria, fieldDescribedBy } from "../internal/field";
+import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
@@ -153,7 +153,7 @@ function PickerShell<T>(props: {
     void preloadDatePickerPanel();
   });
   const messages = useUiMessages();
-  const meta = createFieldMeta(props.owner.id);
+  const meta = createFieldMeta(props.owner.id, "button");
   const [open, setOpen] = createSignal(false);
   const error = () => resolveMaybeAccessor(props.owner.error);
   let trigger: HTMLButtonElement | undefined;
@@ -234,9 +234,7 @@ function PickerShell<T>(props: {
           aria-haspopup="dialog"
           aria-expanded={open()}
           aria-controls={`${meta.controlId}-popover`}
-          {...fieldControlAria(meta, props.owner)}
-          // A button's name replaces its content, so the shown date reaches assistive technology as the description.
-          aria-describedby={[fieldDescribedBy(meta, props.owner), `${meta.controlId}-value`].filter(Boolean).join(" ")}
+          {...fieldControlAria(meta, props.owner, `${meta.controlId}-value`)}
           onClick={toggle}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown") {

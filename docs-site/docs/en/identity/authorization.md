@@ -3,7 +3,7 @@ title: Resource authorization
 navTitle: Resource authorization
 section: Identity and access
 order: 320
-description: Resolve resource permissions at entry and pass a branded snapshot to domain services.
+description: Choose resource authorization rules, request contexts, and SQL filtering for application data.
 tags: [identity, authorization, permissions, services]
 updated: 2026-12-11
 ---
@@ -12,7 +12,20 @@ updated: 2026-12-11
 
 See [Who may do what](/en/docs/identity/access-model) for the access model.
 
-Resolve resource permissions **once at the entry point**: an API route, SSR page,
+For new application paths, use [permission contexts](/en/docs/identity/permission-context):
+create one context after authentication, let each public domain operation choose
+its required rule and level, and give private operations resource-specific
+`Authorized` proofs. This context reuses pending and completed decisions across
+services within one entry. Lists and recipient filtering retain the SQL rules
+below.
+
+## Existing PermissionSet paths
+
+`PermissionSet` remains exported while applications migrate complete paths to
+contexts. The snapshot examples in this reference describe that supported
+contract.
+
+Resolve snapshot permissions **once at the entry point**: an API route, SSR page,
 capability handler, CLI-over-HTTP handler, job or workflow run. Pass the branded
 `PermissionSet` to services as a required input. Services reuse it and do no
 area or resource permission resolution of their own.

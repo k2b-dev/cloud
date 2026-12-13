@@ -81,6 +81,7 @@ const user = {
 } satisfies User;
 
 const context = {
+  authority: { actor: { kind: "user", user }, accessSubject: { type: "user", userId }, credentialKind: "session", scopes: [] },
   actor: { kind: "user", user },
   accessSubject: { type: "user", userId },
   user,
@@ -779,7 +780,10 @@ describe("contacts capabilities", () => {
     if (!contactRead.ok) expect(contactRead.error.code).toBe("FORBIDDEN");
     if (!bookRead.ok) expect(bookRead.error.code).toBe("FORBIDDEN");
     expect(permission).toHaveBeenCalledTimes(2);
-    expect(permission).toHaveBeenLastCalledWith({ resources: [{ accessIds: expect.anything(), subject: context.accessSubject }] });
+    expect(permission).toHaveBeenLastCalledWith(
+      { resources: [0, 1].map(() => ({ accessIds: expect.anything(), subject: context.accessSubject })) },
+      expect.anything(),
+    );
 
     const adminList = spyOn(books, "listAdmin");
     const listPage = spyOn(books, "listPage").mockResolvedValue({
@@ -816,8 +820,8 @@ describe("contacts capabilities", () => {
     const serviceAccountContext = (
       account: { id: string; kind: "agent" | "resource_bound"; resourceId: string | null },
       scopes: string[],
-    ) =>
-      ({
+    ) => {
+      const result = {
         actor: {
           kind: "service_account",
           serviceAccount: {
@@ -841,7 +845,12 @@ describe("contacts capabilities", () => {
         requestId: "req-test",
         origin: "app",
         signal: new AbortController().signal,
-      }) satisfies CapabilityExecutionContext;
+      } satisfies CapabilityExecutionContext;
+      return {
+        ...result,
+        authority: { actor: result.actor, accessSubject: result.accessSubject, credentialKind: "api_key" as const, scopes },
+      };
+    };
     const agent = (scopes: string[]) => serviceAccountContext({ id: agentId, kind: "agent", resourceId: null }, scopes);
     spyOn(books, "get").mockResolvedValue(book);
     spyOn(contacts, "findBookId").mockResolvedValue(bookId);
@@ -873,7 +882,10 @@ describe("contacts capabilities", () => {
     if (listed.ok) expect(listed.data.data.map((item) => item.permission)).toEqual(["read"]);
     const reader = agent(["read"]);
     expect((await contactRead.run({ id: publicContactId }, reader)).ok).toBeTrue();
-    expect(permission).toHaveBeenLastCalledWith({ resources: [{ accessIds: expect.anything(), subject: reader.accessSubject }] });
+    expect(permission).toHaveBeenLastCalledWith(
+      { resources: [0, 1].map(() => ({ accessIds: expect.anything(), subject: reader.accessSubject })) },
+      expect.anything(),
+    );
     const found = await contactsCapabilities.queries["contact.search"].run({ query: "Ada", tags: [], limit: 20 }, agent(["read"]));
     expect(found.ok && found.data.data.length).toBe(1);
     expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ boundBookId: null }));
@@ -904,8 +916,8 @@ describe("contacts capabilities", () => {
       { id: "88888888-8888-4888-8888-888888888888", kind: "resource_bound", resourceId: "99999999-9999-4999-8999-999999999999" },
       ["read"],
     );
-    expect((await contactRead.run({ id: publicContactId }, bound)).ok).toBeTrue();
-    expect(permission).toHaveBeenLastCalledWith({ resources: [{ accessIds: expect.anything(), subject: bound.accessSubject }] });
+    expect((await contactRead.run({ id: publicContactId }, bound)).ok).toBeFalse();
+    expect(permission).toHaveBeenLastCalledWith({ resources: [] }, expect.anything());
   });
 
   test("keeps exact resolution bounded and rejects unrelated contact fields", () => {
@@ -1056,12 +1068,12 @@ test("moving a contact needs write access to both the source and destination boo
   const moveContext = { ...context, refs: { targetBookId: { type: "contacts.book", id: "Book02" } } };
   const input = { contactId: publicContactId, expectedUpdatedAt: timestamp };
   for (const deniedId of [bookId, destinationId]) {
-    permission.mockResolvedValue(deniedId === bookId ? ["read", "write"] : ["write", "read"]);
+    permission.mockResolvedValue(deniedId === bookId ? ["read", "read", "write", "write"] : ["write", "write", "read", "read"]);
     expect((await contactsCapabilities.actions["contact.move"].run(input, moveContext)).ok).toBe(false);
     expect((await contactsCapabilities.actions["contact.move"].review!(input, moveContext)).ok).toBe(false);
     expect(move).not.toHaveBeenCalled();
   }
-  permission.mockResolvedValue(["write", "write"]);
+  permission.mockResolvedValue(["write", "write", "write", "write"]);
   expect((await contactsCapabilities.actions["contact.move"].run(input, moveContext)).ok).toBe(true);
   expect(move).toHaveBeenCalledWith(expect.objectContaining({ sourceBookId: bookId, targetBookId: destinationId }));
 });
@@ -1181,7 +1193,9 @@ describe("Contacts discussion provider", () => {
         expect(container.data.data.view).toEqual({ title: book.name, permission });
         expect(
           check.mock.calls.every(
-            ([config]) => "resources" in config && config.resources.every((resource) => resource.subject === caller.accessSubject),
+            ([config]) =>
+              "resources" in config &&
+              config.resources.every((resource) => JSON.stringify(resource.subject) === JSON.stringify(caller.accessSubject)),
           ),
         ).toBeTrue();
       });
@@ -1217,7 +1231,9 @@ describe("Contacts discussion provider", () => {
     expect(check).toHaveBeenCalledTimes(1);
     expect(
       check.mock.calls.every(
-        ([config]) => "resources" in config && config.resources.every((resource) => resource.subject === context.accessSubject),
+        ([config]) =>
+          "resources" in config &&
+          config.resources.every((resource) => JSON.stringify(resource.subject) === JSON.stringify(context.accessSubject)),
       ),
     ).toBeTrue();
   });

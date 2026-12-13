@@ -5,6 +5,7 @@ import type { AppEventEnvelope } from "@k2b/cloud/events";
 import { appEventFixture, deliverAppEvent } from "@k2b/cloud/events/testing";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import * as settings from "@k2b/cloud/services/settings";
+import { testRequest, withAuthority } from "@/permissions.test-fixture";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import * as producer from "../app-events";
 import { spacesCapabilities } from "../capabilities";
@@ -44,7 +45,7 @@ const context = (id: string): CapabilityExecutionContext => {
     manages: [],
     managesGroupIds: [],
   };
-  return {
+  return withAuthority({
     user,
     actor: { kind: "user", user },
     accessSubject: { type: "user", userId: id },
@@ -52,7 +53,7 @@ const context = (id: string): CapabilityExecutionContext => {
     origin: "app",
     locale: "en",
     signal: new AbortController().signal,
-  };
+  });
 };
 beforeEach(() => setSystemTime(new Date("2026-10-27T12:00:00Z")));
 afterEach(() => {
@@ -174,7 +175,7 @@ suite("Spaces declared resource event producers", () => {
     expect((await items.move({ id: item.id, columnId: source.open })).ok).toBe(true);
     const itemReader = spacesCapabilities.queries["item.read"];
     expect((await itemReader.run(itemReader.input.parse({ id: item.shortId }), other)).ok).toBe(true);
-    const actor = { subject: owner.accessSubject, resourceBoundSpaceId: null };
+    const actor = testRequest(userIds[0]!);
     const hole = await wormholes.create({ sourceSpaceId: source.id, data: { targetColumnId: target.done, color: "#6366f1" }, actor });
     expect(hole.ok).toBe(true);
     if (!hole.ok) throw new Error(hole.error);
@@ -381,7 +382,7 @@ suite("Spaces declared resource event producers", () => {
       itemId: item.id,
       spaceId: space.id,
       actor: { kind: "user" as const, id: userIds[0]! },
-      subject: owner.accessSubject,
+      authority: owner.authority!,
       claimId: crypto.randomUUID(),
     };
     for (const operation of ["claim", "claim", "progress", "release"] as const)

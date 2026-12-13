@@ -6,6 +6,7 @@ import { testFor, testInfra } from "../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../scripts/fixtures/test-short-id";
 import { notebooksCapabilities } from "./capabilities";
 import { migrate } from "./migrate";
+import { withAuthority } from "./permissions.test-fixture";
 
 const postgresTest = testFor("database");
 beforeAll(async () => {
@@ -33,7 +34,7 @@ postgresTest("one lookup describes notebooks and notes, excludes deleted/revoked
     manages: [],
     managesGroupIds: [],
   });
-  const context: CapabilityExecutionContext = {
+  const context: CapabilityExecutionContext = withAuthority({
     actor: { kind: "user", user },
     accessSubject: { type: "user", userId },
     user,
@@ -41,7 +42,7 @@ postgresTest("one lookup describes notebooks and notes, excludes deleted/revoked
     requestId: "lookup-test",
     origin: "app",
     signal: new AbortController().signal,
-  };
+  });
   const notebookId = crypto.randomUUID();
   const notebookShortId = testShortId();
   const accessId = crypto.randomUUID();

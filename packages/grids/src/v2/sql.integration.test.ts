@@ -11,6 +11,7 @@ import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../
 import v2SqlApi from "../api/v2-sql";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
+import { testCaller } from "./access.test-fixture";
 import { createBase, deleteBase, getBase, listBases, openEngine } from "./bases";
 import { createRecord, deleteRecord } from "./records";
 import {
@@ -50,7 +51,12 @@ const person = (id: string, name: string): { user: User; caller: BaseCaller } =>
     managesGroupIds: [],
     ipa: null,
   };
-  return { user, caller: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id }, locale: "de" } };
+  return {
+    user,
+    get caller() {
+      return { ...testCaller({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } }), locale: "de" };
+    },
+  };
 };
 
 const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
@@ -229,6 +235,8 @@ describe("Grids v2 SQL console", () => {
         .use(async (c, next) => {
           c.set("actor", caller.actor);
           c.set("accessSubject", caller.accessSubject);
+          c.set("credentialKind", caller.actor.kind === "user" ? "session" : "api_key");
+          c.set("credentialScopes", caller.actor.kind === "service_account" ? caller.actor.scopes : []);
           await next();
         })
         .route("/:id/sql", v2SqlApi);
@@ -311,7 +319,7 @@ describe("Grids v2 SQL console", () => {
     const meter = await meterSql();
     try {
       const read = await meter.during(async () => must(await getSaved(id, saved.id, ben.caller)));
-      expect(read).toHaveLength(3);
+      expect(read).toHaveLength(2);
     } finally {
       await meter.close();
     }
@@ -325,25 +333,26 @@ describe("Grids v2 SQL console", () => {
       const run = await meter.during(async () => must(await runSql(id, "SELECT name FROM teile", ben.caller)));
       const runs = await meter.during(async () => must(await listRuns(id, ben.caller)));
       const saved = await meter.during(async () => must(await listSaved(id, ben.caller)));
-      expect({ run: run.length, runs: runs.length, saved: saved.length }).toEqual({ run: 2, runs: 3, saved: 3 });
+      expect({ run: run.length, runs: runs.length, saved: saved.length }).toEqual({ run: 2, runs: 2, saved: 2 });
     } finally {
       await meter.close();
     }
   });
 
   baseTest(
-    "DATA-13: the console page reads in a fixed ten statements: the base, the base list, the saved queries and the runs",
+    "DATA-13: the console page reads in a fixed seven statements: the base, the base list, the saved queries and the runs",
     async () => {
       const id = await workshop();
       must(await openEngine(id));
       const meter = await meterSql();
       try {
         const page = await meter.during(async () => {
-          must(await getBase(id, ben.caller, { activity: false }));
-          await Promise.all([openEngine(id), listBases(ben.caller, { limit: 1000 }), listSaved(id, ben.caller), listRuns(id, ben.caller)]);
+          const caller = ben.caller;
+          must(await getBase(id, caller, { activity: false }));
+          await Promise.all([openEngine(id), listBases(caller, { limit: 1000 }), listSaved(id, caller), listRuns(id, caller)]);
         });
-        // the base 3, the base list 1; the saved queries and the runs each find the right (2) before their one read
-        expect(page).toHaveLength(10);
+        // The base costs three statements and the list one. Both queries share one member check and read once each.
+        expect(page).toHaveLength(7);
       } finally {
         await meter.close();
       }

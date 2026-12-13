@@ -14,6 +14,7 @@ import {
   reviewFixture,
 } from "../_internal/capability-review.test-fixture";
 import { CAPABILITY_DISCOVERY_TIMEOUT_MS, capabilityTimeoutMs } from "../_internal/capability-timeout";
+import { person } from "../_internal/define-app.test-fixture";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { CodeBridgeRefusal } from "../code/bridge-contract";
 import { generateCodeSdk } from "../code/generator";
@@ -157,12 +158,12 @@ const resourceAuthority: RequestAuthority = {
       createdAt: "2026-09-02T00:00:00.000Z",
     },
     delegatedUser: null,
-    scopes: ["read"],
+    scopes: ["read", "write"],
     credentialId: "22222222-2222-4222-8222-222222222222",
   },
   accessSubject: { type: "service_account", serviceAccountId: "11111111-1111-4111-8111-111111111111" },
   credentialKind: "api_key",
-  scopes: ["read"],
+  scopes: ["read", "write"],
 };
 
 const credentialAuthenticate: NonNullable<CapabilityRouteDependencies["authenticate"]> = async (c, next) => {
@@ -171,16 +172,26 @@ const credentialAuthenticate: NonNullable<CapabilityRouteDependencies["authentic
   c.set("credentialKind", resourceAuthority.credentialKind);
   c.set("credentialScopes", resourceAuthority.scopes);
   const token = auth.session.getToken(c);
-  if (token === "session-token") return next();
+  if (token === "session-token") {
+    c.set("actor", { kind: "user", user: person });
+    c.set("accessSubject", { type: "user", userId: person.id });
+    c.set("credentialKind", "session");
+    c.set("credentialScopes", []);
+    return next();
+  }
+  c.set("credentialKind", "oauth");
   if (token === "read-token") {
+    c.set("credentialScopes", ["read"]);
     c.set("oauthScopes", ["read"]);
     return next();
   }
   if (token === "write-token") {
+    c.set("credentialScopes", ["write"]);
     c.set("oauthScopes", ["write"]);
     return next();
   }
   if (token === "admin-token") {
+    c.set("credentialScopes", ["admin"]);
     c.set("oauthScopes", ["admin"]);
     return next();
   }
@@ -206,6 +217,34 @@ const dispatchCapability = (params: Parameters<typeof performDispatch>[0]) =>
   });
 
 describe("capability API", () => {
+  test("app-limited API keys retain their Query tier only in the named app", async () => {
+    const provider = jest.fn(async () => Response.json({ data: { id: "one" } }));
+    const routes = createCapabilityRoutes({
+      authenticate: async (c, next) => {
+        c.set("actor", resourceAuthority.actor);
+        c.set("accessSubject", resourceAuthority.accessSubject);
+        c.set("credentialKind", "api_key");
+        c.set("credentialScopes", ["demo:read"]);
+        return next();
+      },
+      getCapability: async (appId) => entry(appId),
+      fetch: provider,
+    });
+    for (const [path, input, status] of [
+      ["queries/demo/get", { id: "one" }, 200],
+      ["actions/demo/rename", { id: "one", name: "Two" }, 403],
+      ["queries/other/get", { id: "one" }, 403],
+    ] as const) {
+      const response = await routes.request(`/capabilities/v1/${path}`, {
+        method: "POST",
+        headers: { authorization: "Bearer app-limited", "content-type": "application/json" },
+        body: JSON.stringify({ input }),
+      });
+      expect(response.status).toBe(status);
+    }
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
+
   test("reader routes stay inside their registered provider after URL normalization", async () => {
     const provider = entry();
     provider.manifest.types = provider.manifest.types.map((type) => ({ ...type, reader: "get" }));
@@ -2357,6 +2396,7 @@ test("OAuth scope denial records exactly one denied capability execution", async
       },
     });
     expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ code: "FORBIDDEN", message: "Insufficient credential scope" });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ status: "denied", errorCode: "FORBIDDEN", capability: "demo.rename", kind: "action" });
   } finally {

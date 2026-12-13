@@ -4,7 +4,7 @@ import type { codeOwnerProjectInstall } from "@k2b/cloud/contracts";
 import type { z } from "zod";
 import { type CodeContext, CodeDataError, readCodeOwner } from "./access";
 import { codeAuthoringServices } from "./authoring";
-import { resolveCodePermissions } from "./permissions";
+import { createCodeResourceContext, requireCodeEdit } from "./permissions";
 import { codeAuthor, codeSourceHash } from "./store";
 import { CodeVersionError, listCodeVersions } from "./versions";
 
@@ -38,7 +38,8 @@ export async function installCodeOwnerProject(input: z.infer<typeof codeOwnerPro
       if (!codeId) throw error;
     }
   }
-  const resolved = await resolveCodePermissions(codeId, ownerContext, "write");
+  const resolved = createCodeResourceContext(ownerContext);
+  await requireCodeEdit(codeId, resolved);
   const existing = async () => {
     const latest = (await listCodeVersions({ codeId, limit: 1 }, resolved)).items[0];
     if (!latest) return null;

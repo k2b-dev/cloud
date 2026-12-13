@@ -1,7 +1,7 @@
 import type { AiConversation, AiProject } from "@k2b/cloud/ai";
 import { Link } from "@k2b/ssr/nav";
 import { useLocale, VirtualFeed } from "@k2b/ui";
-import { Canvas, Dialog, Empty, Failed, Loading, Menu, Text, useToast } from "@k2b/ui/v2";
+import { Canvas, Dialog, Empty, Failed, Input, Loading, Menu, Text, useToast } from "@k2b/ui/v2";
 import { createResource, createSignal, For, Show } from "solid-js";
 import { assistantApi } from "../../api/client";
 import { type ChatView, createAllChatsFeed, emptyViewText } from "../all-chats-state";
@@ -98,6 +98,7 @@ export default function AssistantAllChatsDialogV2(props: {
 
   return (
     <Dialog
+      wide
       title={text("All chats")}
       open
       onOpenChange={(open) => {
@@ -117,22 +118,22 @@ export default function AssistantAllChatsDialogV2(props: {
               {(entry) => (
                 <button type="button" aria-current={tab() === entry.id ? "page" : undefined} onClick={() => all.selectView(entry.id)}>
                   {entry.label}
-                  <Show when={counts()?.[entry.id]}>{(count) => <em>{count().toLocaleString(locale())}</em>}</Show>
+                  <em>{counts()?.[entry.id]?.toLocaleString(locale())}</em>
                 </button>
               )}
             </For>
           </nav>
           <div class="gc-tool">
-            <label class="gc-search">
-              <i class="ti ti-search" aria-hidden="true" />
-              <input
+            <div class="gc-search">
+              <Input
                 type="search"
-                aria-label={text("Search chats")}
+                icon="search"
+                label={text("Search chats")}
                 placeholder={text("Search chats…")}
                 value={all.query()}
-                onInput={(event) => all.search(event.currentTarget.value)}
+                onInput={all.search}
               />
-            </label>
+            </div>
             <Menu
               label={t().allFilter}
               items={[
@@ -179,7 +180,11 @@ export default function AssistantAllChatsDialogV2(props: {
                 totalCount={all.total()}
                 busy={all.feed.loading() || all.feed.loadingMore()}
                 hasMore={all.feed.hasMore()}
-                onLoadMore={() => all.feed.loadMore()}
+                onLoadMore={async () => {
+                  // Infinite queries expose errors as state. VirtualFeed expects a rejection to retry the same page.
+                  await all.feed.loadMore();
+                  if (all.feed.error()) throw new Error(text("Could not load chats"));
+                }}
                 // A day's head above its first chat, as the mockup groups them.
                 separator={(chat, previous) =>
                   previous && groupOf(previous) === groupOf(chat) ? undefined : (

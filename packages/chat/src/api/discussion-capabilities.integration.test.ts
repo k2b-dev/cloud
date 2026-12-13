@@ -45,6 +45,7 @@ suiteFor(
       via: "assistant" | "mcp" | null = "assistant",
       currentItem = item,
     ): CapabilityExecutionContext => ({
+      authority: person.context.authority,
       actor: person.context.actor,
       accessSubject: person.context.accessSubject,
       user: person.context.actor.kind === "user" ? person.context.actor.user : null,
@@ -226,6 +227,7 @@ suiteFor(
     const item = { type: "inventory.item" as const, id: crypto.randomUUID() };
     const owner = { type: "inventory.collection" as const, id: crypto.randomUUID() };
     const context = (person: Person, key: string, currentItem = item): CapabilityExecutionContext => ({
+      authority: person.context.authority,
       actor: person.context.actor,
       accessSubject: person.context.accessSubject,
       user: person.context.actor.kind === "user" ? person.context.actor.user : null,
@@ -364,7 +366,7 @@ suiteFor(
             UNION SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))
           ) SELECT count(*)::int AS count FROM pg_stat_activity
           WHERE pid IN (SELECT pid FROM blocked WHERE pid <> ${holderPid}) AND wait_event_type = 'Lock'
-            AND query LIKE 'SELECT * FROM chat.conversations WHERE short_id = % FOR UPDATE'`;
+            AND query LIKE 'SELECT id FROM chat.conversations WHERE short_id = % FOR UPDATE'`;
         if (waiting!.count === 2) break;
         if (performance.now() >= deadline) throw new Error("Both post attempts did not reach the conversation lock");
         await Bun.sleep(10);
@@ -390,6 +392,7 @@ suiteFor(
     const result = await readDiscussionMessage(
       { id: message.id },
       {
+        authority: person.context.authority,
         actor: person.context.actor,
         accessSubject: person.context.accessSubject,
         user: null,

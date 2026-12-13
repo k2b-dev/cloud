@@ -1,16 +1,22 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { AccessSubject } from "@k2b/cloud/server";
 import { crypto as stdCrypto } from "@k2b/stdlib";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import type { User } from "../contracts";
 import { type CalendarAddress, MAX_PREPARED_EVENT_INVITATION_CALENDAR_LENGTH } from "../integration";
+import { testRequest } from "../permissions.test-fixture";
 import {
+  commitEventInvitationAttachment,
+  createEventInvitationDraft,
   getCalendarResponseCommitContext,
+  getEventInvitationCommitContext,
+  getEventInvitationContext,
   importCalendarInvitation,
   prepareCalendarResponse,
   prepareEventInvitationAttachment,
 } from "./calendar-invitations";
+import * as mail from "./mail-integration";
 
 /** Reported as skipped rather than silently passing when the backing service is absent. */
 const suite = databaseSuite();
@@ -97,7 +103,7 @@ suite("Spaces calendar invitation imports", () => {
       const params = {
         spaceId,
         itemId: item.id,
-        subject: { type: "user", userId } satisfies AccessSubject,
+        requestAccess: testRequest(userId),
         deliveryId: crypto.randomUUID(),
         mailboxId: stdCrypto.common.readableId(6),
         draftId: stdCrypto.common.readableId(6),
@@ -146,6 +152,51 @@ suite("Spaces calendar invitation imports", () => {
       expect(replay).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
       if (replay.ok) throw new Error("Expected oversized replay conflict");
       expect(replay.error.message).toContain("new idempotency key");
+
+      expect(await getEventInvitationCommitContext(params)).toMatchObject({ ok: true });
+      // The remote mailbox read can outlive a grant. Neither the response nor a subsequent replay may use the warm decision.
+      const mailboxes = spyOn(mail, "listInvitationMailboxes").mockImplementation(async () => {
+        await sql`UPDATE auth.access SET permission = 'read' WHERE id = ${access.id}::uuid`;
+        return { ok: true, data: [] };
+      });
+      try {
+        expect(await getEventInvitationContext({ ...params, request: {} })).toMatchObject({ ok: false, error: { status: 403 } });
+        await sql`UPDATE auth.access SET permission = 'write' WHERE id = ${access.id}::uuid`;
+        expect(
+          await createEventInvitationDraft({
+            ...params,
+            request: {},
+            requestAccess: testRequest(user.id),
+            input: { ...params, method: "request", idempotencyKey: params.deliveryId },
+          }),
+        ).toMatchObject({ ok: false, error: { status: 403, message: "Write access to this Space is required" } });
+        expect(mailboxes).toHaveBeenCalledTimes(2);
+        expect(await commitEventInvitationAttachment(params)).toMatchObject({ ok: false, error: { status: 404 } });
+        expect(await getEventInvitationCommitContext({ ...params, requestAccess: testRequest(user.id) })).toMatchObject({
+          ok: false,
+          error: { status: 404 },
+        });
+        expect(await prepareEventInvitationAttachment(params)).toMatchObject({ ok: false, error: { status: 403 } });
+      } finally {
+        mailboxes.mockRestore();
+      }
+
+      await sql`UPDATE auth.access SET permission = 'write' WHERE id = ${access.id}::uuid`;
+      await sql`UPDATE spaces.items SET starts_at=NULL, ends_at=NULL WHERE id=${item.id}::uuid`;
+      expect(await commitEventInvitationAttachment(params)).toMatchObject({ ok: false, error: { status: 400, code: "BAD_INPUT" } });
+      await sql`UPDATE spaces.items SET starts_at='2026-08-12T10:00:00Z', ends_at='2026-08-12T11:00:00Z' WHERE id=${item.id}::uuid`;
+
+      // A concurrent cascade must be free to lock the delivery and source while the invitation waits on the item.
+      const { pending } = await sql.begin(async (tx) => {
+        const [owner] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid FROM spaces.items WHERE id=${item.id}::uuid FOR UPDATE`;
+        const pending = Promise.all([commitEventInvitationAttachment(params), prepareEventInvitationAttachment(params)]);
+        expect(await waitForAdvisoryWaiters(owner!.pid, 2)).toBeTrue();
+        await tx`DELETE FROM spaces.items WHERE id=${item.id}::uuid`;
+        return { pending };
+      });
+      const [commit, preparation] = await pending;
+      expect(commit).toMatchObject({ ok: false, error: { status: 404 } });
+      expect(preparation).toMatchObject({ ok: false, error: { status: 409 } });
     } finally {
       if (spaceId) await sql`DELETE FROM spaces.spaces WHERE id = ${spaceId}::uuid`;
       if (accessId) await sql`DELETE FROM auth.access WHERE id = ${accessId}::uuid`;
@@ -206,7 +257,6 @@ suite("Spaces calendar invitation imports", () => {
         manages: [],
         managesGroupIds: [],
       } satisfies User;
-      const subject = { type: "user", userId } satisfies AccessSubject;
       const importSequence = (sequence: number, recurrenceRule?: string) =>
         importCalendarInvitation({
           input: {
@@ -217,7 +267,7 @@ suite("Spaces calendar invitation imports", () => {
             conversation: { ref: { type: "mail.conversation", id: "Conv01" }, label: "Planning" },
           },
           user,
-          subject,
+          requestAccess: testRequest(user.id),
         });
 
       const initial = await importSequence(3);
@@ -268,7 +318,9 @@ suite("Spaces calendar invitation imports", () => {
         attendee: { name: "Attendee", address: "attendee@example.test" },
         participationStatus: "accepted" as const,
       };
-      expect(await prepareCalendarResponse({ input: responseInput, subject: inaccessibleSubject })).toEqual(hidden);
+      expect(await prepareCalendarResponse({ input: responseInput, requestAccess: testRequest(inaccessibleSubject.userId) })).toEqual(
+        hidden,
+      );
       expect(
         await getCalendarResponseCommitContext({
           input: {
@@ -277,7 +329,7 @@ suite("Spaces calendar invitation imports", () => {
             draftId: stdCrypto.common.readableId(6),
             participationStatus: "accepted",
           },
-          subject: inaccessibleSubject,
+          requestAccess: testRequest(inaccessibleSubject.userId),
         }),
       ).toEqual(hidden);
 
@@ -303,14 +355,14 @@ suite("Spaces calendar invitation imports", () => {
           conversation: { ref: { type: "mail.conversation", id: "Conv01" }, label: "Planning" },
         },
         user,
-        subject,
+        requestAccess: testRequest(userId),
       });
       pendingImports.push(competingImport);
       expect(await waitForAdvisoryWaiters(outgoingBackend!.pid, 1)).toBeTrue();
       const outgoingPreparation = prepareEventInvitationAttachment({
         spaceId,
         itemId: linked!.item_id,
-        subject,
+        requestAccess: testRequest(userId),
         deliveryId: crypto.randomUUID(),
         mailboxId,
         draftId: stdCrypto.common.readableId(6),

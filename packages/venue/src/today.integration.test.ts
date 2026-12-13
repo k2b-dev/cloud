@@ -7,6 +7,7 @@ import { testShortId } from "../../../scripts/fixtures/test-short-id";
 import { timingUser } from "../../../scripts/fixtures/widget-timing";
 import { venueCapabilities } from "./capabilities";
 import { newShortId } from "./lib/short-id";
+import { withAuthority } from "./permissions.test-fixture";
 
 // Wednesday 25 Nov 2026, 11:00 in Berlin
 const NOW = new Date("2026-11-25T10:00:00.000Z");
@@ -57,7 +58,7 @@ suite("the venue tile", () => {
   });
 
   const read = async (size?: DashboardWidgetSize, reader = person) => {
-    const context: CapabilityExecutionContext = {
+    const context: CapabilityExecutionContext = withAuthority({
       actor: { kind: "user", user: reader },
       accessSubject: { type: "user", userId: reader.id },
       user: reader,
@@ -66,7 +67,7 @@ suite("the venue tile", () => {
       origin: "http",
       signal: new AbortController().signal,
       ...(size ? { widget: { size } } : {}),
-    };
+    });
     const result = await venueCapabilities.queries.today.run({}, context);
     if (!result.ok) throw new Error(result.error.message);
     return result.data;

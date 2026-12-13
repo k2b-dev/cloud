@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { type AuthContext, auth, jsonResponse, rateLimit, v } from "@k2b/cloud/server";
+import { oauthScopeByOperation } from "@k2b/cloud/server/middleware/auth";
 import { accounts, get, isAccountAllowed, logger, oauthTokens } from "@k2b/cloud/services";
 import { isAccountExpired } from "@k2b/cloud/services/account-model";
 import * as settings from "@k2b/cloud/services/settings";
@@ -1066,6 +1067,7 @@ const app = new Hono<AuthContext>()
   )
   .post(
     "/oauth/logout",
+    oauthScopeByOperation,
     describeRoute({
       tags: ["OAuth"],
       summary: "Logout endpoint",

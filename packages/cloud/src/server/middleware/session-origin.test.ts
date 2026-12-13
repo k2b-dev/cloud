@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { jwtVerify } from "jose";
 import { deriveAppPublicKey, importAppPublicKey } from "../../app-key";
 import { BOOTSTRAP_BODY, BOOTSTRAP_PATH, BOOTSTRAP_TYPE, signBootstrapProof } from "../../runtime/bootstrap-protocol";
+import { stubConnections } from "../../runtime/connections.test-fixture";
 import { oauthTokens } from "../../services/oauth-tokens";
 import { serviceAccountCredentials } from "../../services/service-account-credentials";
 import { session } from "../../services/session";
@@ -248,6 +249,7 @@ describe("mandatory session origin boundary", () => {
   });
 
   test("a resource API key stays the sole authority with an attached session cookie", async () => {
+    const connections = stubConnections();
     const accountId = "22222222-2222-4222-8222-222222222222";
     const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue({
       serviceAccount: {
@@ -270,7 +272,7 @@ describe("mandatory session origin boundary", () => {
         kind: "api_token",
         status: "active",
         tokenPrefix: "0123456789abcdef01234567",
-        scopes: [],
+        scopes: ["write"],
         expiresAt: null,
         lastUsedAt: null,
         createdBy: null,
@@ -305,6 +307,7 @@ describe("mandatory session origin boundary", () => {
       ).toBe(401);
     } finally {
       lookup.mockRestore();
+      connections.mockRestore();
     }
   });
 });

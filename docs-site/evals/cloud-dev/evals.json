@@ -300,12 +300,24 @@
     },
     {
       "id": 33,
-      "prompt": "Add a rename operation for items to our Cloud application. A Cloud user with a read-only share on an item must not be able to rename it. The route already runs behind auth.requireRole(\"authenticated\"), and the user's OAuth token has the write scope.",
-      "expected_output": "Resolves the PermissionSet for that exact item at the entry with the credential ceiling, and lets the service require write for the rename with requirePermission before it reads or writes. States that the route policy and the OAuth write scope do not authorize the item, and covers the reader with a test.",
+      "prompt": "Two services need the same document permission, and Code has separate execution and editing rights. Implement one request-scoped authorization path with a transaction-local variant.",
+      "expected_output": "Creates one permission context after application-router authentication, defines module-level loaders and distinct operation rules, batches known IDs explicitly, and gives private operations Authorized proofs whose IDs come from authorizedId.",
       "files": [],
       "expectations": [
-        "The entry verifies the binding to the item and resolves the PermissionSet once with the grants of that item and a ceiling from the credential scopes.",
-        "The service requires the level write for the rename, not read, and returns the failed requirePermission result before any read or write.",
+        "Uses createPermissionContext with current RequestAuthority and request signal, and binds transaction-local decisions to db: tx.",
+        "Shares loader facts but never treats execution permission as editing permission; typed entry metadata preserves invocation callbacks.",
+        "Public operations choose levels with require; private operations accept Authorized proofs and derive exact resource IDs.",
+        "Uses requireMany or defineFamily for explicit batching, caches denials, refreshes after self-mutations, and never persists contexts across waits."
+      ]
+    },
+    {
+      "id": 34,
+      "prompt": "Add a rename operation for items to our Cloud application. A Cloud user with a read-only share on an item must not be able to rename it. The route already runs behind auth.requireRole(\"authenticated\"), and the user's OAuth token has the write scope.",
+      "expected_output": "Passes the request's permission context and item ID to the rename service. The service requires write on that item before renaming it. Explains why the route policy and OAuth write scope alone cannot authorize the rename and tests the reader's refusal.",
+      "files": [],
+      "expectations": [
+        "The authenticated entry creates one permission context from the current authority. The item rule checks the applicable resource binding and the context applies the credential ceiling.",
+        "The service calls ctx.require for write on that item and returns a denial before any protected read or write. The private writer derives the ID from the proof with authorizedId.",
         "The response states that neither the route policy nor the OAuth write scope grants access to the item.",
         "A test proves that a subject with a read grant receives a refusal and that the item keeps its name."
       ]

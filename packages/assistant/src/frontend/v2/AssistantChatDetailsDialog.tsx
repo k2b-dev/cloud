@@ -3,9 +3,10 @@ import { Button, Dialog, Facts, Failed, List, Loading, Row, Section, Text, useTo
 import { createResource, createSignal, For, Show } from "solid-js";
 import { assistantApi } from "../../api/client";
 import type { AssistantSidebarChat } from "../../sidebar";
+import { assistantArtifactHref, assistantConversationHref } from "../assistant-navigation";
 import { useAssistantText } from "../ui-copy";
 
-/** How many files the details name before they count the rest. */
+/** How many files the details name before offering the full list. */
 const FILES_SHOWN = 5;
 
 /**
@@ -14,6 +15,7 @@ const FILES_SHOWN = 5;
  * stand at its foot.
  */
 export default function AssistantChatDetailsDialog(props: {
+  basePath: string;
   conversation: AssistantSidebarChat;
   project?: AiProject;
   onClose: () => void;
@@ -44,6 +46,7 @@ export default function AssistantChatDetailsDialog(props: {
     ...(props.conversation.isDone ? [{ label: text("Status"), value: text("Done") }] : []),
     ...(details.state === "ready" ? [{ label: text("Model"), value: details()?.model ?? text("Not used yet") }] : []),
   ];
+  const fileHref = (path: string) => assistantArtifactHref(assistantConversationHref(props.basePath, props.conversation.id), path);
   const fileName = (path: string) => path.split("/").pop() || path;
   return (
     <Dialog
@@ -77,13 +80,23 @@ export default function AssistantChatDetailsDialog(props: {
               <Section title={text("Files")} count={value().files.length}>
                 <List label={text("Files")}>
                   <For each={value().files.slice(0, FILES_SHOWN)}>
-                    {(file) => <Row icon="file" lines={[fileName(file.path)]} meta={file.path} />}
+                    {(file) => (
+                      <Row
+                        icon="file"
+                        href={fileHref(file.path)}
+                        lines={[
+                          value().files.some((other) => other.path !== file.path && fileName(other.path) === fileName(file.path))
+                            ? file.path
+                            : fileName(file.path),
+                        ]}
+                      />
+                    )}
                   </For>
                 </List>
-                <Show when={value().files.length > FILES_SHOWN || value().hasMoreSources}>
-                  <Text type="meta" muted>
-                    {text("More resources in the chat.")}
-                  </Text>
+                <Show when={value().files.length > FILES_SHOWN}>
+                  <Button variant="text" href={fileHref("/")}>
+                    {text("All files")}
+                  </Button>
                 </Show>
               </Section>
             </Show>

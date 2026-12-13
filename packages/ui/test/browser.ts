@@ -61,6 +61,9 @@ type StartedBrowser = {
   browser: Browser;
   process?: BrowserProcess;
   closing?: Promise<void>;
+  closeCalled?: number;
+  disconnected?: number;
+  pending?: Set<() => string>;
   /** Closed by the launcher itself (a replacement, or its own close), not by the test. */
   retired?: boolean;
 };
@@ -571,15 +574,52 @@ const answerShellCatalog = () => {
   });
 };
 
+// A test can spend most of its deadline setting up the context, then be cut off just as newPage starts (#6316).
+// Keep the context's timings, but never count time between calls or another page's work as part of this opening.
+type ContextSetup = { began: number; completed: string[]; closed?: number; pageClosed?: number };
+const traceOpening = (started: StartedBrowser, step: string, context?: ContextSetup) => {
+  let since = performance.now();
+  const setup: ContextSetup = context ?? { began: since, completed: [] };
+  const finish = () => setup.completed.push(`${step} took ${Math.round(performance.now() - since)} ms`);
+  const next = (name: string) => {
+    finish();
+    step = name;
+    since = performance.now();
+  };
+  const diagnosis = () => {
+    const at = (time: number) => `at ${Math.round(time - setup.began)} ms`;
+    return [
+      `Browser setup (${browserName}): ${step} pending for ${Math.round(performance.now() - since)} ms`,
+      ...setup.completed,
+      started.closeCalled === undefined ? "browser.close not called" : `browser.close called ${at(started.closeCalled)}`,
+      setup.pageClosed === undefined ? undefined : `page closed ${at(setup.pageClosed)}`,
+      setup.closed === undefined ? undefined : `context closed ${at(setup.closed)}`,
+      started.disconnected === undefined ? "no browser disconnect observed" : `browser disconnected ${at(started.disconnected)}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  };
+  return { setup, finish, next, diagnosis };
+};
+type Opening = ReturnType<typeof traceOpening>;
+
 const wrapContext = async (
   context: BrowserContext,
+  opening: Opening,
   servesShellCatalog: boolean,
   openPage: (call: () => Promise<Page>) => Promise<Page>,
   crashed: (page: Page) => void,
 ): Promise<BrowserContext> => {
   tolerateKilledBrowserOnClose(context);
-  if (!servesShellCatalog) await context.addInitScript(answerShellCatalog);
+  context.once("close", () => {
+    opening.setup.closed = performance.now();
+  });
+  if (!servesShellCatalog) {
+    opening.next("context.addInitScript(answerShellCatalog)");
+    await context.addInitScript(answerShellCatalog);
+  }
   // before the page's own scripts: Solid's warning about a computation without an owner becomes a page error
+  opening.next("context.addInitScript(ownerlessGuard)");
   await context.addInitScript(ownerlessGuard);
   // every memo outside an owner counts for the ratchet, whoever collects the page's errors, also one a popup's first
   // script makes before its page is announced (`ownerless-known.ts`)
@@ -628,7 +668,13 @@ export const launchBrowser = async ({
   // retired for a replacement is no close of the file.
   const checkAtClose = (started: StartedBrowser): StartedBrowser => {
     const own = started.browser.close.bind(started.browser);
+    started.browser.once("disconnected", () => {
+      started.disconnected = performance.now();
+      // An opening stuck outside Playwright may never reject, even when teardown disconnects the browser.
+      for (const diagnosis of started.pending ?? []) console.error(diagnosis());
+    });
     started.browser.close = async (closeOptions) => {
+      started.closeCalled ??= performance.now();
       await own(closeOptions);
       if (!started.retired) ownerlessRatchet.check();
     };
@@ -658,18 +704,36 @@ export const launchBrowser = async ({
     return unavailable ?? error;
   };
 
-  const bounded = async <T>(started: StartedBrowser, step: string, call: () => Promise<T>): Promise<T> => {
+  const bounded = async <T>(
+    started: StartedBrowser,
+    step: string,
+    call: (opening: Opening) => Promise<T>,
+    context?: ContextSetup,
+  ): Promise<T> => {
     if (unavailable) throw unavailable;
+    const opening = traceOpening(started, step, context);
+    started.pending ??= new Set();
+    started.pending.add(opening.diagnosis);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await Promise.race([
-        call(),
+      const result = await Promise.race([
+        call(opening),
         new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => reject(fail(started, `${step} did not answer within ${launchBudgetMs} ms`)), launchBudgetMs);
+          timer = setTimeout(
+            () => reject(fail(started, `${step} did not answer within ${launchBudgetMs} ms\n${opening.diagnosis()}`)),
+            launchBudgetMs,
+          );
         }),
       ]);
+      if (!context) opening.finish();
+      return result;
+    } catch (error) {
+      if (error === unavailable) throw error;
+      // Playwright shares the closed-target error between pending calls. Keep each opening's evidence separate.
+      throw new Error(opening.diagnosis(), { cause: error });
     } finally {
       clearTimeout(timer);
+      started.pending.delete(opening.diagnosis);
     }
   };
 
@@ -702,41 +766,51 @@ export const launchBrowser = async ({
    * still killing can report itself connected and fail with a protocol error
    * first, so a failed call alone replaces it and tries once more.
    */
-  const open = async <T>(step: string, call: (started: StartedBrowser) => Promise<T>): Promise<T> => {
+  const open = async <T>(step: string, call: (started: StartedBrowser, opening: Opening) => Promise<T>): Promise<T> => {
     if (unavailable) throw unavailable;
     let started = current;
     if (!closed && !started.browser.isConnected()) started = await replace(started);
     try {
-      return await bounded(started, step, () => call(started));
+      return await bounded(started, step, (opening) => call(started, opening));
     } catch (error) {
       if (unavailable) throw unavailable;
       if (closed) throw error;
       const next = await replace(started);
       // A test timeout can also kill the replacement during this call; a prompt closed-target rejection must remain retryable.
-      return bounded(next, `${step} after replacement`, () => call(next));
+      return bounded(next, `${step} after replacement`, (opening) => call(next, opening));
     }
   };
-  const contextReady = (started: StartedBrowser, context: BrowserContext): Promise<BrowserContext> =>
+  const contextReady = (started: StartedBrowser, context: BrowserContext, opening: Opening): Promise<BrowserContext> =>
     wrapContext(
       context,
+      opening,
       serveShellCatalog,
-      (call) => bounded(started, "context.newPage", call),
+      (call) => bounded(started, "context.newPage", call, opening.setup),
       (page) => {
         if (!closed && started === current) fail(started, `page crashed at ${page.url()}`);
       },
     );
   const newPage: Browser["newPage"] = async (pageOptions) => {
-    return open("browser.newPage", async (started) => {
+    return open("browser.newPage", async (started, opening) => {
       const page = await started.browser.newPage(pageOptions);
-      await contextReady(started, page.context());
+      page.once("close", () => {
+        opening.setup.pageClosed = performance.now();
+      });
+      await contextReady(started, page.context(), opening);
       // The first document exists before the init script, so it gets the answer directly.
-      if (!serveShellCatalog) await page.evaluate(answerShellCatalog);
+      if (!serveShellCatalog) {
+        opening.next("page.evaluate(answerShellCatalog)");
+        await page.evaluate(answerShellCatalog);
+      }
+      opening.next("page.addScriptTag(ownerlessGuard)");
       await page.addScriptTag({ content: ownerlessGuard });
       return explainNavigations(page);
     });
   };
   const newContext: Browser["newContext"] = async (contextOptions) =>
-    open("browser.newContext", async (started) => contextReady(started, await started.browser.newContext(contextOptions)));
+    open("browser.newContext", async (started, opening) =>
+      contextReady(started, await started.browser.newContext(contextOptions), opening),
+    );
 
   const close: Browser["close"] = async (closeOptions) => {
     closed = true;

@@ -68,6 +68,23 @@ suite("Chat message attachments", () => {
   };
   const download = (person: Person, conversation: string, attachment: string) =>
     f.request(person.headers, `/${conversation}/attachments/${attachment}`);
+  test("a revoked reader cannot fetch another attachment chunk", async () => {
+    const owner = await f.person();
+    const reader = await f.person();
+    const chat = await f.fixture(owner, [{ person: reader, permission: "read" }]);
+    const file = await uploaded(
+      owner,
+      chat.shortId,
+      new File([new Uint8Array(512 * 1024)], "two.bin", { type: "application/octet-stream" }),
+    );
+    await send(owner, chat.shortId, { attachments: [file.id] });
+    const response = await download(reader, chat.shortId, file.id);
+    expect(response.status).toBe(200);
+    const stream = response.body!.getReader();
+    expect((await stream.read()).done).toBeFalse();
+    await sql`DELETE FROM chat.conversation_access WHERE access_id=${chat.entries.get(reader.id)}::uuid`;
+    await expect(stream.read()).rejects.toThrow("no longer available");
+  });
   const resetUpload = async (person: Person) => {
     const bucket = Math.floor(Date.now() / 60_000);
     await redis.send(

@@ -13,6 +13,7 @@ import {
   type UserProfile,
   type UserProvider,
 } from "../../contracts/shared";
+import { connections } from "../../runtime/connections";
 import { isAccountExpired } from "../../services/account-model";
 import { isReservedWorkloadApiCredential } from "../../services/identity/workload-auth";
 import { oauthTokens } from "../../services/oauth-tokens";
@@ -21,6 +22,7 @@ import type { ServiceAccount } from "../../services/service-accounts";
 import { type AuthenticatedSession, isAppPagePath, type SessionIdle, type SessionKind, session } from "../../services/session";
 import { createLoginRedirectUrl } from "../../shared/redirect";
 import { isAppSessionActor } from "../actor";
+import { hasCredentialScope } from "../credential-scope";
 import type { AccessSubject } from "../services/access";
 
 // ==========================
@@ -50,6 +52,8 @@ export type InvocationProvenance = {
 export type UserRequestActor = {
   kind: "user";
   user: User;
+  /** Present only for OAuth, including forwarded calls and actor-only permission checks. */
+  oauthScopes?: readonly string[];
   delegation?: InvocationProvenance;
   /**
    * `"app"` when the person acts through the mobile app's session: directly, through an
@@ -257,7 +261,7 @@ const loadAuthenticatedActorUncached = async (
     });
     if (authResult.kind === "user") {
       if (isAccountExpired(authResult.user.accountExpires)) return { token: null, user: null, actor: null };
-      const actor: RequestActor = { kind: "user", user: authResult.user };
+      const actor: RequestActor = { kind: "user", user: authResult.user, oauthScopes: authResult.scopes };
       c.set("actor", actor);
       c.set("accessSubject", { type: "user", userId: authResult.user.id });
       c.set("user", authResult.user);
@@ -360,9 +364,9 @@ const readOnlyMiddleware = <E extends Env = AuthContext>(handler: MiddlewareHand
 
 /**
  * Universal auth middleware. Handles authentication AND authorization.
- * OAuth requests require `write` or `admin` scope for methods other than GET,
+ * OAuth and API requests require write authority for methods other than GET,
  * HEAD and OPTIONS, unless the route explicitly declares `auth.readOnly`.
- * Browser sessions and personal API keys keep their existing authority.
+ * Browser sessions retain their authority; full personal keys have an admin ceiling.
  *
  * @param args - Roles to check (OR logic) + optional RoleOptions at the end. Special roles:
  *   - "*": No check, always passes (like optionalAuth)
@@ -502,8 +506,18 @@ export const requireOAuthMutationScope = createMiddleware<AuthContext>(async (c,
     !first.path.includes("*") &&
     (handler === readOnly || handler === oauthScopeByOperation) &&
     routes.every((route) => route.method === first.method && route.path === first.path);
-  if (declared) return handler === readOnly ? requireOAuthScope("read", "admin")(c, next) : next();
-  return requireOAuthScope("write", "admin")(c, next);
+  if (declared && handler === oauthScopeByOperation) return next();
+  const required = declared ? "read" : "write";
+  const actor = c.get("actor");
+  if (
+    c.get("credentialKind") === "api_key" ||
+    (c.get("credentialKind") === "invocation" && actor?.delegation?.credentialKind === "api_key")
+  ) {
+    return hasCredentialScope(getAuthority(c), connections().appId, required, "admin")
+      ? next()
+      : c.json({ code: "FORBIDDEN", message: `Credential scope ${required} or admin is required` }, 403);
+  }
+  return requireOAuthScope(required, "admin")(c, next);
 });
 
 const getAuthority = <E extends AuthContext>(c: Context<E>): RequestAuthority => {

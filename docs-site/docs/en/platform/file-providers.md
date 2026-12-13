@@ -5,7 +5,7 @@ section: Platform services
 order: 558
 description: Let people add files from any Cloud application with one chooser, save copies into applications such as Files, and implement the file-provider contract so your application can offer its files.
 tags: [capabilities, files, contracts, streams, upload]
-updated: 2026-12-08
+updated: 2026-12-12
 ---
 
 # Offer and choose files across applications
@@ -157,18 +157,18 @@ action: do not add a second "From Cloud" button next to it.
 
 ### Use it with the dropzone and chat composer
 
-`FileDropzone` and `ChatComposer` open the device's file dialog by default.
+`FileDropzone` and `Chat.Composer` open the device's file dialog by default.
 Pass `chooseFiles` as their `choose` function, and their click or **Attach
 files** goes through the same chooser while drops and pasted files keep their
 path:
 
 ```tsx
 import { chooseFiles } from "@k2b/cloud/browser/files";
-import { ChatComposer, FileDropzone } from "@k2b/ui";
+import { Chat, FileDropzone } from "@k2b/ui";
 
 <FileDropzone choose={() => chooseFiles({ multiple: true })} onDrop={(files) => void uploadAttachments(files)} />;
 
-<ChatComposer
+<Chat.Composer
   {...composerProps}
   fileSelection={{ choose: () => chooseFiles({ multiple: true }), onSelect: addFiles }}
 />;

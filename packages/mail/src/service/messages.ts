@@ -472,7 +472,9 @@ export const conversationCandidatesQuery = (params: {
   `;
 };
 
-export const listConversations = async (params: {
+export const listConversations = async ({
+  ...input
+}: {
   context: MailRequestContext;
   mailboxId: string;
   folderId?: string | null;
@@ -486,12 +488,13 @@ export const listConversations = async (params: {
   limit?: number;
 }): Promise<Result<{ items: ConversationSummary[]; nextCursor: string | null; openOnly: boolean }>> => {
   const access = await resolveMailExecution({
-    mailboxId: params.mailboxId,
+    mailboxId: input.mailboxId,
     operation: "actorRead",
     conversationScoped: true,
-    context: params.context,
+    context: input.context,
   });
   if (!access.ok) return access;
+  const params = { ...input, mailboxId: access.data.mailboxId };
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
   const limit = Math.min(Math.max(Math.floor(params.limit ?? 50), 1), 100);
@@ -740,18 +743,21 @@ export type ConversationRowState = {
   flaggedFolderIds: string[];
 };
 
-export const getConversationRowState = async (params: {
+export const getConversationRowState = async ({
+  ...input
+}: {
   context: MailRequestContext;
   mailboxId: string;
   conversationId: string;
 }): Promise<Result<ConversationRowState>> => {
   const access = await resolveMailExecution({
-    mailboxId: params.mailboxId,
+    mailboxId: input.mailboxId,
     operation: "actorRead",
     conversationScoped: true,
-    context: params.context,
+    context: input.context,
   });
   if (!access.ok) return access;
+  const params = { ...input, mailboxId: access.data.mailboxId };
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
   // Check visibility in the aggregate query too: the state belongs to this mailbox and current reader.
@@ -809,8 +815,7 @@ export const getMailboxConversationCounts = async (params: {
 }): Promise<Result<MailboxConversationCounts>> => {
   const counting = await prepareConversationCounts(params);
   if (!counting.ok) return counting;
-  const { load, reader } = counting.data;
-  return ok(params.cached ? await cachedConversationViewCounts({ mailboxId: params.mailboxId, reader, load }) : await load());
+  return ok(params.cached ? await cachedConversationViewCounts(counting.data) : await counting.data.load());
 };
 
 /**
@@ -824,8 +829,7 @@ export const getMailboxConversationCountsBy = async (params: {
 }): Promise<Result<MailboxConversationCounts | null>> => {
   const counting = await prepareConversationCounts(params);
   if (!counting.ok) return counting;
-  const { load, reader } = counting.data;
-  return ok(await cachedConversationViewCountsBy({ mailboxId: params.mailboxId, reader, load, until: params.until }));
+  return ok(await cachedConversationViewCountsBy({ ...counting.data, until: params.until }));
 };
 
 /** The view counts a page or workspace snapshot shows: null while they are still cold at `until` (epoch ms). */
@@ -838,17 +842,20 @@ export const getConversationViewCountsBy = async (params: {
   return counts.ok ? ok(counts.data?.views ?? null) : counts;
 };
 
-const prepareConversationCounts = async (params: {
+const prepareConversationCounts = async ({
+  ...input
+}: {
   context: MailRequestContext;
   mailboxId: string;
-}): Promise<Result<{ load: () => Promise<MailboxConversationCounts>; reader: string }>> => {
+}): Promise<Result<{ mailboxId: string; load: () => Promise<MailboxConversationCounts>; reader: string }>> => {
   const access = await resolveMailExecution({
-    mailboxId: params.mailboxId,
+    mailboxId: input.mailboxId,
     operation: "actorRead",
     conversationScoped: true,
-    context: params.context,
+    context: input.context,
   });
   if (!access.ok) return access;
+  const params = { ...input, mailboxId: access.data.mailboxId };
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
   const currentUserId = personalPrincipal(params.context).id;
@@ -866,7 +873,7 @@ const prepareConversationCounts = async (params: {
     visibility.scope,
     visibility.scope === "assigned" ? (visibility.userId ?? visibility.serviceAccountId) : null,
   ]);
-  return ok({ load, reader });
+  return ok({ mailboxId: params.mailboxId, load, reader });
 };
 
 export type MessageSummary = {
@@ -963,7 +970,9 @@ const messageSummaryJoins = (preferredFolderId?: string | null) => sql`
   ) placement ON true
 `;
 
-export const listConversationMessages = async (params: {
+export const listConversationMessages = async ({
+  ...input
+}: {
   context: MailRequestContext;
   mailboxId: string;
   conversationId: string;
@@ -972,12 +981,13 @@ export const listConversationMessages = async (params: {
   latest?: boolean;
 }): Promise<Result<{ items: MessageSummary[]; nextCursor: string | null }>> => {
   const access = await resolveMailExecution({
-    mailboxId: params.mailboxId,
+    mailboxId: input.mailboxId,
     operation: "actorRead",
     conversationScoped: true,
-    context: params.context,
+    context: input.context,
   });
   if (!access.ok) return access;
+  const params = { ...input, mailboxId: access.data.mailboxId };
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
   const visible = await requireVisibleConversation(visibility, params.conversationId);
@@ -1331,7 +1341,9 @@ export const conversationMessageDetailsQuery = (params: {
     ORDER BY mc.internal_date, mc.id
 `;
 
-export const listConversationMessageDetails = async (params: {
+export const listConversationMessageDetails = async ({
+  ...input
+}: {
   context: MailRequestContext;
   mailboxId: string;
   conversationId: string;
@@ -1339,12 +1351,13 @@ export const listConversationMessageDetails = async (params: {
   limit?: number;
 }): Promise<Result<MessageDetail[]>> => {
   const access = await resolveMailExecution({
-    mailboxId: params.mailboxId,
+    mailboxId: input.mailboxId,
     operation: "actorRead",
     conversationScoped: true,
-    context: params.context,
+    context: input.context,
   });
   if (!access.ok) return access;
+  const params = { ...input, mailboxId: access.data.mailboxId };
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
   const visible = await requireVisibleConversation(visibility, params.conversationId);
@@ -1371,18 +1384,21 @@ export const listConversationMessageDetails = async (params: {
   );
 };
 
-export const getMessage = async (params: {
+export const getMessage = async ({
+  ...input
+}: {
   context: MailRequestContext;
   mailboxId: string;
   messageId: string;
 }): Promise<Result<MessageDetail>> => {
   const access = await resolveMailExecution({
-    mailboxId: params.mailboxId,
+    mailboxId: input.mailboxId,
     operation: "actorRead",
     conversationScoped: true,
-    context: params.context,
+    context: input.context,
   });
   if (!access.ok) return access;
+  const params = { ...input, mailboxId: access.data.mailboxId };
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
   const [row] = await sql<DbMessageDetail[]>`
@@ -1412,7 +1428,9 @@ export type AttachmentDownload = {
   filename: string | null;
 };
 
-export const openAttachment = async (params: {
+export const openAttachment = async ({
+  ...input
+}: {
   context: MailRequestContext;
   mailboxId: string;
   messageId: string;
@@ -1424,12 +1442,13 @@ export const openAttachment = async (params: {
   assess?: boolean;
 }): Promise<Result<AttachmentDownload>> => {
   const access = await resolveMailExecution({
-    mailboxId: params.mailboxId,
+    mailboxId: input.mailboxId,
     operation: "actorRead",
     conversationScoped: true,
-    context: params.context,
+    context: input.context,
   });
   if (!access.ok) return access;
+  const params = { ...input, mailboxId: access.data.mailboxId };
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
   const { messageId, attachmentId } = params;

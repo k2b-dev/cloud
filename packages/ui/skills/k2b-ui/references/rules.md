@@ -79,7 +79,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 4. **Variants carry meaning.** `tone`, `status`, and `variant` MUST state a meaning: ok, waiting, wrong, AI, yours. They MUST NOT set a size.
 5. **Link once per screen.** Each record MUST have one link on a screen. A linked row MUST NOT hold an inner link. [Content links](look.md#content-links) owns the details.
 6. **One baseline per row.** A row MUST use at most two type styles. An accent MUST be colour or weight, not both. A name MUST NOT be cut: it wraps between words. [Rows](look.md#4-rows-keep-one-height) owns the details.
-7. **Round and square.** A control that a person presses is round: buttons, chips, inputs, tiles. A part that structures is square: panes, bands, sections, groups.
+7. **Round and square.** A control that a person presses is round: buttons, chips, inputs, tiles. A part that structures is square: panes, bands, sections, groups. Keep headings on the surface without grey bands. Give colour to the sign and keep ordinary text in normal ink ([calm surfaces](look.md#13-calm-surfaces-light-lines-no-grey-bands)).
 8. **Two lines.** The clear line (`--k2-line`) parts regions, sections, and groups. The quiet line (`--k2-line-subtle`) parts rows. A screen MUST NOT add a line. [Two line weights](look.md#6-two-line-weights) owns the measures of lines, group heads, tabs, and filter rows.
 
 ## The main actions

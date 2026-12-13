@@ -1,14 +1,13 @@
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import { CodeProjectSourceSchema, codeOwnerProjectInstall } from "@k2b/cloud/contracts";
-import { getLocale } from "@k2b/cloud/server";
+import { auth, getLocale } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import type { Context } from "hono";
-import { type BaseCaller, basePermission } from "../access";
+import { type BaseCaller, baseCaller } from "../access";
 import { openBase } from "../bases";
 
 /** Only managers receive source or install it. Imported source is untrusted and goes through Core's real checker. */
 export async function readTemplateCode(baseId: string, caller: BaseCaller) {
-  if ((await basePermission(baseId, caller)) !== "admin") return null;
   const opened = await openBase(baseId, caller, "admin");
   if (!opened.ok) return null;
   const [row] = await opened.data.store.query("SELECT value FROM grids_meta WHERE key='template_code'");
@@ -24,7 +23,7 @@ export async function readTemplateCode(baseId: string, caller: BaseCaller) {
 /** Called after publication. A failed install keeps the base and its portable source for a visible retry. */
 export async function installTemplateCode(c: Context, baseId: string, title: string, signal = c.req.raw.signal) {
   signal.throwIfAborted();
-  const source = await readTemplateCode(baseId, { actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+  const source = await readTemplateCode(baseId, baseCaller(auth.getAuthority(c)));
   if (!source) return false;
   signal.throwIfAborted();
   const result = await invokeCapabilityWithDataSchema(

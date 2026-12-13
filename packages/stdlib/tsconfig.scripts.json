@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["scripts/**/*.ts", "examples/**/*.ts"]
+  "include": ["scripts/**/*.ts", "examples/**/*.ts", "test/error-catalog-scale/check.ts"]
 }

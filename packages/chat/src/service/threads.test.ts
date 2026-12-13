@@ -37,10 +37,13 @@ const context: access.ChatContext = {
   accessSubject: { type: "user", userId },
 };
 const at = new Date("2026-10-24T12:00:00Z");
-let permissions: cloudServer.PermissionSet<"member" | "discovery" | "provider">;
+let permissions: access.ConversationContext["permissions"];
 beforeEach(async () => {
   spyOn(cloudServer, "getEffectivePermissions").mockResolvedValue(["read", "none"]);
-  permissions = await cloudServer.resolvePermissionSet(context, { member: [], discovery: [], provider: [] });
+  permissions = cloudServer.createPermissionContext(
+    { actor: context.actor, accessSubject: context.accessSubject, credentialKind: "invocation", scopes: [] },
+    { entry: context },
+  );
 });
 afterEach(() => mock.restore());
 
@@ -58,24 +61,35 @@ for (const selectedOld of [true, false])
       created_at: at,
       last_activity_at: selectedOld && i === 0 ? new Date("2020-01-01T00:00:00Z") : at,
     }));
-    spyOn(access, "readConversation").mockResolvedValue({
+    spyOn(access, "conversationAccess").mockResolvedValue({
       ok: true,
       data: {
-        id: userId,
-        short_id: "Chat01",
-        kind: "system",
-        resource_type: "spaces.space",
-        resource_id: "Space1",
-        name: null,
-        icon: null,
-        purpose: null,
-        member_count: 0,
-        seq_head: "0",
-        rev: "1",
-        changed_rev: "1",
-        created_at: at,
-        last_activity_at: at,
         permission: "read",
+        context,
+        id: "Chat01",
+        current: async () => {
+          throw new Error("read-only");
+        },
+        read: async () => ({
+          ok: true,
+          data: {
+            id: userId,
+            short_id: "Chat01",
+            kind: "system",
+            resource_type: "spaces.space",
+            resource_id: "Space1",
+            name: null,
+            icon: null,
+            purpose: null,
+            member_count: 0,
+            seq_head: "0",
+            rev: "1",
+            changed_rev: "1",
+            created_at: at,
+            last_activity_at: at,
+            permission: "read",
+          },
+        }),
       },
     });
     spyOn(threadAccess, "visibleThreadPage").mockImplementation(async (_context, candidates) =>
@@ -111,7 +125,7 @@ for (const selectedOld of [true, false])
       };
     }) as unknown as typeof sql;
     const result = await threads.list(
-      { ...context, kind: "chat", permissions, conversationId: "Chat01", query: { short: "true", selected: "OldOne" } },
+      { ...context, permissions, conversationId: "Chat01", query: { short: "true", selected: "OldOne" } },
       db,
     );
     expect(result.ok).toBe(true);

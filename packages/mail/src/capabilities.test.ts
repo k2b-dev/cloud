@@ -44,6 +44,7 @@ import {
 import { checkMailCapabilityMessages } from "./capability-messages";
 import { mailCapabilityPresentation } from "./capability-presentation";
 import { summaryState } from "./frontend/_components/mail-summary-fixtures";
+import { withAuthority } from "./permissions.test-fixture";
 import {
   attachmentExtraction,
   collaboration,
@@ -175,7 +176,7 @@ const messageDraftInput = () =>
     subject: "Release follow-up",
     text: "Notes",
   });
-const context = {
+const context = withAuthority({
   actor: { kind: "user", user: { id: userId } },
   accessSubject: { type: "user", userId },
   user: { id: userId },
@@ -183,7 +184,7 @@ const context = {
   origin: "assistant",
   target: { type: "mail.mailbox", id: mailboxId },
   signal: new AbortController().signal,
-} as CapabilityExecutionContext;
+} as CapabilityExecutionContext);
 
 const referenceFixture = {
   id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -682,13 +683,13 @@ describe("mail capabilities", () => {
         body: "Another suggestion",
         attachments: [{ filename: "extra.txt", contentType: "text/plain", base64: Buffer.from("extra").toString("base64") }],
       }),
-      {
+      withAuthority({
         ...context,
         actor,
         accessSubject: { type: "service_account", serviceAccountId: userId },
         user: null,
         idempotencyKey: "another-suggestion",
-      },
+      }),
     );
     expect(original).toHaveBeenCalled();
     expect(upload).not.toHaveBeenCalled();

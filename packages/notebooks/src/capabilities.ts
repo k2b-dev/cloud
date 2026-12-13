@@ -66,6 +66,7 @@ import { NoteComposeInputSchema } from "./commands";
 import { noteSignClass } from "./lib/note-appearance";
 import { noteContentHash, summarizeNoteEditBlocks } from "./lib/note-edit";
 import { noteReaderView } from "./note-reader-view";
+import { capabilityPermissions, type NotebookMinimum, type NotebookPermissions } from "./permissions";
 import { RECENT_NOTES_LIMIT, recentNotesView } from "./recent-notes-view";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
 import * as activity from "./service/activity";
@@ -193,42 +194,60 @@ const activityActor = (context: CapabilityExecutionContext) =>
     ? ({ kind: "user", id: context.actor.user.id } as const)
     : ({ kind: "service_account", id: context.actor.serviceAccount.id } as const);
 
-const authorizeNotebook = async (notebook: Notebook, context: CapabilityExecutionContext, required: PermissionLevel = "read") => {
+const authorizeNotebook = async (
+  notebook: Notebook,
+  context: CapabilityExecutionContext,
+  required: NotebookMinimum = "read",
+  permissions: NotebookPermissions = capabilityPermissions(context),
+) => {
   const t = capabilityMessages(context);
   if (context.target && (context.target.type !== "notebooks.notebook" || context.target.id !== notebook.shortId))
     return capabilityNotFound(t.notebookNotFound);
   const scope = scopedNotebookId(context, required);
   if (!scope.ok) return scope;
   if (scope.data && scope.data !== notebook.id) return capabilityNotFound(t.notebookNotFound);
-  const ids = principalIds(context);
-  const granted = await notebookStore.getPermission({ notebookId: notebook.id, ...ids });
-  const permission = granted === "none" ? "none" : effectivePermission(granted, context);
+  const permission = await notebookStore.getPermission({ notebookId: notebook.id, permissions, requiredLevel: required });
   return permission !== "none" && hasPermission(permission, required)
-    ? ok({ notebook, permission })
+    ? ok({ notebook, permission, permissions })
     : capabilityNotFound(t.notebookNotFound);
 };
 
-const requireNotebook = async (notebookId: string, context: CapabilityExecutionContext, required: PermissionLevel = "read") => {
+const requireNotebook = async (
+  notebookId: string,
+  context: CapabilityExecutionContext,
+  required: NotebookMinimum = "read",
+  permissions: NotebookPermissions = capabilityPermissions(context),
+) => {
   const t = capabilityMessages(context);
   const scope = scopedNotebookId(context, required);
   if (!scope.ok) return scope;
   if (scope.data && scope.data !== notebookId) return capabilityNotFound(t.notebookNotFound);
   const notebook = await notebookStore.get({ id: notebookId });
-  return notebook ? authorizeNotebook(notebook, context, required) : capabilityNotFound(t.notebookNotFound);
+  return notebook ? authorizeNotebook(notebook, context, required, permissions) : capabilityNotFound(t.notebookNotFound);
 };
 
-const requireNotebookByShortId = async (shortId: string, context: CapabilityExecutionContext, required: PermissionLevel = "read") => {
+const requireNotebookByShortId = async (
+  shortId: string,
+  context: CapabilityExecutionContext,
+  required: NotebookMinimum = "read",
+  permissions: NotebookPermissions = capabilityPermissions(context),
+) => {
   const t = capabilityMessages(context);
   const notebook = await notebookStore.getByShortId({ shortId });
-  return notebook ? authorizeNotebook(notebook, context, required) : capabilityNotFound(t.notebookNotFound);
+  return notebook ? authorizeNotebook(notebook, context, required, permissions) : capabilityNotFound(t.notebookNotFound);
 };
 
-const requireNoteByShortId = async (shortId: string, context: CapabilityExecutionContext, required: PermissionLevel = "read") => {
+const requireNoteByShortId = async (
+  shortId: string,
+  context: CapabilityExecutionContext,
+  required: NotebookMinimum = "read",
+  permissions: NotebookPermissions = capabilityPermissions(context),
+) => {
   const t = capabilityMessages(context);
   const note = await noteStore.getByShortId({ shortId });
   if (!note) return capabilityNotFound(t.noteNotFound);
-  const access = await requireNotebook(note.notebookId, context, required);
-  return access.ok ? ok({ note, notebook: access.data.notebook, permission: access.data.permission }) : capabilityNotFound(t.noteNotFound);
+  const access = await requireNotebook(note.notebookId, context, required, permissions);
+  return access.ok ? ok({ note, ...access.data }) : capabilityNotFound(t.noteNotFound);
 };
 
 export const runNotebookActivity = async (input: z.output<typeof ActivityInputSchema>, context: CapabilityExecutionContext) => {
@@ -236,7 +255,7 @@ export const runNotebookActivity = async (input: z.output<typeof ActivityInputSc
   if (!container) return fail(err.badInput("A container is required"));
   const access = await requireNotebookByShortId(container, context);
   if (!access.ok) return access;
-  const note = input.item ? await requireNoteByShortId(input.item, context) : null;
+  const note = input.item ? await requireNoteByShortId(input.item, context, "read", access.data.permissions) : null;
   if (note && (!note.ok || note.data.note.notebookId !== access.data.notebook.id))
     return capabilityNotFound(capabilityMessages(context).noteNotFound);
   try {
@@ -578,7 +597,7 @@ const runNoteTree = async (
   if (childrenOnly) {
     parentId = null;
     if (input.parentId) {
-      const parent = await requireNoteByShortId(input.parentId, context);
+      const parent = await requireNoteByShortId(input.parentId, context, "read", access.data.permissions);
       if (!parent.ok) return parent;
       if (parent.data.notebook.id !== access.data.notebook.id) return capabilityNotFound(capabilityMessages(context).noteNotFound);
       parentId = parent.data.note.id;
@@ -748,7 +767,7 @@ const mapComment = (comment: commentStore.NoteComment, notebook: Notebook, note:
   updatedAt: comment.updatedAt,
 });
 
-const requireCommentByShortId = async (shortId: string, context: CapabilityExecutionContext, level: PermissionLevel = "read") => {
+const requireCommentByShortId = async (shortId: string, context: CapabilityExecutionContext, level: NotebookMinimum = "read") => {
   const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
   const comment = await commentStore.getByShortId({ shortId, viewerUserId: context.user?.id ?? null });
   if (!comment) return capabilityNotFound(t.commentNotFound);
@@ -775,6 +794,7 @@ const runNotePreview = async (input: z.infer<typeof NotePreviewInputSchema>, con
   const resolved = await requireNoteByShortId(input.noteId, context, input.markdown === undefined ? "read" : "write");
   if (!resolved.ok) return resolved;
   const result = await loadBookBlockPreview({
+    permissions: resolved.data.permissions,
     notebookId: resolved.data.notebook.id,
     notebookShortId: resolved.data.notebook.shortId,
     noteShortId: resolved.data.note.shortId,
@@ -988,13 +1008,13 @@ const pageTemplatePlaceholders = async (context: CapabilityExecutionContext) => 
 const draftPageTemplate = async (
   notebookId: string,
   templateId: string,
-  permission: PermissionLevel,
+  permissions: NotebookPermissions,
   context: CapabilityExecutionContext,
 ): Promise<Result<{ name: string; contentMd: string }>> => {
   const drafted = await pageTemplateStore.draft({
     notebookId,
     templateId,
-    permission,
+    permissions,
     placeholders: await pageTemplatePlaceholders(context),
     locale: context.locale,
   });
@@ -1006,7 +1026,7 @@ const runPageTemplateList = async (input: z.infer<typeof PageTemplateListInputSc
   if (!access.ok) return access;
   const listed = await pageTemplateStore.list({
     notebookId: access.data.notebook.id,
-    permission: access.data.permission,
+    permissions: access.data.permissions,
     locale: context.locale,
   });
   if (!listed.ok) return listed;
@@ -1027,13 +1047,13 @@ const runNoteCreate = async (input: z.infer<typeof NoteCreateInputSchema>, conte
   if (!access.ok) return access;
   let parentId: string | undefined;
   if (input.parentId) {
-    const parent = await requireNoteByShortId(input.parentId, context, "write");
+    const parent = await requireNoteByShortId(input.parentId, context, "write", access.data.permissions);
     if (!parent.ok || parent.data.note.notebookId !== access.data.notebook.id) return capabilityNotFound(t.parentNotFound);
     parentId = parent.data.note.id;
   }
   let contentMd = input.content;
   if (input.templateId) {
-    const drafted = await draftPageTemplate(access.data.notebook.id, input.templateId, access.data.permission, context);
+    const drafted = await draftPageTemplate(access.data.notebook.id, input.templateId, access.data.permissions, context);
     if (!drafted.ok) return drafted;
     contentMd = drafted.data.contentMd;
   }
@@ -1173,14 +1193,19 @@ const runNoteEdit = async (input: z.infer<typeof NoteEditInputSchema>, context: 
   });
 };
 
-const resolveMoveTarget = async (input: z.infer<typeof NoteMoveInputSchema>, note: Note, context: CapabilityExecutionContext) => {
+const resolveMoveTarget = async (
+  input: z.infer<typeof NoteMoveInputSchema>,
+  note: Note,
+  context: CapabilityExecutionContext,
+  permissions: NotebookPermissions,
+) => {
   const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
   let parentId: string | null | undefined = input.parentId;
   let placement: NotePlacement | undefined = input.position === undefined ? undefined : { position: input.position };
   let anchor: Note | undefined;
   const anchorId = input.before ?? input.after;
   if (anchorId) {
-    const resolved = await requireNoteByShortId(anchorId, context, "write");
+    const resolved = await requireNoteByShortId(anchorId, context, "write", permissions);
     if (!resolved.ok || resolved.data.note.notebookId !== note.notebookId) return capabilityNotFound(t.noteNotFound);
     anchor = resolved.data.note;
     if (anchor.id === note.id) return fail(err.badInput(t.anchorIsNote));
@@ -1188,7 +1213,7 @@ const resolveMoveTarget = async (input: z.infer<typeof NoteMoveInputSchema>, not
   }
   let parent: Note | null = null;
   if (input.parentId) {
-    const resolved = await requireNoteByShortId(input.parentId, context, "write");
+    const resolved = await requireNoteByShortId(input.parentId, context, "write", permissions);
     if (!resolved.ok || resolved.data.note.notebookId !== note.notebookId) return capabilityNotFound(t.parentNotFound);
     parent = resolved.data.note;
     parentId = parent.id;
@@ -1204,7 +1229,7 @@ const runNoteMove = async (input: z.infer<typeof NoteMoveInputSchema>, context: 
   const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
   const resolved = await requireNoteByShortId(input.noteId, context, "write");
   if (!resolved.ok) return resolved;
-  const target = await resolveMoveTarget(input, resolved.data.note, context);
+  const target = await resolveMoveTarget(input, resolved.data.note, context, resolved.data.permissions);
   if (!target.ok) return target;
   const { parentId, placement, parentTitle } = target.data;
   return audited(actionAudit(context, "note.move", "note", resolved.data.note.id), async () =>
@@ -1570,12 +1595,12 @@ export const notebooksCapabilities = defineCapabilities({
         if (!access.ok) return access;
         let parentTitle = t.notebookRoot;
         if (input.parentId) {
-          const parent = await requireNoteByShortId(input.parentId, context, "write");
+          const parent = await requireNoteByShortId(input.parentId, context, "write", access.data.permissions);
           if (!parent.ok || parent.data.note.notebookId !== access.data.notebook.id) return capabilityNotFound(t.parentNotFound);
           parentTitle = parent.data.note.title;
         }
         const template = input.templateId
-          ? await draftPageTemplate(access.data.notebook.id, input.templateId, access.data.permission, context)
+          ? await draftPageTemplate(access.data.notebook.id, input.templateId, access.data.permissions, context)
           : null;
         if (template && !template.ok) return template;
         const content = template?.data.contentMd ?? input.content ?? "";
@@ -1637,7 +1662,7 @@ export const notebooksCapabilities = defineCapabilities({
         const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
         const resolved = await requireNoteByShortId(input.noteId, context, "write");
         if (!resolved.ok) return resolved;
-        const target = await resolveMoveTarget(input, resolved.data.note, context);
+        const target = await resolveMoveTarget(input, resolved.data.note, context, resolved.data.permissions);
         if (!target.ok) return target;
         const parentTitle = target.data.parentTitle ?? t.notebookRoot;
         const placement = input.before

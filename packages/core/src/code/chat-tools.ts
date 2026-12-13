@@ -25,7 +25,7 @@ import {
   updateCodeChatDraft,
 } from "./chat-drafts";
 import { CODE_CHAT_SDK_APPS, CodeChatSdkDataSchema, CodeChatSdkInputSchema, readCodeChatSdk } from "./chat-sdk";
-import { type CodeResourceContext, resolveCodePermissions } from "./permissions";
+import { type CodeResourceContext, createCodeResourceContext, requireCodeEdit } from "./permissions";
 import { describeCodeCheckWords, describeCodeTestWords } from "./read-model/chat-words";
 import { codeReadModelMessages } from "./read-model/messages";
 import { readCodeReview } from "./review";
@@ -72,7 +72,8 @@ export function createCodeAuthoringChatTools() {
   ): Promise<O> {
     if (Buffer.byteLength(JSON.stringify(input)) > CODE_AUTHORING_REQUEST_BYTES)
       throw new CodeDataError("BAD_INPUT", "Code request exceeds the checker budget.");
-    const resolved = await resolveCodePermissions(input.codeId, await contextFor(context, input.codeId), "write");
+    const resolved = createCodeResourceContext(await contextFor(context, input.codeId));
+    await requireCodeEdit(input.codeId, resolved);
     await assertCodeReviewTurn(input.codeId, resolved);
     return service(input, resolved, context);
   }
@@ -187,7 +188,7 @@ export function createCodeAuthoringChatTools() {
             throw new CodeDataError("BAD_INPUT", "Code request exceeds the checker budget.");
           const context = await contextFor(chat);
           const project = await codeAuthoringServices.init(input, context);
-          await resolveCodePermissions(project.config.codeId, context, "write");
+          await requireCodeEdit(project.config.codeId, createCodeResourceContext(context));
           await updateCodeChatDraft(project.config.codeId, conversationId(chat), () => ({
             entry: project.config.entry,
             files: project.files,
@@ -283,7 +284,8 @@ export function createCodeAuthoringChatTools() {
           if (Buffer.byteLength(JSON.stringify(input)) > CODE_AUTHORING_REQUEST_BYTES)
             throw new CodeDataError("BAD_INPUT", "Code request exceeds the checker budget.");
           const codeId = input.codeId ?? input.project!.config.codeId;
-          const resolved = await resolveCodePermissions(codeId, await contextFor(context, codeId), "write");
+          const resolved = createCodeResourceContext(await contextFor(context, codeId));
+          await requireCodeEdit(codeId, resolved);
           await assertCodeReviewTurn(codeId, resolved);
           if (input.project) {
             const project = { ...input.project, files: { ...input.project.files, [input.path]: input.content! } };

@@ -72,6 +72,7 @@ suite("personal inbox views and today's completed conversations", () => {
       .use(async (c, next) => {
         c.set("actor", context.actor);
         c.set("accessSubject", context.accessSubject);
+        c.set("credentialKind", "session");
         await next();
       })
       .route("/", viewRoutes);

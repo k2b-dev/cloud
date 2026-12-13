@@ -1,7 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { createPermissionContext } from "@k2b/cloud/server";
 import { serviceAccounts } from "@k2b/cloud/services";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { testFor } from "../../../../scripts/fixtures/test-infra";
+import { spaceRule } from "../permissions";
+import { testAuthority, testRequest } from "../permissions.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import { grantSpaceAccess, resolveSpaceApiKeyPermission, revokeSpaceAccess, updateSpaceAccessPermission } from "./access";
@@ -117,6 +121,25 @@ databaseTest("Space pages filter and paginate in SQL while enforcing resource bi
       pagination: { page: 1, perPage: 10 },
     });
     expect(bound.items.map((entry) => entry.id)).toEqual([createdSpaces[0]!.id]);
+    const ids = createdSpaces.map((space) => space.id);
+    const meter = await meterSql();
+    try {
+      const { permissions } = testRequest(user!.id);
+      const statements = await meter.during(async () => {
+        expect((await permissions.requireMany(spaceRule, ids, "read")).ok).toBe(true);
+        expect(await Promise.all(ids.map((id) => permissions.level(spaceRule, id)))).toEqual(
+          [...first.items, ...second.items].map((entry) => entry.permission),
+        );
+        expect((await permissions.require(spaceRule, ids[0]!, "write")).ok).toBe(false);
+        expect((await permissions.require(spaceRule, writable.items[0]!.id, "write")).ok).toBe(true);
+      });
+      expect(statements).toHaveLength(1);
+      const key = createPermissionContext(testAuthority({ type: "service_account", serviceAccountId: serviceAccount!.id }, ids[0]!));
+      expect((await key.require(spaceRule, bound.items[0]!.id, "admin")).ok).toBe(true);
+      expect((await key.require(spaceRule, ids[1]!, "read")).ok).toBe(false);
+    } finally {
+      await meter.close();
+    }
   } finally {
     await sql`DELETE FROM spaces.spaces WHERE id IN (${createdSpaces[0]!.id}::uuid, ${createdSpaces[1]!.id}::uuid)`;
     await sql`DELETE FROM auth.access WHERE id IN (${accessEntries[0]!.id}::uuid, ${accessEntries[1]!.id}::uuid, ${accessEntries[2]!.id}::uuid)`;

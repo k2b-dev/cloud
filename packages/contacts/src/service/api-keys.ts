@@ -1,6 +1,7 @@
 import type { AccessSubject, PermissionLevel, RequestActor, User } from "@k2b/cloud/contracts";
 import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
+import type { ContactPermissions } from "../permissions";
 import { CONTACT_BOOK_RESOURCE_TYPE, CONTACTS_APP_ID, type ContactBookApiKey, grantBookAccess, listContactBookApiKeys } from "./access";
 
 export const list = (config: { bookId: string }): Promise<ContactBookApiKey[]> => listContactBookApiKeys(config.bookId);
@@ -10,7 +11,7 @@ export const create = async (config: {
   bookName: string;
   permissionLevel: PermissionLevel;
   actor: User;
-  caller: { actor: RequestActor; accessSubject: AccessSubject };
+  caller: { actor: RequestActor; accessSubject: AccessSubject; permissions: ContactPermissions };
   data: {
     name: string;
     expiresAt?: string | null;
@@ -35,7 +36,7 @@ export const create = async (config: {
     permissionLevel: config.permissionLevel,
     principal: { type: "service_account", serviceAccountId: serviceAccount.data.id },
     permission: config.data.permission,
-    caller: { ...config.caller, authority: "grant" },
+    caller: { ...config.caller, authority: config.caller.permissions.canManageBook },
   }).catch(async (error: unknown) => {
     await cleanupServiceAccount();
     throw error;

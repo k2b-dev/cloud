@@ -1,5 +1,5 @@
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { err, fail, ok } from "@k2b/cloud/server";
+import { actorCredentialScopeCeiling, err, fail, hasPermission, ok } from "@k2b/cloud/server";
 import type { z } from "zod";
 import type { DiscussionItemSchema } from "../capability-contracts";
 import { type ChatContext, messages } from "./access";
@@ -8,15 +8,8 @@ import { readResource } from "./resource-access";
 
 /** Check the credential ceiling before looking up any message or owner. */
 export const checkDiscussionCredentialScope = (context: CapabilityExecutionContext, write = false) => {
-  const scopes =
-    context.actor.kind === "service_account"
-      ? context.actor.scopes
-      : context.authority?.credentialKind === "oauth" || context.actor.delegation?.credentialKind === "oauth"
-        ? (context.authority?.scopes ?? [])
-        : undefined;
-  if (scopes && !scopes.some((scope) => scope === "admin" || scope === "write" || (!write && scope === "read")))
-    return fail(err.forbidden(messages(context).forbidden));
-  return ok(scopes);
+  const ceiling = actorCredentialScopeCeiling(context.authority ?? context.actor, null);
+  return hasPermission(ceiling, write ? "write" : "read") ? ok(true) : fail(err.forbidden(messages(context).forbidden));
 };
 
 /** Fresh standard item and container reads under the incoming authority, sharing one bounded session. */
@@ -30,7 +23,6 @@ export const authorizeDiscussion = async (
   const base: ChatContext = {
     actor: context.actor,
     accessSubject: context.accessSubject,
-    credentialScopes: scope.data,
     locale: context.locale,
     requestId: context.requestId,
     via: context.via ?? null,

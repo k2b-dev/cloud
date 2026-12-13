@@ -22,7 +22,7 @@ Pass `navRail` only where the symbols tell the places apart. It has no effect wh
 
 ## Narrow window and phone
 
-The workspace decides from its own width, on the server's page too, so nothing jumps when the page comes alive. Switch the example to 1024 and 390 px to see each.
+The workspace decides from its own width, on the server's page too, so nothing jumps when the page comes alive. Switch the example to 1024 and 390 px to see each. On the phone, stacked panes use the full width of their split even when a pane’s fixed or minimum desktop width exceeds it.
 
 - **Narrow window:** where the sidebar at its default width does not fit beside every column at its minimum, it becomes a drawer behind a button at the start of the head, or stands as its rail with `collapsible={navRail}`. A workspace without a head draws no row for that button: it stands at the start of the first column's head or status row, which moves its content past it. A declared `detail` counts also while it is closed, so the sidebar does not jump when an entry opens.
 - **Context column:** in a split of one main column and a `Pane side` after it, the context stands beside only where the split holds both at their default widths. The split asks its own width, so a host's rail or the sidebar beside it counts. Write both columns in a `Pane.Split`: without one, `side` does nothing, the context column stands under the main column at every width and leaves it a sliver. With less it gives way to the end of the main column at its full width, and the split scrolls in one piece: the main column is never squeezed, and nothing hides. `side={{ from: 1400 }}` asks for a large screen (a table that needs its room). It needs no room of the workspace, so the sidebar never becomes a drawer for it. A list, its reader and an info column stay beside each other as before. Put `side` on the inner column only: an outer `Pane detail` with `side` becomes the list's context column and moves under the list. A split with no measuring place above it (in a dialog, a sidebar, outside a `Workspace`) never gives way.
@@ -121,6 +121,8 @@ With `arrange` the board is arranged: each tile gets its grip, its sizes (S, M, 
 ### Bar
 
 A bar of fixed height with one line below and two places, `start` and `end`; its height comes from its place. The `start` keeps a least: its name at `--k2-start-least` (16ch), or its open tab. Buttons of the `end` that do not fit beside the whole `start` move into a menu "…" at its end, in their order, or into the end's own `Menu` "…" (one without a symbol of its own, whatever its `label`) as its first section, so a bar never shows two "…" (an end made outside the `Bar`, in an island of its own, gets the bar's "Mehr in dieser Leiste" instead); the primary action, a closing ×, a menu and a search stay; people shown in the end (an `Avatar` that is no button) give way with the buttons, unlisted. Only when nothing more can fold does the `start` shorten its words with "…", down to its least, never to nothing. In a workspace's head the tabs go first, whole tab by whole tab into "Mehr", and the title last, so a Space's name keeps its words beside its views.
+
+In a head, the tab labels, buttons and search field sit in the middle of the row. The active tab’s mark stays on the bottom line. In a compact phone head the search frame leaves room for the focus ring while the input keeps its 44 px touch target.
 
 <Props of="Bar" />
 

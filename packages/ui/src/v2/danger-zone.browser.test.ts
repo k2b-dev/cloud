@@ -79,3 +79,30 @@ for (const width of [1440, 1024, 390])
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
+
+test("an unframed deed that destroys speaks in the colour of wrong on no ground and no edge", async () => {
+  await withPage(1440, async (page) => {
+    const found = await page.evaluate(() => {
+      const root = document.createElement("div");
+      root.innerHTML =
+        '<button class="k2-btn" data-variant="ghost" data-danger>Löschen</button>' +
+        '<button class="k2-btn" data-variant="text" data-danger>Löschen</button>' +
+        '<button class="k2-btn" data-variant="ghost">Abbrechen</button>' +
+        '<span id="bad" style="color: var(--k2-bad)">x</span>';
+      document.body.append(root);
+      const look = (element: Element) => {
+        const style = getComputedStyle(element);
+        return [style.color, style.backgroundColor, style.borderTopColor];
+      };
+      const [ghost, text, plain] = [...root.querySelectorAll(".k2-btn")].map(look);
+      return { ghost, text, plain, bad: getComputedStyle(root.querySelector("#bad")!).color };
+    });
+    expect(found.ghost![0]).toBe(found.bad);
+    expect(found.text![0]).toBe(found.bad);
+    for (const look of [found.ghost!, found.text!]) {
+      expect(look[1]).toBe("rgba(0, 0, 0, 0)");
+      expect(look[2]).toBe("rgba(0, 0, 0, 0)");
+    }
+    expect(found.plain![0]).not.toBe(found.bad);
+  });
+});

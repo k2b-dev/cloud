@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { hasPermission, lockAccessMutationAuthority } from "@k2b/cloud/server";
+import { lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase } from "../engine/base";
 import { type BaseSchema, scaleOf, type Table, type TableRules } from "../engine/model";
@@ -17,7 +17,7 @@ import { GridsDbError } from "../engine/store";
 import { activeTableIdentities } from "../engine/table-lifetimes";
 import type { FormulaExample, Field as UiField } from "../frontend/v2/model";
 import { scaledText } from "../frontend/v2/number-input";
-import { type BaseCaller, basePermission } from "./access";
+import { type BaseCaller, requireBase, rulePreview } from "./access";
 import { checkBaseBackupCapacity, cleanBaseBackups, openBase, openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { gridsLive, gridsLiveKey } from "./live";
@@ -194,7 +194,7 @@ const withRules = (schema: BaseSchema, table: string, rules: TableRules): Result
     : fail(err.notFound("Table"));
 
 /**
- * Preview against stored rows without writes; Manage is required just as for saving the schema. `signal`: the request
+ * Preview requires a manager with Write scope because opening a base can migrate or recover it. `signal`: the request
  * that asks; once it is gone (an editor that moved on to the next draft), no further scan runs.
  */
 export const previewRules = async (
@@ -204,7 +204,10 @@ export const previewRules = async (
   caller: BaseCaller,
   signal?: AbortSignal,
 ): Promise<Result<SchemaPreview>> => {
-  const opened = await openBase(baseId, caller, "admin");
+  const admitted = await requireBase(baseId, caller, "write", undefined, rulePreview);
+  if (!admitted?.id)
+    return (await requireBase(baseId, caller, "read")) ? fail(err.forbidden("This needs Manage.")) : fail(err.notFound("Base"));
+  const opened = await openEngine(admitted.id);
   if (!opened.ok) return opened;
   if (opened.data.schema.version !== input.version) return refused(new GridsDbError("changed", "changed"));
   const next = withRules(opened.data.schema, table, input.rules);
@@ -261,9 +264,10 @@ async function change(
       // grant revoked while this change waited for the base counts. One change of a base at a time.
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
       const [row] = await tx`SELECT id FROM grids.bases WHERE id = ${baseId}::uuid FOR UPDATE`;
-      const permission = row ? await basePermission(baseId, caller, tx) : "none";
-      if (!row || permission === "none") return fail(err.notFound("Base"));
-      if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
+      const admitted = row ? await requireBase(baseId, caller, "admin", tx) : null;
+      if (!row || !admitted) return fail(err.notFound("Base"));
+      if (!admitted.id) return fail(err.forbidden("This needs Manage."));
+      baseId = admitted.id;
       const opened = await openEngine(baseId);
       if (!opened.ok) return opened;
       const base = opened.data;
@@ -355,10 +359,10 @@ export const addTable = async (
   input: { version: number; name: string; recordName?: string },
   caller: BaseCaller,
 ): Promise<Result<V2TableConfig>> => {
-  const label = cleanName(input.name);
-  if (!label || label.length > 200) return fail(err.badInput("A table name has 1 to 200 characters."));
   let id = "";
   const changed = await change(baseId, caller, input.version, (schema) => {
+    const label = cleanName(input.name);
+    if (!label || label.length > 200) return fail(err.badInput("A table name has 1 to 200 characters."));
     if (schema.tables.some((t) => t.label === label)) return fail(err.conflict(`A table named ${label} exists.`));
     id = identifierOf(label, new Set(schema.tables.map((t) => t.name)));
     const record = input.recordName?.trim();
@@ -375,9 +379,9 @@ export const renameTable = async (
   input: { version: number; name: string; recordName?: string | null },
   caller: BaseCaller,
 ): Promise<Result<V2TableConfig>> => {
-  const label = cleanName(input.name);
-  if (!label || label.length > 200) return fail(err.badInput("A table name has 1 to 200 characters."));
   const changed = await change(baseId, caller, input.version, (schema) => {
+    const label = cleanName(input.name);
+    if (!label || label.length > 200) return fail(err.badInput("A table name has 1 to 200 characters."));
     const t = schema.tables.find((x) => x.name === table);
     if (!t) return fail(err.notFound("Table"));
     if (schema.tables.some((x) => x !== t && x.label === label)) return fail(err.conflict(`A table named ${label} exists.`));

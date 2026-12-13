@@ -1,8 +1,8 @@
 import { type AuthContext, getLocale, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "@k2b/cloud/server";
 import { Layout, loadCodePage } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
-import type { MailRequestContext } from "../../../service";
-import { withOneAccessRead } from "../../../service/access";
+import { requestContext } from "../../../request-context";
+
 import { requestContactDirectory } from "../../../service/contact-directory";
 import { readRetiredRules } from "../../../service/retired-rules";
 import { CountRefreshBusy } from "../../../service/view-count-cache";
@@ -33,11 +33,7 @@ export default ssr<AuthContext>(async (c) => {
     const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
     if (!user) return ssr.error(c, 403);
     // the page only reads: its mailbox, the sidebar and the history step check access against one read of the grants
-    const context = withOneAccessRead({
-      actor,
-      accessSubject: c.get("accessSubject"),
-      requestId: c.req.header("x-request-id") ?? null,
-    } satisfies MailRequestContext);
+    const context = requestContext(c);
     const [internal, sidebar] = await Promise.all([loadMailboxCodePageData(context, mailboxId), loadMailSidebarData(context)]);
     if (!internal.ok) return ssr.error(c, internal.error.status);
     const mailbox = await projectMailboxCodePageData(internal.data);

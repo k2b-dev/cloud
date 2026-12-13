@@ -97,7 +97,6 @@ import {
   folders as folderService,
   listSubscriptions,
   localTags,
-  type MailRequestContext,
   mailboxAccess,
   mailboxes,
   messages,
@@ -180,12 +179,11 @@ const AttachmentFilesListDataSchema = z
   })
   .strict();
 
-const requestContext = (context: CapabilityExecutionContext): MailRequestContext => ({
-  signal: context.signal,
-  actor: context.actor,
-  accessSubject: context.accessSubject,
-  requestId: context.requestId,
-});
+const requestContext = mailboxAccess.capabilityRequest;
+const capabilityEntry = <T extends CapabilityExecutionContext>(context: T) => {
+  if (!context.authority) throw new Error("Missing Mail capability authority");
+  return mailboxAccess.withOneAccessRead(context, context.authority);
+};
 
 const localizeCapabilityError = <T extends { code: string; status: number; message: string }>(error: T, locale: string | undefined): T => {
   const localized = localizeMailError(error, locale);
@@ -202,24 +200,24 @@ const localizeCapabilityError = <T extends { code: string; status: number; messa
   return hint ? { ...localized, message: `${localized.message} ${hint}` } : localized;
 };
 
-const localizeCapabilityErrors = <T extends CapabilityDefinitions>(definitions: T): T => {
+const prepareCapabilities = <T extends CapabilityDefinitions>(definitions: T): T => {
   for (const definition of Object.values(definitions.queries ?? {})) {
     const run = definition.run;
     definition.run = async (input, context) => {
-      const result = await run(input, context);
+      const result = await run(input, capabilityEntry(context));
       return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
     };
   }
   for (const definition of Object.values(definitions.actions ?? {})) {
     const run = definition.run;
     definition.run = async (input, context) => {
-      const result = await run(input, context);
+      const result = await run(input, capabilityEntry(context));
       return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
     };
     if (definition.review) {
       const review = definition.review;
       definition.review = async (input, context) => {
-        const result = await review(input, context);
+        const result = await review(input, capabilityEntry(context));
         return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
       };
     }
@@ -2047,7 +2045,13 @@ const queryDefinitions = {
       if (!message.ok) return message;
       const mailboxId = await resourceParents.message(message.data);
       if (!mailboxId || !(await canReadMailbox(context, mailboxId))) return fail(err.notFound("Message"));
-      const read = () => messages.getMessage({ context: requestContext(context), mailboxId, messageId: message.data });
+      const request = requestContext(context);
+      const read = (afterWait = false) =>
+        messages.getMessage({
+          context: afterWait ? mailboxAccess.withOneAccessRead(request) : request,
+          mailboxId,
+          messageId: message.data,
+        });
       const result = input.waitForHydration
         ? await waitForMessageHydration({
             read,
@@ -2269,7 +2273,12 @@ const queryDefinitions = {
         const parent = await resourceParents.attachment(attachmentId.data);
         if (!parent) throw err.notFound("Attachment");
         const open = (assess = true) =>
-          messages.openAttachment({ context: requestContext(context), ...parent, attachmentId: attachmentId.data, assess });
+          messages.openAttachment({
+            context: requestContext(capabilityEntry(context)),
+            ...parent,
+            attachmentId: attachmentId.data,
+            assess,
+          });
         const opened = await open();
         if (!opened.ok) throw opened.error;
         if (opened.data.blobId !== source.blobId || opened.data.total !== stream.size) throw err.conflict("Attachment changed");
@@ -3245,7 +3254,8 @@ const attachmentFileRef = z.strictObject({
   uploadId: z.uuid(),
   subject: z.string().max(200),
 });
-const attachmentFile = async (stream: CapabilityStream, context: CapabilityExecutionContext) => {
+const attachmentFile = async (stream: CapabilityStream, entry: CapabilityExecutionContext) => {
+  const context = capabilityEntry(entry);
   const ref = attachmentFileRef.parse(JSON.parse(stream.id));
   const target = requireMailboxTarget(context);
   if (!target.ok) throw target.error;
@@ -6051,7 +6061,7 @@ const messageDraftActions = {
   },
 } as const;
 
-export const mailCapabilities = localizeCapabilityErrors(
+export const mailCapabilities = prepareCapabilities(
   defineCapabilities({
     protocolVersion: 2,
     code: {

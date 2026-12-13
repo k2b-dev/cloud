@@ -2,17 +2,20 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { accounts, oauthTokens } from "@k2b/cloud/services";
+import { accounts, oauthTokens, serviceAccountCredentials } from "@k2b/cloud/services";
+import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { captureTableAction, SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
 import { type Result, unwrap } from "@k2b/stdlib";
 import { findTables, gridLine } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import "../../../../scripts/fixtures/authorization-preload";
 import app from "../api";
 import { mailCapabilities } from "../capabilities";
 import { type DraftEditableContent, draftSchema, type MailDraft } from "../contracts";
 import { createDraftRevisionUpdate } from "../lib/draft-document";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess } from "./access";
 import * as integrations from "./app-integrations";
 import type { MailRequestContext } from "./auth";
@@ -128,15 +131,16 @@ suite("Mail service-account suggestions", () => {
       byteLength: 4,
       stream: Readable.from(Buffer.from("note")),
     });
-  const capability = (context: MailRequestContext): CapabilityExecutionContext => ({
-    ...context,
-    user: context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser,
-    requestId: "draft-suggestions-test",
-    origin: "assistant",
-    target: { type: "mail.mailbox", id: mailboxShortId },
-    locale: "en",
-    signal: new AbortController().signal,
-  });
+  const capability = (context: MailRequestContext): CapabilityExecutionContext =>
+    withAuthority({
+      ...context,
+      user: context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser,
+      requestId: "draft-suggestions-test",
+      origin: "assistant",
+      target: { type: "mail.mailbox", id: mailboxShortId },
+      locale: "en",
+      signal: new AbortController().signal,
+    });
   const publicDraftId = async (id: string) => {
     const [row] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.drafts WHERE id = ${id}::uuid`;
     return row!.short_id;
@@ -178,21 +182,24 @@ suite("Mail service-account suggestions", () => {
       },
       accessSubject: { type: "service_account", serviceAccountId: accountId },
     };
-    const [delegatedAccount] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
-      VALUES ('Personal test credential', 'user_delegated', ${userId}::uuid) RETURNING id`;
-    delegatedAccountId = delegatedAccount!.id;
+    const personal = await serviceAccountCredentials.createUserApiToken({
+      user,
+      browserSignIn: await createTestBrowserSignIn(userId),
+      name: "Personal suggestion control",
+    });
+    if (!personal.ok) throw new Error(personal.error.message);
+    const authenticated = await serviceAccountCredentials.authenticateApiToken(personal.data.token);
+    if (!authenticated?.delegatedUser) throw new Error("Missing issued personal credential");
+    delegatedAccountId = authenticated.serviceAccount.id;
     if (gustav.actor.kind !== "service_account") throw new Error("Expected service account fixture");
     delegated = {
       actor: {
         kind: "service_account",
-        serviceAccount: {
-          ...gustav.actor.serviceAccount,
-          id: delegatedAccountId,
-          kind: "user_delegated",
-          delegatedUserId: userId,
-        },
-        delegatedUser: user,
-        scopes: [],
+        serviceAccount: authenticated.serviceAccount,
+        delegatedUser: authenticated.delegatedUser,
+        scopes: authenticated.credential.scopes,
+        credentialId: authenticated.credential.id,
+        credentialExpiresAt: authenticated.credential.expiresAt,
       },
       accessSubject: { type: "user", userId },
     };

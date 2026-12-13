@@ -31,7 +31,7 @@ import { chatPageManifest } from "./chat-pages.test-fixture";
 import { createCodeAuthoringChatTools } from "./chat-tools";
 import * as eventAccess from "./event-access";
 import * as managers from "./manager-recipients";
-import { resolveCodePermissions } from "./permissions";
+import { createCodeResourceContext } from "./permissions";
 import { cancelCodeReviewRevision, deliverCodeReviewChatFacts, type ReviewChatEffect, startCodeReviewRevision } from "./review-chat";
 import { enqueueCodeReviewChat } from "./review-chat-state";
 import { codeReviewFollowUp } from "./review-contracts";
@@ -870,20 +870,12 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
   test("stopping closes the same durable submission gate; an already submitted version returns its number", async () => {
     const f = await fixture("changes_requested"),
       context = await personContext();
-    expect(
-      await cancelCodeReviewRevision(
-        { codeId: f.codeId, versionId: f.versionId },
-        await resolveCodePermissions(f.codeId, context, "write"),
-      ),
-    ).toMatchObject({ status: "stopped" });
+    expect(await cancelCodeReviewRevision({ codeId: f.codeId, versionId: f.versionId }, createCodeResourceContext(context))).toMatchObject({
+      status: "stopped",
+    });
     const g = await fixture("changes_requested");
     await sql`UPDATE code.review_chat_work SET state='submitted',submitted_version_id=${g.versionId}::uuid WHERE version_id=${g.versionId}::uuid`;
-    expect(
-      await cancelCodeReviewRevision(
-        { codeId: g.codeId, versionId: g.versionId },
-        await resolveCodePermissions(g.codeId, context, "write"),
-      ),
-    ).toEqual({
+    expect(await cancelCodeReviewRevision({ codeId: g.codeId, versionId: g.versionId }, createCodeResourceContext(context))).toEqual({
       status: "too_late",
       submittedVersionId: g.versionId,
       submittedNumber: 5,

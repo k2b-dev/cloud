@@ -50,10 +50,10 @@ export const itemEvents = {
   list: async (
     input: ConversationContext & { query: unknown; timeZone?: string },
   ): Promise<Result<z.infer<typeof ItemEventsPageSchema>>> => {
-    const query = ItemEventsQuerySchema.parse(input.query);
     const notFound = () => fail({ code: "NOT_FOUND", message: messages(input).notFound, status: 404 });
     const access = await readConversation({ ...input, required: "read" });
     if (!access.ok) return notFound();
+    const query = ItemEventsQuerySchema.parse(input.query);
     const conversation = access.data;
     const container = ContainerRefSchema.safeParse({ type: conversation.resource_type, id: conversation.resource_id });
     if (conversation.kind !== "system" || !container.success || !input.caller) return notFound();

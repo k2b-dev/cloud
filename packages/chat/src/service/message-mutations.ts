@@ -4,14 +4,7 @@ import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { decodeHTML } from "entities";
 import type { z } from "zod";
 import { quoteExcerpt } from "../system-messages";
-import {
-  type ConversationContext,
-  messages as catalog,
-  conversationAccess,
-  readConversation,
-  requireWriteScope,
-  subjectPrincipal,
-} from "./access";
+import { type ConversationContext, messages as catalog, conversationAccess, requireWriteScope, subjectPrincipal } from "./access";
 import {
   DeleteMessageSchema,
   EditMessageSchema,
@@ -62,24 +55,22 @@ const retireQuotes = async (db: typeof sql, conversationId: string, source: Mess
 export const mutateMessage =
   (operation: "edit" | "delete") =>
   async (input: Input): Promise<Result<z.infer<typeof MessageViewSchema>> | RateLimited> => {
-    const admission = conversationAccess(input, "write");
+    const admission = await conversationAccess(input, "write");
     if (!admission.ok) return admission;
     const parsed = (operation === "edit" ? EditMessageSchema : DeleteMessageSchema).safeParse(input.input);
     const t = catalog(input);
     if (!parsed.success || !MessageIdSchema.safeParse(input.messageId).success) return fail(err.badInput(t.invalidInput));
     const scope = requireWriteScope(input);
     if (!scope.ok) return scope;
-    const allowed = await readConversation({ ...input, required: "write" });
-    if (!allowed.ok) return allowed;
-    const limited = await checkWriteRate(input);
+    const limited = await checkWriteRate({ ...input, conversationId: admission.data.id });
     const self = subjectPrincipal(input.accessSubject);
     const data = parsed.data;
     const body = "body" in data && typeof data.body === "string" ? data.body : null;
     const hash = body === null ? null : new Bun.CryptoHasher("sha256").update(body).digest("hex");
     const result = await sql.begin(async (db): Promise<Result<z.infer<typeof MessageViewSchema>> | RateLimited> => {
-      await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-      // Resource identity is immutable; the locked message below supplies mutable content and revision.
-      const current = allowed;
+      await db`SELECT id FROM chat.conversations WHERE short_id = ${admission.data.id} FOR UPDATE`;
+      const current = await admission.data.current(db);
+      if (!current.ok) return current;
       const [row] = await db<(MessageRow & { id: string; database_now: Date })[]>`SELECT *,
       clock_timestamp() AS database_now
       FROM chat.messages WHERE conversation_id = ${current.data.id}::uuid AND short_id = ${input.messageId}`;
@@ -97,7 +88,7 @@ export const mutateMessage =
           receipt.body_hash !== hash
         )
           return fail({ code: "IDEMPOTENCY_CONFLICT", status: 409, message: t.messageChanged });
-        return ok((await messageViews(db, [row], input.conversationId, input.accessSubject, input.locale))[0]!);
+        return ok((await messageViews(db, [row], admission.data.id, input.accessSubject, input.locale))[0]!);
       }
       if (limited) return limited;
       if (!withinMessageMutationWindow(row.created_at, row.database_now.getTime()) || row.deleted_at)
@@ -119,7 +110,7 @@ export const mutateMessage =
       quotes = CASE WHEN ${operation === "delete"} THEN '[]'::jsonb ELSE quotes END
       WHERE id = ${row.id}::uuid RETURNING *`;
       // Invalidate every previous recipient before removing the old mention offsets.
-      await publishForYou(db, input, row.short_id, input.conversationId);
+      await publishForYou(db, input, row.short_id, admission.data.id);
       const mentions = (await mentionViews(db, [row.short_id], input.locale)).get(row.short_id) ?? [];
       await db`DELETE FROM chat.message_mentions WHERE message_id = ${row.id}::uuid`;
       if (body !== null) {
@@ -140,14 +131,14 @@ export const mutateMessage =
       }
       await db`INSERT INTO chat.message_mutations (conversation_id, principal_type, principal_id, client_id, message_id, operation, revision, body_hash)
       VALUES (${current.data.id}::uuid, ${self.type}, ${self.id}::uuid, ${data.clientId}, ${row.id}::uuid, ${operation}, ${data.revision}, ${hash})`;
-      const event = { type: "message-changed" as const, conversationId: input.conversationId };
+      const event = { type: "message-changed" as const, conversationId: admission.data.id };
       const [thread] = row.thread_id
         ? await db<{ short_id: string }[]>`SELECT short_id FROM chat.threads WHERE id = ${row.thread_id}::uuid`
         : [];
-      const suffix = current.data.kind === "system" && thread ? `${input.conversationId}:${thread.short_id}` : input.conversationId;
+      const suffix = current.data.kind === "system" && thread ? `${admission.data.id}:${thread.short_id}` : admission.data.id;
       await chatLive.publish(db, { key: `${current.data.kind === "system" && thread ? "t" : "c"}:${suffix}`, data: event });
       await chatLive.publish(db, { key: `${current.data.kind === "system" && thread ? "s" : "l"}:${suffix}`, data: event });
-      return ok((await messageViews(db, [changed!], input.conversationId, input.accessSubject, input.locale))[0]!);
+      return ok((await messageViews(db, [changed!], admission.data.id, input.accessSubject, input.locale))[0]!);
     });
     if (result.ok) chatLive.wake();
     return result;

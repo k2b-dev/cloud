@@ -385,11 +385,6 @@ export function AssistantChatContextPlaces(props: {
       (snapshot.results.length === 0 && snapshot.sourceCount === 0 && snapshot.fileCount === 0 && !snapshot.wakeups?.items.length)
     );
   };
-  /** What the v2 page's phone button counts, as the panel's folded button does: results, files and alarms. */
-  const contextCount = () => {
-    const snapshot = props.state.snapshot();
-    return snapshot ? snapshot.results.length + snapshot.fileCount + (snapshot.wakeups?.items.length ?? 0) : 0;
-  };
   createEffect(on(() => props.chatId, host.close, { defer: true }));
   const freeze = createReadingFreeze();
   /** In the popover, every action leaves the box: it closes first. */
@@ -447,17 +442,9 @@ export function AssistantChatContextPlaces(props: {
                 </p>
               )}
             </Show>
-            <button
-              type="button"
-              class="gv-phead__panel"
-              aria-label={label()}
-              aria-haspopup="dialog"
-              title={label()}
-              onClick={() => props.onSheet()}
-            >
+            <IconButton size="sm" label={label()} aria-haspopup="dialog" onClick={() => props.onSheet()}>
               <i class="ti ti-layout-sidebar-right" aria-hidden="true" />
-              <em>{contextCount()}</em>
-            </button>
+            </IconButton>
           </div>
         )}
       </Show>

@@ -13,7 +13,7 @@ import type { CodeContext } from "./access";
 import { createCodeBridgeHost } from "./bridge";
 import { dispatchCodeDatabase } from "./database";
 import { syncCodeEventSubscriptions } from "./event-subscriptions";
-import { resolveCodePermissions } from "./permissions";
+import { createCodeResourceContext } from "./permissions";
 import { processCurrentCodeScheduleTick, reconcileCodeRuns, startCodeRun } from "./scheduling";
 import { listCodeSecrets } from "./secrets";
 import { CODE_SETTINGS, codeSettings } from "./settings";
@@ -173,7 +173,7 @@ suiteFor(
   test("secret metadata and schedule admission read cold settings on one connection", async () => {
     await invalidateSettingsCache(keys);
     const secrets = await measureSingleConnectionSql(async () => {
-      expect(await listCodeSecrets({ codeId }, await resolveCodePermissions(codeId, context, "read"))).toEqual({
+      expect(await listCodeSecrets({ codeId }, createCodeResourceContext(context))).toEqual({
         items: [],
         nextCursor: null,
       });
@@ -289,7 +289,7 @@ suiteFor(
         (async () =>
           startCodeRun(
             { codeId, entrypoint: "event:fixture.renamed@1", idempotencyKey: "backlog-fixture", rerunOf: original!.id, input: envelope },
-            await resolveCodePermissions(codeId, context, "write"),
+            createCodeResourceContext(context),
           ))(),
       ).rejects.toMatchObject({ code: "CONFLICT", message: "Event run backlog is full. Wait for runs to finish before replaying." });
     });

@@ -48,6 +48,8 @@ The field kinds: `choice` (a listbox with ticks, counts with `counts: true`), `l
 
 ### FilterBar
 
+A standalone filter bar directly above a table shares the line below its column labels. When the table switches to phone rows, the line returns to the bar.
+
 - People narrow a list by several fields: status, amount, a person.
 - The state belongs in the address, shared by a link.
 - Sort and grouping are choices people make.

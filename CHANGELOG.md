@@ -3,6 +3,81 @@
 release-please maintains this file from the next release on. Do not edit it by
 hand; entries come from squash-commit titles on `main`.
 
+## [0.93.1](https://github.com/k2b-dev/cloud/compare/cloud-v0.93.0...cloud-v0.93.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **stdlib:** keep a union-key error assignable to the error contract with large catalogs ([#6450](https://github.com/k2b-dev/cloud/issues/6450)) ([26c9c7d](https://github.com/k2b-dev/cloud/commit/26c9c7dcd383e1cd161a3d405a8e1982eae620ea))
+* **ui:** centre controls in v2 heads ([#6447](https://github.com/k2b-dev/cloud/issues/6447)) ([6f5de2e](https://github.com/k2b-dev/cloud/commit/6f5de2e1d572fa8f35bf4ef2d86c0d3a82cf69a6))
+* **ui:** name the file dropzone by its text and ignore content under a rolled head ([#6448](https://github.com/k2b-dev/cloud/issues/6448)) ([01d1886](https://github.com/k2b-dev/cloud/commit/01d1886a05d2893e73811f36c689aee59ce7d3a0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/stdlib bumped to 0.41.2
+    * @k2b/ui bumped to 0.73.1
+
+## [0.93.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.92.0...cloud-v0.93.0) (2026-12-12)
+
+
+### Features
+
+* **assistant:** simplify pending tasks and show complete chat suggestions ([#6306](https://github.com/k2b-dev/cloud/issues/6306)) ([f3e79f0](https://github.com/k2b-dev/cloud/commit/f3e79f0790671a13feaa5a939956f92b89307f79))
+* **cloud:** page through AI memories with an offset ([#6342](https://github.com/k2b-dev/cloud/issues/6342)) ([7377d7e](https://github.com/k2b-dev/cloud/commit/7377d7e86c965ac4730e30979c05e4a2b3317343))
+* **ui:** lighter lines, a muted neutral and calm surfaces in v2 ([#6434](https://github.com/k2b-dev/cloud/issues/6434)) ([e16097b](https://github.com/k2b-dev/cloud/commit/e16097b98a46929df422eecd36b31ef5367005ca))
+
+
+### Bug Fixes
+
+* **assistant:** keep chat searches and failed pages recoverable ([#6300](https://github.com/k2b-dev/cloud/issues/6300)) ([f14826b](https://github.com/k2b-dev/cloud/commit/f14826b1761bbec7a90c99e8ae83a4afa5676ba1))
+* **assistant:** keep Code pages reachable on phones ([#6302](https://github.com/k2b-dev/cloud/issues/6302)) ([b7d2e5e](https://github.com/k2b-dev/cloud/commit/b7d2e5ec8953e9542262d28d0851167e28093a0d))
+* **assistant:** protect project edits and keep Back in sync ([#6301](https://github.com/k2b-dev/cloud/issues/6301)) ([c8adbb8](https://github.com/k2b-dev/cloud/commit/c8adbb860a2515ba515487baa6e6c8c14735094f))
+* **assistant:** show chat history focus and make file actions clear ([#6303](https://github.com/k2b-dev/cloud/issues/6303)) ([bfb4e2c](https://github.com/k2b-dev/cloud/commit/bfb4e2cb1742be505a731dd83185240c7696955a))
+* **cloud:** honor application scopes and enforce preview permissions ([#6449](https://github.com/k2b-dev/cloud/issues/6449)) ([5159e63](https://github.com/k2b-dev/cloud/commit/5159e63b275ed3d99d7434cad222efd05da35fd2))
+* **spaces:** keep the phone calendar on the day it shows when the view menu opens ([#6343](https://github.com/k2b-dev/cloud/issues/6343)) ([929e0f8](https://github.com/k2b-dev/cloud/commit/929e0f88d9b0100fd7963eb619ec18a8bb1b373b))
+* **stdlib:** keep type checking fast with large error catalogs ([#6380](https://github.com/k2b-dev/cloud/issues/6380)) ([fe6291f](https://github.com/k2b-dev/cloud/commit/fe6291fc0d13917e3e4262b9cce8cac4160f373c))
+* **ui:** keep stacked panes inside the phone viewport ([#6294](https://github.com/k2b-dev/cloud/issues/6294)) ([9c37791](https://github.com/k2b-dev/cloud/commit/9c3779136828be58a213793bb25582b9550bd33b))
+* **ui:** prevent navigation through disabled segment links ([#6296](https://github.com/k2b-dev/cloud/issues/6296)) ([c5a1bcc](https://github.com/k2b-dev/cloud/commit/c5a1bccb2b53c301e979274495b4dcdf9b8e5574))
+* **ui:** remove extra lines below table groups and final rows ([#6298](https://github.com/k2b-dev/cloud/issues/6298)) ([5ce4448](https://github.com/k2b-dev/cloud/commit/5ce44480934ab1d1e1fc8efc4e1ba7f06b048d70))
+* **ui:** share one line between a filter bar and its table ([#6299](https://github.com/k2b-dev/cloud/issues/6299)) ([424d1d3](https://github.com/k2b-dev/cloud/commit/424d1d3b7c6e60ee23476db31467faddf5f909e2))
+* **ui:** show the full keyboard focus ring on table links ([#6297](https://github.com/k2b-dev/cloud/issues/6297)) ([cf40e2f](https://github.com/k2b-dev/cloud/commit/cf40e2fdbac2cf4a13e9a8914981a24ac75af256))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/stdlib bumped to 0.41.1
+    * @k2b/ui bumped to 0.73.0
+
+## [0.92.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.91.0...cloud-v0.92.0) (2026-12-12)
+
+
+### Features
+
+* **cloud:** check resource permissions once per request with typed proofs ([#6307](https://github.com/k2b-dev/cloud/issues/6307)) ([01e11bf](https://github.com/k2b-dev/cloud/commit/01e11bf8b1142256fcff87587ffb6647b10a67aa))
+* **cloud:** let a permission context honour the application's own credential scopes ([#6310](https://github.com/k2b-dev/cloud/issues/6310)) ([f91b407](https://github.com/k2b-dev/cloud/commit/f91b407eda09434db14b5e3bbcd1c00b2c18dbe9))
+* **cloud:** resolve entry-established permission minimums ([#6268](https://github.com/k2b-dev/cloud/issues/6268)) ([b0e4d11](https://github.com/k2b-dev/cloud/commit/b0e4d11d0ee366c3d5ee96f18bb909c084eb84af))
+* **stdlib:** let service errors carry a catalog key and parameters ([#6308](https://github.com/k2b-dev/cloud/issues/6308)) ([14e0533](https://github.com/k2b-dev/cloud/commit/14e05337e056bb7d088bbd82b953c1c0ab72a47e))
+* **ui:** let a Nav fold start open ([#6277](https://github.com/k2b-dev/cloud/issues/6277)) ([55fbcd1](https://github.com/k2b-dev/cloud/commit/55fbcd1f19fc5676f7a178076a60795068906784))
+
+
+### Bug Fixes
+
+* **contacts:** check book access after taking the book lock ([#6314](https://github.com/k2b-dev/cloud/issues/6314)) ([79acb6d](https://github.com/k2b-dev/cloud/commit/79acb6d87ae58d2671785192e5b8015b2bc1b6d3))
+* **ui:** browser tests name the setup step that stalled ([#6317](https://github.com/k2b-dev/cloud/issues/6317)) ([df508c1](https://github.com/k2b-dev/cloud/commit/df508c10fecba6bcdd62ecded470f5274a7e83f7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/stdlib bumped to 0.41.0
+    * @k2b/ui bumped to 0.72.0
+
 ## [0.91.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.90.0...cloud-v0.91.0) (2026-12-11)
 
 

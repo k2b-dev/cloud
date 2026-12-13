@@ -63,6 +63,7 @@ suite("Mail rule retirement", () => {
       .use("*", async (c, next) => {
         c.set("actor", context.actor);
         c.set("accessSubject", context.accessSubject);
+        c.set("credentialKind", "session");
         await next();
       })
       .route("/", historyRoutes);

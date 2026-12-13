@@ -21,7 +21,7 @@ suiteFor(
   "nats",
   "valkey",
 )("Mail ordinary user credential ceiling", () => {
-  test("read OAuth cannot change a mailbox; read-only POST, browser and personal keys retain access", () =>
+  test("renaming a mailbox requires Admin while Read OAuth can still query command outcomes", () =>
     withAdminOAuth(
       async ({ userId, readHeaders, writeHeaders, adminHeaders, sessionHeaders }) => {
         const name = `OAuth mailbox ${crypto.randomUUID()}`;
@@ -43,9 +43,10 @@ suiteFor(
         try {
           expect((await routes.request(path, { headers: readHeaders })).status).toBe(200);
           await withPersonalApiKey(userId, async (keyHeaders) => {
-            for (const [index, headers] of [writeHeaders, adminHeaders, sessionHeaders, keyHeaders].entries()) {
+            for (const [index, headers] of [adminHeaders, sessionHeaders, keyHeaders].entries()) {
               const [before] = await sql<{ name: string }[]>`SELECT name FROM mail.mailboxes WHERE id=${mailbox!.id}::uuid`;
               expect((await patch(readHeaders, "Rejected")).status).toBe(403);
+              expect((await patch(writeHeaders, "Rejected")).status).toBe(403);
               const [after] = await sql<{ name: string }[]>`SELECT name FROM mail.mailboxes WHERE id=${mailbox!.id}::uuid`;
               expect(after!.name).toBe(before!.name);
               expect((await patch(headers, `Allowed ${index}`)).status).toBe(200);

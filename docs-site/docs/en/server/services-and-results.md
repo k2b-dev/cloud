@@ -17,6 +17,15 @@ Return `Result<T>` when an expected operation can fail.
 
 ## Keep services independent from Hono
 
+New paths pass a [permission context](/en/docs/identity/permission-context)
+and the target ID into the public domain operation. It chooses the required
+level and gives an `Authorized` proof to its private reader or writer. The
+context shares the decision across services. The checked
+`server-permission-context.ts` example includes the route and service.
+
+The following `PermissionSet` examples remain supported for existing paths
+during migration:
+
 Pass operation inputs and a required `PermissionSet` explicitly. Keep Hono,
 HTTP parsing and resource permission resolution outside the service. Require
 the operation's level from the snapshot with `requirePermission`, without SQL.

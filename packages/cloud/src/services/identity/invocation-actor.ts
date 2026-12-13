@@ -185,7 +185,13 @@ export const resolveInvocationAuthority = async (
     const app = claims.session_kind === "app";
     const user = app ? withoutAdminRole(current) : current;
     return {
-      actor: { kind: "user", user, delegation, ...(app ? { sessionKind: "app" as const } : {}) },
+      actor: {
+        kind: "user",
+        user,
+        delegation,
+        ...(claims.credential_kind === "oauth" ? { oauthScopes: [...claims.scopes] } : {}),
+        ...(app ? { sessionKind: "app" as const } : {}),
+      },
       accessSubject: { type: "user", userId: user.id },
       credentialKind: "invocation",
       scopes: [...claims.scopes],

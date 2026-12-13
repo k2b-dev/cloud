@@ -1,8 +1,8 @@
-import { type AuthContext, getDateConfig, getLocale, getUserBackedActor } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale, getUserBackedActor } from "@k2b/cloud/server";
 import { getDisplayRuntimeContext, Layout, visiblePanelProviders } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../../../config";
-import { type BaseCaller, listBaseAccess } from "../../../v2/access";
+import { type BaseCaller, baseCaller, listBaseAccess, memberBase, requireBase } from "../../../v2/access";
 import { baseStorage, getBase, listBases } from "../../../v2/bases";
 import { gridsLive } from "../../../v2/live";
 import { settingsRetention } from "../../../v2/retention-review";
@@ -34,6 +34,11 @@ const importAsked = async (
 /** The switcher lists at most this many bases: the API's own page cap. */
 const SWITCHER_LIMIT = 1000;
 
+const memberEntries = async (id: string, caller: BaseCaller) => {
+  const access = await requireBase(id, caller, "read", undefined, memberBase);
+  return access?.id ? listBaseAccess(access.id) : null;
+};
+
 /** The bases of the switcher, by name; a failed read leaves the open base alone in it. */
 export const switcherOf = async (caller: BaseCaller) => {
   const listed = await listBases(caller, { limit: SWITCHER_LIMIT });
@@ -48,7 +53,8 @@ export const switcherOf = async (caller: BaseCaller) => {
  * shows the first start, which makes the first base.
  */
 export const entryPage = ssr<AuthContext>(async (c) => {
-  const listed = await listBases({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, { limit: SWITCHER_LIMIT });
+  const caller = baseCaller(auth.getAuthority(c));
+  const listed = await listBases(caller, { limit: SWITCHER_LIMIT });
   if (!listed.ok) return ssr.error(c, listed.error.status);
   const last = listed.data.reduce<(typeof listed.data)[number] | undefined>(
     (best, base) => (!best || base.updatedAt > best.updatedAt ? base : best),
@@ -56,7 +62,7 @@ export const entryPage = ssr<AuthContext>(async (c) => {
   );
   if (last) return c.redirect(`${v2Paths.base(last.id)}${new URL(c.req.url).search}`, 302);
   const templates = templateSummaries(getLocale(c));
-  const importing = await importAsked(c.req.query(), { actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+  const importing = await importAsked(c.req.query(), caller);
   return () => (
     <Layout c={c} fullWidth ui="v2" title="Grids">
       <FirstStart templates={templates} asked={newBaseAsked(c.req.query(), templates)} importing={importing} />
@@ -69,7 +75,7 @@ export const entryPage = ssr<AuthContext>(async (c) => {
  * changes. Its members are the people, groups and accounts with a grant of their own.
  */
 export const homePage = ssr<AuthContext>(async (c) => {
-  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   const code = startBaseCode(c, c.req.param("baseId") ?? "");
   const liveCursor = await gridsLive.cursor();
   const dateConfig = getDateConfig(c);
@@ -78,12 +84,13 @@ export const homePage = ssr<AuthContext>(async (c) => {
   const base = await getBase(c.req.param("baseId") ?? "", caller, { since });
   if (!base.ok) return ssr.error(c, base.error.status);
   const [entries, bases, importing] = await Promise.all([
-    listBaseAccess(base.data.id),
+    memberEntries(base.data.id, caller),
     switcherOf(caller),
     importAsked(c.req.query(), caller),
   ]);
   const nav = await code.settle(base.data.permission === "admin");
-  const members = entries.filter((entry) => entry.principal.type !== "authenticated" && entry.principal.type !== "public").length;
+  const members =
+    entries && entries.filter((entry) => entry.principal.type !== "authenticated" && entry.principal.type !== "public").length;
   // "Neu" asks the first visible assistant that writes code for a page or an automation
   const user = getUserBackedActor(c) ?? undefined;
   const assistant = user
@@ -116,14 +123,14 @@ export const homePage = ssr<AuthContext>(async (c) => {
 export const settingsPage = ssr<AuthContext>(async (c) => {
   const tab = BASE_SETTINGS_TABS.find((entry) => entry === (c.req.param("tab") ?? "allgemein"));
   if (!tab) return ssr.error(c, 404);
-  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   const code = startBaseCode(c, c.req.param("baseId") ?? "");
   const liveCursor = await gridsLive.cursor();
   const base = await getBase(c.req.param("baseId") ?? "", caller);
   if (!base.ok) return ssr.error(c, base.error.status);
   const general = tab === "allgemein";
   const [entries, bases, storage, retention] = await Promise.all([
-    listBaseAccess(base.data.id),
+    memberEntries(base.data.id, caller),
     switcherOf(caller),
     general ? baseStorage(base.data.id) : null,
     // the summary and the review's count, as the settings read them again after a hold changes
@@ -138,7 +145,7 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
         base={base.data}
         bases={bases}
         tab={tab}
-        entries={entries}
+        entries={entries ?? []}
         storage={storage}
         retention={retention?.summary ?? null}
         expired={retention?.expired ?? null}

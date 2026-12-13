@@ -5,7 +5,7 @@ section: Platform services
 order: 965
 description: Start Code, understand retry and schedule outcomes, and read the recorded calls.
 tags: [code, runs, schedules, runner]
-updated: 2026-11-18
+updated: 2026-12-12
 ---
 
 # Code runs
@@ -436,7 +436,7 @@ Import `logger` from the Code SDK. Declare the steps at the start of the
 handler so viewers can see the planned work before it starts:
 
 ```ts
-import { app, logger } from "@k2b/cloud/code";
+import { app, logger } from "@sdk";
 
 app.schedule({ cron: "0 8 * * *", name: "report" }, async () => {
   const read = logger.step("Read document", {

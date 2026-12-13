@@ -1,4 +1,4 @@
-import { type AccessSubject, hasPermission, type PermissionLevel, type PermissionSet, type RequestActor } from "@k2b/cloud/server";
+import { type AccessSubject, hasPermission, type PermissionContext, type PermissionLevel, type RequestActor } from "@k2b/cloud/server";
 import { type Contact, type ContactBook, contactsService } from "../service";
 import { resolveBookPublicIds } from "../service/public-resources";
 
@@ -33,7 +33,7 @@ export const permissionForBook = (entries: Array<{ book: ContactBook; permission
 export const resolveSelectedContact = async (config: {
   contacts: Contact[];
   contactId: string | null;
-  resource: { bookId: string; permissions: PermissionSet<"book"> } | null;
+  resource: { bookId: string; permissions: PermissionContext } | null;
   actor: RequestActor;
   accessSubject: AccessSubject;
 }): Promise<Contact | null> => {

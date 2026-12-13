@@ -29,7 +29,7 @@ import {
   notifyUnusedCodeDatabases,
   processDatabaseDeletion,
 } from "./database-retention";
-import { resolveCodePermissions } from "./permissions";
+import { createCodeResourceContext } from "./permissions";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 
 const owner = "11111111-1111-4111-8111-111111111111";
@@ -146,10 +146,13 @@ databaseSuite()("Unused Code database retention", () => {
     const input = await confirmation(id);
     const meter = await meterSql();
     try {
-      const statements = await meter.during(async () =>
-        deleteUnusedCodeDatabase(input, await resolveCodePermissions(id, context, "database")),
-      );
+      const statements = await meter.during(async () => deleteUnusedCodeDatabase(input, createCodeResourceContext(context)));
       expect(statements).toHaveLength(13);
+      expect(statements.slice(1, 4)).toEqual([
+        "BEGIN",
+        expect.stringMatching(/^SELECT s\.position::int/),
+        expect.stringContaining("FOR UPDATE"),
+      ]);
       expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
     } finally {
       await meter.close();
@@ -270,11 +273,7 @@ databaseSuite()("Unused Code database retention", () => {
     await sql`UPDATE code.codes SET state='paused' WHERE id=${id}`;
     await age(id);
     await expect(
-      (async () =>
-        deleteUnusedCodeDatabase(
-          await confirmation(id),
-          await resolveCodePermissions((await confirmation(id)).codeId, context, "database"),
-        ))(),
+      (async () => deleteUnusedCodeDatabase(await confirmation(id), createCodeResourceContext(context)))(),
     ).rejects.toMatchObject({ code: "CONFLICT" });
     const next = await fixture();
     expect(await expireUnusedCodeDatabases(fixed, signal())).toBe(1);
@@ -363,16 +362,14 @@ databaseSuite()("Unused Code database retention", () => {
       await tx`UPDATE code.codes SET state='active' WHERE id=${id}`;
       expect(await expireUnusedCodeDatabases(fixed, signal())).toBe(0);
     });
-    await expect(
-      (async () => deleteUnusedCodeDatabase(old, await resolveCodePermissions(old.codeId, context, "database")))(),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect((async () => deleteUnusedCodeDatabase(old, createCodeResourceContext(context)))()).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
     await sql`UPDATE code.codes SET state='paused' WHERE id=${id}`;
-    await expect(
-      (async () => deleteUnusedCodeDatabase(old, await resolveCodePermissions(old.codeId, context, "database")))(),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
-    await expect(
-      deleteUnusedCodeDatabase(await confirmation(id), await resolveCodePermissions((await confirmation(id)).codeId, context, "database")),
-    ).resolves.toEqual({ deleted: true });
+    await expect((async () => deleteUnusedCodeDatabase(old, createCodeResourceContext(context)))()).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    await expect(deleteUnusedCodeDatabase(await confirmation(id), createCodeResourceContext(context))).resolves.toEqual({ deleted: true });
   });
   test("confirmed delete is idempotent, excludes readers, and zero disables only automatic deletion", async () => {
     const id = await fixture();
@@ -389,23 +386,19 @@ databaseSuite()("Unused Code database retention", () => {
       (async () =>
         deleteUnusedCodeDatabase(
           input,
-          await resolveCodePermissions(
-            input.codeId,
-            {
-              authority: {
-                ...context.authority,
-                actor: { kind: "user", user: stranger },
-                accessSubject: { type: "user", userId: stranger.id },
-              },
+          createCodeResourceContext({
+            authority: {
+              ...context.authority,
+              actor: { kind: "user", user: stranger },
+              accessSubject: { type: "user", userId: stranger.id },
             },
-            "database",
-          ),
+          }),
         ))(),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    expect(await deleteUnusedCodeDatabase(input, await resolveCodePermissions(input.codeId, context, "database"))).toEqual({
+    expect(await deleteUnusedCodeDatabase(input, createCodeResourceContext(context))).toEqual({
       deleted: true,
     });
-    expect(await deleteUnusedCodeDatabase(input, await resolveCodePermissions(input.codeId, context, "database"))).toEqual({
+    expect(await deleteUnusedCodeDatabase(input, createCodeResourceContext(context))).toEqual({
       deleted: true,
     });
     expect(await sql`SELECT id FROM code.database_deletions`).toHaveLength(1);
@@ -468,15 +461,12 @@ databaseSuite()("Unused Code database retention", () => {
         scopes: ["write"],
       },
     };
-    await expect(
-      (async () => deleteUnusedCodeDatabase(input, await resolveCodePermissions(input.codeId, scoped, "database")))(),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect((async () => deleteUnusedCodeDatabase(input, createCodeResourceContext(scoped)))()).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
     expect(await unused(id)).toEqual(since);
     await expect(
-      deleteUnusedCodeDatabase(
-        input,
-        await resolveCodePermissions(input.codeId, { authority: { ...scoped.authority, scopes: ["admin"] } }, "database"),
-      ),
+      deleteUnusedCodeDatabase(input, createCodeResourceContext({ authority: { ...scoped.authority, scopes: ["admin"] } })),
     ).resolves.toEqual({
       deleted: true,
     });
@@ -484,13 +474,9 @@ databaseSuite()("Unused Code database retention", () => {
     await expect(
       deleteUnusedCodeDatabase(
         await confirmation(owned),
-        await resolveCodePermissions(
-          (await confirmation(owned)).codeId,
-          {
-            authority: { ...context.authority, credentialKind: "oauth", scopes: ["write"] },
-          },
-          "database",
-        ),
+        createCodeResourceContext({
+          authority: { ...context.authority, credentialKind: "oauth", scopes: ["write"] },
+        }),
       ),
     ).resolves.toEqual({ deleted: true });
   });

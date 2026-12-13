@@ -5,7 +5,7 @@ section: Frontend
 order: 810
 description: Render application pages on the server and map them to explicit routes.
 tags: [ssr, routing, solidjs]
-updated: 2026-10-18
+updated: 2026-12-12
 ---
 
 # SSR pages and routing
@@ -31,7 +31,7 @@ export default ssr<AuthContext>(async (c) => {
   c.get("page").title = "Inventory";
 
   return () => (
-    <Layout c={c} title="Inventory">
+    <Layout c={c} title={[{ title: "Inventory" }]}>
       <InventoryPage items={items} />
     </Layout>
   );
@@ -131,7 +131,14 @@ const detailPage = ssr<AuthContext>(async (c) => {
     accessSubject: c.get("accessSubject"),
   });
   if (!result.ok) return ssr.error(c, result.error.status);
-  return () => <Layout c={c}><InventoryDetail item={result.data} /></Layout>;
+  return () => (
+    <Layout c={c} title={[
+      { title: "Inventory", href: "/app/inventory" },
+      { title: result.data.name },
+    ]}>
+      <InventoryDetail item={result.data} />
+    </Layout>
+  );
 });
 ```
 

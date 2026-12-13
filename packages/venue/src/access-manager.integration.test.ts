@@ -1,15 +1,19 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { resolvePermissionSet } from "@k2b/cloud/server";
+import type { Result } from "@k2b/cloud/server";
 import { inLockOrder } from "../../../scripts/fixtures/lock-order";
 import { databaseSuite } from "../../../scripts/fixtures/test-infra";
+import { PublicSectionInputSchema } from "./contracts";
 import { newShortId } from "./lib/short-id";
+import { venueTestPermissions } from "./permissions.test-fixture";
 import { venueService } from "./service";
+import * as menuImages from "./service/menu-images";
 
 const suite = databaseSuite();
 const created = { venues: [] as string[], users: [] as string[], serviceAccounts: [] as string[] };
 
 afterEach(async () => {
+  setSystemTime();
   for (const venueId of created.venues.splice(0)) {
     await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM venue.venue_access WHERE venue_id = ${venueId}::uuid)`;
     await sql`DELETE FROM venue.venues WHERE id = ${venueId}::uuid`;
@@ -61,26 +65,20 @@ const expectLastManager = (result: { ok: boolean; error?: { code: string; status
   expect(result.error).toMatchObject({ code: "LAST_MANAGER", status: 409 });
 };
 
-const permissionsFor = (venueId: string, user: { id: string }) =>
-  resolvePermissionSet(
-    { accessSubject: { type: "user", userId: user.id } },
-    { venue: sql`SELECT access_id FROM venue.venue_access WHERE venue_id = ${venueId}::uuid` },
-  );
-
 suite("Venue keeps a manager", () => {
   test("the last manager can neither be lowered nor removed, even next to a venue-bound key", async () => {
     const venueId = await insertVenue();
     const own = await bindAdmin(venueId, "user");
     await bindAdmin(venueId, "key");
 
-    const lowered = await venueService.access.update(venueId, await permissionsFor(venueId, own), own.access, "write", own, "de");
+    const lowered = await venueService.access.update(venueId, venueTestPermissions(own.id), own.access, "write", own, "de");
     expectLastManager(lowered);
     expect(lowered.ok === false && lowered.error.message).toContain("„Admin“");
-    expectLastManager(await venueService.access.revoke(venueId, await permissionsFor(venueId, own), own.access, own));
+    expectLastManager(await venueService.access.revoke(venueId, venueTestPermissions(own.id), own.access, own));
 
     const second = await bindAdmin(venueId, "user");
-    expect((await venueService.access.update(venueId, await permissionsFor(venueId, own), own.access, "write", own)).ok).toBe(true);
-    expectLastManager(await venueService.access.revoke(venueId, await permissionsFor(venueId, second), second.access, second));
+    expect((await venueService.access.update(venueId, venueTestPermissions(own.id), own.access, "write", own)).ok).toBe(true);
+    expectLastManager(await venueService.access.revoke(venueId, venueTestPermissions(second.id), second.access, second));
   });
 
   test("ordinary venue sharing switches Code View/Edit and refuses Manage", async () => {
@@ -91,7 +89,7 @@ suite("Venue keeps a manager", () => {
     created.serviceAccounts.push(codeId);
     const createdGrant = await venueService.access.grant(
       venueId,
-      await permissionsFor(venueId, manager),
+      venueTestPermissions(manager.id),
       { type: "service_account", serviceAccountId: codeId },
       "read",
       manager,
@@ -100,18 +98,16 @@ suite("Venue keeps a manager", () => {
     if (!createdGrant.ok) throw new Error(createdGrant.error.message);
     const access = createdGrant.data;
     for (const permission of ["read", "write"] as const) {
-      expect((await venueService.access.update(venueId, await permissionsFor(venueId, manager), access.id, permission, manager)).ok).toBe(
-        true,
-      );
+      expect((await venueService.access.update(venueId, venueTestPermissions(manager.id), access.id, permission, manager)).ok).toBe(true);
       expect(await sql<{ permission: string }[]>`SELECT permission FROM auth.access WHERE id = ${access.id}::uuid`).toEqual([
         { permission },
       ]);
     }
-    expect(await venueService.access.update(venueId, await permissionsFor(venueId, manager), access.id, "admin", manager)).toMatchObject({
+    expect(await venueService.access.update(venueId, venueTestPermissions(manager.id), access.id, "admin", manager)).toMatchObject({
       ok: false,
       error: { status: 400 },
     });
-    expect((await venueService.access.revoke(venueId, await permissionsFor(venueId, manager), access.id, manager)).ok).toBe(true);
+    expect((await venueService.access.revoke(venueId, venueTestPermissions(manager.id), access.id, manager)).ok).toBe(true);
   });
 
   test("of two managers removing themselves at once, exactly one succeeds", async () => {
@@ -120,8 +116,8 @@ suite("Venue keeps a manager", () => {
     const second = await bindAdmin(venueId, "user");
 
     const results = await inLockOrder(holdVenue(venueId), [
-      async () => venueService.access.revoke(venueId, await permissionsFor(venueId, first), first.access, first),
-      async () => venueService.access.revoke(venueId, await permissionsFor(venueId, second), second.access, second),
+      async () => venueService.access.revoke(venueId, venueTestPermissions(first.id), first.access, first),
+      async () => venueService.access.revoke(venueId, venueTestPermissions(second.id), second.access, second),
     ]);
     expect(results.filter((result) => result.ok)).toHaveLength(1);
     expectLastManager(results.find((result) => !result.ok)!);
@@ -134,18 +130,63 @@ suite("Venue keeps a manager", () => {
     ).toHaveLength(1);
   });
 
-  test("a request authorized before its manager is lowered can finish", async () => {
+  for (const weekly of [false, true]) {
+    test(
+      weekly ? "losing Write at the second slot rolls back the first week" : "signup rechecks Write after waiting for the slot",
+      async () => {
+        setSystemTime(new Date("2026-01-01T12:00:00Z"));
+        const venueId = await insertVenue();
+        const person = await bindAdmin(venueId, "user");
+        const permissions = venueTestPermissions(person.id);
+        const venue = await venueService.venues.read({ id: venueId, permissions });
+        if (!venue.ok) throw new Error(venue.error.message);
+        const templateId = crypto.randomUUID();
+        await sql`INSERT INTO venue.shift_templates (id, short_id, venue_id, weekday, title, start_time, end_time)
+        VALUES (${templateId}::uuid, ${newShortId()}, ${venueId}::uuid, 1, 'Monday', '10:00', '11:00')`;
+        const date = "2026-01-05";
+        // The uncommitted downgrade becomes visible only once signup reaches this slot in Berlin.
+        const slot = weekly ? "2026-01-12T09:00:00.000Z" : "2026-01-05T09:00:00.000Z";
+        const [result] = await inLockOrder<Result<unknown>>(
+          async (db) => {
+            await db`SELECT pg_advisory_xact_lock(hashtext(${templateId}), hashtext(${slot}))`;
+            await db`UPDATE auth.access SET permission = 'read' WHERE id = ${person.access}::uuid`;
+          },
+          [
+            () =>
+              weekly
+                ? venueService.assignments.signupTemplateWeeks(venue.data, permissions, templateId, date, 2, person)
+                : venueService.assignments.signupTemplate(venue.data, permissions, templateId, { date }, person),
+          ],
+        );
+        expect(result).toMatchObject({ ok: false, error: { status: 403 } });
+        expect(await sql`SELECT id FROM venue.shift_assignments WHERE venue_id = ${venueId}::uuid`).toHaveLength(0);
+      },
+    );
+  }
+
+  test("a manager demoted while waiting for the venue lock cannot change grants, add a section or delete the venue", async () => {
     const venueId = await insertVenue();
     const [first, second, third] = [await bindAdmin(venueId, "user"), await bindAdmin(venueId, "user"), await bindAdmin(venueId, "user")];
 
-    const [lowered, stale] = await inLockOrder(holdVenue(venueId), [
-      async () => venueService.access.update(venueId, await permissionsFor(venueId, first), second.access, "read", first),
-      async () => venueService.access.update(venueId, await permissionsFor(venueId, second), third.access, "read", second),
-    ]);
+    const section = PublicSectionInputSchema.parse({ kind: "notice", title: "Pending", content: {} });
+    // The notice has no images. Supplying its path keeps this lock test database-only.
+    const location = spyOn(menuImages, "menuImageLocation").mockImplementation(async (venueShortId) => ({
+      venueShortId,
+      prefix: menuImages.menuImagePrefix(venueShortId),
+      path: "/public/storage/",
+    }));
+    const [lowered, stale, added, deleted] = await inLockOrder<Result<unknown>>(holdVenue(venueId), [
+      async () => venueService.access.update(venueId, venueTestPermissions(first.id), second.access, "read", first),
+      async () => venueService.access.update(venueId, venueTestPermissions(second.id), third.access, "read", second),
+      () => venueService.sections.create(venueId, venueTestPermissions(second.id), section),
+      () => venueService.venues.delete(venueId, venueTestPermissions(second.id)),
+    ]).finally(() => location.mockRestore());
     expect(lowered!.ok).toBe(true);
-    expect(stale!.ok).toBe(true);
+    for (const result of [stale, added, deleted]) expect(result).toMatchObject({ ok: false, error: { status: 403 } });
+    expect(await sql`SELECT id FROM venue.public_sections WHERE venue_id=${venueId}::uuid`).toHaveLength(0);
+    expect(await sql`SELECT id FROM venue.venues WHERE id=${venueId}::uuid`).toHaveLength(1);
     expect((await sql<{ permission: string }[]>`SELECT permission FROM auth.access WHERE id = ${third.access}::uuid`)[0]?.permission).toBe(
-      "read",
+      "admin",
     );
   });
 });

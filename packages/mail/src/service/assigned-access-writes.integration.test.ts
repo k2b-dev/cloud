@@ -10,6 +10,7 @@ import { mailCapabilities } from "../capabilities";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
 import { mailConversationContextQuerySchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess, revokeMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import * as collaboration from "./collaboration";
@@ -127,14 +128,15 @@ suite("assigned-only Mail actions authorize every target and queued effect", () 
         idempotencyKey: crypto.randomUUID(),
       },
     });
-  const capContext = (user: User): CapabilityExecutionContext => ({
-    ...contextFor(user),
-    user,
-    locale: "en",
-    requestId: `assigned-cap-${suffix}`,
-    origin: "assistant",
-    signal: AbortSignal.timeout(30000),
-  });
+  const capContext = (user: User): CapabilityExecutionContext =>
+    withAuthority({
+      ...contextFor(user),
+      user,
+      locale: "en",
+      requestId: `assigned-cap-${suffix}`,
+      origin: "assistant",
+      signal: AbortSignal.timeout(30000),
+    });
   const createUser = async (role: string): Promise<User> => {
     const uid = `mail-assigned-writes-${role}-${suffix}`;
     const [row] = await sql<{ id: string }[]>`

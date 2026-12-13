@@ -1287,8 +1287,10 @@ const explorerRows = (page: Page) =>
   page
     .locator("tbody .k2b-data-table__row")
     .evaluateAll((rows) => rows.map((row) => Array.from(row.querySelectorAll("td")).map((cell) => cell.textContent?.trim())));
+/** The view switcher's name: its label, then the view it shows. */
+const chartViewName = (german: boolean) => new RegExp(`^${german ? "Diagrammansicht" : "Chart view"} `);
 const pickExplorerView = async (page: Page, label: string, german = false) => {
-  await page.getByRole("button", { name: german ? "Diagrammansicht" : "Chart view", exact: true }).click();
+  await page.getByRole("button", { name: chartViewName(german) }).click();
   await page.getByRole("menuitemradio", { name: label, exact: true }).click();
 };
 const PointSchema = z.object({
@@ -1373,7 +1375,7 @@ for (const view of [
         await stable();
         await fits();
         await shot("-compare");
-        await page.getByRole("button", { name: german ? "Diagrammansicht" : "Chart view", exact: true }).click();
+        await page.getByRole("button", { name: chartViewName(german) }).click();
         expect(await page.getByRole("menuitemradio").allTextContents()).toEqual(["Offers", "Median price", german ? "Tabelle" : "Table"]);
         await shot("-menu");
         await page.getByRole("menuitemradio", { name: "Median price", exact: true }).click();

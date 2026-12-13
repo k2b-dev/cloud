@@ -1,7 +1,8 @@
 import { sql } from "@k2b/cloud";
+import { authorizedId } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { MailExecutionOperation, SenderAuthenticationPolicy } from "../contracts";
-import { type MailboxAccess, requireMailboxAccess, requireMailboxPermission } from "./access";
+import { admitConversations, admitMailbox, conversationRule, type MailboxAccess, mailboxRule } from "./access";
 import type { MailRequestContext } from "./auth";
 import { senderIdentityUnverified } from "./sender-identity-errors";
 
@@ -107,15 +108,20 @@ const authorizeExecution = async (params: {
   context?: MailRequestContext | null;
   conversationScoped?: boolean;
   db: SqlClient;
-}): Promise<Result<MailboxAccess | null>> => {
+}): Promise<Result<{ mailboxId: string; access: MailboxAccess | null }>> => {
   const permission = requiredPermission(params.operation);
-  if (!permission) return ok(null);
+  if (!permission) return ok({ mailboxId: params.mailboxId, access: null });
   if (!params.context) return fail(err.unauthenticated());
   if (params.conversationScoped) {
-    return requireMailboxAccess(params.context, params.mailboxId, permission, params.db);
+    const allowed = await admitConversations(params.context, params.mailboxId, permission, params.db);
+    if (!allowed.ok) return allowed;
+    return ok({ mailboxId: authorizedId(allowed.data.proof, conversationRule, permission), access: allowed.data.access });
   }
-  const allowed = await requireMailboxPermission(params.context, params.mailboxId, permission, params.db);
-  return allowed.ok ? ok({ scope: "mailbox", permission: allowed.data as MailboxAccess["permission"] }) : allowed;
+  const allowed = await admitMailbox(params.context, params.mailboxId, permission, params.db);
+  if (!allowed.ok) return allowed;
+  const mailboxId = authorizedId(allowed.data.proof, mailboxRule, permission);
+  const level = await allowed.data.permissions.level(mailboxRule, mailboxId);
+  return level === "none" ? fail(err.forbidden("Access denied")) : ok({ mailboxId, access: { scope: "mailbox", permission: level } });
 };
 
 const localExecution = (mailboxId: string, remoteResourceId: string | null, access: MailboxAccess | null): ResolvedMailExecution => ({
@@ -254,7 +260,9 @@ const resolvedExecution = (params: {
   access: params.access,
 });
 
-export const resolveMailExecution = async (params: {
+export const resolveMailExecution = async ({
+  ...input
+}: {
   mailboxId: string;
   operation: MailExecutionOperation;
   context?: MailRequestContext | null;
@@ -269,10 +277,11 @@ export const resolveMailExecution = async (params: {
   conversationScoped?: boolean;
   db?: SqlClient;
 }): Promise<Result<ResolvedMailExecution>> => {
-  const db = params.db ?? sql;
-  const authorized = await authorizeExecution({ ...params, db });
+  const db = input.db ?? sql;
+  const authorized = await authorizeExecution({ ...input, db });
   if (!authorized.ok) return authorized;
-  const access = authorized.data;
+  const { access, mailboxId } = authorized.data;
+  const params = { ...input, mailboxId };
 
   const [mailbox] = await db<DbMailboxExecution[]>`
     SELECT

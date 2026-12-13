@@ -37,17 +37,18 @@ MUST, MUST NOT, SHOULD, and MAY have the meaning of RFC 2119. A sentence without
 - **service**: the domain layer of one application. It owns the business rules, the domain invariants, the SQL on domain data, and the order of writes and effects.
 - **entry**: code that receives a call from outside the service: an HTTP API handler, an SSR page handler, a capability handler, a job, a workflow step, or a live socket handler.
 - **`actor`**: the identity of the caller. **`accessSubject`**: the subject whose grants decide access.
-- **`PermissionSet`**: a read-only snapshot of permission levels under named keys. A key is not bound to a resource ID.
+- **`PermissionContext`**: one entry's cache of facts and decisions, including denials, for one authority and one database executor.
+- **`Authorized`**: the proof that a particular rule admitted an operation on one canonical resource ID at the requested level.
 
 ## 4. Patterns
 
 The exports come from `@k2b/cloud/server`.
 
-- **Service function**: an operation of a service MUST be a named function of its input and the permission context. Shape: `(input: { id: string; permissions: PermissionSet<"item"> }) => Promise<Result<Item>>`.
+- **Service function**: a public resource operation MUST be a named function of its input and the permission context. Shape: `(input: { id: string; ctx: PermissionContext }) => Promise<Result<Item>>`.
 - **Result value**: an expected failure MUST leave the service as a `Result` (`ok`, `fail`, `err`, `tryCatch`). Shape: `return item ? ok(item) : fail(err.notFound("Item"))`.
 - **Rollback**: a returned `fail()` commits the transaction. After a write inside a transaction, code MUST throw to roll back and MUST map the error to a `Result` outside the transaction.
-- **Exact-resource entry**: an entry that acts for one account on one resource MUST verify the authority and the applicable binding, then MUST resolve once per request, run, or batch: `resolvePermissionSet({ accessSubject, ceiling }, { item: grantsOfThatId })`. A credential with scopes MUST set `ceiling`, because the default is `admin`. The entry MUST pass the set together with that ID and MUST NOT persist or cache it.
-- **Check in the service**: the service chooses the minimum of the operation: `read`, `write`, or `admin` to change grants. It MUST return a failed `requirePermission(permissions, "item", minimum)` before it reads or writes. The check uses no SQL.
+- **Resource entry**: after route authentication in the application's own router, the entry MUST call `createPermissionContext(auth.getAuthority(c), { signal: c.req.raw.signal })` once and pass the context with the target ID to each public operation. The context applies the credential ceiling. Rules MUST check applicable resource bindings.
+- **Check in the service**: the operation MUST choose its minimum (`read`, `write`, or `admin`) and return any failure from `await ctx.require(item, id, minimum)` before a protected read or write. A rename requires `write`. A private reader or writer MUST take the resulting `Authorized` proof and derive the ID with `authorizedId(proof, item, minimum)`.
 - **Stateless service module**: `src/service/index.ts` MUST export named functions and the facade object `<name>Service`. It MUST NOT define a class or a default export. Module scope MAY hold clients and bounded caches, never request state, sessions, jobs, locks, or domain records.
 - **Plain data**: data that crosses a boundary MUST be a validated plain value.
 
@@ -65,14 +66,16 @@ The exports come from `@k2b/cloud/server`.
 ## 6. Service
 
 - Every entry MUST reach domain data and domain effects only through the service.
-- A service MUST NOT depend on Hono, a request context, or HTTP parsing.
-- A service MUST NOT resolve grants, build a `PermissionSet` from a user ID, or accept one from client or queued input.
+- A service MUST NOT depend on Hono, its request context, or HTTP parsing.
+- Rules and loaders MUST be defined at module scope. Distinct operations such as execution and editing MAY share facts but MUST keep separate rules. For known IDs use `requireMany`, for closed sets of areas use `defineFamily`. There is no automatic batching.
+- Each request, job attempt, step, or bounded batch MUST share one context per current `RequestAuthority` and executor. For resource access, each capability handler (review, execution, stream) MUST create its own context from `context.authority` and `context.signal` and reject missing authority. Each event reader projection MUST create its own context. Pass typed callbacks in `entry`.
+- A transaction MUST use a fresh context with `{ db: tx }` for its checks and the same transaction for its writes. Proofs MUST stay within the operation. Contexts and proofs MUST NOT come from clients or survive waits, resumes, or changes to grants, owners, or bindings by the operation. Admitted work may finish after revocation.
 - A list has no single resource. It MUST take the `accessSubject` and the applicable ceiling and binding, and MUST apply the access predicate, search, filters, sorting, and pagination in SQL. Rows and counts MUST describe the same authorized collection. A system fan-out MUST filter its recipients in one batched query.
 - A list order MUST end with a unique tie-breaker. A pagination cursor MUST always advance.
 - A grant change MUST lock the authority with `lockAccessMutationAuthority()` before the target, in one transaction, and MUST keep a manager with `ensureManagerRemains()`. A `false` lock and a failed manager check MUST roll the transaction back.
 - A service MUST map infrastructure exceptions with `tryCatch()` and an error mapper. It MUST log the private diagnostic separately.
 - A public error message MUST NOT contain SQL, constraint names, file paths, tokens, upstream bodies, or stack traces.
-- Documentation: `/en/docs/server/services-and-results`, `/en/docs/server/pagination-and-filtering`, `/en/docs/identity/authorization`.
+- Documentation: `/en/docs/identity/permission-context`, `/en/docs/server/services-and-results`, `/en/docs/server/pagination-and-filtering`, `/en/docs/identity/authorization`.
 
 ## 7. Entries and API kinds
 

@@ -7,9 +7,8 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type { Case, LiveState } from "../../test/v2-tab-line.client";
 import { heights, textEdge } from "./tokens";
 
-// Tabs stand close to their line and a row of filters has as much room above it as beside it (approved 06.12.,
-// "kopf-reiter" v2): in every bar of tabs the words stand 9 px over the mark's place (its 2 px), name and count on one
-// baseline, a symbol on the middle of the words' line, a name beside the tabs on their baseline; a FilterBar in a row
+// In a head bar the tabs share the row's centre with its controls. Standalone tabs stay 9 px above their mark.
+// Name and count share a baseline and icons sit on the middle of the words' line. A FilterBar in a row
 // of its own starts its first control the edge below its top, as far as from its start; a FilterBar that is its list's
 // status row keeps the status row's 52 px. In the real fonts (Onest, Tabler) the shipped package serves.
 
@@ -70,10 +69,10 @@ const tabs = (page: Page) =>
     return [...document.querySelectorAll<HTMLElement>(".k2-tab")]
       .filter((tab) => tab.getBoundingClientRect().width > 0 && !tab.hasAttribute("data-overflow"))
       .map((tab) => {
-        const bottom = tab.getBoundingClientRect().bottom;
+        const { bottom, height } = tab.getBoundingClientRect();
         const words = [...tab.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
         if (!words) throw new Error(`tab without words: ${tab.textContent}`);
-        // the words as a flex item of their own, as the browser lays them out: their line is the item's box
+        // the words as an item of their own, as the browser lays them out: their line is the item's box
         const line = document.createElement("span");
         tab.insertBefore(line, words);
         line.append(words);
@@ -88,7 +87,8 @@ const tabs = (page: Page) =>
         });
         return {
           name: words.textContent?.trim(),
-          lineToBottom: Math.round((bottom - lineBox.bottom) * 10) / 10,
+          lineToBottom: bottom - lineBox.bottom,
+          height,
           countOff: count ? Math.round((baseline(count, null) - label) * 10) / 10 : 0,
           symbols,
           label,
@@ -147,14 +147,17 @@ const headRow = (page: Page) =>
     const open = bar.querySelector('.k2-tab[aria-current="page"]')!;
     const tabBox = open.getBoundingClientRect();
     const tabBase = baseline(open)!;
-    // the middle of the words' line of 20 px, which ends 11 px over the tab's bottom
-    const line = tabBox.bottom - 11 - 10;
+    // The tab extends 1 px past the row to meet its hairline.
+    const line = tabBox.top + (tabBox.height - 1) / 2;
     // in the tabs' row: not a tab, not a toolbar in a row of its own, its middle beside the open tab (on the phone the
     // name and a toolbar's count stand in rows of their own)
     const inRow = (element: Element) => {
       if (element.closest(".k2-tabs-nav") || element.closest('[data-slot="status"] > .k2-fbar:not([data-quiet])')) return false;
       const box = element.getBoundingClientRect();
       const middle = box.top + box.height / 2;
+      // A shortcut without room wraps below the clipped line. Its centre can still be within the tab's mark.
+      const keys = element.closest(".k2-status-keys");
+      if (keys && middle >= keys.getBoundingClientRect().bottom) return false;
       return middle > tabBox.top && middle < tabBox.bottom;
     };
     // every kind of words: a name, a StatusRow's lead (18 px, 14 px while selecting, also as a link), its figures, keys
@@ -531,14 +534,15 @@ describe.each([1440, 390])("%i px", (width) => {
   const edge = width < textEdge.phoneBelow ? textEdge.phone : textEdge.wide;
 
   test.each(["head", "tabsHead", "record", "titled"] as const)(
-    "%s: the words stand 9 px over the mark, name and count on one baseline",
+    "%s: tab words keep their place and the count shares their baseline",
     async (which) => {
       await withPage(width, which, async (page) => {
         const found = await tabs(page);
         expect(found.length).toBeGreaterThan(1);
         for (const tab of found) {
-          // 9 px of room and the mark's 2 px
-          expect({ tab: tab.name, lineToBottom: tab.lineToBottom }).toEqual({ tab: tab.name, lineToBottom: 11 });
+          // A head bar centres the 20 px line above the hairline. Other tabs keep 9 px plus the 2 px mark.
+          const lineToBottom = which === "head" || which === "titled" ? (tab.height + 1 - 20) / 2 : 11;
+          expect({ tab: tab.name, lineToBottom: tab.lineToBottom }).toEqual({ tab: tab.name, lineToBottom });
           expect({ tab: tab.name, count: Math.abs(tab.countOff) <= 0.5 }).toEqual({ tab: tab.name, count: true });
           // a symbol on the middle of the words' line
           for (const off of tab.symbols) expect({ tab: tab.name, symbol: Math.abs(off) <= 0.5 }).toEqual({ tab: tab.name, symbol: true });

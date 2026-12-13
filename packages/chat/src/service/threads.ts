@@ -5,12 +5,12 @@ import { crypto } from "@k2b/stdlib";
 import type { z } from "zod";
 import { messagePreview } from "../system-messages";
 import {
+  type AdmittedConversation,
   type ChatContext,
   type ConversationContext,
   type ConversationRow,
   conversationAccess,
   messages,
-  readConversation,
   subjectPrincipal,
 } from "./access";
 import {
@@ -104,7 +104,7 @@ const projectList = async (
     UNION ALL
     (SELECT * FROM chat.messages WHERE conversation_id = ${conversationId}::uuid
       AND thread_id IS NULL AND kind = 'text' AND deleted_at IS NULL ORDER BY seq DESC LIMIT 1)`;
-  const views = await messageViews(db, latest, input.conversationId, input.accessSubject, input.locale);
+  const views = await messageViews(db, latest, conversation.short_id, input.accessSubject, input.locale);
   const previews = new Map(
     views.map((message) => [
       message.thread,
@@ -181,8 +181,6 @@ const publish = async (db: typeof sql, conversationId: string) => {
     await chatLive.publish(db, { key: `${prefix}:${conversationId}`, data: { type: "threads", conversationId } });
 };
 export const projectThreads = async (input: Input, conversation: ConversationRow, db: typeof sql) => {
-  const admission = conversationAccess(input, "read");
-  if (!admission.ok) return admission;
   if (conversation.short_id !== input.conversationId) return threadNotFound(input);
   if (!ThreadQuerySchema.safeParse(input.query ?? {}).success) return fail(err.badInput(messages(input).invalidInput));
   const selected = conversation.kind === "system" && !ThreadQuerySchema.parse(input.query ?? {}).short ? input.selectedThread : undefined;
@@ -192,25 +190,27 @@ export const projectThreads = async (input: Input, conversation: ConversationRow
       : await projectList(db, input, conversation, selected),
   );
 };
-const read = async (input: Input, db: typeof sql) => {
-  const allowed = await readConversation({ ...input, required: "read" }, db);
-  return allowed.ok ? projectThreads(input, allowed.data, db) : allowed;
+const read = async (input: Input, db: typeof sql, admitted: AdmittedConversation) => {
+  const allowed = await admitted.read(db);
+  return allowed.ok ? projectThreads({ ...input, conversationId: admitted.id }, allowed.data, db) : allowed;
 };
 /** The chat's threads; inside a caller's transaction with `db`, for example the snapshot's. */
 const list = async (input: Input, db?: typeof sql) => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
-  return db ? read(input, db) : sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", (transaction) => read(input, transaction));
+  return db
+    ? read(input, db, admission.data)
+    : sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", (transaction) => read(input, transaction, admission.data));
 };
 type Created = { thread: z.infer<typeof ThreadSchema>; created: boolean };
 const create = async (input: Input & { input: unknown }): Promise<Result<Created>> => {
-  const admission = conversationAccess(input, "admin");
+  const admission = await conversationAccess(input, "admin");
   if (!admission.ok) return admission;
   const parsed = CreateThreadSchema.safeParse(input.input);
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
   const result = await sql.begin(async (db): Promise<Result<Created>> => {
-    await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-    const allowed = await readConversation({ ...input, required: "admin" }, db);
+    await db`SELECT id FROM chat.conversations WHERE short_id = ${admission.data.id} FOR UPDATE`;
+    const allowed = await admission.data.current(db);
     if (!allowed.ok) return allowed;
     if (allowed.data.kind === "system") return fail(err.forbidden(messages(input).forbidden));
     const conversation = allowed.data;
@@ -254,20 +254,20 @@ const create = async (input: Input & { input: unknown }): Promise<Result<Created
       kind: "system",
       system: { code: "thread_created", params: { thread: { id: row.short_id, name } } },
     });
-    await publish(db, input.conversationId);
+    await publish(db, admission.data.id);
     return ok({ thread: await project(db, input, conversation, row.short_id), created: true });
   });
   if (result.ok && result.data.created) chatLive.wake();
   return result;
 };
 const update = async (input: Input & { threadId: string; input: unknown }) => {
-  const admission = conversationAccess(input, "admin");
+  const admission = await conversationAccess(input, "admin");
   if (!admission.ok) return admission;
   const parsed = UpdateThreadSchema.safeParse(input.input);
   if (!parsed.success || !ThreadIdSchema.safeParse(input.threadId).success) return fail(err.badInput(messages(input).invalidInput));
   const result = await sql.begin(async (db) => {
-    await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-    const allowed = await readConversation({ ...input, required: "admin" }, db);
+    await db`SELECT id FROM chat.conversations WHERE short_id = ${admission.data.id} FOR UPDATE`;
+    const allowed = await admission.data.current(db);
     if (!allowed.ok) return allowed;
     if (allowed.data.kind === "system") return fail(err.forbidden(messages(input).forbidden));
     const row = await findThread(db, allowed.data.id, input.threadId);
@@ -288,20 +288,20 @@ const update = async (input: Input & { threadId: string; input: unknown }) => {
         threadId: row.id,
       });
     else await db`UPDATE chat.conversations SET rev = rev + 1, changed_rev = rev + 1 WHERE id = ${allowed.data.id}::uuid`;
-    await publish(db, input.conversationId);
+    await publish(db, admission.data.id);
     return ok(await project(db, input, allowed.data, row.short_id));
   });
   if (result.ok) chatLive.wake();
   return result;
 };
 const forResource = async (input: Input & { input: unknown }): Promise<Result<Created>> => {
-  const admission = conversationAccess(input, "write");
+  const admission = await conversationAccess(input, "write");
   if (!admission.ok) return admission;
   const parsed = ForResourceSchema.safeParse(input.input);
   if (!parsed.success || !ItemRefSchema.safeParse(parsed.data.ref).success) return fail(err.badInput(messages(input).invalidInput));
   const result = await sql.begin(async (db): Promise<Result<Created>> => {
-    await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-    const allowed = await readConversation({ ...input, required: "write" }, db);
+    await db`SELECT id FROM chat.conversations WHERE short_id = ${admission.data.id} FOR UPDATE`;
+    const allowed = await admission.data.current(db);
     if (!allowed.ok) return allowed;
     const c = allowed.data;
     if (c.kind !== "system") return fail(err.badInput(messages(input).invalidInput));

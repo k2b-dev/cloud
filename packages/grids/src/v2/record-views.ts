@@ -117,7 +117,7 @@ async function opened(
 ): Promise<Result<{ base: V2Base; engine: GridsBase; table: Table }>> {
   const base = await getBase(baseId, caller);
   if (!base.ok) return base;
-  const engine = await openEngine(baseId);
+  const engine = await openEngine(base.data.id);
   if (!engine.ok) return engine;
   const t = engine.data.schema.tables.find((x) => x.name === table);
   return t ? ok({ base: base.data, engine: engine.data, table: t }) : fail(err.notFound("Table"));

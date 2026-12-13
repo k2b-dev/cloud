@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { type CodeCheckedVersionManifest, CodeCheckedVersionManifestSchema, cloudResourceRefAppId } from "@k2b/cloud/contracts";
-import { isAppSessionActor, type RequestAuthority, requirePermission } from "@k2b/cloud/server";
+import { authorizedId, isAppSessionActor, type RequestAuthority } from "@k2b/cloud/server";
 import { accounts, audit, canRepairAppAccess, coreSettings } from "@k2b/cloud/services";
 import { isNestedSourceCurrent } from "@k2b/cloud/services/identity";
 import { mandates } from "@k2b/cloud/services/mandates";
@@ -21,7 +21,15 @@ import type { Code } from "./contracts";
 import { requireCodeEventAccess } from "./event-access";
 import { syncCodeEventSubscriptions } from "./event-subscriptions";
 import { describeCodePages } from "./page-links";
-import { type CodeResourceContext, resolveCodePermissions } from "./permissions";
+import {
+  activationPresentation,
+  type CodeResourceContext,
+  codeActivation,
+  codeActivationPreview,
+  createCodeResourceContext,
+  requireCodeOwner,
+  requireCodeView,
+} from "./permissions";
 import { enqueueCodeReviewChat } from "./review-chat-state";
 import { findCode, lockCode } from "./store";
 import { CodeVersionEvidenceSchema } from "./version-evidence";
@@ -111,17 +119,13 @@ function activationPerson(context: CodeContext) {
     );
   return person;
 }
-async function authorizedCode(codeId: string, context: CodeResourceContext, db: SQL = sql, lock = false): Promise<Code> {
-  return authorizeActivation(codeId, activationPerson(context), context, db, lock);
+async function requireActivation(codeId: string, context: CodeResourceContext) {
+  const person = activationPerson(context);
+  const proof = await context.permissions.require(codeActivation, codeId, "write");
+  if (!proof.ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  return { person, codeId: authorizedId(proof.data, codeActivation, "write") };
 }
-async function authorizeActivation(
-  codeId: string,
-  person: { id: string },
-  context: CodeResourceContext,
-  db: SQL = sql,
-  lock = false,
-): Promise<Code> {
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+async function loadActivationCode(codeId: string, person: { id: string }, db: SQL = sql, lock = false): Promise<Code> {
   const code = lock ? await lockCode(codeId, db) : await findCode(codeId, db);
   if (!code || code.state === "deleting") throw new CodeDataError("NOT_FOUND", "Code not found.");
   if (code.owner.kind === "person" && code.owner.userId !== person.id)
@@ -150,7 +154,10 @@ export async function previewCodeActivation(
 ): Promise<CodeActivationPreview> {
   const input = codeActivationContracts.preview.input.parse(raw);
   const person = codePerson(context, true);
-  const code = await authorizeActivation(input.codeId, person, context);
+  const preview = await context.permissions.require(codeActivationPreview, input.codeId, "write");
+  if (!preview.ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  const presentation = await activationPresentation(preview.data, context);
+  const code = await loadActivationCode(authorizedId(preview.data, codeActivationPreview, "write"), person);
   const [version] = await sql<{ number: number; manifest: unknown; evidence: unknown }[]>`SELECT v.number,v.manifest,s.evidence
     FROM code.versions v LEFT JOIN code.version_submissions s ON s.version_id=v.id
     WHERE v.id=${input.versionId}::uuid AND v.code_id=${code.id}`;
@@ -168,7 +175,7 @@ export async function previewCodeActivation(
       ? describeCodePages(
           code.id,
           { id: input.versionId, manifest: manifest.data },
-          { codeId: code.id, person, permission: requirePermission(context.permissions, "source", "read").ok ? "editor" : "reader" },
+          { codeId: code.id, person, permission: presentation.editor ? "editor" : "reader" },
           "editor",
         )
       : null;
@@ -196,7 +203,7 @@ export async function previewCodeActivation(
     allowed,
     ...previewTests(version.evidence),
   };
-  const place = await previewPlace(code, context, catalog);
+  const place = await previewPlace(code, presentation.title, catalog);
   const page = await previewPage(code, catalog);
   if (code.activeVersionId === input.versionId) {
     const [activation] = await sql<{ activating_person: string | null; updated_at: Date }[]>`
@@ -249,14 +256,14 @@ function previewTests(evidence: unknown): Pick<CodeActivationPreview, "tests"> {
  */
 async function previewPlace(
   code: Code,
-  context: CodeResourceContext,
+  ownerTitle: string | null,
   catalog: ReturnType<typeof catalogCache>,
 ): Promise<CodeActivationPreview["place"]> {
-  if (code.owner.kind !== "resource" || context.ownerTitle === null) return null;
+  if (code.owner.kind !== "resource" || ownerTitle === null) return null;
   const { ref } = code.owner;
   try {
-    const target = await describeTarget(ref, { ref, title: context.ownerTitle }, catalog);
-    return { title: context.ownerTitle, typeTitle: target.typeTitle, href: target.href };
+    const target = await describeTarget(ref, { ref, title: ownerTitle }, catalog);
+    return { title: ownerTitle, typeTitle: target.typeTitle, href: target.href };
   } catch {
     return null;
   }
@@ -305,9 +312,8 @@ export async function activateCodeVersion(
   raw: z.input<typeof codeActivationContracts.activate.input>,
   context: CodeResourceContext,
 ): Promise<CodeActivation> {
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  const input = codeActivationContracts.activate.input.parse(raw),
-    person = activationPerson(context);
+  const input = codeActivationContracts.activate.input.parse(raw);
+  const { person, codeId } = await requireActivation(input.codeId, context);
   const proof = context.authority.credentialProof;
   if (!proof || proof.kind !== context.authority.credentialKind || proof.kind === "api_key")
     throw new CodeDataError("FORBIDDEN", "Activation needs verified credential revocation coordinates.");
@@ -317,11 +323,11 @@ export async function activateCodeVersion(
     if (existing) {
       if (existing.code_id !== input.codeId || existing.version_id !== input.versionId || existing.activating_person !== person.id)
         throw new CodeDataError("CONFLICT", "Activation identity belongs to another request.");
-      await authorizedCode(input.codeId, context, tx);
+      await loadActivationCode(codeId, person, tx);
       return receipt(existing);
     }
     await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
-    const code = await authorizedCode(input.codeId, context, tx, true);
+    const code = await loadActivationCode(codeId, person, tx, true);
     requirePersonalBrowser(code, context);
     await requireCodeVersionApproval(code, input.versionId, tx);
     const created = await tx`INSERT INTO code.activations(id,code_id,version_id,activating_person,authority,locale,cloud_admin)
@@ -352,7 +358,7 @@ export async function readCodeActivation(
   input: z.infer<typeof codeActivationContracts.read.input>,
   context: CodeResourceContext,
 ): Promise<CodeActivation> {
-  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  await requireCodeView(input.codeId, context);
   const [row] = await sql<ActivationRow[]>`SELECT * FROM code.activations WHERE id=${input.activationId}::uuid AND code_id=${input.codeId}`;
   if (!row) throw new CodeDataError("NOT_FOUND", "Activation not found.");
   return receipt(row);
@@ -377,8 +383,9 @@ async function checkpoint(row: ActivationRow, deps: CodeActivationDependencies):
   const restored = await deps.restoreAuthority(row);
   if (!restored)
     refuse(null, "authority_revoked", "The activating credential has expired or was revoked. Activate again after signing in.");
-  const context = await resolveCodePermissions(row.code_id, restored, "activation", deps.readOwner);
-  const code = await authorizedCode(row.code_id, context);
+  const context = createCodeResourceContext(restored, deps.readOwner);
+  const { person, codeId } = await requireActivation(row.code_id, context);
+  const code = await loadActivationCode(codeId, person);
   requirePersonalBrowser(code, context);
   await sql.begin(async (tx) => {
     await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
@@ -436,8 +443,7 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
       const { code, context } = await checkpoint(current, deps);
       // The owner controls activation; event places must additionally be readable by the executing account.
       if (code.owner.kind !== "person" && !canRepairAppAccess(context.authority)) {
-        if (!requirePermission(context.permissions, "owner", "write").ok) {
-          if (context.ownerUnavailable) throw context.ownerUnavailable;
+        if (!(await requireCodeOwner(code.id, context)).ok) {
           refuse(null, "not_owner_manager", "Only someone who manages the Code owner can switch it on.");
         }
       }
@@ -565,12 +571,11 @@ export async function cancelCodeActivation(
   input: z.infer<typeof codeActivationContracts.cancel.input>,
   context: CodeResourceContext,
 ): Promise<CodeActivation> {
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  const { activationId } = input;
+  const { person, codeId } = await requireActivation(input.codeId, context);
   const result = await sql.begin(async (tx) => {
-    await authorizedCode(input.codeId, context, tx, true);
-    const [row] = await tx<
-      ActivationRow[]
-    >`SELECT * FROM code.activations WHERE id=${input.activationId}::uuid AND code_id=${input.codeId} FOR UPDATE`;
+    await loadActivationCode(codeId, person, tx, true);
+    const [row] = await tx<ActivationRow[]>`SELECT * FROM code.activations WHERE id=${activationId}::uuid AND code_id=${codeId} FOR UPDATE`;
     if (!row) throw new CodeDataError("NOT_FOUND", "Activation not found.");
     if (!terminal(row.state) && row.state !== "rolling_back") {
       await tx`UPDATE code.activations SET cancel_requested=TRUE,state='rolling_back',failure=${JSON.stringify({ target: null, code: "cancelled", reason: "Activation cancelled." })}::text::jsonb,updated_at=now() WHERE id=${row.id}::uuid`;
@@ -579,7 +584,7 @@ export async function cancelCodeActivation(
           {
             action: "core.code.activation.cancel_requested",
             outcome: "allowed",
-            actor: { userId: activationPerson(context).id },
+            actor: { userId: person.id },
             target: { type: "code", id: row.code_id },
             requestId: row.id,
             metadata: { versionId: row.version_id },

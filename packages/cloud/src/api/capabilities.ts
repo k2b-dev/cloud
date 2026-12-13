@@ -79,6 +79,7 @@ import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER, capabilityViewLeve
 import { type CodeHttpRequest, CodeHttpRequestSchema } from "../contracts/code-secrets";
 import { CommandLinkSchema, CommandRequestSchema } from "../contracts/commands";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
+import { hasCredentialScope } from "../server/credential-scope";
 import { getLocale, LOCALE_HEADER, preferredLocale } from "../server/locale";
 import {
   type AuthContext,
@@ -92,7 +93,6 @@ import {
 import { AppAccessDeniedError, appAccessDeniedBody } from "../server/middleware/app-access";
 import { oauthScopeByOperation } from "../server/middleware/auth";
 import { noTransform } from "../server/middleware/no-transform";
-import { hasOAuthScope } from "../server/oauth-scope";
 import { ratelimit } from "../server/ratelimit";
 import { REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "../server/request-timeout";
 import { AppAccessUnavailableError, appAccessAuthority, canUseApp } from "../services/app-access";
@@ -1283,9 +1283,9 @@ export const dispatchCapability = async (params: CapabilityDispatchParams): Prom
     const startedAt = new Date();
     let outcome: CapabilityDispatchOutcome;
     try {
-      outcome = hasOAuthScope(params.authority, params.review || params.kind === "queries" ? "read" : "write", "admin")
+      outcome = hasCredentialScope(params.authority, params.appId, params.review || params.kind === "queries" ? "read" : "write", "admin")
         ? await runCapabilityDispatch(params, requestId, observed, deadline)
-        : errorResponse("FORBIDDEN", "Insufficient OAuth scope", 403);
+        : errorResponse("FORBIDDEN", "Insufficient credential scope", 403);
     } catch (error) {
       if (!deadline.signal.aborted) throw error;
       const cancelled = params.request.signal.aborted;
@@ -1425,7 +1425,7 @@ export const createCapabilityRoutes = (dependencies: CapabilityRouteDependencies
     )
     .post(
       "/capabilities/v1/commands/:appId/:capabilityId",
-      auth.readOnly,
+      oauthScopeByOperation,
       describeRoute({
         tags: ["Capabilities"],
         summary: "Resolve an interactive Command link",
@@ -1440,6 +1440,8 @@ export const createCapabilityRoutes = (dependencies: CapabilityRouteDependencies
       }),
       requireReadScope,
       async (c) => {
+        if (!hasCredentialScope(auth.getAuthority(c), c.req.param("appId"), "read", "admin"))
+          return c.json({ code: "FORBIDDEN", message: "Insufficient credential scope" }, 403);
         const body = await readBoundedJson(c.req.raw, CAPABILITY_MAX_REQUEST_BYTES);
         const request = body.ok ? CommandRequestSchema.safeParse(body.data) : null;
         if (!request?.success) return c.json({ code: "VALIDATION_FAILED", message: capabilityMessages(getLocale(c)).requestBodyJson }, 400);
@@ -1481,7 +1483,7 @@ export const createCapabilityRoutes = (dependencies: CapabilityRouteDependencies
     )
     .post(
       "/capabilities/v1/actions/:appId/:capabilityId/review",
-      auth.readOnly,
+      oauthScopeByOperation,
       describeRoute({
         tags: ["Capabilities"],
         summary: "Review one live app Action",

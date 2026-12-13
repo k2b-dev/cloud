@@ -89,7 +89,7 @@ const sameDestination = (finalUrl: string, url: string) => {
 
 /** The caller resolves the owned chat to its internal UUID before invoking this user-backed read. */
 export const readWebPageForPerson = async (
-  input: { actor: RequestActor; conversationId: string; url: string; confirmed?: boolean; signal?: AbortSignal },
+  input: { actor: RequestActor; conversationId: string; url: string; recordProvenance: boolean; confirmed?: boolean; signal?: AbortSignal },
   options: { lookup?: NetworkLookup } = {},
 ): Promise<WebReaderResult> => {
   const user = input.actor.kind === "user" ? input.actor.user : input.actor.delegatedUser;
@@ -131,10 +131,11 @@ export const readWebPageForPerson = async (
       // Only an explicit, otherwise empty interstitial counts. Do not infer readability from article keywords.
       if (/^(?:please )?(?:enable javascript(?: to continue)?|sign in to continue|log in to continue)[.!]?$/i.test(markdown))
         return { status: "unreadable", url, reason: "failed" };
-      await recordWebAddresses(
-        input.conversationId,
-        new Set([...webAddressesIn(url), ...webAddressesIn(finalUrl), ...webAddressesIn(output.content)]),
-      );
+      if (input.recordProvenance)
+        await recordWebAddresses(
+          input.conversationId,
+          new Set([...webAddressesIn(url), ...webAddressesIn(finalUrl), ...webAddressesIn(output.content)]),
+        );
       return {
         status: "ready",
         url,

@@ -1,7 +1,7 @@
 import type { AuthContext } from "@k2b/cloud/server";
 import { expectUserBackedActor, hasPermission } from "@k2b/cloud/server";
 import { ssr } from "../../../../config";
-import { resolveBookPermissions } from "../../../../permissions";
+import { contactPermissions } from "../../../../permissions";
 import { contactsService } from "../../../../service";
 import { projectBooks, projectContacts, resolveBookPublicIds, resolvePublicId } from "../../../../service/public-resources";
 
@@ -11,7 +11,7 @@ export default ssr<AuthContext>(async (c) => {
   const publicContactId = c.req.param("contactId") ?? "";
   const bookId = await resolvePublicId("books", publicBookId);
   if (!bookId) return ssr.error(c, 404);
-  const permissions = await resolveBookPermissions({ bookId, actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+  const permissions = contactPermissions(c);
   const [contactId] = (await resolveBookPublicIds("contacts", bookId, [publicContactId])) ?? [];
   if (!contactId) return ssr.error(c, 404);
 

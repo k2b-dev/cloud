@@ -5,7 +5,7 @@ import { ok } from "@k2b/stdlib";
 import { AppWorkspace } from "@k2b/ui";
 import { ssr } from "../../config";
 import { loadGeoAvailability } from "../../geo-caller";
-import { resolveBookPermissions } from "../../permissions";
+import { contactPermissions } from "../../permissions";
 import { contactsService } from "../../service";
 import { captureContactLiveCursor } from "../../service/live";
 import {
@@ -48,7 +48,7 @@ export default ssr<AuthContext>(async (c) => {
   const initialLiveCursor = await captureContactLiveCursor();
   const bookId = await resolvePublicId("books", publicBookId);
   if (!bookId) return ssr.error(c, 404);
-  const permissions = await resolveBookPermissions({ bookId, actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+  const permissions = contactPermissions(c);
   const [bookResult, booksResult] = await Promise.all([
     contactsService.book.get({ permissions, actor: c.get("actor"), accessSubject: c.get("accessSubject"), id: bookId }),
     contactsService.book.list({

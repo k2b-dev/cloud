@@ -1,8 +1,9 @@
-import { type AuthContext, getDateConfig, getLocale, hasPermission } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale, hasPermission } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import type { Context } from "hono";
 import { ssr } from "../../../config";
 import type { BaseCaller } from "../../../v2/access";
+import { baseCaller } from "../../../v2/access";
 import { gridsLive } from "../../../v2/live";
 import { tableView } from "../../../v2/record-views";
 import { frameBase } from "../bases/frame-base";
@@ -28,7 +29,7 @@ export async function tablePageProps<E extends AuthContext>(
   code?: BaseCodeRead,
 ): Promise<TableScreenProps | Response> {
   const locale = getLocale(c);
-  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   const baseId = c.req.param("baseId") ?? "";
   const params = new URL(c.req.url).searchParams;
   let parsed: { table: ViewTable; state: TableListState } | undefined;

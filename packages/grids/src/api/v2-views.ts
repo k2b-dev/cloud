@@ -1,11 +1,12 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, jsonResponse, respond } from "@k2b/cloud/server";
+import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
 import { LIST_QUERY_MAX_LENGTH } from "@k2b/ui/v2/list-query";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { VIEW_KINDS } from "../frontend/v2/views/view-kind";
+import { baseCaller } from "../v2/access";
 import { createView, deleteView, listViews, setDisplay, updateView } from "../v2/views";
 import { v } from "./validator";
 
@@ -47,7 +48,7 @@ const errors = {
   ),
 };
 
-const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+const caller = (c: Context<AuthContext>) => baseCaller(auth.getAuthority(c));
 
 /**
  * Saved views of a Grids v2 table and how the table shows its records, mounted at `/api/grids/bases/:id/tables/:table`

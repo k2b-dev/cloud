@@ -1,8 +1,9 @@
-import { type AuthContext, getDateConfig, getLocale, getUserBackedActor } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale, getUserBackedActor } from "@k2b/cloud/server";
 import { getDisplayRuntimeContext, Layout, visiblePanelProviders } from "@k2b/cloud/ssr";
 import { z } from "zod";
 import { ssr } from "../../../config";
 import type { BaseCaller } from "../../../v2/access";
+import { baseCaller } from "../../../v2/access";
 import { getBase, listBases, openEngine } from "../../../v2/bases";
 import { getSaved, listRuns, listSaved } from "../../../v2/sql";
 import { startBaseCode } from "../code/code-nav";
@@ -16,17 +17,17 @@ import { sqlTables } from "./tables";
  * read here so the first render is whole; the island runs queries. `?q=` opens a saved query.
  */
 export default ssr<AuthContext>(async (c) => {
-  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   const baseId = c.req.param("baseId") ?? "";
   const code = startBaseCode(c, baseId);
   const base = await getBase(baseId, caller, { activity: false });
   if (!base.ok) return ssr.error(c, base.error.status);
   // getBase authorized the caller; the engine only lends the schema
   const [engine, bases, saved, runs] = await Promise.all([
-    openEngine(baseId),
+    openEngine(base.data.id),
     listBases(caller, { limit: 1000 }),
-    listSaved(baseId, caller),
-    listRuns(baseId, caller),
+    listSaved(base.data.id, caller),
+    listRuns(base.data.id, caller),
   ]);
   if (!engine.ok) return ssr.error(c, engine.error.status);
   const tables = sqlTables(engine.data.schema.tables);
@@ -36,7 +37,7 @@ export default ssr<AuthContext>(async (c) => {
   const asked = z.string().uuid().safeParse(c.req.query("q"));
   // a saved query past the first page is read on its own, so a reload opens it too
   const listed = asked.success ? savedList.items.find((item) => item.id === asked.data) : undefined;
-  const found = asked.success && !listed ? await getSaved(baseId, asked.data, caller) : undefined;
+  const found = asked.success && !listed ? await getSaved(base.data.id, asked.data, baseCaller(auth.getAuthority(c))) : undefined;
   const open = listed ?? (found?.ok ? found.data : undefined);
   const user = getUserBackedActor(c) ?? undefined;
   const assistant = user

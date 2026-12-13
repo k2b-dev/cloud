@@ -29,6 +29,7 @@ import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import type { Field as UiField } from "../frontend/v2/model";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
+import { testCaller } from "./access.test-fixture";
 import {
   baseStorage,
   cleanBaseBackups,
@@ -82,7 +83,12 @@ const person = (id: string, name: string): { user: User; caller: BaseCaller } =>
     managesGroupIds: [],
     ipa: null,
   };
-  return { user, caller: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id }, locale: "de" } };
+  return {
+    user,
+    get caller() {
+      return { ...testCaller({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } }), locale: "de" };
+    },
+  };
 };
 
 describe("Grids v2 base directory", () => {
@@ -825,10 +831,11 @@ describe("Grids v2 base directory", () => {
       createdBy: null,
       createdAt: new Date().toISOString(),
     });
-    const key = (scopes: string[]): BaseCaller => ({
-      actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes },
-      accessSubject: { type: "service_account", serviceAccountId: id },
-    });
+    const key = (scopes: string[]): BaseCaller =>
+      testCaller({
+        actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes },
+        accessSubject: { type: "service_account", serviceAccountId: id },
+      });
     const before = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.bases`;
     const readOnly = await createBase({ name: "Nur lesen" }, key(["read"]));
     expect(readOnly.ok ? 200 : readOnly.error.status).toBe(403);
@@ -1092,7 +1099,7 @@ describe("Grids v2 base directory", () => {
     await current.update(actor, "kunden", 1, { notiz: "Held contents" });
     const tableId = await activeTableIdentity(current.store, "kunden");
     const copies = await host.copies(id);
-    const delegated: BaseCaller = { ...anna.caller, actor: ben.caller.actor };
+    const delegated: BaseCaller = testCaller({ ...anna.caller, actor: ben.caller.actor });
     const targets: SchemaContentTarget[] = [];
     let held = true;
     installSchemaHoldGuard();

@@ -2,7 +2,8 @@ import { type AuthContext, getLocale } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { Layout, requestPath } from "@k2b/cloud/ssr";
 import { ssr } from "../config";
-import type { MailRequestContext } from "../service";
+import { requestContext } from "../request-context";
+
 import { mailboxPreferences } from "../service";
 import { requestContactDirectory } from "../service/contact-directory";
 import { localizeMailError } from "../service/error-messages";
@@ -21,11 +22,7 @@ export default ssr<AuthContext>(async (c) => {
   const actor = c.get("actor");
   const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
   if (!user) return c.redirect("/");
-  const context: MailRequestContext = {
-    actor,
-    accessSubject: c.get("accessSubject"),
-    requestId: c.req.header("x-request-id") ?? null,
-  };
+  const context = requestContext(c);
   const link = readMailLandingLink((name) => c.req.query(name));
   if ("href" in link) return c.redirect(link.href);
   const workspacePreferences = readMailWorkspacePreferences(c.req.header("cookie"));
