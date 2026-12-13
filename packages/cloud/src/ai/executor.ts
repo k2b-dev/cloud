@@ -114,11 +114,13 @@ import {
 import { AI_LIVE_SNAPSHOT_INTERVAL_MS, publishAiWireEvent, subscribeAiTurnInterrupts } from "./stream";
 import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
+import { scopeAiToolCallIds } from "./tool-call-ids";
 import { acceptCanonicalToolNames } from "./tool-call-names";
 import { resolveAiToolResultMaxChars } from "./tool-result-budget";
 import { type AiApprovalUse, aiApprovalAskedLater, aiToolPromptHints, type PreparedAiTools, prepareAiTools } from "./tools";
 import { AiTranscriptionError } from "./transcription";
 import { AI_ACTION_BUDGET_MS } from "./turn-action-budget";
+import { aggregateAiTurn } from "./turn-aggregate";
 import {
   AiTurnFailure,
   type AiTurnFailureInfo,
@@ -1773,11 +1775,13 @@ export class AiTurnExecutor {
     const turnPolicy = applyAiTurnPolicy({
       provider: acceptCanonicalToolNames(
         retryTransientProviderErrors(
-          rememberProviderErrors(
-            authoringBudget.wrap(
-              assistantQuotaProvider(resolved.provider, config, quotaSubject, resolved.profile, turnId, conversationId, resolved.model),
+          scopeAiToolCallIds(
+            rememberProviderErrors(
+              authoringBudget.wrap(
+                assistantQuotaProvider(resolved.provider, config, quotaSubject, resolved.profile, turnId, conversationId, resolved.model),
+              ),
+              remember,
             ),
-            remember,
           ),
           {
             deadline,
@@ -1916,6 +1920,7 @@ export class AiTurnExecutor {
         pipeline,
         locale: promptLocale,
         initialRoundFailed: lastToolRoundFailed(turnMessages, turnBlocks),
+        previousMessages: turnMessages,
         conversationId,
         turnId,
         abortController,
@@ -1991,6 +1996,7 @@ export class AiTurnExecutor {
     loop: NessiLoop;
     pipeline: StreamPipeline;
     initialRoundFailed: boolean;
+    previousMessages: AiStoredMessage[];
     rejectedToolCallIds: Set<string>;
     unavailablePlaceToolNames?: ReadonlySet<string>;
     conversationId: string;
@@ -2043,9 +2049,11 @@ export class AiTurnExecutor {
     let lastResponse: AssistantMessage | undefined;
     let roundFailed = input.initialRoundFailed;
     let followedFailedRound = false;
+    let resumed = false;
 
     try {
       for await (const event of loop) {
+        if (event.type === "turn_start" && event.resumed) resumed = true;
         if (event.type === "tool_execution_start" && input.unavailablePlaceToolNames?.has(event.name))
           input.rejectedToolCallIds.add(event.callId);
         await pipeline.timing.event(event);
@@ -2160,7 +2168,7 @@ export class AiTurnExecutor {
             !input.stoppedWithNotice?.() &&
             leavesNothingToShow(pipeline.blocks);
           const doneReason = stoppedAfterFailure || stoppedWithoutAnswer ? "error" : event.reason;
-          const aggregate = await withDurableTurnTiming(turnId, event.aggregate);
+          const aggregate = await withDurableTurnTiming(turnId, aggregateAiTurn(input.previousMessages, event.aggregate, resumed));
           if (aggregate.assistantMessageCount > 0) {
             await aiConversations
               .setLatestAssistantLoopAggregate({ conversationId, loopId: turnId, aggregate, doneReason })
@@ -2334,7 +2342,7 @@ export class AiTurnExecutor {
         await aiToolAudit
           .noteApprovalResolved({ turnId, callId: event.callId, approvalState: "approved_by_preference" })
           .catch(() => undefined);
-        loop.push({ type: "approval_response", callId: event.callId, approved: true });
+        loop.push({ type: "approval_response", callId: event.callId, turnId: event.turnId, approved: true });
         return false;
       }
     }

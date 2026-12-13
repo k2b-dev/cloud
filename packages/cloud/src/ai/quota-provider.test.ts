@@ -1,6 +1,7 @@
 import { expect, setSystemTime, spyOn, test } from "bun:test";
-import { type LoopAggregate, memoryStore, nessi, type Provider, type ProviderEvent } from "@k2b/nessi";
+import { defineTool, type LoopAggregate, memoryStore, nessi, type Provider, type ProviderEvent } from "@k2b/nessi";
 import { complete } from "@k2b/nessi/ai";
+import { z } from "zod";
 import {
   AiBackgroundAdmissionError,
   AiBackgroundCostError,
@@ -493,4 +494,45 @@ test("non-text parts reach shared admission as unmeasured input without changing
   }
   expect(begin.mock.calls[0]?.at(5)).toBe(true);
   begin.mockRestore();
+});
+
+test("12 to 14 usage snapshots replace each other in both the loop and the quota ledger", async () => {
+  const f = fixture([
+    { type: "usage", usage: { input: 12, output: 2, total: 14 } },
+    { type: "usage", usage: { input: 14, output: 3, total: 17 }, finishReason: "stop" },
+  ]);
+  let aggregate: LoopAggregate | undefined;
+  for await (const event of nessi({ systemPrompt: "Test", provider: f.wrap(), input: "Hello", store: memoryStore() }))
+    if (event.type === "loop_end") aggregate = event.aggregate;
+  expect(aggregate?.usage).toEqual({ input: 14, output: 3, total: 17 });
+  expect(f.booked.map((booking) => booking.usage)).toEqual([{ input: 14, output: 3 }]);
+});
+
+test("resuming a pending tool excludes historical tokens from new quota bookings and invocation usage", async () => {
+  const store = memoryStore();
+  await store.append({
+    role: "assistant",
+    content: [{ type: "tool_call", id: "read", name: "read", args: {}, replay: "safe" }],
+    usage: { input: 120, output: 30, total: 150 },
+    stopReason: "tool_use",
+  });
+  const f = fixture([{ ...event, finishReason: "stop" }]);
+  const tool = defineTool({ name: "read", description: "Read", inputSchema: z.object({}), replay: "safe" }).server(async () => "found");
+  let aggregate: LoopAggregate | undefined;
+  for await (const event of nessi({ systemPrompt: "Test", provider: f.wrap(), store, tools: [tool] }))
+    if (event.type === "loop_end") aggregate = event.aggregate;
+  expect(aggregate?.usage).toEqual({ input: 8, output: 2, total: 10 });
+  expect(aggregate?.turns[0]?.usage).toBeUndefined();
+  expect(aggregate?.turns[0]?.message.usage).toEqual({ input: 120, output: 30, total: 150 });
+  expect(f.booked.map((booking) => booking.usage)).toEqual([{ input: 8, output: 2 }]);
+});
+
+test("a failed stream retains the last 12 to 14 snapshot once in the quota ledger", async () => {
+  const f = fixture([
+    { type: "usage", usage: { input: 12, output: 2, total: 14 } },
+    { type: "usage", usage: { input: 14, output: 3, total: 17 } },
+    { type: "issue", issue: { kind: "provider_error", message: "Disconnected", retryable: false } },
+  ]);
+  await drain(f.wrap());
+  expect(f.booked).toMatchObject([{ usage: { input: 14, output: 3 }, status: "failed" }]);
 });

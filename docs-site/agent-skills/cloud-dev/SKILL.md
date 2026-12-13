@@ -162,6 +162,7 @@ Capability:
 - Outgoing mail MUST use `mail.send` or `mail.enqueue` from `@k2b/cloud/services` with `platformPermissions: ["mail:send"]`, never application-owned SMTP.
 - A request to a public URL that a Cloud user, an administrator, or remote content chooses MUST use `requestPublicHttps()` from `@k2b/cloud/services`, never `fetch()`.
 - A request to an internal target MUST use an operator-controlled allowlist: `createAllowedNetworkFetch()` for HTTP, `resolveAllowedNetworkAddresses()` for other protocols. A Cloud user MUST NOT be able to widen it.
+- For AI work, the agent MUST read `/en/docs/ai/structured-and-background-ai`, `/en/docs/ai/chat-turns-and-recovery`, and `/en/docs/ai/usage-and-feedback` before changing execution or accounting. Use the supported Cloud entry points so inference retains central accounting and recovery.
 - An AI call SHOULD name a model class: `fast`, `balanced`, `thorough`, or `maximum`. Without a model, Cloud uses `balanced`. Source code MUST NOT fix a model of the operator.
 
 ## 12. CLI modules and Assistant Skills

@@ -137,6 +137,7 @@ test("the executor ends a model that keeps changing failing fixtures, after two 
       loop,
       pipeline,
       initialRoundFailed: false,
+      previousMessages: [],
       rejectedToolCallIds: new Set(),
       unavailablePlaceToolNames: new Set(),
       conversationId: "chat",

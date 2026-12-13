@@ -607,10 +607,48 @@ membership. Resource-bound accounts can be added to their own conversation.
 Member responses include `serviceAccountKind`; an active standalone or agent
 manager can receive management when another member leaves.
 
+## AI runtime upgrade: Nessi 2
+
+Cloud pins `@k2b/nessi` 2.0.0. Before replacing workers, settle or inspect
+pending approvals and client actions. Existing messages remain readable; no
+schema backfill or new configuration is required. Older calls lack execution
+start evidence: an approved unsafe call whose execution is uncertain ends as
+`not_returned` rather than running again. Reconcile its external effect before
+asking for a new attempt. A safe replay policy must still describe an
+idempotent operation.
+Live approval waits consume the tool's timeout. Long approval waits use
+Cloud's durable suspension and resume.
+
+New calls persist their replay policy and an atomic start mark. Tool call IDs
+are scoped at the provider boundary, so separate requests cannot collide in
+Cloud's durable tool and approval records. Provider
+`turnId` values are opaque attempt IDs; use Cloud's durable turn or Nessi's
+`loopId` for logical correlation. Usage snapshots replace earlier snapshots
+within a request; resumed invocation usage excludes historical requests, while
+Cloud displays the cumulative durable turn. Quota bookings remain per actual
+provider call.
+
+Compaction now requires `stop` and nonempty text before archiving context.
+Unknown finish reasons, filters, duplicate tool IDs, failed streams, and
+incomplete tool arguments cannot authorize tool execution. Nessi bounds stream
+records and tool argument text to 8,388,608 characters per response. Large
+responses can therefore fail before tool execution. Steering resets Nessi's
+per-prompt turn limit; Cloud's durable turn and inference budgets still apply.
+Tool-result truncation includes its omission marker within the configured
+character limit. It changes only provider context; stored results retain their
+full content.
+
+Cloud already uses the System One decision adapter and schema-only structured
+output, so the removed Cloudflare decision adapter and legacy structured-tool
+options need no operator migration. Application authors should keep using
+Cloud's AI entry points for central accounting. See
+[Chat turns and recovery](/en/docs/ai/chat-turns-and-recovery) and
+[Usage and feedback](/en/docs/ai/usage-and-feedback).
+
 ## AI provider upgrade: nessi 0.15
 
-Cloud now uses nessi 0.15. Before rolling out the updated runtime, review these
-changes for configured AI models:
+For model profiles retained from before nessi 0.15, these earlier provider
+changes still apply:
 
 - Anthropic's default output budget increases from 1,024 to 8,192 tokens when no
   `maxOutputTokens` is configured. Quota reservations use the new default. Set an
