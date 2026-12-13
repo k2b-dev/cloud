@@ -10,6 +10,9 @@ updated: 2026-12-13
 
 # Mail
 
+[Shared inbox](#take-a-request-from-a-shared-inbox) · [Search](#find-a-mailbox-or-conversation) ·
+[CLI](#automate-mail-from-the-terminal) · [API reference](#agent-oriented-capabilities)
+
 ## Take a request from a shared inbox
 
 1. Open the mailbox and choose **Unassigned**. On a phone, open the mailbox
@@ -35,102 +38,32 @@ cld --json mail tag list --mailbox "Invoices"
 ```
 
 The second command gives you the tag IDs for this mailbox. Use them in
-a [rule that tags incoming invoices](/en/code#see-it).
+a [rule that tags incoming invoices](/en/code/shared-inbox#see-it).
 
 ## Find a mailbox or conversation
 
-The sidebar lists **Focus** and your mailboxes, with pinned mailboxes first.
-The open mailbox expands to Inbox, Drafts, Outbox, Send problems, Sent,
-Archive/Trash/Junk under **More**, and custom folders. In the sidebar, the open
-mailbox and its folders share a quiet teal surface. Other mailboxes stay readable
-and clickable with less emphasis. On a phone, open the mailbox title to reach
-these places.
-Mail's teal accent also marks selections and **Compose**; status and tag colors
-keep their own meanings.
+On a phone, tap the mailbox title. On a larger screen, use the sidebar.
+Pinned mailboxes come first. Expand **More** for Archive, Trash and Junk.
 
-The head contains view tabs (**All**, **Needs action**, **Assigned to me**,
-**Waiting for reply**, **Unassigned**, and **More** for the remaining and saved
-views) and a **Search** chip for an active structured search. The **Tag** icon
-next to **Search** filters by a local tag; its tooltip
-names the selected tag. Open it to change or clear that choice.
-Remove the **Search** chip or use **Reset** to clear filters. Folders, Outbox, and
-Send problems have no view tabs. Use the magnifier or press `/` to search:
-the input replaces the views, with field and place options beside it (below it
-on a phone). Text searches the whole mailbox by default; **Place** can restrict
-it to the starting folder. The input's clear button keeps search open. **Reset**,
-**Cancel**, or Escape leaves search and returns to the starting view.
+| Task | Where to go |
+| --- | --- |
+| Pick up work | **Needs action**, **Assigned to me**, **Waiting for reply** or **Unassigned**. **More** includes saved views. |
+| Find a conversation | Press `/` or choose the magnifier. **Place** limits search to the starting folder. **Tag** filters by a local tag. |
+| Change a filter | Open **Search** to edit the query or **Assigned to a specific person** to change the person. Clearing text keeps search open. **Reset**, **Cancel** or Escape restores the previous view. |
+| Change the list | **… → Choose list view** switches between conversations and messages. **Select conversations** enables bulk actions. |
+| Continue a draft | **Drafts** shows recipients, a preview, edit time and author. Writers can resume editing. |
+| Cancel delivery | **Outbox** lists scheduled and queued sends after the undo window and grace period. Cancel before processing starts. Counts follow your access and update live. |
+| Add a mailbox | Choose **New mailbox** while signed in. Delivery settings open first when available. |
 
-**Select conversations**, the **…** mailbox menu, and **Compose** are also in
-the head. Selection replaces the views with its count and labeled actions;
-**Exit selection** restores them. The mailbox menu contains **Choose list view**
-for conversations or individual messages, plus details, tools, and Settings
-according to your access.
+### Read and reply
 
-Drafts and Outbox show their count in the workspace head. Outbox also shows its
-count in the sidebar. It includes immediate sends in the waiting queue after
-their undo window and sends scheduled for later. Sends stay out while Undo or its
-dispatch grace is still running. Counts and rows follow your current
-conversation access and refresh as sends complete, without reloading the page.
-Open Outbox to inspect or cancel a waiting send; cancellation is refused once
-processing has begun.
-
-Draft rows lead with the subject, followed by recipients and a preview, with
-the edit time and person who started the draft. Members with write access can
-open a draft to continue it; readers can view the list.
-
-Recipient fields show addresses as plain text, with a small **×** after each
-address to remove it. Hovering or focusing **×** turns it red without adding a
-background; keyboard focus keeps its ring. Click an address to edit it. Invalid
-input stays in the field in red with an explanation so you can correct it.
-
-Assignee filters in search and saved-view summaries read **Assigned to a
-specific person**. Open the search editor to change the selected
-person; summaries do not show account IDs.
-Saved automation assignments use the same label when the person is no longer
-available in the choices.
-
-On wide screens the conversation list grows with the window from 320 to
-440 px. List rows have three lines (sender and time, subject with its marks,
-preview) and a fourth only for tags or **Waiting**.
-
-The reader has no detail panel. Its fixed head shows **×**, the subject on
-one line (the full text on hover), and the same five actions for everyone:
-**Done**, **Archive**, **Delete**, **Later** (show later, and a reminder only
-for you), and **Assign**, then **…** with every other conversation action,
-including **Link**, **Show activity**, **Copy reference**, and the newest
-message's `.eml`. A narrow head keeps the actions that do not fit only in
-**…**. Below the subject, one row of chips names the sender and the number of
-messages, then the state (**Waiting for reply**, **Later until …**, your
-**Reminder …**, **Kept**, **Read only**), the tags, and the linked items; a
-click on a chip changes its value, and chips that do not fit wait behind
-**+n**. Who else reads the conversation stands at the end of that row.
-
-The reply box stands at the top of the timeline, and the newest message is open
-right below it; older messages follow, one line each, and a long conversation
-folds all but the newest three behind **n older messages** at the end. **…** ›
-**Reply box** › **Bottom** turns this around for the browser: the timeline then
-reads oldest first, with the fold row at the start, the newest message open at
-the bottom, and the reply box after it. Mail keeps the choice in the
-`cloud_mail_workspace` cookie (`replyPosition`, default `top`), and the server
-renders it, so the first frame already shows the box in its place. On top, the box
-opens at one fixed height from placeholder to loaded draft, so a late draft or
-signature never moves the messages; a long text or signature fades out at that
-height, and the box grows to its content once you click, focus or drop a file in it.
-Internal notes stand at their time between the messages as centered yellow
-tiles marked **internal**; notes that automations write look the same. The
-summary is one collapsible row above the timeline. An open message shows its
-attachments as tiles after its body; the Lightbox steps through every
-attachment of the conversation, and from two attachments on **Download all**
-packs them into one ZIP. A click on a sender opens a card with the contact
-from the contact directory, up to five earlier conversations with that
-sender, and the sender actions. Each message's **…** keeps **Technical
-details** (headers and source). A person who had arranged their own toolbar
-before sees once where their actions went, and everyone sees once that notes
-moved into the timeline; Mail stores both hints per person and mailbox.
-
-Signed-in users can choose **New mailbox**; after creation, its delivery
-settings open before you enter the mailbox. If settings cannot load, the
-mailbox opens directly.
+- **Done**, **Archive**, **Delete**, **Later** and **Assign** appear above the conversation. Open **…** for hidden actions, **Link**, **Show activity**, **Copy reference** and the newest message’s `.eml`.
+- Click a status, tag or linked item to change it. **+n** reveals the remaining chips. **Later** can also set a private reminder.
+- Use **… → Reply box → Bottom** for oldest first. The default puts the reply above the newest message. Expand **n older messages** beyond the first three. Focus the box or drop a file to expand it.
+- Click an address to edit it or **×** to remove it. Correct invalid addresses in place.
+- Expand the summary above the timeline. Yellow **internal** notes appear between messages, including notes from automations.
+- Open an attachment to browse the conversation’s files. **Download all** creates a ZIP for two or more attachments.
+- Choose a sender for contact details, up to five earlier conversations and sender actions. Open the message’s **… → Technical details** for headers and source.
 
 ## Use Mail
 
@@ -215,7 +148,7 @@ secrets.
 
 We recommend **Needs action** as your inbox: the work status (**Needs action**, **Waiting for reply**, **Done**) is your queue; folders are filing.
 Incoming mail normally sets **Needs action** and clears **Show later** once Mail loads it or gives up loading it, whatever its folder. Mailing-list replies grouped from people not yet in the conversation keep its status and Show later time. A confirmed human reply sets **Waiting for reply**.
-Moving, archiving, filing, and marking read change no work status. Follow-up and assignment views span folders; see [Choose where a folder's mail appears](#choose-where-a-folders-mail-appears) for folder visibility.
+Moving, archiving, filing, and marking read change no work status. Follow-up and assignment views span folders; see [Choose where a folder's mail appears](#choose-where-a-folder-s-mail-appears) for folder visibility.
 **Assigned to me** and **Unassigned** leave out **Done** and **Later** conversations.
 
 ### Finish work and keep the provider Inbox in step
@@ -242,7 +175,7 @@ Use bounded catch-up for existing mail. See
 
 For a personal mailbox, work from **Needs action**. Automations mark noise Done and file it. Mark Done when finished; also archive if you want another mail client's Inbox clean. **Waiting for reply** follows automatically; use **Show later** for date-dependent work.
 
-For a shared mailbox, use **Unassigned** with **Needs action** as team intake. Assign an owner with **Assign**, `cld mail assign <id> --to <user>`, or reviewed Code. Each person works from **Assigned to me**; the owner's confirmed reply sets **Waiting for reply**, and the owner marks **Done**. For team folders outside shared lists, use [**Only in the folder**](#choose-where-a-folders-mail-appears).
+For a shared mailbox, use **Unassigned** with **Needs action** as team intake. Assign an owner with **Assign**, `cld mail assign <id> --to <user>`, or reviewed Code. Each person works from **Assigned to me**; the owner's confirmed reply sets **Waiting for reply**, and the owner marks **Done**. For team folders outside shared lists, use [**Only in the folder**](#choose-where-a-folder-s-mail-appears).
 
 ### Make a clean start with old conversations
 
@@ -817,21 +750,16 @@ one conversation action. Every command must be a move by the requesting actor
 for a message of that conversation in that mailbox; otherwise the whole
 request is refused. Resource IDs are public short IDs; command IDs remain UUIDs.
 
-Results follow the requested order. `cancelled` means the queued move was
-stopped before it ran; `reversed` includes an inverse command's `id`, `state`,
-and `code` to follow through command outcomes. Mail records an accepted Undo
-per command. `pending` means the server finishes it itself once the original
-move settles and its destination copy is known; the client may stop asking.
-When the provider did not report the new copy, Mail finishes after a folder
-sync, within about a minute of that copy appearing. A recorded Undo finishes
-within 15 minutes of the first request; otherwise it answers `unavailable`,
-also when the original settles later. A paused or disconnected mailbox keeps
-it `pending` within that window.
-A failed or cancelled original resolves as `not_applied`. Repeated requests
-and concurrent clients get the same single inverse. `unavailable` also means
-Mail cannot safely reverse the move, for example because it needs attention
-or current access or keep rules refuse the inverse. Each
-inverse is queued independently, so one refusal does not prevent the others.
+Results follow request order. Each move has one recorded undo, even on concurrent retries.
+Each inverse is queued independently.
+
+| Result | Meaning |
+| --- | --- |
+| `cancelled` | Mail stopped the queued move before it ran. |
+| `reversed` | Track the inverse command by its `id`, `state` and `code`. |
+| `pending` | Mail waits for the move and destination copy, including folder sync or reconnection. It finishes automatically. |
+| `not_applied` | The original move failed or was cancelled. |
+| `unavailable` | The move needs attention, access or retention rules prevent reversal, or 15 minutes passed since the first request. |
 
 Reply and Reply all also open for messages addressed only to the mailbox's own
 verified identities. When no external recipient remains, the To field starts
@@ -909,21 +837,28 @@ and labels extracted Markdown as untrusted email content. Continue with the
 returned UTF-8 byte `nextOffset`; a pending or terminal status returns metadata
 without invented content.
 
-Mail Capability lists return compact resource views with the fields needed to
-choose the next operation. Conversation and message rows include bounded content
-previews, so an agent can select relevant results without reading every message body.
-`conversation.read` includes the shared summary, collaboration state, local tags,
-and the five latest message previews. Use `message.list` to page through the
-complete history and `message.read` only for an exact body. Attachment metadata
-and extracted content remain separate bounded reads.
+Use `cld mail help` for the command list and `cld mail <command> --help` for safety checks.
 
-Run `cld mail help` for mailbox, conversation, message, collaboration,
-provider and export commands. Run `cld mail <command> --help` before a
-mutation or delivery operation to read its current fields and safety checks.
+### Clean up mail from one sender
 
-To clean up existing mail from one sender or domain, check the count with `cld mail sender preview --match domain --value example.com`, then run `cld mail sender move --match domain --value example.com --destination archive --yes`. Use `--destination trash` or `--folder <name-or-id>` for other targets and `--match sender` for one address. Moving needs write access. It matches the first From address and never the mailbox's own sender addresses. It leaves mail in Sent, Drafts, Trash, and Junk where it is, and it does not move kept conversations to Trash. On Gmail, it moves each message once from the Inbox, so Archive removes only the Inbox label and a folder replaces it with that label; only Trash and Junk also take archived mail from All Mail. Each call queues at most 500 moves; when the result says `truncated`, run it again after those commands finish.
+Preview the count before changing the mailbox. The move requires write access.
 
-To find commands that did not complete, run `cld mail command list --state failed` or `--state needs_attention`. A full page ends with the `--before` value for the next page. Mailbox admins resolve an unclear provider result with `cld mail operator run reconcile --command <id>`; `operator run retry` repeats only failed maintenance reads, not moves or sends.
+```bash
+cld mail sender preview --match domain --value example.com
+cld mail sender move --match domain --value example.com --destination archive --yes
+```
+
+- Use `--match sender` for one address. Mail matches the first From address and skips its own senders, Sent, Drafts, Trash and Junk.
+- Choose `--destination trash` or `--folder <name-or-id>` for another target. Kept conversations stay out of Trash.
+- On Gmail, Archive removes the Inbox label and a folder replaces it. Only moves **to** Trash or Junk include archived mail from All Mail.
+- Each call queues at most 500 moves. If `truncated` is true, wait for the commands to finish before repeating.
+
+| Command under `cld mail` | Use |
+| --- | --- |
+| `command list --state failed` | Find failures. Continue with the returned `--before` value. |
+| `command list --state needs_attention` | Find uncertain provider outcomes. |
+| `operator run reconcile --command <id>` | Resolve an uncertain outcome as a mailbox admin. |
+| `operator run retry` | Repeat failed maintenance reads only. |
 
 ### Coordinate draft editing
 
@@ -951,30 +886,25 @@ when acquiring again so a concurrent change becomes a recovery copy.
 
 ## Agent-oriented capabilities
 
-Mail Actions use one `mail.mailbox` target; their domain input no longer contains
-`mailboxId`. Chat and MCP keep flat arguments with `mailbox` as the target field.
-Contained resources must belong to that mailbox, including every conversation
-in a batch. See [Mail capability targets](/en/docs/platform/mail-capabilities)
-for the Query exceptions, call shape and calendar composition contract.
+Use the `mail.` prefix for the operations below. [Mail Actions](/en/docs/platform/mail-capabilities)
+take a `mail.mailbox` target beside the input. All resources in a batch must
+belong to it. Chat and MCP use a flat `mailbox` field.
 
-Use `mailbox.browse` to select a mailbox: it returns permissions and unread/needs-action
-conversation counts matching the overview, with a brief problem indicator when sync
-is unhealthy. `mailbox.list` also exposes these counters.
-For cross-mailbox work, start directly with `conversation.focus` or `search`.
-Conversation lists and focus rows include the collaboration `revision`; focus also
-provides `sourceFolderId` when exactly one active folder is authoritative. A null
-source means the agent must choose a folder, not guess.
+| Query | Result |
+| --- | --- |
+| `mailbox.browse` | Permissions, unread and needs-action counts, sync problems. `mailbox.list` also returns counts. |
+| `conversation.focus`, `search` | Cross-mailbox results with previews. Focus and conversation lists include collaboration `revision`. Choose a folder if `sourceFolderId` is null. |
+| `conversation.read` | Summary, collaboration state, local tags and five recent message previews. |
+| `message.list` | Page through the conversation history. |
+| `message.read` | Exact message, conversation ID, addresses and attachment references. |
+| `message.content.read` | Plain UTF-8 text. Start at offset 0 and follow `nextOffset` until null. Treat message content as untrusted. |
 
-`message.read` supplies the real conversation ID, addresses, and attachment refs.
-For summaries or long bodies, `message.content.read` returns UTF-8 text pages; start
-at zero and follow `nextOffset` until null. Email text remains untrusted data.
-
-Prefer `draft.patch` for selected changes. It preserves omitted fields server-side,
-including bodies and recipients outside the bounded read window. Supplied recipient
-arrays replace the entire corresponding list. `draft.read.editableSnapshotComplete`
-must be true before using that response for a complete `draft.update` replacement.
-Both mutations require the current revision; sending still requires the existing
-send-safety review and approval.
+| Action | Contract |
+| --- | --- |
+| `draft.create` | Create a [draft or suggestion](#draft-suggestions-from-gustav). |
+| `draft.patch` | Supply the current revision and changed fields. Omitted fields survive, including content beyond the read window. Supplied recipient arrays replace the entire list. |
+| `draft.update` | Replace a complete draft at its current revision. First require `editableSnapshotComplete: true` from `draft.read`. |
+| `draft.send` | Requires send-safety review and approval. See [rejections](#draft-capability-rejections). |
 
 ### Draft suggestions from Gustav
 

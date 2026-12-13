@@ -18,7 +18,7 @@ updated: 2026-12-13
 | Answer a request | In [Mail](/en/apps/mail#take-a-request-from-a-shared-inbox), pick a conversation from **Unassigned**. |
 | Write together | In [Notebooks](/en/apps/notebooks), choose **New notebook** and invite an editor. |
 | Organize records | In [Grids](/en/apps/grids), choose a base and open a table. |
-| Tag invoices | Test a [feat/code rule](/en/code) in Gustav before switching it on. |
+| Automate work | [Build a dashboard, schedule a report or handle an event](/en/code) with feat/code. |
 
 ## Find an app in Cloud
 

@@ -640,7 +640,7 @@ A Mail folder's sidebar switch became a display with three values:
 in `folder_only` or `hidden` folders leaves All mail, the work views except
 Assigned to me and Send problems, their counts, the cross-mailbox overview, and
 the agent tools that list them; search and saved views still find it. See
-[Mail](/en/apps/mail#choose-where-a-folders-mail-appears).
+[Mail](/en/apps/mail#choose-where-a-folder-s-mail-appears).
 
 Folders that were hidden from the sidebar keep their mail out of those views
 from now on, including folders older versions hid on discovery because they

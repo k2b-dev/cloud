@@ -1,6 +1,6 @@
 ---
-title: Your first Code
-navTitle: Your first Code
+title: Develop Code from the terminal
+navTitle: CLI walkthrough
 section: Start
 order: 20
 description: Create a Code project, read its folder, then check, test, submit and switch it on with cld or in a Gustav chat.
@@ -8,7 +8,7 @@ tags: [code, cli, gustav, project]
 updated: 2026-12-13
 ---
 
-# Your first Code
+# Develop Code from the terminal
 
 You can build Code in two places. Both use the same tools and the same
 contracts, so you can start in one and continue in the other.
@@ -20,7 +20,7 @@ contracts, so you can start in one and continue in the other.
   typed SDK files, so your editor completes every operation and input.
 
 This page follows the terminal path with the invoice example from
-[Automate a shared inbox](/en/code): Code of a fictional mailbox `invoices@` (ID `Mbx001`).
+[Automate a shared inbox](/en/code/shared-inbox): Code of a fictional mailbox `invoices@` (ID `Mbx001`).
 
 ## Before you start
 
@@ -77,7 +77,7 @@ folder to Cloud:
 
 ## Write, check and test
 
-Write the handler from the [overview](/en/code) into `code.tsx`, then let the
+Write the handler from the [invoice example](/en/code/shared-inbox#see-it) into `code.tsx`, then let the
 checker read it:
 
 ```terminal ~/work/code/mail/Mbx001
@@ -115,7 +115,7 @@ first, `submit` stops with `code_version_conflict` and shows the difference;
 nothing is overwritten.
 
 Before activation, a manager shares the **mailbox** with the Code's service
-account by the handle shown on its Code page. Choose **Edit**, because this
+account using **… → Copy handle** on its Code page. Choose **Edit**, because this
 Code changes tags. Activation checks current read access at the mailbox event
 place; without that share it fails with `FORBIDDEN`. A Cloud administrator must
 also approve v1 because it uses AI.
