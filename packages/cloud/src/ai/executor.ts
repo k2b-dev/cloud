@@ -1970,6 +1970,10 @@ export class AiTurnExecutor {
     if (timeout) {
       outcome.status = "failed";
       outcome.failure = { error: timeout.turnError(), detail: "Run time limit reached." };
+    } else if (outcome.status === "failed" && finalTurn?.cancellationReason === "user") {
+      // A tool start can observe Stop in the database before the worker receives its abort signal.
+      outcome.status = "aborted";
+      outcome.failure = null;
     }
     await nextMessage.save(outcome.status, abortController.signal);
     const finalized = await this.finalize(conversationId, turnId, pipeline, outcome.status, outcome.failure, "chat", promptLocale);

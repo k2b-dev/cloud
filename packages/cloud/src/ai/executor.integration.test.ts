@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
-import type { InboundEvent, Message, OutboundEvent, Provider } from "@k2b/nessi";
+import { defineTool, type InboundEvent, type Message, type OutboundEvent, type Provider } from "@k2b/nessi";
 import { openAICompatible } from "@k2b/nessi/ai";
 import { ok } from "@k2b/stdlib";
 import { z } from "zod";
@@ -4038,6 +4038,64 @@ suite("AI executor integration", () => {
       rejectionQueue = [];
       onCompletionRequest = null;
       await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+    }
+  });
+
+  test("a durable Stop before an unsafe tool starts wins before the heartbeat sees it", async () => {
+    const userId = await insertUser();
+    const { id: conversationId } = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["effect"] });
+    const createStore = aiConversations.createSessionStore;
+    const stores = spyOn(aiConversations, "createSessionStore");
+    try {
+      const { turn } = await aiConversations.submitChatTurn({
+        conversationId,
+        modelId: MODEL_ID,
+        runConfig: {
+          kind: "chat",
+          input: "Run",
+          actor: { kind: "user", user: actorUser(userId) },
+          toolSource: { kind: "default" },
+        },
+        userMessage: userMessage("Run"),
+      });
+      const target = { conversationId, turnId: turn.id };
+      const leaseOwner = "stop-before-start";
+      const claim = await aiConversations.claimTurn({
+        ...target,
+        leaseOwner,
+        leaseMs: 30_000,
+        from: "queue",
+        maxAttempts: 5,
+        runBudgetMs: 60_000,
+      });
+      if (!claim) throw new Error("Expected turn claim");
+      stores.mockImplementation((input) => {
+        const store = createStore(input);
+        return {
+          ...store,
+          async markToolStarted(callId) {
+            await aiConversations.requestTurnAbort(target);
+            await store.markToolStarted!(callId);
+          },
+        };
+      });
+      let effects = 0;
+      const tool = defineTool({ name: "effect", description: "Effect", inputSchema: z.object({}), replay: "unsafe" }).server(
+        async () => ++effects,
+      );
+      nextCompletion = toolCallCompletion("effect-1", "effect", {});
+      await createExecutor(leaseOwner, undefined, fakeValidateToolTurn, undefined, [tool]).run({
+        ...target,
+        claim,
+        signal: new AbortController().signal,
+      });
+      expect(effects).toBe(0);
+      expect(await aiConversations.getTurn(target)).toMatchObject({ cancellationReason: "user", status: "aborted", error: null });
+    } finally {
+      stores.mockRestore();
+      nextCompletion = [];
+      await sql`DELETE FROM ai.conversations WHERE id = ${conversationId}::uuid`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
