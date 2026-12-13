@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.73.1](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.73.0...npm-ui-v0.73.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ui:** centre controls in v2 heads ([#6447](https://github.com/k2b-dev/cloud/issues/6447)) ([6f5de2e](https://github.com/k2b-dev/cloud/commit/6f5de2e1d572fa8f35bf4ef2d86c0d3a82cf69a6))
+* **ui:** name the file dropzone by its text and ignore content under a rolled head ([#6448](https://github.com/k2b-dev/cloud/issues/6448)) ([01d1886](https://github.com/k2b-dev/cloud/commit/01d1886a05d2893e73811f36c689aee59ce7d3a0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.41.1 to 0.41.2
+
 ## [0.73.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.72.0...npm-ui-v0.73.0) (2026-12-12)
 
 

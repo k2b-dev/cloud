@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.85.1](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.85.0...npm-cloud-v0.85.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ui:** name the file dropzone by its text and ignore content under a rolled head ([#6448](https://github.com/k2b-dev/cloud/issues/6448)) ([01d1886](https://github.com/k2b-dev/cloud/commit/01d1886a05d2893e73811f36c689aee59ce7d3a0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.73.0 to 0.73.1
+    * @k2b/stdlib bumped from 0.41.1 to 0.41.2
+    * @k2b/editor bumped from 0.20.0 to 0.20.1
+
 ## [0.85.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.84.0...npm-cloud-v0.85.0) (2026-12-12)
 
 
