@@ -1262,12 +1262,15 @@ suiteFor(
       if (!urgent.ok) throw new Error(urgent.error.message);
       const urgentId = dataSchema.parse(urgent.data.data).id;
       await requestQueuedMessageSendNow(chat.id, urgentId);
-      await aiConversations.resolvePendingTurnAction({
+      const pending = (await aiConversations.listPendingActionRecords(target)).find((action) => action.name === "client_probe");
+      if (!pending) throw new Error("Missing client action for the interrupted turn");
+      const resolved = await aiConversations.resolvePendingTurnAction({
         ...target,
-        callId: "c8-client",
+        callId: pending.callId,
         signedInSession: false,
-        event: { type: "tool_result", callId: "c8-client", result: { code: "ACTION_OUTCOME_UNKNOWN" } },
+        event: { type: "tool_result", callId: pending.callId, result: { code: "ACTION_OUTCOME_UNKNOWN" } },
       });
+      expect(resolved?.callId).toBe(pending.callId);
       await reconcileQueuedInterruptions(chat.id);
       expect((await usage())[0]?.calls).toBe(1);
       expect(await reservation()).toEqual(reserved);
@@ -1275,10 +1278,10 @@ suiteFor(
       expect(admissions).toBe(2); // Real Core admission ran again under the new worker claim.
       expect(excluded).not.toHaveBeenCalled();
       const messages = await aiConversations.listTurnMessages({ conversationId: chat.id, loopId: turn.id });
-      const refused = messages.find(({ message }) => message.role === "tool_result" && message.callId === "c8-excluded")?.message;
+      const refused = messages.find(({ message }) => message.role === "tool_result" && message.name === "excluded_operation")?.message;
       expect(refused).toMatchObject({ role: "tool_result", isError: true });
       expect(JSON.stringify(refused)).toMatch(/not (found|available)|unknown tool/i);
-      expect(messages.filter(({ message }) => message.role === "tool_result" && message.callId === "c8-client")).toHaveLength(1);
+      expect(messages.filter(({ message }) => message.role === "tool_result" && message.callId === pending.callId)).toHaveLength(1);
       expect(await reservation()).toEqual(reserved);
       expect(await aiConversations.getTurnRunConfig(target)).toMatchObject({
         sourceRestricted: true,
