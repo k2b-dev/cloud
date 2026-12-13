@@ -3336,7 +3336,7 @@ suite("Files service and durable bindings", () => {
     expect(failing.issues).toEqual([{ area: "cloud", code: "local_linux_disabled" }]);
     expect(failing.items.map((item) => item.area)).toEqual(["freeipa"]);
   });
-  test("storage areas follow the account provider: a local account never sees FreeIPA bases or notices, an IPA account never Cloud ones", async () => {
+  test("home storage follows the account provider and unrelated areas stay silent", async () => {
     const local = await user("bob");
     directory("cloud", "users/bob", 200001, 200001);
     await set("freeipa.enable", false);
@@ -3497,9 +3497,11 @@ suite("Files service and durable bindings", () => {
     const admin = await user("admin", "local", true);
     directory("cloud", "groups/logical", 99, 99);
     await sql`INSERT INTO auth.groups(name,provider,gid_number) VALUES('logical','local',NULL)`;
-    const result = await service.admin(testCall(admin), { area: "cloud", kind: "groups", after: "fs:" });
+    const result = await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
     expect(result.root?.bytes).toBeNull();
+    expect(result.items).toHaveLength(1);
     expect(result.items[0]?.reason).toBe("identity_ineligible");
+    expect((await service.admin(testCall(admin), { area: "cloud", kind: "groups", after: "fs:" })).items).toEqual([]);
     expect(JSON.stringify(result)).not.toContain("backend-test-secret");
     expect("token" in result.configuration).toBeFalse();
   });

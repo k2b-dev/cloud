@@ -141,7 +141,7 @@ type Config = Awaited<ReturnType<typeof readConfiguration>>;
 type Group = Awaited<ReturnType<typeof accountIdentities.groups>>["items"][number];
 type Identity = { id: string; name: string; uid: number | null; gid: number | null };
 type Candidate = NewBinding & { name: string; storage?: Binding; owner?: MachineOwner; legacyRoot?: string };
-type Inspection = { summary: BaseSummary; candidate: Candidate; binding: Binding | null };
+type Inspection = { summary: BaseSummary; candidate: Candidate; binding: Binding | null; resumableCreation?: boolean };
 const PAGE_SIZE = 50;
 const maintenanceLog = logger("filesv2:maintenance");
 const basesLog = logger("filesv2:bases");
@@ -380,8 +380,19 @@ export function createFilesService(
     if (existing.some((binding) => !sameBinding(binding, item))) return result("conflict", "binding_conflict");
     if (existing.some((binding) => ["retired", "archived", "deleted"].includes(binding.lifecycle)))
       return result("retired", "retired", existing[0] ?? null);
-    if (facts ? facts.pending : await readStep(budget, () => operations.pending(item.root, item.path)))
-      return result("unknown", "operation_pending", existing[0] ?? null);
+    const pending = facts ? facts.pending : await readStep(budget, () => operations.pending(item.root, item.path));
+    if (pending) {
+      const binding = existing[0];
+      return {
+        ...result("unknown", "operation_pending", binding ?? null),
+        resumableCreation:
+          typeof pending !== "boolean" &&
+          pending.action === "create" &&
+          pending.server_url === serverUrl &&
+          binding?.lifecycle === "provisioning" &&
+          pending.base_id === binding.id,
+      };
+    }
     let node: Node;
     try {
       node = await readStep(budget, () => root.stat(item.path));
@@ -450,7 +461,7 @@ export function createFilesService(
         }),
       );
     for (const group of groups)
-      if (group.gidNumber !== null || (self.user.provider === "local" && group.provider === "local" && !group.personal))
+      if (group.gidNumber !== null || (group.provider === "local" && !group.personal))
         candidates.push(
           candidate(config, group.provider === "ipa" ? "freeipa" : "cloud", "groups", {
             id: group.id,
@@ -473,7 +484,7 @@ export function createFilesService(
     const own = new Map(granted.own.map((row) => [`${row.kind}:${row.identity_id}`, row]));
     for (const item of cloud) {
       const bound = own.get(`${item.kind}:${item.identity_id}`);
-      const local = self.user.provider === "local" && !(item.kind === "groups" && personalGroupIds.has(item.identity_id));
+      const local = item.kind === "users" ? self.user.provider === "local" : !personalGroupIds.has(item.identity_id);
       // With creation off, retain discovery of unbound legacy folders for explicit administrator adoption.
       if (bound?.root === S3_ROOT || (!bound && local && (config.cloud.autoCreate || !config.url))) {
         item.root = S3_ROOT;
@@ -639,7 +650,7 @@ export function createFilesService(
     if (
       !readOnly &&
       !item.storage &&
-      (inspection.summary.status === "missing" || inspection.summary.reason === "operation_pending") &&
+      (inspection.summary.status === "missing" || inspection.resumableCreation) &&
       item.area === "cloud" &&
       state.config.cloud.autoCreate
     ) {
@@ -2193,7 +2204,7 @@ export function createFilesService(
       for (const area of ["cloud", "freeipa"] as const) {
         // Disabled areas stay silent unless unreadable configuration is hiding their stored state.
         if (!state.config[area].enabled && !state.config.unreadable) continue;
-        // Candidates follow the account provider; an area without any is not this user's storage and stays silent.
+        // Homes and groups follow their own providers; an area without candidates stays silent.
         const items = state.candidates.filter(
           (item) => item.area === area && !(item.kind === "groups" && state.personalGroupIds.has(item.identity_id)),
         );
@@ -2229,12 +2240,18 @@ export function createFilesService(
             let entry = await inspect(root, item, info, state.config.url, actor, false, call);
             if (
               !item.storage &&
-              (entry.summary.status === "missing" || entry.summary.reason === "operation_pending") &&
+              (entry.summary.status === "missing" || entry.resumableCreation) &&
               area === "cloud" &&
               state.config.cloud.autoCreate
             ) {
-              await provisionLocalCandidate(state.config, item, state.self.user.id, state.self.user.username);
-              entry = await inspect(root, item, info, state.config.url, actor, false, call);
+              try {
+                await provisionLocalCandidate(state.config, item, state.self.user.id, state.self.user.username);
+                entry = await inspect(root, item, info, state.config.url, actor, false, call);
+              } catch (error) {
+                if (!(error instanceof FilesError) || error.status >= 500) throw error;
+                entry.summary.status = error.code === "retired" ? "retired" : error.code.endsWith("conflict") ? "conflict" : "unknown";
+                entry.summary.reason = error.code;
+              }
             }
             if (entry.summary.status === "existing" && area === "freeipa") {
               try {
@@ -3607,7 +3624,12 @@ export function createFilesService(
         if (!matchesSearch(item.name, item.path, item.identityId)) return;
         output.items.push(item);
       };
-      const entry = async (name: string, identityId: string | null, knownCandidate: Candidate | null): Promise<InventoryEntry> => {
+      const entry = async (
+        name: string,
+        identityId: string | null,
+        knownCandidate: Candidate | null,
+        filesystem = false,
+      ): Promise<InventoryEntry> => {
         const path = joinPath(
           config[input.area].prefix,
           input.kind === "users" ? config[input.area].homes : config[input.area].groups,
@@ -3617,8 +3639,8 @@ export function createFilesService(
           ? await deps.bindings.find(knownCandidate)
           : await sql<Binding[]>`SELECT * FROM filesv2.bases
               WHERE area=${input.area} AND kind=${input.kind} AND identity_name=${name} LIMIT 2`;
-        if (candidates.length > 1) throw new FilesError("binding_conflict", 409);
-        const bound = candidates[0];
+        const bound =
+          candidates.find((binding) => (filesystem ? binding.root === root.name : binding.identity_id === identityId)) ?? candidates[0];
         const legacyNode =
           input.area === "cloud" && knownCandidate && !bound && config.url
             ? await root.stat(path).catch((error: unknown) => {
@@ -3627,7 +3649,7 @@ export function createFilesService(
               })
             : null;
         const entryRoot =
-          input.area === "cloud" && (bound?.root === S3_ROOT || (!bound && knownCandidate && !legacyNode))
+          !filesystem && input.area === "cloud" && (bound?.root === S3_ROOT || (!bound && knownCandidate && !legacyNode))
             ? deps.connect(config).root(S3_ROOT)
             : root;
         if (knownCandidate && entryRoot.s3) {
@@ -3708,7 +3730,14 @@ export function createFilesService(
             reason = "operation_pending";
           }
         }
-        const safe = !pending && proof.state !== "unknown" && status !== "conflict";
+        // The filesystem phase must describe this Filegate path, even if its identity already owns S3 storage.
+        const backendConflict = filesystem && candidates.some((binding) => binding.root === S3_ROOT);
+        if (backendConflict) {
+          status = "conflict";
+          reason = "binding_conflict";
+        }
+        const manageable = !backendConflict && (entryRoot.s3 || input.area !== "cloud" || self.availability.localLinuxEnabled);
+        const safe = manageable && !pending && proof.state !== "unknown" && status !== "conflict";
         const adopt = input.area === "cloud" && status === "unassigned" && identityId !== null;
         return {
           area: input.area,
@@ -3724,10 +3753,10 @@ export function createFilesService(
           uid: node?.uid ?? null,
           gid: node?.gid ?? null,
           actions: {
-            create: status === "missing" && identityId !== null && proof.state === "present" && identityEligible,
-            adopt,
+            create: manageable && status === "missing" && identityId !== null && proof.state === "present" && identityEligible,
+            adopt: manageable && adopt,
             archive: Boolean(node?.directory && safe && binding?.lifecycle !== "archived" && binding?.lifecycle !== "deleted"),
-            browse: Boolean(node?.directory),
+            browse: manageable && Boolean(node?.directory),
             delete: Boolean(node && safe),
             retire: binding !== null && binding.lifecycle === "active" && safe,
           },
@@ -3821,12 +3850,27 @@ export function createFilesService(
                 ? await deps.identities.inventory(actor, { kind: "users", provider: areaProvider(input.area), name })
                 : await deps.identities.inventory(actor, { kind: "groups", provider: areaProvider(input.area), name });
             const identity = known.items[0];
-            // Eligible Cloud identities were already inspected in the first phase.
+            // Identity rows already inspected this path unless their bound storage lives in S3.
+            const otherBackend =
+              identity && input.area === "cloud" && !root.s3
+                ? await deps.bindings.find(
+                    candidate(config, input.area, input.kind, {
+                      id: identity.id,
+                      name,
+                      uid: null,
+                      gid: "gidNumber" in identity ? identity.gidNumber : null,
+                    }),
+                  )
+                : [];
             if (
+              otherBackend.some((binding) => binding.root === S3_ROOT) ||
               !identity ||
-              !(("profile" in identity && identity.profile === "user") || ("gidNumber" in identity && identity.gidNumber !== null))
+              !(
+                ("profile" in identity && identity.profile === "user") ||
+                ("gidNumber" in identity && (input.area === "cloud" || identity.gidNumber !== null))
+              )
             )
-              include(await entry(name, identity?.id ?? null, null));
+              include(await entry(name, identity?.id ?? null, null, true));
             cursor = nextCursor;
           }
         } catch (error) {

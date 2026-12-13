@@ -451,6 +451,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         }
         return { result: await provisionCandidate(config, selected, actorId, actorName, call) };
       }
+      if (await deps.bindings.path(config.cloud.root, base.path)) throw new FilesError("binding_conflict", 409);
       if (await operations.retiredPath(config.cloud.root, base.path)) throw new FilesError("retired", 409);
       if (await operations.pending(config.cloud.root, base.path)) throw new FilesError("operation_pending", 409);
       if (config.url || config.token) {

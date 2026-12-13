@@ -13,7 +13,7 @@ import { assertPrivateDatabase } from "../../test/private-database";
 import { ConfigurationSchema } from "../contracts";
 import { bindings } from "../data/bases";
 import { homeProvisioning } from "../data/home-provisioning";
-import { prepareFilesLocks } from "../data/operations";
+import { operations, prepareFilesLocks, withRootLock } from "../data/operations";
 import { migrate } from "../migrate";
 import { connectFilegate } from "./filegate-facade";
 import { createFilesService } from "./index";
@@ -28,10 +28,30 @@ const actor = (n: number, admin = false): Extract<RequestActor, { kind: "user" }
 const owner = actor(1);
 const other = actor(2);
 const admin = actor(3, true);
+const ipaMember: typeof other = {
+  ...other,
+  user: {
+    ...other.user,
+    provider: "ipa",
+    ipa: {
+      uidNumber: null,
+      phone: null,
+      employeeType: null,
+      mobile: null,
+      address: { street: null, postalCode: null, city: null, state: null },
+      passwordExpires: null,
+      lastLoginIpa: null,
+      syncedAt: null,
+      sshPublicKeys: [],
+      sshFingerprints: [],
+    },
+  },
+};
 const suite = suiteFor("s3", "database", "valkey", "nats");
 suite("Normal local Files creation uses S3 without Linux identities", () => {
   let processSync: ProcessSync | undefined;
   let caseId = 0;
+  let uploadSequence = 0;
   const config = {
     ...ConfigurationSchema.parse({
       url: "",
@@ -72,6 +92,18 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
           index: { enabled: false },
           versioning: { enabled: false },
         });
+      const node = (path: string) => ({
+        root: "cloud",
+        path,
+        directory: true,
+        uid: 99,
+        gid: 99,
+        mode: "0700",
+        size: 0,
+        modified: "2026-01-01T00:00:00Z",
+      });
+      if (url.pathname === "/v1/roots/cloud/entries")
+        return Response.json({ items: legacy === "existing" ? [node(`${url.searchParams.get("path")}/team`)] : [], next: null });
       if (legacy === "absent") return Response.json({ code: "not_found" }, { status: 404 });
       return Response.json({
         root: "cloud",
@@ -149,6 +181,7 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     config.cloud.autoCreate = true;
     config.cloud.prefix = `new-local-${++caseId}`;
     requests.length = 0;
+    uploadSequence = 0;
     legacy = "absent";
     await setting(
       "linux.identity_config",
@@ -179,7 +212,7 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
       path: name,
       size: body.size,
       onConflict: "error",
-      idempotencyKey: id(100 + caseId),
+      idempotencyKey: id(1000 + caseId * 10 + ++uploadSequence),
     });
     await new DirectSession(opened.url!, browser).upload(body);
     return service.commitUpload(testCall(person), { baseId: selectedBase, id: opened.id });
@@ -367,6 +400,164 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     expect(await sql`SELECT 1 FROM filesv2.bases WHERE identity_id=${owner.user.id}`).toHaveLength(0);
   });
 
+  test("a legacy path conflict remains visible without hiding other new or bound S3 storage", async () => {
+    await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local'),(${id(11)},'new-team','local')`;
+    await sql`INSERT INTO auth.user_groups_v2 VALUES(${owner.user.id},${id(10)}),(${owner.user.id},${id(11)})`;
+    await service.provision(testCall(admin), { area: "cloud", kind: "groups", identityId: id(10) });
+    configureLegacy();
+    legacy = "existing";
+    const listed = await service.bases(testCall(owner));
+    expect(listed.issues).toEqual([]);
+    expect(listed.items).toMatchObject([
+      { id: baseId(), status: "conflict", reason: "path_conflict" },
+      { id: `cloud:groups:${id(10)}`, status: "existing" },
+      { id: `cloud:groups:${id(11)}`, status: "conflict", reason: "path_conflict" },
+    ]);
+    expect(await sql`SELECT 1 FROM filesv2.bases`).toHaveLength(1);
+  });
+
+  for (const action of ["archive", "delete", "restore"] as const)
+    test(`listing and direct access leave pending ${action} alone`, async () => {
+      await service.provisionUserHome(owner.user.id);
+      await sql`UPDATE filesv2.operations SET action=${action},state='pending' WHERE source=${path()}`;
+      const before = await operations.pending(S3_ROOT, path());
+      await withRootLock(S3_ROOT, async () => {
+        expect((await service.bases(testCall(owner))).items).toMatchObject([
+          { id: baseId(), status: "unknown", reason: "operation_pending" },
+        ]);
+        await expect(service.list(testCall(owner), { baseId: baseId() })).rejects.toMatchObject({ code: "operation_pending" });
+      });
+      expect(await operations.pending(S3_ROOT, path())).toEqual(before);
+      expect(await sql`SELECT 1 FROM filesv2.operations`).toHaveLength(1);
+    });
+
+  for (const gid of [null, 220010])
+    for (const ipaFirst of [true, false])
+      test(`mixed local group GID ${gid} uses one S3 binding with ${ipaFirst ? "IPA" : "local"} first`, async () => {
+        const ipa = ipaMember;
+        await sql`UPDATE auth.users SET provider='ipa' WHERE id=${ipa.user.id}`;
+        await setting("freeipa.enable", true);
+        await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(10)},'team','local',${gid})`;
+        await sql`INSERT INTO auth.user_groups_v2 VALUES(${owner.user.id},${id(10)}),(${ipa.user.id},${id(10)})`;
+        const selected = `cloud:groups:${id(10)}`;
+        for (const person of ipaFirst ? [ipa, owner] : [owner, ipa]) {
+          expect((await service.bases(testCall(person))).items).toContainEqual(
+            expect.objectContaining({ id: selected, status: "existing" }),
+          );
+          await upload(person, selected, `${person.user.uid}.txt`, "shared group");
+        }
+        expect(await sql`SELECT 1 FROM filesv2.bases WHERE identity_id=${id(10)} AND root=${S3_ROOT}`).toHaveLength(1);
+        expect(await sql`SELECT 1 FROM filesv2.operations WHERE source=${`${config.cloud.prefix}/groups/team`}`).toHaveLength(1);
+        await sql`DELETE FROM auth.user_groups_v2 WHERE user_id=${ipa.user.id}`;
+        await expect(service.list(testCall(ipa), { baseId: selected })).rejects.toMatchObject({ code: "not_found" });
+        expect(requests).toEqual([]);
+      });
+
+  test("mixed group members preserve an existing Filegate binding", async () => {
+    const ipa = ipaMember;
+    await sql`UPDATE auth.users SET provider='ipa' WHERE id=${ipa.user.id}`;
+    await setting("freeipa.enable", true);
+    await setting(
+      "linux.identity_config",
+      JSON.stringify({ enabled: true, rangeStart: 200000, rangeEnd: 200100, homeTemplate: "/home/{username}", loginShell: "/bin/bash" }),
+    );
+    await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(10)},'team','local',220010)`;
+    await sql`INSERT INTO auth.user_groups_v2 VALUES(${owner.user.id},${id(10)}),(${ipa.user.id},${id(10)})`;
+    configureLegacy();
+    legacy = "existing";
+    const selected = {
+      area: "cloud" as const,
+      kind: "groups" as const,
+      identity_id: id(10),
+      identity_name: "team",
+      root: "cloud",
+      path: `${config.cloud.prefix}/groups/team`,
+      uid_number: null,
+      gid_number: 220010,
+    };
+    const [bound] = await bindings.claim(selected);
+    for (const person of [ipa, owner])
+      expect((await service.bases(testCall(person))).items).toContainEqual(
+        expect.objectContaining({ id: `cloud:groups:${id(10)}`, status: "existing" }),
+      );
+    expect(await bindings.byId(bound!.id)).toEqual(bound!);
+    expect(await sql`SELECT 1 FROM filesv2.bases WHERE root=${S3_ROOT}`).toHaveLength(0);
+  });
+
+  test("admin inventory lists a non-POSIX S3 group once without a configured Filegate backend", async () => {
+    await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local')`;
+    await service.provision(testCall(admin), { area: "cloud", kind: "groups", identityId: id(10) });
+    const inventory = await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
+    expect(inventory.items).toHaveLength(1);
+    expect(inventory.items[0]).toMatchObject({ identityId: id(10), status: "existing", actions: { archive: true, browse: true } });
+  });
+
+  for (const legacyBinding of [false, true])
+    test(`admin inventory keeps S3 manageable and Filegate conflicts visible, legacy binding ${legacyBinding}`, async () => {
+      await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(10)},'team','local',220010)`;
+      await service.provision(testCall(admin), { area: "cloud", kind: "groups", identityId: id(10) });
+      configureLegacy();
+      legacy = "existing";
+      if (legacyBinding)
+        await bindings.claim({
+          area: "cloud",
+          kind: "groups",
+          identity_id: id(11),
+          identity_name: "team",
+          root: "cloud",
+          path: `${config.cloud.prefix}/groups/team`,
+          uid_number: null,
+          gid_number: 220011,
+        });
+      const inventory = await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
+      expect(inventory.items).toHaveLength(2);
+      expect(inventory.items[0]).toMatchObject({
+        identityId: id(10),
+        status: "existing",
+        actions: { archive: true, browse: true, delete: true },
+      });
+      expect(inventory.items[1]).toMatchObject({
+        identityId: id(10),
+        status: "conflict",
+        reason: "binding_conflict",
+        actions: { create: false, adopt: false, archive: false, browse: false, delete: false, retire: false },
+      });
+    });
+
+  for (const gid of [null, 220010])
+    test(`admin inventory shows an unassigned Filegate group once with Linux off, GID ${gid}`, async () => {
+      await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(10)},'team','local',${gid})`;
+      configureLegacy();
+      legacy = "existing";
+      const inventory = await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
+      expect(inventory.items).toHaveLength(1);
+      expect(inventory.items[0]).toMatchObject({
+        identityId: id(10),
+        actions: { create: false, adopt: false, archive: false, browse: false, delete: false, retire: false },
+      });
+    });
+
+  test("admin creation refuses a legacy path binding even without its physical directory", async () => {
+    const old = {
+      area: "cloud" as const,
+      kind: "users" as const,
+      identity_id: other.user.id,
+      identity_name: owner.user.uid,
+      root: "cloud",
+      path: path(),
+      uid_number: null,
+      gid_number: null,
+    };
+    const [bound] = await bindings.claim(old);
+    await expect(service.provision(testCall(admin), { area: "cloud", kind: "users", identityId: owner.user.id })).rejects.toMatchObject({
+      code: "binding_conflict",
+    });
+    expect(await bindings.byId(bound!.id)).toEqual(bound!);
+    expect(await sql`SELECT 1 FROM filesv2.bases`).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM filesv2.operations`).toHaveLength(0);
+    await expect(root.stat(path())).rejects.toMatchObject({ status: 404 });
+  });
+
   test("an existing Filegate binding remains unchanged even when its backend is down", async () => {
     configureLegacy();
     legacy = "unavailable";
@@ -385,24 +576,26 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     await expect(root.stat(path())).rejects.toMatchObject({ status: 404 });
   });
 
-  test("an S3 publication failure resumes the pending creation instead of changing backends", async () => {
-    await sql`CREATE FUNCTION filesv2.reject_new_home() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+  for (const direct of [false, true])
+    test(`an S3 publication failure resumes its creation through ${direct ? "direct access" : "listing"}`, async () => {
+      await sql`CREATE FUNCTION filesv2.reject_new_home() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
       IF NEW.path LIKE '%/users/person1' THEN RAISE EXCEPTION 'injected publication failure'; END IF; RETURN NEW; END $$`.simple();
-    await sql`CREATE TRIGGER reject_new_home BEFORE INSERT ON filesv2.s3_entries FOR EACH ROW EXECUTE FUNCTION filesv2.reject_new_home()`.simple();
-    try {
-      await expect(service.provisionUserHome(owner.user.id)).rejects.toBeDefined();
-      expect(await homeProvisioning.get(owner.user.id)).toMatchObject({ state: "failed" });
-      expect(
-        await sql<{ root: string; lifecycle: string }[]>`SELECT root,lifecycle FROM filesv2.bases WHERE identity_id=${owner.user.id}`,
-      ).toEqual([{ root: S3_ROOT, lifecycle: "provisioning" }]);
-    } finally {
-      await sql`DROP TRIGGER reject_new_home ON filesv2.s3_entries`.simple();
-      await sql`DROP FUNCTION filesv2.reject_new_home()`.simple();
-    }
-    const [receipt] = await sql<{ id: string }[]>`SELECT id FROM filesv2.operations WHERE source=${path()}`;
-    expect((await service.bases(testCall(owner))).items).toMatchObject([{ id: baseId(), status: "existing" }]);
-    expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "done", operationId: receipt!.id });
-    expect(await sql`SELECT 1 FROM filesv2.operations WHERE source=${path()}`).toHaveLength(1);
-    expect(requests).toEqual([]);
-  });
+      await sql`CREATE TRIGGER reject_new_home BEFORE INSERT ON filesv2.s3_entries FOR EACH ROW EXECUTE FUNCTION filesv2.reject_new_home()`.simple();
+      try {
+        await expect(service.provisionUserHome(owner.user.id)).rejects.toBeDefined();
+        expect(await homeProvisioning.get(owner.user.id)).toMatchObject({ state: "failed" });
+        expect(
+          await sql<{ root: string; lifecycle: string }[]>`SELECT root,lifecycle FROM filesv2.bases WHERE identity_id=${owner.user.id}`,
+        ).toEqual([{ root: S3_ROOT, lifecycle: "provisioning" }]);
+      } finally {
+        await sql`DROP TRIGGER reject_new_home ON filesv2.s3_entries`.simple();
+        await sql`DROP FUNCTION filesv2.reject_new_home()`.simple();
+      }
+      const [receipt] = await sql<{ id: string }[]>`SELECT id FROM filesv2.operations WHERE source=${path()}`;
+      if (direct) expect((await service.list(testCall(owner), { baseId: baseId() })).base.status).toBe("existing");
+      else expect((await service.bases(testCall(owner))).items).toMatchObject([{ id: baseId(), status: "existing" }]);
+      expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "done", operationId: receipt!.id });
+      expect(await sql`SELECT 1 FROM filesv2.operations WHERE source=${path()}`).toHaveLength(1);
+      expect(requests).toEqual([]);
+    });
 });
