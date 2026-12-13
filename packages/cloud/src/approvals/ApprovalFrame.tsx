@@ -344,8 +344,9 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
   const edit = createMemo(() => props.back);
   const primary = createMemo(() => props.confirm);
   const decline = createMemo(() => props.decline);
+  // Keep the same fallback key for a compact request and its receipt so NoticeRow retains its measured height.
   return (
-    <Show keyed when={props.state === "open" && chat()} fallback={compactRow()}>
+    <Show keyed when={props.state === "open" ? chat() : undefined} fallback={compactRow()}>
       {(Proposal) => (
         <LocaleProvider locale={props.locale}>
           <Proposal
