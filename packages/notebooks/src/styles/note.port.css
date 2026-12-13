@@ -314,6 +314,10 @@
 .nb-title-meta-block {
   padding: 8px 0 22px;
 }
+/* A blank line under the title is the note's own gap to its text, one body line, about the mockup's 22 px. */
+.nb-title-meta-block[data-blank-after] {
+  padding-bottom: 0;
+}
 .nb-title-meta {
   display: flex;
   align-items: center;

@@ -97,6 +97,7 @@ export default function NotePreview(props: Props) {
   const lastNumber = "9".repeat(String((props.text.match(/\r\n?|\n/g)?.length ?? 0) + 1).length);
   // the formatted text only: Markdown shows the note's source as it is
   const titled = props.mode === "rich" && TITLE_LINE.test(props.text.split(/\r\n?|\n/, 1)[0] ?? "");
+  const blankAfterTitle = titled && (props.text.split(/\r\n?|\n/, 2)[1] ?? "x").trim() === "";
   return (
     <div id={NOTE_PREVIEW_ID} data-mode={props.mode} class="relative flex-1 min-w-0 flex flex-col overflow-hidden">
       <div class="flex-1 min-w-0 flex flex-col overflow-hidden">
@@ -131,7 +132,9 @@ export default function NotePreview(props: Props) {
                 ) : (
                   <>
                     <PreviewLine line={line} title={title} />
-                    {title && props.titleMeta && <div class="nb-title-meta-block" innerHTML={props.titleMeta} />}
+                    {title && props.titleMeta && (
+                      <div class="nb-title-meta-block" data-blank-after={blankAfterTitle ? "" : undefined} innerHTML={props.titleMeta} />
+                    )}
                   </>
                 );
               })}
