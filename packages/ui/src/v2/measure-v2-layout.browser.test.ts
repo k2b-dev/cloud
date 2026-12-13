@@ -1192,6 +1192,46 @@ describe("measureV2Layout", () => {
     TEST_TIMEOUT,
   );
 
+  test(
+    "a rolled head covers scrolled links but still shows collisions in the line and below it",
+    async () => {
+      const page = await open(`
+        <main class="k2-pane" data-k2-column data-head-scrolls data-head-rolled style="height:300px">
+          <div class="k2-scroll" style="height:100%; overflow:auto">
+            <div data-slot="head" style="display:contents">
+              <div class="k2-ohead-line">
+                <button class="k2-btn">Edit</button><button class="k2-btn" style="margin-left:-30px">Save</button>
+              </div>
+            </div>
+            <div style="height:800px; flex:none; padding-top:120px">
+              <a class="k2-btn" href="#item" style="width:240px; height:60px">Partly covered</a>
+              <button class="k2-btn" style="display:block; margin-top:-12px">Visible</button>
+            </div>
+          </div>
+        </main>`);
+      try {
+        await page.locator(".k2-scroll").evaluate((scroll) => {
+          scroll.scrollTop = 100;
+        });
+        const over = (await measureV2Layout(page)).problems.filter((line) => line.includes("lie over each other"));
+        expect(over).toEqual([
+          expect.stringMatching(/"Edit" and .*"Save" lie over each other/),
+          expect.stringMatching(/"Partly covered" and .*"Visible" lie over each other/),
+        ]);
+        // The narrow layout can also show the actions on a transparent background.
+        await page.locator(".k2-ohead-line").evaluate((line) => {
+          line.style.background = "none";
+        });
+        expect((await measureV2Layout(page)).problems).toContainEqual(
+          expect.stringMatching(/"Edit" and .*"Partly covered" lie over each other/),
+        );
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   // Rule 4f: two things in sight over each other. An empty spacer over a part of a filter bar's end hides nothing (W3
   // #4671 on Spaces: `span.k2-fbar-gap ""` over the chip "Urgent"); a control over it does ("Ansicht" over the count).
   test(

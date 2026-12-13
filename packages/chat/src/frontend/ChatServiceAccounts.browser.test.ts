@@ -65,7 +65,8 @@ for (const mode of [
       await dialog.waitFor({ state: "hidden" });
       const row = info.locator(".chat-member-row").filter({ hasText: account.name });
       await row.getByText(t.agentAccount, { exact: true }).waitFor();
-      const role = row.getByRole("button", { name: t.permissionFor({ name: account.name }), exact: true });
+      // the chip's name is its label and then its value, which changes below
+      const role = row.getByRole("button", { name: t.permissionFor({ name: account.name }) });
       await role.click();
       await page
         .getByRole("menuitemradio")
@@ -164,7 +165,8 @@ for (const mode of [
           const remove = row.getByRole("button", { name: t.removeName({ name: member.displayName }), exact: true });
           expect(await remove.isDisabled()).toBe(managers === 1);
           expect(await remove.getAttribute("aria-description")).toBe(managers === 1 ? t.lastManager : null);
-          await row.getByRole("button", { name: t.permissionFor({ name: member.displayName }), exact: true }).click();
+          // the chip's name is its label and then its value
+          await row.getByRole("button", { name: t.permissionFor({ name: member.displayName }) }).click();
           for (const label of [t.permissionRead, t.permissionWrite]) {
             const option = page.getByRole("menuitemradio").filter({ has: page.getByText(label, { exact: true }) });
             await option.waitFor();

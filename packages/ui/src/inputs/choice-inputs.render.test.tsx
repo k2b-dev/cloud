@@ -497,7 +497,7 @@ describe("@k2b/ui complete choice input migrations", () => {
     expect(trigger).toContain('aria-busy="true"');
     expect(trigger).toMatch(/\sdisabled(?:[= >])/);
     expect(trigger).toContain("ti ti-eye");
-    expect(trigger).toContain('<span>View</span><i class="ti ti-loader-2 k2b-spin" aria-hidden="true"');
+    expect(trigger).toMatch(/<span id="[^"]+-value">View<\/span><i class="ti ti-loader-2 k2b-spin" aria-hidden="true"/);
     expect(trigger).not.toContain("ti-chevron-down");
     expect(trigger).not.toContain("k2b-button__busy");
   });

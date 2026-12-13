@@ -88,7 +88,7 @@ const load = async (
 };
 
 const openPicker = async (page: Page, label: string) => {
-  await page.getByRole("button", { name: label, exact: true }).click();
+  await page.getByRole("button", { name: new RegExp(`^${label} `) }).click();
   const panel = page.locator(".k2b-date-popover:popover-open");
   await panel.waitFor();
   return panel;

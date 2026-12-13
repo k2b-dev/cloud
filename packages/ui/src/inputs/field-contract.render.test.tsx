@@ -149,7 +149,7 @@ describe("@k2b/ui canonical field contract", () => {
 
     for (const html of controls) {
       expect(html).toContain('id="shared-label"');
-      expect(html).toContain('aria-labelledby="shared-label"');
+      expect(html).toMatch(/aria-labelledby="shared-label(?: shared-(?:copy|value))?"/);
       expect(html).toContain("shared-description");
       expect(html).toContain("shared-error");
       expect(html).toContain('aria-invalid="true"');
