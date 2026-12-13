@@ -36,6 +36,8 @@ import { BlockActions, useBlockFrame } from "./block-actions";
 import { blockFileName, figuresCopy, saveBlob, tableCopy, tableCsv, wholeTable } from "./block-copy";
 import { BLOCK_PANEL_HEIGHTS, blockChartHeight, blockDescription, blockJson } from "./description";
 import { externalHost } from "./external";
+import { FormBlock } from "./FormBlock";
+import type { ViewFormHost } from "./forms";
 import { blockWords } from "./messages";
 import { blockDataAtPath } from "./path";
 import { failedBeforeHydration, retrySource } from "./picture";
@@ -75,6 +77,8 @@ export type BlockTreeProps = {
   timeZone: string;
   choice?: BlockChoiceState;
   draft?: BlockDraftState;
+  /** Where the view's one form is answered; without it the form only shows its fields. */
+  form?: ViewFormHost;
 };
 
 type Leaf<K extends Block["kind"]> = Extract<Block, { kind: K }>;
@@ -736,6 +740,7 @@ export function BlockLeaf(props: {
   timeZone: string;
   choice?: BlockChoiceState;
   draft?: BlockDraftState;
+  form?: ViewFormHost;
 }) {
   const words = () => blockWords(props.locale);
   const block = props.block;
@@ -812,6 +817,11 @@ export function BlockLeaf(props: {
       return <ChoiceBlock block={block} locale={props.locale} choice={props.choice} />;
     case "Draft":
       return <DraftBlock block={block} draft={props.draft} />;
+    case "Form":
+      // A view's form; a Code page draws its own controls on its page. Inside an approval a form is only shown.
+      return "then" in block ? (
+        <FormBlock block={block} locale={props.locale} timeZone={props.timeZone} host={props.form} readOnly={props.host === "review"} />
+      ) : null;
     case "Stats":
       // One framed strip in every place: the conversation and approvals (cloud-dev/v2-assistant-panel-tabs v24, which
       // replaces the flat row of v12) and the search preview (cloud-dev/v2-global-search v9).
@@ -860,7 +870,7 @@ export function BlockLeaf(props: {
         </Show>
       );
     default:
-      // Code controls render on their pages. View forms are a contract until their submission flow is available.
+      // Code controls render on their pages.
       return null;
   }
 }
@@ -876,6 +886,7 @@ function Blocks(props: {
   timeZone: string;
   choice?: BlockChoiceState;
   draft?: BlockDraftState;
+  form?: ViewFormHost;
 }) {
   const groups = createMemo(() => {
     const result: Block[][] = [];
@@ -905,6 +916,7 @@ function Blocks(props: {
                   timeZone={props.timeZone}
                   choice={props.choice}
                   draft={props.draft}
+                  form={props.form}
                 />
               )}
             </For>
@@ -930,6 +942,7 @@ export function BlockTree(props: BlockTreeProps): JSX.Element {
         timeZone={props.timeZone}
         choice={props.choice}
         draft={props.draft}
+        form={props.form}
       />
     </ChoiceContext.Provider>
   );

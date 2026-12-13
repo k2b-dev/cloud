@@ -154,6 +154,10 @@ const requests = (() => {
     },
   };
 })();
+/** What the page sent to Cloud's form route, and how that route answers. */
+type SentForm = { id: string; values: Record<string, unknown>; confirmation?: string };
+const forms: SentForm[] = [];
+let formAnswer: (sent: SentForm) => unknown = () => ({ status: "failed" });
 const saved: DashboardSettings[] = [];
 const scripts: string[] = [];
 /** Holds the answer to a save until the test opens it. */
@@ -242,6 +246,11 @@ beforeAll(async () => {
         saved.push(await request.json());
         await saveGate;
         return Response.json({ ok: saveStatus === 200 }, { status: saveStatus });
+      }
+      if (url.pathname === "/api/capabilities/v1/forms" && request.method === "POST") {
+        const sent = (await request.json()) as SentForm;
+        forms.push(sent);
+        return Response.json(formAnswer(sent));
       }
       if (url.pathname !== "/api/widgets/v1" || request.method !== "POST") return new Response(null, { status: 404 });
       const asked = ((await request.json()) as { widgets: Asked[] }).widgets;
@@ -379,6 +388,93 @@ describe("the dashboard on v2 in a browser", () => {
       }
     }
   });
+  test("a widget's form checks, keeps its view while in use, and its answer replaces the view", async () => {
+    const formId = "8a1f0d2e-6b9c-4d3a-9f1e-2c4b5a6d7e8f";
+    let reloaded = false;
+    answer = async (asked, write) => {
+      for (const entry of asked)
+        write({
+          type: "widget",
+          id: entry.id,
+          key: entry.key,
+          status: "ok",
+          ms: 1,
+          widget: {
+            title: "Today",
+            blocks: [],
+            ...(reloaded
+              ? { view: { version: 1, blocks: [{ kind: "Text", text: "A newer answer" }] } }
+              : {
+                  formId,
+                  view: {
+                    version: 1,
+                    blocks: [
+                      {
+                        kind: "Form",
+                        id: "quick",
+                        title: "Quick note",
+                        fields: [{ kind: "text", name: "text", label: "Note", required: true }],
+                        submit: "Save",
+                        then: { action: "spaces.action.note" },
+                      },
+                    ],
+                  },
+                }),
+          },
+        });
+    };
+    const capabilityProps: DashboardHomeProps = {
+      ...baseProps,
+      catalog: [{ ...catalog[0]!, capability: true }],
+      board: [board[0]],
+      kept: [],
+    };
+    const { page, close } = await open(desktop, { props: capabilityProps });
+    try {
+      await answered(page, "spaces/today");
+      const note = tile(page, "spaces/today").getByRole("textbox", { name: "Note" });
+      // an empty required field is checked in the browser: nothing is sent, the field says why and takes the focus
+      await tile(page, "spaces/today").getByRole("button", { name: "Save" }).click();
+      await tile(page, "spaces/today").getByText("Fill in this field.").waitFor();
+      expect(await note.evaluate((input) => input === document.activeElement)).toBeTrue();
+      expect(forms).toHaveLength(0);
+
+      // a changed form keeps its view: a newer answer, here from a new size, waits until the form is left
+      await note.fill("Milk");
+      reloaded = true;
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
+      const asked = requests.count;
+      await tile(page, "spaces/today").getByRole("radio", { name: "Medium" }).click();
+      await requests.next(asked);
+      await page.getByRole("button", { name: "Done" }).first().click();
+      await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
+      await settled(page);
+      expect(await note.inputValue()).toBe("Milk");
+      expect(await tile(page, "spaces/today").textContent()).not.toContain("A newer answer");
+      await note.fill("");
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await tile(page, "spaces/today").getByText("A newer answer").waitFor();
+    } finally {
+      await close();
+    }
+
+    // sent, the form's answer replaces the widget's view in its tile
+    reloaded = false;
+    formAnswer = () => ({ status: "done", view: { version: 1, blocks: [{ kind: "Text", text: "Saved: Milk" }] }, summary: "Saved" });
+    const second = await open(desktop, { props: capabilityProps });
+    try {
+      await answered(second.page, "spaces/today");
+      await tile(second.page, "spaces/today").getByRole("textbox", { name: "Note" }).fill("Milk");
+      await tile(second.page, "spaces/today").getByRole("button", { name: "Save" }).click();
+      await tile(second.page, "spaces/today").getByText("Saved: Milk").waitFor();
+      expect(forms).toEqual([{ id: formId, values: { text: "Milk" } }]);
+    } finally {
+      answer = answerAll;
+      formAnswer = () => ({ status: "failed" });
+      await second.close();
+    }
+  }, 60_000);
+
   test("streams every widget into its tile in its size; a failing app says so in its tile and retries alone", async () => {
     for (const view of [desktop, phone]) {
       const retried = gate();

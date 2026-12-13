@@ -909,13 +909,24 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                     </Match>
                     <Match when={s.previewView() && s.blockTree()}>
                       {(tree) => (
-                        <Dynamic
-                          component={tree()}
-                          blocks={s.previewView()!.blocks}
-                          host="preview"
-                          locale={s.locale()}
-                          timeZone={localTimeZone()}
-                        />
+                        <>
+                          <Show when={s.previewNote()}>
+                            {(note) => (
+                              <p class="cloud-blocks__form-note" role="status">
+                                <i class="ti ti-circle-check" aria-hidden="true" />
+                                {note()}
+                              </p>
+                            )}
+                          </Show>
+                          <Dynamic
+                            component={tree()}
+                            blocks={s.previewView()!.blocks}
+                            host="preview"
+                            locale={s.locale()}
+                            timeZone={localTimeZone()}
+                            form={s.previewForm()}
+                          />
+                        </>
                       )}
                     </Match>
                     <Match when={true}>

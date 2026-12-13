@@ -1,3 +1,5 @@
+import type { JSX } from "solid-js";
+import type { ViewFormReply } from "../contracts/view-forms";
 import { compileFormPattern, FORM_PATTERN_LIMITS } from "./form-pattern";
 import type { ViewForm, ViewFormField } from "./schema";
 
@@ -14,6 +16,37 @@ export type FormFieldError =
   | "unknown_field";
 export type FormValues = Record<string, string | number | string[] | null>;
 export type FormValuesCheck = { ok: true; values: FormValues } | { ok: false; errors: Record<string, FormFieldError> };
+
+/**
+ * Where a view's form is answered. The place sends the values (and, after a review, its confirmation) and acts on a
+ * `done` itself: the chat adds a new card, a widget or a search preview replaces its view. Without a host a form only
+ * shows its fields.
+ */
+export type ViewFormHost = {
+  submit: (values: FormValues, confirmation?: string) => Promise<ViewFormReply>;
+  /** `open` by default; `answered` and `superseded` are read-only. */
+  state?: "open" | "answered" | "superseded";
+  /** True while the form has focus, unsent changes, a running request or an open review: the place keeps its view. */
+  onEditing?: (editing: boolean) => void;
+  /**
+   * Loads Cloud's approval card for a `review` answer (`loadFormApproval`). The place passes it, because the card
+   * itself draws blocks: the renderer never imports it.
+   */
+  approval?: () => Promise<ViewFormApproval | undefined>;
+  /** Asks for a new form after this one expired; without it the page reloads. */
+  reload?: () => void;
+};
+
+/** Cloud's approval of the Action a form sends, in place of the form's foot. */
+export type ViewFormApprovalProps = {
+  review: Extract<ViewFormReply, { status: "review" }>;
+  locale: string;
+  timeZone: string;
+  phase: "open" | "running" | "done";
+  onConfirm: () => void;
+  onDecline: () => void;
+};
+export type ViewFormApproval = (props: ViewFormApprovalProps) => JSX.Element;
 /** Reserved whole-payload error key; valid field names cannot contain `$`. */
 export const FORM_ERROR_KEY = "$form";
 const emptyValue = (value: unknown) => value == null || (typeof value === "string" && !value.trim());

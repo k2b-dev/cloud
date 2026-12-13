@@ -1,0 +1,309 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { createComponent } from "solid-js";
+import { delegateEvents, isServer, render } from "solid-js/web";
+import { createDomTestHarness } from "../../../ui/test/dom";
+import type { ViewFormReply } from "../contracts/view-forms";
+import type { FormValues, ViewFormHost } from "./forms";
+import type { ViewForm } from "./schema";
+
+const waitFor = async (condition: () => boolean, label: string) => {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (condition()) return;
+    await Bun.sleep(10);
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+};
+
+const form: ViewForm = {
+  kind: "Form",
+  id: "note",
+  title: "New note",
+  fields: [
+    { kind: "text", name: "title", label: "Title", required: true, maxLength: 40 },
+    { kind: "multiline", name: "body", label: "Text", value: "First line" },
+    { kind: "number", name: "count", label: "Copies", min: 1, max: 5, unit: "pcs", value: 2 },
+    {
+      kind: "choice",
+      name: "tone",
+      label: "Tone",
+      mode: "one",
+      options: [
+        { value: "calm", label: "Calm" },
+        { value: "bright", label: "Bright" },
+      ],
+      value: "calm",
+    },
+  ],
+  submit: "Save note",
+  then: { action: "notes.action.create" },
+};
+
+const review: Extract<ViewFormReply, { status: "review" }> = {
+  status: "review",
+  confirmation: "0d6c1f3e-2b8a-4c5d-9e7f-1a2b3c4d5e6f",
+  appName: "Notes",
+  appIcon: "ti ti-notes",
+  label: "Create the note",
+  review: {
+    locale: "en",
+    sentence: {
+      action: "Create the note",
+      running: "Creating",
+      done: "Created",
+      confirm: "Create note",
+      decline: "Don't run",
+    },
+    slots: {},
+    ask: "app_asks",
+    view: { version: 1, blocks: [{ kind: "Detail", title: "Note", items: [{ label: "Title", value: "Milk" }] }] },
+  },
+};
+
+describe("FormBlock", () => {
+  if (isServer) {
+    test.skip("runs with browser export conditions", () => {});
+    return;
+  }
+
+  let cleanup = () => {};
+  afterEach(() => cleanup());
+
+  const mount = async (host?: ViewFormHost, block: ViewForm = form) => {
+    const dom = createDomTestHarness();
+    delegateEvents(["input", "click", "keydown", "focusin", "focusout"]);
+    const { FormBlock } = await import("./FormBlock");
+    const { LocaleProvider } = await import("@k2b/ui");
+    const dispose = render(
+      () =>
+        createComponent(LocaleProvider, {
+          locale: "en",
+          get children() {
+            return createComponent(FormBlock, { block, locale: "en", timeZone: "UTC", host });
+          },
+        }),
+      dom.root,
+    );
+    cleanup = () => {
+      dispose();
+      void dom.cleanup();
+    };
+    const root = dom.root;
+    const control = (name: string) =>
+      root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-field="${name}"] input, [data-field="${name}"] textarea`)!;
+    return {
+      root,
+      control,
+      type: (name: string, value: string) => {
+        const input = control(name);
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      submit: () => root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+      button: (label: string) =>
+        [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === label),
+      foot: () => root.querySelector(".cloud-blocks__choice-state")?.textContent?.trim(),
+    };
+  };
+
+  test("draws every field with its label and initial value", async () => {
+    const view = await mount({ submit: async () => ({ status: "failed" }) });
+    expect(view.root.querySelector(".cloud-blocks__question")?.textContent).toBe("New note");
+    expect(view.control("title").value).toBe("");
+    expect(view.control("body").value).toBe("First line");
+    expect(view.control("count").value).toBe("2");
+    expect(
+      view.root.querySelector<HTMLInputElement>('[data-field="tone"] input:checked, [data-field="tone"] [aria-checked="true"]'),
+    ).not.toBeNull();
+    expect(view.root.textContent).toContain("pcs");
+    expect(view.button("Save note")?.disabled).toBe(false);
+  });
+
+  test("checks in the browser first: nothing is sent, the field says why and takes the focus", async () => {
+    const submit = mock(async (): Promise<ViewFormReply> => ({ status: "failed" }));
+    const view = await mount({ submit });
+    view.submit();
+    await waitFor(() => view.root.textContent?.includes("Fill in this field.") ?? false, "the field error");
+    expect(submit).not.toHaveBeenCalled();
+    expect(view.foot()).toBe("Check the marked fields.");
+    await waitFor(() => document.activeElement === view.control("title"), "the focus on the first wrong field");
+    // after the first try, a field says at once when it is right
+    view.type("title", "Milk");
+    await waitFor(() => !view.root.textContent?.includes("Fill in this field."), "the cleared error");
+  });
+
+  test("sends the values, keeps the view while it waits, and shows Cloud's field errors with every value kept", async () => {
+    let answer!: (reply: ViewFormReply) => void;
+    const sent: FormValues[] = [];
+    const editing: boolean[] = [];
+    const view = await mount({
+      submit: (values) => {
+        sent.push(values);
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      },
+      onEditing: (now) => editing.push(now),
+    });
+    view.type("title", "Milk");
+    await waitFor(() => editing.at(-1) === true, "the form in use");
+    view.submit();
+    await waitFor(() => sent.length === 1, "the submission");
+    expect(sent[0]).toEqual({ title: "Milk", body: "First line", count: 2, tone: "calm" });
+    expect(view.root.querySelector("form")?.getAttribute("aria-busy")).toBe("true");
+    expect(view.button("Save note")?.disabled).toBe(true);
+    expect(editing.at(-1)).toBe(true);
+    answer({ status: "invalid", errors: { title: "pattern" } });
+    await waitFor(() => view.root.textContent?.includes("This doesn't match the expected format.") ?? false, "Cloud's error");
+    expect(view.control("title").value).toBe("Milk");
+    expect(view.root.querySelector("form")?.hasAttribute("aria-busy")).toBe(false);
+    expect(view.button("Save note")?.disabled).toBe(false);
+  });
+
+  test("a failed answer keeps the fields open; an unclear one is never sent twice", async () => {
+    const replies: ViewFormReply[] = [{ status: "failed" }, { status: "unknown" }];
+    const submit = mock(async (): Promise<ViewFormReply> => replies.shift()!);
+    const view = await mount({ submit });
+    view.type("title", "Milk");
+    view.submit();
+    await waitFor(() => view.foot() === "Your entry didn't go through. Try again.", "the failed answer");
+    expect(view.button("Save note")?.disabled).toBe(false);
+    view.submit();
+    await waitFor(() => view.foot()?.startsWith("It's unclear") ?? false, "the unclear answer");
+    // Cloud may already have used the form: no way to send it again, the values stay to be read
+    expect(view.button("Save note")).toBeUndefined();
+    expect(view.control("title").value).toBe("Milk");
+    view.submit();
+    await Bun.sleep(20);
+    expect(submit).toHaveBeenCalledTimes(2);
+  });
+
+  test("two places with the same form get ids of their own", async () => {
+    const dom = createDomTestHarness();
+    const { FormBlock } = await import("./FormBlock");
+    const { LocaleProvider } = await import("@k2b/ui");
+    const dispose = render(
+      () =>
+        createComponent(LocaleProvider, {
+          locale: "en",
+          get children() {
+            return [
+              createComponent(FormBlock, { block: form, locale: "en", timeZone: "UTC" }),
+              createComponent(FormBlock, { block: form, locale: "en", timeZone: "UTC" }),
+            ];
+          },
+        }),
+      dom.root,
+    );
+    cleanup = () => {
+      dispose();
+      void dom.cleanup();
+    };
+    const ids = [...dom.root.querySelectorAll("[id]")].map((element) => element.id);
+    expect(ids.length).toBeGreaterThan(2);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test("a review shows Cloud's approval in place; declining returns to the fields, confirming sends the confirmation", async () => {
+    const calls: { values: FormValues; confirmation?: string }[] = [];
+    const replies: ViewFormReply[] = [review, review, { status: "done", summary: "Note created" }];
+    const view = await mount({
+      approval: async () => (await import("./FormApproval")).default,
+      submit: async (values, confirmation) => {
+        calls.push({ values, ...(confirmation ? { confirmation } : {}) });
+        return replies.shift()!;
+      },
+    });
+    view.type("title", "Milk");
+    view.submit();
+    await waitFor(() => Boolean(view.button("Don't run")), "the approval");
+    expect(view.button("Save note")).toBeUndefined();
+    expect(view.control("title").readOnly).toBe(true);
+    view.button("Don't run")!.click();
+    await waitFor(() => Boolean(view.button("Save note")), "the fields again");
+    expect(view.control("title").value).toBe("Milk");
+    expect(view.control("title").readOnly).toBe(false);
+    await waitFor(() => document.activeElement === view.button("Save note"), "the focus back on the button");
+
+    view.submit();
+    await waitFor(() => Boolean(view.button("Create note")), "the approval again");
+    view.button("Create note")!.click();
+    await waitFor(() => calls.length === 3, "the confirmed submission");
+    expect(calls[2]).toEqual({ values: calls[0]!.values, confirmation: review.confirmation });
+    await waitFor(() => view.root.textContent?.includes("Created") ?? false, "the outcome");
+  });
+
+  test("a sent form says so; an expired one says how to get a new one", async () => {
+    const replies: ViewFormReply[] = [{ status: "done", summary: "Note created" }];
+    const done = await mount({ submit: async () => replies.shift()! });
+    done.type("title", "Milk");
+    done.submit();
+    await waitFor(() => done.foot() === "Note created", "the summary");
+    expect(done.button("Save note")).toBeUndefined();
+    cleanup();
+
+    const reload = mock(() => {});
+    const expired = await mount({ submit: async () => ({ status: "expired" }), reload });
+    expired.type("title", "Milk");
+    expired.submit();
+    await waitFor(() => expired.foot()?.startsWith("This form is no longer open") ?? false, "the expired form");
+    expect(expired.control("title").value).toBe("Milk");
+    expect(expired.button("Save note")).toBeUndefined();
+    expired.button("Reload")!.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  test("a review without the place's approval card sends nothing and keeps the form open", async () => {
+    const submit = mock(async (): Promise<ViewFormReply> => review);
+    const view = await mount({ submit });
+    view.type("title", "Milk");
+    view.submit();
+    await waitFor(() => view.foot() === "Your entry didn't go through. Try again.", "the open form");
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(view.button("Save note")?.disabled).toBe(false);
+  });
+
+  test("the form's keys stay its own: Mod+Enter sends it, Escape with input asks before the place closes", async () => {
+    const submit = mock(async (): Promise<ViewFormReply> => ({ status: "failed" }));
+    const view = await mount({ submit });
+    // the place around the form, such as the search dialog: Mod+Enter would run a hit's main Action, Escape closes
+    const place: string[] = [];
+    view.root.addEventListener("keydown", (event) => place.push(`${event.metaKey || event.ctrlKey ? "Mod+" : ""}${event.key}`));
+    const press = (key: string, mod = false) =>
+      view.control("title").dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: mod, bubbles: true, cancelable: true }));
+
+    press("Escape");
+    expect(place).toEqual(["Escape"]);
+    view.type("title", "Milk");
+    press("Enter", true);
+    await waitFor(() => submit.mock.calls.length === 1, "the form sent by Mod+Enter");
+    await waitFor(() => view.button("Save note")?.disabled === false, "the open form");
+    expect(place).toEqual(["Escape"]);
+
+    press("Escape");
+    expect(place).toEqual(["Escape"]);
+    const discard = () =>
+      [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Discard");
+    await waitFor(() => Boolean(discard()), "the question before discarding");
+    discard()!.click();
+    await waitFor(() => place.length === 2, "the Escape passed on");
+    expect(place).toEqual(["Escape", "Escape"]);
+    expect(view.control("title").value).toBe("");
+  });
+
+  test("answered, superseded and host-less forms only show their fields", async () => {
+    const answered = await mount({ submit: async () => ({ status: "failed" }), state: "answered" });
+    expect(answered.foot()).toBe("Sent by you");
+    expect(answered.button("Save note")).toBeUndefined();
+    expect(answered.control("title").disabled).toBe(true);
+    cleanup();
+
+    const superseded = await mount({ submit: async () => ({ status: "failed" }), state: "superseded" });
+    expect(superseded.foot()).toBe("No longer open. A newer answer replaced this form.");
+    cleanup();
+
+    const shown = await mount(undefined);
+    expect(shown.button("Save note")).toBeUndefined();
+    expect(shown.foot()).toBeUndefined();
+    expect(shown.control("title").disabled).toBe(true);
+  });
+});

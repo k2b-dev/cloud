@@ -1,3 +1,4 @@
+import { issuedFormHost, type ViewFormHost } from "@k2b/cloud/blocks/ui";
 import type { WidgetAnswer } from "@k2b/cloud/browser/widgets";
 import type { DashboardWidgetSize } from "@k2b/cloud/contracts";
 import { mutation } from "@k2b/stdlib/solid";
@@ -42,7 +43,7 @@ import { resolveShortcuts, ShortcutDialog } from "./dashboard-shortcuts";
 import { WidgetSettingsDialog } from "./dashboard-widget-settings";
 import { dashboardMessages } from "./messages";
 import { AgendaRows, FigureTile, ShiftRows, ShortcutLine } from "./start-port";
-import { type DashboardTiles, initialTiles, loadDashboardWidgets, pendingEntries } from "./widget-board";
+import { type DashboardTileState, type DashboardTiles, initialTiles, loadDashboardWidgets, pendingEntries } from "./widget-board";
 import { iconName, WidgetBody, type WidgetDrawings } from "./widget-body";
 
 export type DashboardHomeProps = {
@@ -133,6 +134,12 @@ export default function DashboardHome(props: DashboardHomeProps) {
   // what the server render answered counts as asked in its size and settings
   for (const entry of props.board) if (answered[entry.id]) asked.set(entry.id, signature(entry));
   const requests = new Set<AbortController>();
+  /**
+   * A widget whose form is in use (focused, changed, sending or asking for approval) keeps its view: a newer answer
+   * waits here, also one that was already on its way, and shows once the form is left.
+   */
+  const formsInUse = new Set<string>();
+  const held = new Map<string, DashboardTileState>();
   const load = (entries: readonly DashboardBoardEntry[], options: { quiet?: boolean } = {}) => {
     if (entries.length === 0) return;
     const controller = new AbortController();
@@ -148,7 +155,9 @@ export default function DashboardHome(props: DashboardHomeProps) {
     setTiles((current) => ({
       ...current,
       ...Object.fromEntries(
-        entries.filter((entry) => !options.quiet || current[entry.id]?.status !== "ok").map((entry) => [entry.id, { status: "loading" }]),
+        entries
+          .filter((entry) => !((options.quiet || formsInUse.has(entry.id)) && current[entry.id]?.status === "ok"))
+          .map((entry) => [entry.id, { status: "loading" }]),
       ),
     }));
     void loadDashboardWidgets({
@@ -156,9 +165,47 @@ export default function DashboardHome(props: DashboardHomeProps) {
       signal: controller.signal,
       locale: locale(),
       onTile: (id, state) => {
-        if (generation.get(id) === owned.get(id)) setTiles((current) => ({ ...current, [id]: state }));
+        if (generation.get(id) !== owned.get(id)) return;
+        if (formsInUse.has(id)) held.set(id, state);
+        else setTiles((current) => ({ ...current, [id]: state }));
       },
     }).finally(() => requests.delete(controller));
+  };
+  /** The form of a widget's view, answered by its issued id; its answer replaces the view, newer than any reload. */
+  const formHost = (id: string): ViewFormHost | undefined => {
+    const state = tiles()[id];
+    const widget = state?.status === "ok" ? state.widget : undefined;
+    if (!widget?.view || !widget.formId) return undefined;
+    const { formId: _answered, ...shown } = widget;
+    const askAgain = () => {
+      const entry = board().find((candidate) => candidate.id === id);
+      if (entry) load([entry], { quiet: true });
+    };
+    return issuedFormHost(widget.formId, {
+      locale,
+      onEditing: (editing) => {
+        if (editing) return void formsInUse.add(id);
+        formsInUse.delete(id);
+        const next = held.get(id);
+        held.delete(id);
+        if (next) setTiles((current) => ({ ...current, [id]: next }));
+      },
+      reload: askAgain,
+      onDone: (reply) => {
+        generation.set(id, (generation.get(id) ?? 0) + 1);
+        held.delete(id);
+        const view = reply.view;
+        if (view)
+          setTiles((current) => ({
+            ...current,
+            [id]: { status: "ok", widget: { ...shown, view, ...(reply.formId ? { formId: reply.formId } : {}) } },
+          }));
+        else {
+          // An answer without a view: the widget asks its app again once the form is left.
+          askAgain();
+        }
+      },
+    });
   };
   /** Asks every widget on the board that has not answered in its size and settings yet. */
   const loadMissing = () =>
@@ -318,29 +365,53 @@ export default function DashboardHome(props: DashboardHomeProps) {
       .join(", ");
 
   // ── View ──────────────────────────────────────────────────────────────
-  const tilesOf = () =>
-    board().flatMap((entry) => {
+  /**
+   * One object per tile while it is on the board, whose changing parts follow the board and the tile's answer. The
+   * board draws a tile's content once per object, so a widget's content, such as a form someone is filling in, is not
+   * drawn anew when another tile answers or this one changes its size.
+   */
+  const tileViews = new Map<string, ReturnType<typeof tileView>>();
+  const tileView = (id: string, widget: DashboardCatalogWidget, firstSize: BoardSize) => {
+    const answer = () => {
+      const state = tiles()[id];
+      return state?.status === "ok" ? state.widget : undefined;
+    };
+    return {
+      id,
+      get size(): BoardSize {
+        return board().find((entry) => entry.id === id)?.size ?? firstSize;
+      },
+      get title() {
+        // a Query's answer may name the tile itself; a handler's title never did
+        const current = answer();
+        return current?.view && current.title !== widget.title ? current.title : titleOf(id);
+      },
+      source: widget.appName,
+      get icon() {
+        return iconName(answer()?.icon ?? widget.appIcon) ?? "layout-dashboard";
+      },
+      color: widget.appAccent,
+      get href() {
+        return answer()?.href ?? widget.appHref;
+      },
+      sizes: widget.sizes,
+      onSettings: hasWidgetSettings(widget) ? () => setSettingsOf(id) : undefined,
+      widget,
+    };
+  };
+  const tilesOf = () => {
+    const shown = board().flatMap((entry) => {
       const widget = catalogByKey.get(entry.key);
       if (!widget) return [];
-      const state = tiles()[entry.id];
-      const answer = state?.status === "ok" ? state.widget : undefined;
-      // a Query's answer may name the tile itself; a handler's title never did
-      const named = answer?.view && answer.title !== widget.title ? answer.title : undefined;
-      return [
-        {
-          id: entry.id,
-          size: entry.size satisfies BoardSize,
-          title: named ?? titleOf(entry.id),
-          source: widget.appName,
-          icon: iconName(answer?.icon ?? widget.appIcon) ?? "layout-dashboard",
-          color: widget.appAccent,
-          href: answer?.href ?? widget.appHref,
-          sizes: widget.sizes,
-          onSettings: hasWidgetSettings(widget) ? () => setSettingsOf(entry.id) : undefined,
-          widget,
-        },
-      ];
+      const known = tileViews.get(entry.id);
+      if (known?.widget === widget) return [known];
+      const view = tileView(entry.id, widget, entry.size);
+      tileViews.set(entry.id, view);
+      return [view];
     });
+    for (const id of tileViews.keys()) if (!shown.some((view) => view.id === id)) tileViews.delete(id);
+    return shown;
+  };
 
   return (
     // no card around the start page: its widgets are the cards, on the page's background (maintainer, 29.11.)
@@ -454,6 +525,7 @@ export default function DashboardHome(props: DashboardHomeProps) {
                 size={tile.size}
                 state={tiles()[tile.id] ?? { status: "loading" }}
                 onRetry={() => retry(tile.id)}
+                form={formHost(tile.id)}
               />
             );
           }}

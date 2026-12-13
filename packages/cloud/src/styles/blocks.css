@@ -560,6 +560,56 @@
   color: var(--k2b-danger-text);
 }
 
+/* A view's form: its question and hint as a choice has them, the shared fields with their labels above, then the same
+   foot. Cloud's approval of the Action it sends takes the foot's place, so the fields above it never move. */
+.k2b-ui .cloud-blocks__form {
+  display: grid;
+  min-width: 0;
+  gap: 0.375rem;
+}
+
+.k2b-ui .cloud-blocks__form-fields {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.k2b-ui .cloud-blocks__form-field {
+  min-width: 0;
+}
+
+.k2b-ui .cloud-blocks__form-group {
+  display: grid;
+  min-width: 0;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.k2b-ui .cloud-blocks__form-group > legend {
+  padding: 0;
+}
+
+.k2b-ui .cloud-blocks__form-fields + :not(.cloud-blocks__choice-foot) {
+  margin-top: 0.5rem;
+}
+
+/* The short confirmation above the view a form's answer put in place of a search preview. */
+.k2b-ui .cloud-blocks__form-note {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0 0 0.75rem;
+  color: var(--k2b-text-muted);
+  font-size: 0.8125rem;
+}
+
+.k2b-ui .cloud-blocks__form-note i {
+  color: var(--k2b-success-text);
+}
+
 /* A draft: read-only context rows first, then fields with their label above. While the approval asks, the fields
    keep their size and padding and lose only their edge, so switching moves nothing. */
 .k2b-ui .cloud-blocks__draft {
