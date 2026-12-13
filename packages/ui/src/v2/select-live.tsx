@@ -3,7 +3,7 @@
  * ui-sdk core. `Select` in `controls.tsx` draws the same trigger until someone opens it, so a page with selects
  * carries none of this in its first bundle.
  */
-import { createRenderEffect, createSignal, onMount, Show } from "solid-js";
+import { createRenderEffect, createSignal, createUniqueId, onMount, Show } from "solid-js";
 import { type ChoiceItem, useSelect } from "./behavior/select";
 import type { FieldIds, SelectProps } from "./controls";
 import { Ends } from "./ends";
@@ -66,6 +66,7 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
   return (
     <>
       <select.Trigger
+        id={props.select.id}
         ref={(element: HTMLElement) => {
           trigger = element;
         }}
@@ -110,16 +111,46 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
         data-listbox=""
         sideOffset={4}
         collisionPadding={8}
-        option={(item: ChoiceItem) => (
-          <select.Item class="k2-mi" value={item.value} label={item.label} disabled={item.disabled}>
+        option={(item: ChoiceItem) => {
+          const description = createUniqueId();
+          const meta = createUniqueId();
+          const words = () => (
             <span class="k2-mi-label">
               <Ends text={item.label} />
             </span>
-            <select.ItemIndicator item={item.value} class="k2-mi-meta">
-              <Icon name="check" />
-            </select.ItemIndicator>
-          </select.Item>
-        )}
+          );
+          return (
+            <select.Item
+              class="k2-mi"
+              value={item.value}
+              label={item.label}
+              disabled={item.disabled}
+              aria-label={item.label}
+              aria-describedby={[item.description && description, item.meta && meta].filter(Boolean).join(" ") || undefined}
+            >
+              <Show when={item.description} fallback={words()}>
+                {(text) => (
+                  <span class="k2-mi-text">
+                    {words()}
+                    <span class="k2-mi-desc" id={description}>
+                      {text()}
+                    </span>
+                  </span>
+                )}
+              </Show>
+              <Show when={item.meta}>
+                {(text) => (
+                  <span class="k2-mi-meta" id={meta}>
+                    {text()}
+                  </span>
+                )}
+              </Show>
+              <select.ItemIndicator item={item.value} class="k2-mi-meta">
+                <Icon name="check" />
+              </select.ItemIndicator>
+            </select.Item>
+          );
+        }}
       />
     </>
   );

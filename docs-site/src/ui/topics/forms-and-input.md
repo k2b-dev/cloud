@@ -123,6 +123,8 @@ Fields and choices in a `<fieldset disabled>` look disabled like fields that are
 
 ### Select
 
+Options may include `description` below the label and short `meta` at the end, as in a menu entry. Both describe the option for assistive technology; the trigger and typeahead keep the label alone. `id` stays on the visible trigger when its list code loads. `DateInput id` addresses its visible text input, and `Choice id` its visible group. Field labels, hints, and errors stay connected; form names and submitted values keep their existing meaning.
+
 One choice from many options, in a list that opens; with `multiple` several, shown as one line of words.
 
 <Props of="Select SelectOption" />
