@@ -37,6 +37,7 @@ const setup = (force = false) => {
   };
   const context: CompactContext = {
     entries,
+    signal: new AbortController().signal,
     store: { load: async () => entries, append: async () => undefined },
     provider,
     usage: { input: 0, output: 0, total: 0 },
@@ -331,7 +332,7 @@ describe("compaction inference accounting", () => {
   });
 });
 
-for (const finishReason of ["error", "interrupted", "aborted"] as const)
+for (const finishReason of ["error", "interrupted", "aborted", "max_tokens", "tool_use"] as const)
   test(`a ${finishReason} compaction response never replaces provider history`, async () => {
     const fixture = setup(true);
     fixture.complete.mockResolvedValue({
@@ -373,8 +374,33 @@ test("thinking-only compaction leaves provider history unchanged", async () => {
     finishReason: "stop",
     usage,
   });
-  await fixture.compact(fixture.context);
+  await expect(fixture.compact(fixture.context)).rejects.toThrow();
   expect(fixture.compactMessages).not.toHaveBeenCalled();
   expect(fixture.record).toHaveBeenCalledTimes(1);
-  expect(fixture.record).toHaveBeenCalledWith(expect.objectContaining({ status: "ok", usage }));
+  expect(fixture.record).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", usage }));
+});
+
+test("an empty summary fails visibly without replacing history", async () => {
+  const fixture = setup(true);
+  fixture.complete.mockResolvedValue({
+    message: { role: "assistant", content: [{ type: "text", text: "  " }] },
+    finishReason: "stop",
+    usage,
+  });
+  await expect(fixture.compact(fixture.context)).rejects.toThrow();
+  expect(fixture.compactMessages).not.toHaveBeenCalled();
+  expect(fixture.record).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", usage }));
+});
+
+test("the loop compaction signal cancels the summarizer without replacing history", async () => {
+  const fixture = setup(true);
+  const controller = new AbortController();
+  fixture.complete.mockImplementation(async (request) => {
+    expect(request.signal?.aborted).toBe(false);
+    controller.abort(new Error("Compaction cancelled"));
+    expect(request.signal?.aborted).toBe(true);
+    return { message: { role: "assistant", content: [{ type: "text", text: "Late summary" }] }, finishReason: "stop", usage };
+  });
+  await expect(fixture.compact({ ...fixture.context, signal: controller.signal })).rejects.toThrow("Compaction cancelled");
+  expect(fixture.compactMessages).not.toHaveBeenCalled();
 });

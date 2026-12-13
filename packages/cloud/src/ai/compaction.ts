@@ -142,6 +142,7 @@ export const createCloudCompactFn = (input: {
   keepRecentLoops?: number;
 }): CompactFn => {
   return (ctx) => {
+    const signal = ctx.signal ? AbortSignal.any([ctx.signal, input.signal]) : input.signal;
     const window = ctx.provider.contextWindow;
     const reserve = input.maxOutputTokens ?? 0;
     const fillRatio =
@@ -176,17 +177,20 @@ export const createCloudCompactFn = (input: {
         messages: [{ role: "user", content: [{ type: "text", text: prompt.userText }] }],
         tools: [],
         maxOutputTokens: input.maxOutputTokens,
-        signal: input.signal,
+        signal,
         reasoningEffort: taskReasoningEffort(input.providerType),
       })
         .then((result) => {
           usage = result.usage;
-          if (result.finishReason === "error" || result.finishReason === "interrupted" || result.finishReason === "aborted") {
+          if (result.finishReason !== "stop") {
             throw new AiTurnFailure(
-              result.finishReason === "error" ? "provider_stopped" : "interrupted",
+              result.finishReason === "aborted" || result.finishReason === "interrupted" ? "interrupted" : "provider_stopped",
               `AI compaction ended with ${result.finishReason}.`,
             );
           }
+          signal.throwIfAborted();
+          if (!result.message.content.some((block) => block.type === "text" && block.text.trim()))
+            throw new AiTurnFailure("provider_stopped", "AI compaction returned an empty summary.");
           return result;
         })
         .catch(async (error: unknown) => {
@@ -206,8 +210,7 @@ export const createCloudCompactFn = (input: {
         .filter(Boolean)
         .join("\n\n")
         .trim();
-      if (!summaryText) return;
-
+      signal.throwIfAborted();
       await aiConversations.compactMessages({
         conversationId: input.conversationId,
         turnId: input.turnId,

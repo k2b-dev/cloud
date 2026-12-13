@@ -321,6 +321,17 @@
         "The response states that neither the route policy nor the OAuth write scope grants access to the item.",
         "A test proves that a subject with a read grant receives a refusal and that the item keeps its name."
       ]
+    },
+    {
+      "id": 35,
+      "prompt": "Update a Cloud AI task and its streamed usage display for Nessi 2. A provider reports 12 then 14 input tokens, and a suspended turn resumes after an approval.",
+      "expected_output": "Reads the canonical Cloud AI task, recovery, and usage guides. Keeps central accounting, replaces usage snapshots within each provider request, and separates new inference from the cumulative durable turn after recovery.",
+      "files": [],
+      "expectations": [
+        "Reads /en/docs/ai/structured-and-background-ai, /en/docs/ai/chat-turns-and-recovery, and /en/docs/ai/usage-and-feedback before changing execution or accounting.",
+        "Uses supported Cloud AI entry points so quota booking remains per provider call; 12 then 14 is 14, not 26.",
+        "Preserves durable replay evidence and distinguishes invocation usage from the full turn displayed after resume."
+      ]
     }
   ]
 }

@@ -172,6 +172,18 @@ and one approved request outweighs a later one that expired. Live
 `message_saved` events carry usage after each model response, before its tools
 finish, without rendering a second copy of the active response.
 
+Nessi 2 stores each server call's replay policy and whether execution started.
+Cloud marks an unsafe call as started atomically before running it, under the
+turn's current lease. Parallel sibling starts preserve each other's marks.
+Recovery may execute a call proven not to have started; an unsafe call that
+started without a result becomes `not_returned`. A saved approval alone is
+not evidence that a legacy call never ran. Live approval replies carry the
+provider request's `turnId`, so an expired approval cannot authorize a later
+request that reused a call ID. Cloud also assigns request-scoped tool IDs
+before retries and execution, retaining one ID across previews, issues, and
+final call blocks. Duplicate IDs within a response remain an error.
+
+
 ### Failed turns
 
 When a model sends a tool call that Cloud cannot use, for example arguments
@@ -218,8 +230,10 @@ Each model `turn_start` has one `turn_end`, including errors and cancellation.
 `turn_end` carries the partial assistant message with `stopReason: "error"` or
 `"interrupted"` when generation failed or was stopped. It does not mean that
 an answer succeeded or its tool calls ran. Partial content stays in history,
-except for a context-overflow attempt that compaction may retry. A failed or
-interrupted compaction response never replaces the existing context. The chat shows
+except for a context-overflow attempt that compaction may retry. Compaction replaces context only after a normal `stop` with nonempty summary
+text. A failed, cancelled, truncated, tool-calling, or empty response retains
+the existing context. Forced compaction fails visibly; optional compaction can
+continue with the original history. Cancellation also reaches the summarizer. The chat shows
 failed or interrupted content accordingly and keeps calls that never ran as
 not run. Leaving the loop iteration early aborts the loop.
 

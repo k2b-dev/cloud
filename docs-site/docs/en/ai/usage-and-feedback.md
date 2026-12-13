@@ -55,6 +55,17 @@ usage snapshots replace earlier snapshots rather than being added together.
 If an interrupted call reports no usable usage, Cloud records an explicit
 estimate under the existing accounting rules.
 
+With Nessi 2, snapshots belong to one provider `turnId`: a change from 12 to
+14 input tokens means 14, not 26. Provider turn IDs are opaque and change
+across executor attempts. A resumed invocation reports only its new inference;
+the saved assistant message can still carry the original request's usage.
+Cloud reconstructs the durable turn's displayed aggregate from its saved
+requests, including archived messages, and the current invocation. Response
+details therefore remain cumulative after recovery, while the latest request
+and quota ledger retain their individual call measurements. An unmeasured
+final request never borrows a previous request's token count.
+
+
 Use period, user, model profile, actual provider model, and application filters.
 Filters, view, sorting, and pagination are stored in the URL. **Refresh** advances
 the period end; pagination retains it. Models are grouped by profile and actual

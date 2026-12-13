@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
-import { type LoopAggregate, type Message, nessi, type Provider, type ProviderRequest } from "@k2b/nessi";
+import { defineTool, type LoopAggregate, type Message, nessi, type Provider, type ProviderRequest } from "@k2b/nessi";
+import { z } from "zod";
 import { collectPages, descending } from "../../../../scripts/fixtures/stable-paging";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { reviewFixture } from "../_internal/capability-review.test-fixture";
@@ -33,6 +34,7 @@ import { resolveAiQuotes } from "./quote-sources";
 import { AI_SHORT_ID_PATTERN, createAiShortId } from "./short-id";
 import { AiConversationCreationError, aiConversations, recordAiToolCheck, recordAiToolReview } from "./store";
 import { loadAiStreamState } from "./stream";
+import { createTurnTimingRecorder } from "./turn-timing";
 
 /** Reported as skipped rather than silently passing when the backing service is absent. */
 const suite = databaseSuite();
@@ -2835,6 +2837,149 @@ suite("AI conversation store integration", () => {
       expect(approved.at(-1)?.meta?.toolOutcomes?.["call-2"]).toBe("approved");
     } finally {
       await cleanupFixture({ userId, conversationIds });
+    }
+  });
+
+  test("durable Nessi starts survive parallel siblings, reject a foreign worker, and resume only an unstarted call", async () => {
+    const userId = await insertUser();
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    try {
+      const { turn } = await aiConversations.submitChatTurn({
+        conversationId: chat.id,
+        modelId: "fixture",
+        runConfig,
+        userMessage: userMessage("Run"),
+      });
+      await aiConversations.claimTurn({
+        conversationId: chat.id,
+        turnId: turn.id,
+        leaseOwner: "worker",
+        leaseMs: 30_000,
+        from: "queue",
+        maxAttempts: 50,
+        runBudgetMs: 60_000,
+      });
+      const target = { conversationId: chat.id, turnId: turn.id };
+      const session = aiConversations.createSessionStore({ ...target, leaseOwner: "worker" });
+      const stranger = aiConversations.createSessionStore({ ...target, leaseOwner: "stranger" });
+      await session.append({
+        role: "assistant",
+        stopReason: "tool_use",
+        usage: { input: 12, output: 2, total: 14 },
+        content: ["one", "two", "pending"].map((id) => ({
+          type: "tool_call",
+          id,
+          name: "effect",
+          args: {},
+          started: false,
+          replay: "unsafe",
+          needsApproval: true,
+        })),
+      });
+      await expect(stranger.markToolStarted!("one")).rejects.toThrow("lost its lease");
+      await Promise.all([session.markToolStarted!("one"), session.markToolStarted!("two")]);
+      await expect(session.markToolStarted!("one")).rejects.toThrow("already started");
+      await expect(session.markToolStarted!("missing")).rejects.toThrow("Missing");
+      const response = (await session.load()).findLast((entry) => entry.message.role === "assistant")?.message;
+      expect(response).toMatchObject({
+        content: [
+          { id: "one", started: true },
+          { id: "two", started: true },
+          { id: "pending", started: false },
+        ],
+      });
+      let effects = 0;
+      const tool = defineTool({ name: "effect", description: "Effect", inputSchema: z.object({}), needsApproval: true }).server(
+        async () => ({ effects: ++effects }),
+      );
+      const provider: Provider = {
+        name: "fixture",
+        family: "openai-compatible",
+        model: "fixture",
+        capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: true },
+        async *stream() {
+          yield { type: "usage", usage: { input: 14, output: 3, total: 17 }, finishReason: "stop" };
+        },
+      };
+      const loop = nessi({ systemPrompt: "Test", loopId: turn.id, store: session, provider, tools: [tool] });
+      loop.push({ type: "approval_response", callId: "pending", approved: true });
+      let usage: LoopAggregate["usage"];
+      for await (const event of loop) if (event.type === "loop_end") usage = event.aggregate.usage;
+      expect(effects).toBe(1);
+      expect(usage).toEqual({ input: 14, output: 3, total: 17 });
+      const results = (await session.load()).filter((entry) => entry.message.role === "tool_result").map((entry) => entry.message);
+      expect(results).toMatchObject([
+        { callId: "one", reason: "not_returned" },
+        { callId: "two", reason: "not_returned" },
+        { callId: "pending", result: { effects: 1 } },
+      ]);
+      // Legacy serial responses have no start fields. Nessi refuses the uncertain first call, but can prove
+      // its later serial sibling had not started. The start store must accept that legacy missing flag.
+      await session.append({
+        role: "assistant",
+        stopReason: "tool_use",
+        content: ["legacy-first", "legacy-second"].map((id) => ({ type: "tool_call", id, name: "effect", args: {} })),
+      });
+      const legacy = nessi({ systemPrompt: "Test", loopId: turn.id, store: session, provider, tools: [tool] });
+      legacy.push({ type: "approval_response", callId: "legacy-second", approved: true });
+      for await (const _event of legacy) {
+      }
+      expect(effects).toBe(2);
+      const legacyResults = (await session.load())
+        .filter((entry) => entry.message.role === "tool_result")
+        .slice(-2)
+        .map((entry) => entry.message);
+      expect(legacyResults).toMatchObject([
+        { callId: "legacy-first", reason: "not_returned" },
+        { callId: "legacy-second", result: { effects: 2 } },
+      ]);
+    } finally {
+      await cleanupFixture({ userId, conversationIds: [chat.id] });
+    }
+  });
+
+  test("partial usage snapshots do not finish durable generation timing", async () => {
+    const userId = await insertUser();
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    try {
+      const { turn } = await aiConversations.submitChatTurn({
+        conversationId: chat.id,
+        modelId: "fixture",
+        runConfig,
+        userMessage: userMessage("Run"),
+      });
+      const recorder = createTurnTimingRecorder(turn.id);
+      const fields = { agentId: "cloud", loopId: turn.id, turnId: "provider-attempt", turnIndex: 0 };
+      await recorder.event({ ...fields, type: "turn_start" });
+      await recorder.event({ ...fields, type: "usage", usage: { input: 12, output: 2, total: 14 } });
+      const [partial] = await sql`SELECT ended_at FROM ai.turn_generation_timings WHERE turn_id = ${turn.id}::uuid`;
+      expect(partial.ended_at).toBeNull();
+      await recorder.event({ ...fields, type: "usage", usage: { input: 14, output: 3, total: 17 }, finishReason: "stop" });
+      const [terminal] = await sql`SELECT ended_at FROM ai.turn_generation_timings WHERE turn_id = ${turn.id}::uuid`;
+      expect(terminal.ended_at).not.toBeNull();
+    } finally {
+      await cleanupFixture({ userId, conversationIds: [chat.id] });
+    }
+  });
+
+  test("direct compaction writes reject incomplete and empty summaries before archiving history", async () => {
+    const userId = await insertUser();
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    try {
+      await aiConversations.createSessionStore({ conversationId: chat.id }).append(assistantMessage("Keep this"));
+      for (const summary of [
+        { ...assistantMessage("Truncated"), stopReason: "max_tokens" as const },
+        assistantMessage("   "),
+        { role: "user" as const, content: [{ type: "text" as const, text: "Invalid summary" }] },
+      ])
+        await expect(aiConversations.compactMessages({ conversationId: chat.id, checkpointSeq: 1, summary })).rejects.toThrow(
+          "complete, nonempty",
+        );
+      expect(await aiConversations.listContextMessages({ conversationId: chat.id })).toMatchObject([
+        { message: { content: [{ text: "Keep this" }] } },
+      ]);
+    } finally {
+      await cleanupFixture({ userId, conversationIds: [chat.id] });
     }
   });
 

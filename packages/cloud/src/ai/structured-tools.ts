@@ -2,6 +2,7 @@ import {
   defineTool,
   estimateTokens,
   memoryStore,
+  mergeUsage,
   nessi,
   type Provider,
   type ServerTool,
@@ -24,6 +25,7 @@ export async function runStructuredTools<T extends z.ZodType>(
   let output: z.output<T> | undefined;
   let submitted = false;
   let usage: Usage | undefined;
+  const turnUsage = new Map<string, Usage>();
   let attempts = 0;
   let providerFailure: unknown;
   const prepare = async (request: GenerateRequest): Promise<GenerateRequest> => {
@@ -104,11 +106,8 @@ export async function runStructuredTools<T extends z.ZodType>(
   try {
     for await (const event of loop) {
       if (event.type === "usage") {
-        usage = {
-          input: (usage?.input ?? 0) + event.usage.input,
-          output: (usage?.output ?? 0) + event.usage.output,
-          total: (usage?.total ?? 0) + event.usage.total,
-        };
+        turnUsage.set(event.turnId, event.usage);
+        usage = [...turnUsage.values()].reduce<Usage | undefined>(mergeUsage, undefined);
       }
       // nessi completes the tool before asking for another model turn. Stop here without paying for an acknowledgement.
       if (submitted && event.type === "tool_execution_end") break;

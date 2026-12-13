@@ -7,7 +7,7 @@ import { aiModelFixture } from "./model-fixture";
 import { type AiRunFileRef, AiRunReadInput, createAiRunFiles } from "./run-files";
 import { runStructuredTools } from "./structured-tools";
 
-function fixture(turns: Array<Array<{ name: string; args: Record<string, unknown> }>>) {
+function fixture(turns: Array<Array<{ name: string; args: Record<string, unknown> }>>, snapshots = false) {
   const requests: GenerateRequest[] = [];
   const provider: Provider = {
     name: "fixture",
@@ -18,6 +18,7 @@ function fixture(turns: Array<Array<{ name: string; args: Record<string, unknown
     async *stream(request) {
       requests.push(request);
       const calls = turns[requests.length - 1] ?? [];
+      if (snapshots) yield { type: "usage", usage: { input: 8, output: 2, total: 10 } };
       yield* streamAnswer({
         message: {
           role: "assistant",
@@ -108,4 +109,9 @@ test("the model sees foreign-ref and owning-app refusals, while only the admitte
   expect(read.mock.calls[0]![0]).toEqual(known);
   expect(JSON.stringify(f.requests[1]!.messages)).toContain("code_file_not_in_run");
   expect(JSON.stringify(f.requests[2]!.messages)).toContain("code_file_source_refused (403)");
+});
+
+test("structured loops keep only the latest usage snapshot per provider turn", async () => {
+  const f = fixture([[{ name: "bound", args: {} }], [{ name: "submit_result", args: { answer: "ok" } }]], true);
+  expect((await f.run()).usage).toEqual({ input: 20, output: 4, total: 24 });
 });

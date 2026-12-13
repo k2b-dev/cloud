@@ -2977,6 +2977,12 @@ export const aiConversations: AiConversationService = {
   },
 
   compactMessages: async (input) => {
+    if (
+      input.summary.role !== "assistant" ||
+      input.summary.stopReason !== "stop" ||
+      !input.summary.content.some((block) => block.type === "text" && block.text.trim())
+    )
+      throw new Error("AI compaction requires a complete, nonempty summary.");
     const checkpointSeq = Math.floor(input.checkpointSeq);
     if (!Number.isFinite(checkpointSeq) || checkpointSeq <= 0) return;
 
@@ -4264,6 +4270,30 @@ export const aiConversations: AiConversationService = {
     }),
 
   createSessionStore: (input): SessionStore => ({
+    markToolStarted: async (callId) => {
+      await sql.begin(async (tx) => {
+        // The conversation lock serializes sibling starts and uses the same order as message appends.
+        await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid FOR UPDATE`;
+        if (input.turnId && input.leaseOwner) {
+          const [owner] = await tx`SELECT id FROM ai.turns WHERE id = ${input.turnId}::uuid
+            AND conversation_id = ${input.conversationId}::uuid AND status = 'running'
+            AND lease_owner = ${input.leaseOwner} AND lease_expires_at > now()
+            AND (cancel_requested_at IS NULL OR cancellation_reason = 'queue_interrupt') FOR UPDATE`;
+          if (!owner) throw new Error("AI turn lost its lease while starting a tool.");
+        }
+        const [row] = await tx<{ id: string; message: Message }[]>`SELECT id, message FROM ai.messages
+          WHERE conversation_id = ${input.conversationId}::uuid AND role = 'assistant' AND kind = 'message'
+            AND compacted_at IS NULL AND (${input.turnId ?? null}::text IS NULL OR loop_id = ${input.turnId ?? null})
+          ORDER BY seq DESC LIMIT 1 FOR UPDATE`;
+        const message = row?.message;
+        const call =
+          message?.role === "assistant" ? message.content.find((block) => block.type === "tool_call" && block.id === callId) : undefined;
+        if (!row || message?.role !== "assistant" || call?.type !== "tool_call" || call.started === true)
+          throw new Error("Missing or already started AI tool call.");
+        const updated = { ...message, content: message.content.map((block) => (block === call ? { ...block, started: true } : block)) };
+        await tx`UPDATE ai.messages SET message = ${JSON.stringify(updated)}::text::jsonb WHERE id = ${row.id}::uuid`;
+      });
+    },
     load: async (): Promise<StoreEntry[]> => {
       const projectCalls = (entries: StoreEntry[]) =>
         input.turnId ? projectMigratedCapabilityCalls(sql, input.conversationId, input.turnId, entries) : Promise.resolve(entries);
