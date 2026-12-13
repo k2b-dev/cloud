@@ -134,7 +134,7 @@ for (const width of [1440, 390]) {
         }
         expect(stops.filter(Boolean)).toEqual([]);
         // the head is the page's heading, once
-        expect(await page.getByRole("heading", { level: 1 }).allTextContents()).toEqual(["Einlieferung EL-2611-00038"]);
+        expect(await page.getByRole("heading", { level: 1 }).allTextContents()).toEqual(["Serviceanfrage SR-2611-00038"]);
       });
     });
 
@@ -291,7 +291,7 @@ for (const width of [1440, 390]) {
             deeds: shown(".k2-ohead-line-end .k2-btn"),
           };
         }, pane);
-        expect(line.name).toBe("Einlieferung EL-2611-00038");
+        expect(line.name).toBe("Serviceanfrage SR-2611-00038");
         expect(line.signs).toBe(0);
         expect(line.inert).toBe(false);
         expect(line.repeats).toEqual(["true", "true"]);
@@ -301,7 +301,7 @@ for (const width of [1440, 390]) {
           const line = document.querySelector<HTMLElement>(`${pane} .k2-ohead-line`)!;
           const name = line.querySelector<HTMLElement>(".k2-ohead-line-name")!;
           const before = name.textContent;
-          name.textContent = "Einlieferung EL-2611-00038 – Erika Brandl, Kundin 10482, Abholung in der Werkstatt Nord ".repeat(3);
+          name.textContent = "Serviceanfrage SR-2611-00038 – Erika Brandl, IT-Team, Installation in der Außenstelle Nord ".repeat(3);
           const deeds = [...line.querySelectorAll<HTMLElement>(".k2-ohead-line-end > .k2-btn")].map((deed) => deed.getBoundingClientRect());
           const found = {
             name: Math.round(deeds[0]!.left - name.getBoundingClientRect().right),
@@ -405,7 +405,7 @@ for (const width of [1440, 390]) {
         await scrollTo(page, top);
         await rolledNow(page, width >= 1024 && top > 0);
         const names = await reachable(page);
-        expect([once(names, "Laufzettel"), once(names, "Weitere Aktionen"), once(names, "Einlieferungen")]).toEqual([
+        expect([once(names, "Einsatzplan"), once(names, "Weitere Aktionen"), once(names, "Serviceanfragen")]).toEqual([
           1,
           1,
           width < 1024 ? 1 : 0,
@@ -432,13 +432,13 @@ for (const width of [1440, 390]) {
             };
           });
         await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn`).first().focus();
-        expect(await where()).toEqual({ name: "Laufzettel", place: "head" });
+        expect(await where()).toEqual({ name: "Einsatzplan", place: "head" });
         await scrollTo(page, 400);
         await rolledNow(page, true);
-        expect(await where()).toEqual({ name: "Laufzettel", place: "line" });
+        expect(await where()).toEqual({ name: "Einsatzplan", place: "line" });
         await scrollTo(page, 0);
         await rolledNow(page, false);
-        expect(await where()).toEqual({ name: "Laufzettel", place: "head" });
+        expect(await where()).toEqual({ name: "Einsatzplan", place: "head" });
       });
     });
 }
@@ -528,13 +528,13 @@ for (const width of [1440])
       await scrollTo(page, 400);
       await rolledNow(page, true);
       // waiting: the line came within reach, the head's deeds stay
-      expect(once(await reachable(page), "Laufzettel")).toBe(2);
+      expect(once(await reachable(page), "Einsatzplan")).toBe(2);
       expect(await page.locator(pane).getAttribute("data-head-held")).toBe("");
       // the overlay goes, the focus falls to the page: no focus comes back
       await page.evaluate(() => document.getElementById("foreign-overlay")!.remove());
       await page.waitForFunction((pane) => !document.querySelector(pane)!.hasAttribute("data-head-held"), pane);
       await settled(page);
-      expect(once(await reachable(page), "Laufzettel")).toBe(1);
+      expect(once(await reachable(page), "Einsatzplan")).toBe(1);
       expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
     });
   });
@@ -590,7 +590,7 @@ test("390: the head scrolls away whole and no line comes; the way back stays, wi
     expect(top.onTop).toBe(true);
     expect(top.inert).toBe(false);
     const names = await reachable(page);
-    expect([once(names, "Laufzettel"), once(names, "Weitere Aktionen"), once(names, "Einlieferungen")]).toEqual([1, 1, 1]);
+    expect([once(names, "Einsatzplan"), once(names, "Weitere Aktionen"), once(names, "Serviceanfragen")]).toEqual([1, 1, 1]);
 
     await scrollTo(page, 600);
     await settled(page);
@@ -682,7 +682,9 @@ for (const width of [1440, 390])
             .map((fact) => fact.querySelector("dt")!.textContent),
         pane,
       );
-      expect(facts).toEqual(width < 1024 ? ["Stand", "Voraussichtlich", "Listen"] : ["Stand", "Voraussichtlich", "Listen", "Vertrag"]);
+      expect(facts).toEqual(
+        width < 1024 ? ["Stand", "Voraussichtlich", "Standorte"] : ["Stand", "Voraussichtlich", "Standorte", "Vertrag"],
+      );
     });
   });
 
@@ -700,7 +702,7 @@ test("between the phone and a wide window the line comes and goes as the head st
     await rolledNow(page, true);
     await settled(page);
     const names = await reachable(page);
-    expect([once(names, "Laufzettel"), once(names, "Weitere Aktionen")]).toEqual([1, 1]);
+    expect([once(names, "Einsatzplan"), once(names, "Weitere Aktionen")]).toEqual([1, 1]);
   });
 });
 
@@ -729,16 +731,16 @@ const focusPlace = (page: Page) =>
 
 test("narrowed at the top, the deeds at the way back's end are within reach and a deed keeps the focus, both ways", async () => {
   await withPage(1440, "render", async (page) => {
-    await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn`, { hasText: "Laufzettel" }).focus();
+    await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn`, { hasText: "Einsatzplan" }).focus();
     await page.setViewportSize({ width: 390, height: 700 });
     await focusIn(page, ".k2-ohead-line");
     await settled(page);
     const phone = await phoneLook(page);
     expect({ deeds: phone.deeds.length, onTop: phone.onTop, inert: phone.inert }).toEqual({ deeds: 2, onTop: true, inert: false });
-    expect(await focusPlace(page)).toEqual({ name: "Laufzettel", place: "line" });
+    expect(await focusPlace(page)).toEqual({ name: "Einsatzplan", place: "line" });
     await page.setViewportSize({ width: 1440, height: 700 });
     await focusIn(page, ".k2-ohead");
-    expect(await focusPlace(page)).toEqual({ name: "Laufzettel", place: "head" });
+    expect(await focusPlace(page)).toEqual({ name: "Einsatzplan", place: "head" });
   });
 });
 
@@ -853,9 +855,9 @@ test("390: the server's page hydrates with the deeds at the way back's end, and 
       inert: false,
     });
     // the head is the page's heading once, and its deeds are there once
-    expect(await page.getByRole("heading", { level: 1 }).allTextContents()).toEqual(["Einlieferung EL-2611-00038"]);
+    expect(await page.getByRole("heading", { level: 1 }).allTextContents()).toEqual(["Serviceanfrage SR-2611-00038"]);
     const names = await reachable(page);
-    expect([once(names, "Laufzettel"), once(names, "Weitere Aktionen"), once(names, "Einlieferungen")]).toEqual([1, 1, 1]);
+    expect([once(names, "Einsatzplan"), once(names, "Weitere Aktionen"), once(names, "Serviceanfragen")]).toEqual([1, 1, 1]);
   });
 });
 
