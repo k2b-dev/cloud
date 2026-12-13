@@ -9,9 +9,10 @@ import {
   NoticeRow,
   type NoticeRowProps,
 } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, type JSX, on, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, type JSX, on, onCleanup, Show, untrack, useContext } from "solid-js";
 import { type ActionText, actionPlainText } from "../ai/chat/action-card";
 import { actionMessages } from "../ai/chat/action-messages";
+import { ChatProposalContext } from "./chat-proposal";
 
 export type ApprovalFrameState = "open" | "sending" | "decided" | "expired" | "loading";
 /** State metadata is for accessibility; the visible sentence says the state exactly once. */
@@ -81,12 +82,20 @@ export type ApprovalFrameProps = {
 
 export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
   const t = () => actionMessages(props.locale);
+  const chat = useContext(ChatProposalContext);
   let root: HTMLElement | undefined;
   let detailsAbort: AbortController | undefined;
   const [pending, setPending] = createSignal<"confirm" | "secondary" | null>(null);
   const [remembered, setRemembered] = createSignal(false);
   const [detailFailure, setDetailFailure] = createSignal(false);
   const [answerFailure, setAnswerFailure] = createSignal(false);
+  createEffect(() => {
+    if (chat && props.state !== "open") {
+      setRemembered(false);
+      setAnswerFailure(false);
+      setDetailFailure(false);
+    }
+  });
   let focusOwned = false;
   onCleanup(() => detailsAbort?.abort());
   // A receipt takes its content's height at once after the person's own answer, and when it is first drawn as one. One
@@ -142,7 +151,11 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
       !(active && root.contains(active) && active.matches("[data-approval-primary]"))
     )
       return;
-    const next = root.querySelector<HTMLElement>("[data-approval-primary]:not(:disabled)");
+    const next = root.querySelector<HTMLElement>(
+      chat && props.mode === "edit" && props.state === "open"
+        ? "input:not([readonly]), textarea:not([readonly])"
+        : "[data-approval-primary]:not(:disabled)",
+    );
     (next ?? root).focus({ preventScroll: true });
   };
   createEffect(
@@ -231,7 +244,7 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
       }
     </Show>
   );
-  return (
+  const compactRow = () => (
     <LocaleProvider locale={props.locale}>
       <NoticeRow
         ref={(element) => {
@@ -241,6 +254,7 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
         tone="ai"
         icon="ti ti-shield-check"
         data-approval-frame=""
+        data-chat-approval={chat ? "" : undefined}
         data-outcome-tone={props.status?.tone}
         data-k2b-primary="ai"
         data-state={props.state}
@@ -325,5 +339,53 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
         }
       />
     </LocaleProvider>
+  );
+  if (!chat) return compactRow();
+  const edit = createMemo(() => props.back);
+  const primary = createMemo(() => props.confirm);
+  const decline = createMemo(() => props.decline);
+  return (
+    <Show keyed when={props.state === "open" && chat()} fallback={compactRow()}>
+      {(Proposal) => (
+        <LocaleProvider locale={props.locale}>
+          <Proposal
+            ref={(element) => {
+              root = element;
+            }}
+            anchorId={props.anchorId}
+            reason={quiet()}
+            error={answerFailure() || detailFailure()}
+            disabled={disabled()}
+            waiting={waiting()}
+            pending={pending()}
+            remembered={remembered()}
+            setRemembered={setRemembered}
+            remember={remember()}
+            edit={
+              edit()
+                ? () => {
+                    const answer = edit();
+                    if (answer) void invoke(answer);
+                  }
+                : undefined
+            }
+            cancel={(reset) => {
+              setAnswerFailure(false);
+              reset();
+              root?.querySelector<HTMLElement>("[data-approval-edit]")?.focus({ preventScroll: true });
+            }}
+            confirm={() => {
+              const answer = primary();
+              if (answer?.onSelect) void invoke({ label: answer.label, onSelect: answer.onSelect }, true);
+            }}
+            decline={() => {
+              const answer = decline();
+              if (answer) void invoke(answer);
+            }}
+            details={() => void showDetails()}
+          />
+        </LocaleProvider>
+      )}
+    </Show>
   );
 }

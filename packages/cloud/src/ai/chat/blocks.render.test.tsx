@@ -123,6 +123,7 @@ describe("Gustav's own charts", () => {
     expect(html).not.toContain('aria-label="Open large"');
     expect(html.split("Revenue per month").length - 1).toBeGreaterThan(0);
     expect(html).toContain('data-kind="Chart"');
+    expect(html).not.toContain("data-chat-approval");
     // No step row of its own above the view.
     expect(html).not.toContain("k2b-chat-activity");
   });
@@ -907,6 +908,32 @@ describe("capability tool presentation", () => {
     expect(german).toContain(">Quelle</dt>");
     expect(german).toContain(">Gespeichert als</dt>");
     expect(german).toContain(">Lesbare Kopie</dt>");
+  });
+
+  test("the server draws an inline decision, defers large content and keeps the reviewed message after a send", async () => {
+    const { actionFixtures } = await import("./action-question.fixtures");
+    const fixtures = actionFixtures("en");
+    const render = (block: AiTurnBlock) =>
+      renderToString(() =>
+        createComponent(AiChatActionsProvider, {
+          actions: { onApproval: async () => undefined },
+          get children() {
+            return createComponent(AiTurnBlockView, { block, turnId: "turn-1" });
+          },
+        }),
+      );
+    const removal = render(fixtures.del!.block);
+    expect(removal).toContain("data-chat-approval");
+    expect(removal).toContain("Retro");
+    expect(removal).toContain('data-variant="danger"');
+    const large = render(fixtures.large!.block);
+    expect(large).toContain("Read the complete proposal before approving.");
+    expect(large).toMatch(/<button(?=[^>]*data-approval-primary)(?=[^>]*disabled)/);
+    expect(large).not.toContain("chat-proposal__field");
+    const done = render({ ...fixtures.mail!.block, status: "completed", approved: true, approval: undefined });
+    expect(done).toContain("We plan the details on Monday at 9");
+    expect(done).not.toContain('data-state="open"');
+    expect(done).not.toContain("data-approval-edit");
   });
 
   test("keeps the app identity on approval prompts", () => {

@@ -59,6 +59,7 @@ domTest("the chat's real form submits through its host, preserves failed input a
   );
   try {
     const input = dom.root.querySelector<HTMLInputElement>("input")!;
+    expect(dom.root.querySelector("[data-chat-approval]")).toBeNull();
     input.focus();
     input.value = "New";
     input.dispatchEvent(new Event("input", { bubbles: true }));

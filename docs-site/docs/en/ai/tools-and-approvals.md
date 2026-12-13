@@ -711,28 +711,26 @@ The stream exposes pending actions. The shared controller provides:
 
 ### One approval card
 
-Approvals look the same in every place, so a person always recognises one.
-Cloud's one approval card draws every approval: in the Assistant chat, the side
-panel, the **Approvals** list, Code pages, other apps through the `Approvals`
-component from `@k2b/cloud/approvals/ui`, and on phones. Only its width follows
-the place.
+Cloud owns the decision, reason, and outcome in the Assistant chat, the side
+panel, the **Approvals** list, Code pages, and apps using `Approvals` from
+`@k2b/cloud/approvals/ui`. Apps supply sentence templates and
+[`review.view`](/en/docs/platform/capability-views#approvals).
 
-- Cloud draws one shield, a sentence that says the state once, one quiet line
-  for the reason and expiry, and at most two controls. The app supplies
-  sentence templates and the proposal as
-  [`review.view`](/en/docs/platform/capability-views#approvals). Full proposals,
-  drafts and further details open through **See everything**. Capability sends
-  keep **Send** and **Don't send** directly on the card; the quiet
-  **See everything** link never replaces rejection.
-- The card uses the quiet AI surface, without a nested box, rule or shadow.
-  Code versions and administrator reviews use the same `ApprovalFrame`.
-  Only the main action is filled when it commits or opens the result.
-- Waiting, running, done, declined, expired, failed and unclear share one
-  frame. Its height stays fixed through transitions. On phones, equal-width
-  controls sit below the text; actionless terminal receipts may be compact.
-- Where remembering for this chat is allowed, **See everything** offers the
-  checkbox **Don't ask again in this chat** (`remember: "chat"`). A chat
-  choice ends when the chat is deleted.
+- In chat, a light Gustav background marks an open approval. It includes the
+  proposal and stays while you edit. **Apply** requests a new review of the
+  changes. Sending still needs a separate decision. **Cancel** discards your
+  local edits and returns to the proposal.
+- After the decision, the background clears. A successful send keeps the
+  reviewed inline message above the receipt. **See everything** opens details,
+  including links and content too large to show inline. When the complete
+  proposal loads separately, approval waits until it has loaded.
+- The compact card in other places shows the state, reason, expiry when
+  available, and at most two controls. **See everything** opens the proposal
+  and further decisions. Code versions and administrator reviews use the same
+  `ApprovalFrame`.
+- Where the Action allows it, select **Don't ask again in this chat**
+  (`remember: "chat"`) in the proposal or its details. Deleting the chat ends
+  that choice.
 - On a `@k2b/ui` v2 page the card keeps the same look. Place it as
   `<Band><Canvas><ApprovalFrame … /></Canvas></Band>`; Cloud gives it the
   page's text edge.

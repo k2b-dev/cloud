@@ -9,6 +9,7 @@ import { type ActionCard, type ActionText, actionReceiptText, toolActionCard } f
 import { actionMessages } from "./action-messages";
 import { type ActionLine, ActionReceipt } from "./action-question";
 import { useReaderTimeZone } from "./action-sentences";
+import { ChatProposal, ReviewedMessage } from "./ChatProposal";
 import { useAiChatActions } from "./message-actions";
 import { capabilityErrorDescription, isRecord } from "./message-utils";
 import { aiChatMessages } from "./messages";
@@ -433,11 +434,14 @@ export function ToolActionView(props: {
     props.block.status === "rejected";
   return (
     <Show when={asked()} fallback={<ActionReceipt card={card()} lines={lines()} current={currentKey()} anchorId={props.block.id} />}>
+      <Show when={currentKey() === "done"}>
+        <ReviewedMessage card={card()} />
+      </Show>
       <ApprovalCard
         card={card()}
         state={decisionState()}
         timeZone={timeZone}
-        anchorId={props.block.id}
+        chat={{ anchorId: props.block.id, proposal: ChatProposal }}
         unavailable={unavailable()}
         waiting={online() ? undefined : actionMessages(card().locale).offline}
         remember={remember()}

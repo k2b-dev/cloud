@@ -4,6 +4,7 @@ import { createDomTestHarness } from "../../../../ui/test/dom";
 import type { AiActionCheck } from "../action-review";
 import type { AiTurnBlock } from "../protocol";
 import type { AiTurnError } from "../types";
+import type { AiChatActions } from "./message-actions";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const domTest = isServer ? test.skip : test;
@@ -25,6 +26,7 @@ const mountTurn = async (
     phase?: "running" | "waiting" | "stopped" | "completed" | "failed";
     error?: AiTurnError;
     approve?: (input: unknown) => Promise<void>;
+    edit?: AiChatActions["onEditDraft"];
     check?: () => Promise<AiActionCheck>;
   } = {},
 ) => {
@@ -44,6 +46,7 @@ const mountTurn = async (
       <LocaleProvider locale={options.locale ?? "en"}>
         <AiChatActionsProvider
           actions={{
+            onEditDraft: options.edit,
             onApproval: async (_request, input) => {
               decisions.push(input);
               await options.approve?.(input);
@@ -91,7 +94,8 @@ const mountTurn = async (
   const outcome = () => place().querySelector<HTMLElement>('.cloud-approval-frame:not([data-state="open"]), .k2b-chat-outcome');
   const question = () => place().querySelector<HTMLElement>('.cloud-approval-frame[data-state="open"]');
   const openDetails = async () => {
-    const opener = button(options.locale === "de" ? "Alles ansehen" : "See everything");
+    const label = options.locale === "de" ? "Alles ansehen" : "See everything";
+    const opener = button(label) ?? place().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
     if (!opener || dom.document.querySelector(".cloud-approval-details")) return;
     opener.click();
     for (let attempt = 0; attempt < 200 && !dom.document.querySelector(".cloud-approval-details"); attempt++) await tick();
@@ -808,6 +812,9 @@ domTest("the complete draft view stays read-only while the question waits", asyn
   const view = await mountTurn([{ ...fixture, status: "awaiting_approval", review: { ...review, links: [] } }]);
   try {
     await view.openDetails();
+    expect(view.question()?.querySelector("h3")?.textContent).toBe("Maintenance window Tuesday");
+    expect(view.question()?.textContent).toContain("We plan the details on Monday at 9");
+    expect(view.question()?.querySelector("input, textarea")).toBeNull();
     const subject = view.dom.document.querySelector<HTMLInputElement>('[data-field="subject"] input')!;
     const body = view.dom.document.querySelector<HTMLTextAreaElement>('[data-field="body"] textarea')!;
     expect(subject.value).toBe("Maintenance window Tuesday");
@@ -815,6 +822,108 @@ domTest("the complete draft view stays read-only while the question waits", asyn
     expect(body.readOnly).toBe(true);
     expect(body.value).toContain("We plan the details on Monday at 9");
     expect(view.question()).not.toBeNull();
+    expect(view.decisions).toEqual([]);
+  } finally {
+    view.cleanup();
+  }
+});
+
+domTest("chat edits are local until re-reviewed and only the separate send approves the new digest", async () => {
+  const { actionFixtures } = await import("./action-question.fixtures");
+  const fixture = actionFixtures("en").mail!.block;
+  const review = fixture.review!;
+  if (!("sentence" in review)) throw new Error("Expected a view review");
+  const approval = { allowAlways: false, requestId: "request", digest: "a".repeat(64) };
+  const edits: unknown[] = [];
+  const view = await mountTurn([{ ...fixture, approval }], {
+    edit: async (request, values, digest) => {
+      edits.push({ request, values, digest });
+      if (edits.length === 1) throw new Error("offline");
+      const next = {
+        ...review,
+        slots: { ...review.slots, subject: { kind: "object" as const, title: values.subject! } },
+        view: {
+          version: 1 as const,
+          blocks: [
+            {
+              kind: "Draft" as const,
+              fields: [
+                { name: "subject", label: "Subject", type: "text" as const, value: values.subject },
+                { name: "body", label: "Body", type: "textarea" as const, value: values.body },
+              ],
+            },
+          ],
+        },
+      };
+      const updated = { review: next, digest: "b".repeat(64) };
+      view.setBlocks([{ ...fixture, review: next, approval: { ...approval, digest: updated.digest } }]);
+      return updated;
+    },
+  });
+  const edit = async () => {
+    view.button("Edit").focus();
+    view.button("Edit").click();
+    await tick();
+    const subject = view.question()!.querySelector<HTMLInputElement>("input")!;
+    expect(document.activeElement === subject).toBe(true);
+    subject.value = "Revised";
+    subject.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await edit();
+    view.button("Cancel").click();
+    await tick();
+    expect(view.question()?.querySelector("h3")?.textContent).toBe("Maintenance window Tuesday");
+    expect(edits).toHaveLength(0);
+    expect(document.activeElement === view.button("Edit")).toBe(true);
+    await edit();
+    view.button("Apply").click();
+    await tick();
+    expect(view.question()?.querySelector("[role=alert]")?.textContent).toContain("Try again");
+    expect(view.question()?.querySelector("input")?.value).toBe("Revised");
+    view.button("Apply").click();
+    await tick();
+    expect(edits).toHaveLength(2);
+    expect(edits[1]).toMatchObject({ request: { requestId: "request" }, values: { subject: "Revised" }, digest: approval.digest });
+    expect(view.question()?.querySelector("h3")?.textContent).toBe("Revised");
+    expect(view.decisions).toEqual([]);
+    view.button("Send to Lea Berg").focus();
+    view.button("Send to Lea Berg").click();
+    await settle();
+    expect(view.decisions).toEqual([{ approved: true, digest: "b".repeat(64) }]);
+    expect(view.question()).toBeNull();
+    expect(document.activeElement === view.outcome()).toBe(true);
+  } finally {
+    view.cleanup();
+  }
+});
+
+domTest("a decision in another window replaces unsaved chat edits and their error with the stored review", async () => {
+  const { actionFixtures } = await import("./action-question.fixtures");
+  const fixture = actionFixtures("en").mail!.block;
+  const approval = { allowAlways: false, requestId: "request", digest: "a".repeat(64) };
+  const view = await mountTurn([{ ...fixture, approval }], {
+    edit: async () => {
+      throw new Error("offline");
+    },
+  });
+  try {
+    view.button("Edit").click();
+    await tick();
+    const subject = view.question()!.querySelector<HTMLInputElement>("input")!;
+    subject.value = "Unsaved";
+    subject.dispatchEvent(new Event("input", { bubbles: true }));
+    view.button("Apply").click();
+    await tick();
+    expect(view.question()?.querySelector("[role=alert]")?.textContent).toContain("Try again");
+    view.setBlocks([{ ...fixture, approval: undefined, approved: true, status: "completed" }]);
+    await settle();
+    expect(view.outcome()?.textContent).not.toContain("Try again");
+    expect(view.outcome()?.getAttribute("data-mode")).toBe("approve");
+    await view.openDetails();
+    const saved = view.dom.document.querySelector<HTMLInputElement>('[data-field="subject"] input')!;
+    expect(saved.value).toBe("Maintenance window Tuesday");
+    expect(saved.readOnly).toBe(true);
     expect(view.decisions).toEqual([]);
   } finally {
     view.cleanup();

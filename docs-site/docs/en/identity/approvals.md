@@ -68,8 +68,9 @@ A person can decide the same request in these places:
 - **My account → Activity** at `/me/activity`, for all apps; open approvals
   are its default view. Use `/me/activity?app=mail` to filter by app.
 
-The approvals page uses the same card as the chat: a sentence with typed chips,
-Cloud's reason line, the preview, two answers, and one outcome line. The reason
+The approvals page shows the same request as the chat in a compact card.
+Open **See everything** to inspect the proposal. In chat, a light background
+marks the pending decision and clears when you answer. The reason
 comes from the app's review or declared policy, not the model's explanation;
 legacy reviews and Actions without a policy use `app_asks`. Filling a missing
 reason in a displayed copy never changes the approval snapshot or its digest.

@@ -157,6 +157,37 @@ const emit = async (page: Page, event: AiWireEvent) => {
   await frames(page);
 };
 
+for (const width of [390, 1280]) {
+  test(`only an open chat approval has the wash, including the remember choice (${width}px)`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+    try {
+      const errors = pageErrors(page);
+      await page.addInitScript(pinPageDate, testNow);
+      await page.goto(`http://127.0.0.1:${server.port}/?lang=en`);
+      await emit(page, { ...base, seq: 1, type: "turn_started", modelId: "m", providerModel: "m", blocks: [] });
+      const block = actionFixtures("en").note!.block;
+      await emit(page, { ...base, seq: 2, type: "block_set", block });
+      const frame = page.locator("[data-chat-approval]");
+      const background = () => frame.evaluate((node) => getComputedStyle(node).backgroundColor);
+      expect(await frame.locator("h3").innerText()).toBe("Week 42");
+      expect(await background()).not.toBe("rgba(0, 0, 0, 0)");
+      expect(await frame.evaluate((node) => getComputedStyle(node).borderWidth)).toBe("0px");
+      expect((await layout(page)).overflowX).toBeLessThanOrEqual(0);
+      await frame.getByRole("checkbox", { name: "Don't ask again in this chat" }).click();
+      await frame.getByRole("button", { name: "Add it", exact: true }).click();
+      await frames(page);
+      expect(await page.evaluate(() => (window as unknown as { approvals: unknown[] }).approvals)).toEqual([
+        { callId: block.callId, approved: true, remember: "chat" },
+      ]);
+      expect(await background()).toBe("rgba(0, 0, 0, 0)");
+      expect(await frame.evaluate((node) => node === document.activeElement)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+}
+
 test("a live agenda links the full row and only emphasizes the title and arrow", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
   try {

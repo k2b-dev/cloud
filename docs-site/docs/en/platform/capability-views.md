@@ -461,7 +461,13 @@ Cloud keeps an open approval's view as it was asked. When a later release
 cannot show that view in an approval, the approval says that it needs a new
 review: it can be declined, not approved, and its recorded digest stays.
 
-A `Draft` is a small form for any app. Its labels stand above the fields. Each
+Chat highlights only open approvals, including edits to their proposals. A
+`Form` stays on the normal chat background. If submitting it leads to an
+Action that requires approval, the new request gets the highlight.
+
+A `Draft` is a small form for any app. An inline send proposal with a
+`subject` text field and a `body` text area reads like a message. **Edit**
+shows the labeled fields when the draft allows changes. Each
 field `name` must be a top-level key of the Action's input. Things that need a
 picker, such as people, places, or files, stay read-only `context` rows; offer
 a review link with `rel: "edit"` to change them in your app. Mail never makes
