@@ -4,6 +4,7 @@ import { z } from "zod";
 import { capabilityReviewRememberScope } from "../_internal/capability-reviews";
 import { getApp, getCapability, listCapabilities } from "../_internal/registry";
 import { BlockViewSchema } from "../blocks/schema";
+import { viewForm } from "../blocks/view-form";
 import { capabilityCallFromTool } from "../capabilities/calls";
 import type { CapabilityActionReviewData } from "../contracts/capabilities";
 import { CapabilityActionReviewDataSchema, capabilityActionPolicy, NormalizedCapabilityCallSchema } from "../contracts/capabilities";
@@ -56,6 +57,7 @@ import { createCloudCompactFn } from "./compaction";
 import { CLOUD_AI_CODE_AUTHORING_TOOL_NAMES, createAiTurnCodeAndClientTools, createConfiguredDefaultCloudAiTools } from "./default-tools";
 import { editedDraftArguments } from "./draft-edit";
 import { aiFileStore } from "./files-store";
+import { createFormCapabilityConsent } from "./forms";
 import { cardToolResult, chartToolResult, gustavViewHeading } from "./gustav-views";
 import { readAiTurnCallUsage } from "./inference-calls";
 import { AI_LIVE_ARGS_INTERVAL_MS, createLiveArgsReader } from "./live-tool-args";
@@ -399,7 +401,12 @@ const createChatSteering =
 const withResultView = (block: AiTurnBlock): AiTurnBlock => {
   if (block.kind !== "tool" || block.status !== "completed" || block.isError) return block;
   const view = capabilityResultView(block.result, block.name) ?? undefined;
-  return { ...block, view, ...(viewChoice(view ?? null) ? { choice: block.choice ?? { state: "open" } } : {}) };
+  return {
+    ...block,
+    view,
+    ...(viewChoice(view ?? null) ? { choice: block.choice ?? { state: "open" } } : {}),
+    ...(view && viewForm(view.blocks) && block.presentation?.kind === "capability" ? { form: block.form ?? { state: "open" } } : {}),
+  };
 };
 
 const rebuildBlocksFromMessages = (
@@ -639,6 +646,7 @@ const createEventMapper = (
     if (block.status === "completed" && !block.isError) {
       block.view = capabilityResultView(block.result, block.name) ?? undefined;
       if (viewChoice(block.view ?? null)) block.choice = { state: "open" };
+      if (block.view && viewForm(block.view.blocks) && block.presentation?.kind === "capability") block.form = { state: "open" };
     }
     toolBlocks.set(callId, block);
     return { type: "block_set", block };
@@ -1425,8 +1433,8 @@ export class AiTurnExecutor {
       pipeline.seedBaseline(rebuildAttemptBaseline({ loopMessages, pendingRecords, resolvedRecords, turnSteers }));
       await pipeline.emitTurnStarted(resolved.profile.id);
       await pipeline.emitBaseline();
-      // The choice message was committed before execution; publish it too so other tabs update its source block.
-      const choiceMessage = loopMessages.find((stored) => stored.message.role === "user" && stored.meta?.choice);
+      // The input was committed before execution; publish it too so other tabs update its source block.
+      const choiceMessage = loopMessages.find((stored) => stored.message.role === "user" && (stored.meta?.choice || stored.meta?.form));
       if (choiceMessage) await pipeline.emitMessage(choiceMessage);
     }
 
@@ -1439,9 +1447,19 @@ export class AiTurnExecutor {
         maxLoadedTools: resolved.profile.maxLoadedTools,
       });
     }
+    if (config.formCall) {
+      await aiConversations.loadTools({ conversationId, names: [config.formCall.name], maxLoadedTools: resolved.profile.maxLoadedTools });
+    }
     const choiceOrigin = createChoiceCapabilityOrigin(
       config.choiceCall,
       loopMessages.some((stored) => stored.message.role === "tool_result" && stored.message.callId === config.choiceCall?.callId),
+    );
+    const formConsent = createFormCapabilityConsent(
+      config.formCall,
+      loopMessages.some((stored) => stored.message.role === "tool_result" && stored.message.callId === config.formCall?.callId) ||
+        [...pendingRecords, ...resolvedRecords].some(
+          (record) => (customApprovalParentCallId(record.callId) ?? record.callId) === config.formCall?.callId,
+        ),
     );
     const tools = toolActor
       ? createAiToolResolver({
@@ -1480,6 +1498,7 @@ export class AiTurnExecutor {
               }
             : {}),
           onReview: onCapabilityReview,
+          formConsent,
           place: capabilityAuthority
             ? () =>
                 resolveAiPlaceTools({

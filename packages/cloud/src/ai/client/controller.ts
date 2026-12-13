@@ -1,9 +1,11 @@
 import { type Accessor, batch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { z } from "zod";
+import type { FormValues } from "../../blocks/forms";
 import { beginAppAction, fetchAppAction } from "../../browser/app-actions";
 import type { ApprovalDraftResult } from "../../contracts/approvals";
 import { CapabilityActionReceiptSchema, type CloudResourceRef } from "../../contracts/capabilities";
+import { type ViewFormReply, ViewFormReplySchema } from "../../contracts/view-forms";
 import type { AiModelRequest } from "../../shared/ai-models";
 import { type AiActionCheck, preferredActionCheck } from "../action-review";
 import { type AiAttachmentRef, aiAttachmentMarker } from "../attachments";
@@ -242,6 +244,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     setHasMoreByConversation((current) => ({ ...current, [conversationId]: hasMore }));
   const handledFrontendCalls = new Set<string>();
   const inFlightFrontendCalls = new Set<string>();
+  const formSubmissions = new Set<string>();
   const abortRequests = new Map<string, Promise<boolean>>();
   let stream: AiStreamHandle | null = null;
   let streamSession: AiStreamSession | null = null;
@@ -1554,6 +1557,37 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     }
   };
 
+  const submitForm = async (
+    requestInput: { turnId: string; toolCallId: string },
+    blockId: string,
+    values: FormValues,
+  ): Promise<ViewFormReply> => {
+    const conversationId = activeConversationId();
+    if (!conversationId || state.activeTurn || pendingSends()[conversationId] || formSubmissions.has(conversationId))
+      return { status: "failed" };
+    formSubmissions.add(conversationId);
+    clearErrors();
+    let reply: ViewFormReply;
+    try {
+      const response = await fetchAppAction(url(`/conversations/${encodeURIComponent(conversationId)}/forms`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...requestInput, blockId, values }),
+      });
+      const parsed = ViewFormReplySchema.safeParse(await response.json().catch(() => null));
+      reply = parsed.success ? parsed.data : { status: response.ok ? "unknown" : "failed" };
+    } catch {
+      // The server might already have admitted the turn. Reload before offering another submit; the store deduplicates it.
+      reply = { status: "unknown" };
+    }
+    if (reply.status === "done" || reply.status === "expired" || reply.status === "unknown") {
+      if (isActiveConversation(conversationId)) await refreshActiveConversation().catch(() => undefined);
+      else cache.delete(conversationId);
+    }
+    formSubmissions.delete(conversationId);
+    return reply;
+  };
+
   const editDraft = async (
     requestInput: { turnId: string; callId: string; requestId: string },
     values: Record<string, string>,
@@ -1726,6 +1760,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     respondToApproval,
     editDraft,
     submitChoice,
+    submitForm,
     checkAction,
     submitFrontendToolResult,
     fileContentUrl,

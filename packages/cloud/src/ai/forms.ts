@@ -1,0 +1,114 @@
+import { checkFormValues, type FormFieldError, formInput } from "../blocks/forms";
+import { formHasFixedInput } from "../blocks/view-form";
+import type { CapabilityActionReviewData } from "../contracts/capabilities";
+import type { AiCapabilityCatalogEntry } from "./capabilities";
+import { type AiFormProvenance, formEntries } from "./form-state";
+import { capabilityResultView } from "./result-view";
+import type { AiStoredMessage } from "./types";
+
+export type AiFormTarget = { turnId: string; toolCallId: string; blockId: string; values: unknown };
+export type AiFormSubmission = AiFormTarget & { catalog: readonly AiCapabilityCatalogEntry[] };
+export type AiFormCall = { callId: string; appId: string; name: string; visibleInput?: true };
+export type AiFormCapabilityConsent = (
+  entry: AiCapabilityCatalogEntry,
+  review: CapabilityActionReviewData | null,
+  callId?: string,
+) => boolean;
+
+export class AiFormConflict extends Error {
+  constructor(readonly code: "form_busy" | "form_closed" | "form_unavailable") {
+    super(code);
+  }
+}
+export class AiFormInvalid extends Error {
+  constructor(readonly errors: Record<string, FormFieldError>) {
+    super("form_invalid");
+  }
+}
+
+export const conversationForms = (messages: readonly AiStoredMessage[]) =>
+  formEntries(messages, (stored) => (stored.message.role === "tool_result" ? capabilityResultView(stored.message.result) : null));
+
+export function projectAiForms(messages: readonly AiStoredMessage[], context: readonly AiStoredMessage[] = messages): AiStoredMessage[] {
+  const states = new Map(conversationForms(context).map((entry) => [entry.stored.id, entry.state]));
+  return messages.map((stored) => {
+    const state = states.get(stored.id);
+    return state ? { ...stored, meta: { ...stored.meta, resultForm: state } } : stored;
+  });
+}
+
+/** The admission transaction owns this lookup, validation and the first call; no client-supplied action is accepted. */
+export function resolveAiForm(messages: readonly AiStoredMessage[], target: AiFormSubmission, locale: string, at: string) {
+  const found = conversationForms(messages).find(
+    (entry) =>
+      entry.stored.loopId === target.turnId &&
+      entry.stored.message.role === "tool_result" &&
+      entry.stored.message.callId === target.toolCallId &&
+      entry.form.id === target.blockId,
+  );
+  if (!found || found.state.state !== "open") throw new AiFormConflict("form_closed");
+  const checked = checkFormValues(found.form, target.values);
+  if (!checked.ok) throw new AiFormInvalid(checked.errors);
+  const kind = "query" in found.form.then ? "query" : "action";
+  const name = "query" in found.form.then ? found.form.then.query : found.form.then.action;
+  const entry = target.catalog.find(
+    (candidate) =>
+      candidate.appId === found.presentation.appId &&
+      candidate.kind === kind &&
+      `${candidate.appId}.${candidate.kind}.${candidate.operation.localId}` === name,
+  );
+  if (!entry) throw new AiFormConflict("form_unavailable");
+  const provenance: AiFormProvenance = {
+    appId: found.presentation.appId,
+    appName: found.presentation.appName,
+    turnId: target.turnId,
+    toolCallId: target.toolCallId,
+    blockId: target.blockId,
+    values: checked.values,
+    at,
+  };
+  const values = found.form.fields.map((field) => `${field.label}: ${JSON.stringify(checked.values[field.name])}`).join("\n");
+  const text = `${locale.startsWith("de") ? "Eingegeben in" : "Entered in"} ${found.presentation.appName} · ${found.form.title}\n${values}`;
+  return { provenance, text, then: { entry, input: formInput(found.form, checked.values), visibleInput: !formHasFixedInput(found.form) } };
+}
+
+/** One server-authored call may use the person's visible submission as sends consent. Never authorizes a model call. */
+export function createFormCapabilityConsent(form: AiFormCall | undefined, settled: boolean): AiFormCapabilityConsent {
+  let pending = !settled;
+  return (entry, review, callId) => {
+    if (
+      !pending ||
+      !form?.visibleInput ||
+      form.callId !== callId ||
+      form.appId !== entry.appId ||
+      form.name !== entry.name ||
+      entry.kind !== "action"
+    )
+      return false;
+    pending = false;
+    const policy = entry.app.manifest.policies?.[entry.operation.localId];
+    return Boolean(
+      policy &&
+        "ask" in policy &&
+        policy.ask === "sends" &&
+        review &&
+        "sentence" in review &&
+        (review.ask === undefined || review.ask === "sends"),
+    );
+  };
+}
+
+/** A frontend tool response cannot manufacture a person's form submission or its provenance. */
+export function hasAiFormProvenance(value: unknown): boolean {
+  const pending = [value];
+  const seen = new Set<object>();
+  while (pending.length) {
+    const current = pending.pop();
+    if (!current || typeof current !== "object" || seen.has(current)) continue;
+    seen.add(current);
+    if ("meta" in current && current.meta && typeof current.meta === "object" && "form" in current.meta) return true;
+    if ("blockId" in current && "values" in current && ("toolCallId" in current || "appId" in current)) return true;
+    for (const child of Object.values(current)) pending.push(child);
+  }
+  return false;
+}

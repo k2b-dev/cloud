@@ -55,6 +55,7 @@ export type AiTurnBlock =
       /** Bound on the server from the stored raw capability result. */
       view?: BoundBlockView;
       choice?: import("./choice-state").AiChoiceState;
+      form?: import("./form-state").AiFormState;
       isError?: boolean;
       /** Present while status is awaiting_approval. */
       approval?: {
@@ -273,6 +274,7 @@ export const buildBlocksFromMessages = (
       steerId?: string;
       resultView?: BoundBlockView;
       resultChoice?: import("./choice-state").AiChoiceState;
+      resultForm?: import("./form-state").AiFormState;
       toolPresentations?: Record<string, AiToolPresentation>;
       toolReviews?: Record<string, AiStoredActionReview>;
       toolChecks?: Record<string, AiActionCheck>;
@@ -339,6 +341,7 @@ export const buildBlocksFromMessages = (
                 : "completed",
           ...(meta?.resultView ? { view: meta.resultView } : {}),
           ...(meta?.resultChoice ? { choice: meta.resultChoice } : {}),
+          ...(meta?.resultForm ? { form: meta.resultForm } : {}),
           result: message.isError && existing.result !== undefined ? existing.result : message.result,
           isError: !isQueueInterruptedResult(message.result) && message.isError,
           ...(createdAt ? { at: createdAt } : {}),

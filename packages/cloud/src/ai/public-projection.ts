@@ -47,9 +47,10 @@ const blockHasChoice = (block: unknown): boolean =>
   block !== null &&
   typeof block === "object" &&
   (Reflect.get(block, "kind") === "Choice" ||
+    Reflect.get(block, "kind") === "Form" ||
     (Reflect.get(block, "kind") === "Section" && (Reflect.get(block, "children") as unknown[] | undefined)?.some(blockHasChoice) === true));
 
-/** Whether a view holds a choice, the only part of a result that needs the conversation's choice history. */
+/** Issued Choices and Forms share the conversation's minimal input history. */
 export const viewHasChoice = (view: unknown): boolean => {
   const blocks = view !== null && typeof view === "object" ? Reflect.get(view, "blocks") : undefined;
   return Array.isArray(blocks) && blocks.some(blockHasChoice);
@@ -62,7 +63,7 @@ export const viewHasChoice = (view: unknown): boolean => {
 export const messagesNeedChoiceContext = (messages: readonly AiStoredMessage[], liveBlocks: readonly AiTurnBlock[] = []): boolean =>
   messages.some((message) =>
     message.message.role === "user"
-      ? Boolean(message.meta?.choice)
+      ? Boolean(message.meta?.choice || message.meta?.form)
       : message.message.role === "tool_result" && viewHasChoice(Reflect.get(Object(message.message.result), "view")),
   ) ||
   liveBlocks.some(
@@ -133,6 +134,9 @@ export const projectPublicAiStoredMessages = (
               ...(sourced?.context ? { sourceContext: sourced.context } : {}),
               ...(message.meta?.choice
                 ? { choice: { ...message.meta.choice, turnId: turnShortIds.get(message.meta.choice.turnId) ?? message.meta.choice.turnId } }
+                : {}),
+              ...(message.meta?.form
+                ? { form: { ...message.meta.form, turnId: turnShortIds.get(message.meta.form.turnId) ?? message.meta.form.turnId } }
                 : {}),
             }
           : null,
@@ -223,6 +227,7 @@ export const publicAiStoredMessages = async (
         turnIds: messages.flatMap((message) => [
           ...(message.loopId ? [message.loopId] : []),
           ...(message.meta?.choice ? [message.meta.choice.turnId] : []),
+          ...(message.meta?.form ? [message.meta.form.turnId] : []),
         ]),
         doneMessages: messages.flatMap((message) => {
           const done = message.meta?.chatDone;

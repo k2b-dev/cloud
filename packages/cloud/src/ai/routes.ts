@@ -54,6 +54,8 @@ import { aiDraftQuotes, aiDraftTurnContent } from "./draft-content";
 import { normalizeAiUploadMediaType } from "./file-media-type";
 import { aiProjectFilePathFromMount } from "./file-mount";
 import { AI_FILES_MAX_FILE_BYTES_DEFAULT, aiFileStore, decodeAiFileContent, guessAiMediaType, normalizeAiFilePath } from "./files-store";
+import { createAiFormRoutes } from "./form-routes";
+import { AiFormConflict } from "./forms";
 import {
   AiCompactionInputSchema,
   AiCreateConversationInputSchema,
@@ -444,6 +446,44 @@ export const aiRoutes = (() => {
       .route("/places", placeAssistantRoutes)
       .route("/conversations", aiMapRoutes)
       .route("/conversations", aiWakeupRoutes)
+      .route(
+        "/conversations",
+        createAiFormRoutes({
+          resolveContext,
+          submit: async (c, ctx, target) => {
+            const conversation = await loadConversation(c, ctx);
+            if (!conversation) return c.json({ status: "expired" });
+            const source = await loadTurn(conversation, target.turnId);
+            if (!source) throw new AiFormConflict("form_closed");
+            const project = conversation.projectId ? await aiProjects.snapshot(conversation.projectId, resourceContext(c)) : null;
+            if (conversation.projectId && !project) return c.json({ status: "expired" });
+            const prepared = await prepareAiChatTurn({
+              assistantChat: true,
+              signedInSession: true,
+              writerOrigin: ctx.actor.kind === "user" ? { kind: "person", id: ctx.actor.user.id } : undefined,
+              turnTrigger: ctx.actor.kind === "user" ? { kind: "person", id: ctx.actor.user.id } : undefined,
+              conversationId: conversation.id,
+              chatId: conversation.shortId,
+              input: "Form",
+              userMessage: { role: "user", content: [{ type: "text", text: "Form" }] },
+              actor: ctx.actor,
+              locale: getLocale(c),
+              theme: readThemeFromCookieHeader(c.req.header("cookie")),
+              timeZone: getTimeZone(c),
+              modelPolicy: ctx.modelPolicy,
+              project: project ?? undefined,
+              expectedProjectId: conversation.projectId,
+              toolSource: { kind: "default", appTools: true },
+              toolApprovalContext: ctx.toolApprovalContext,
+            });
+            const catalog = buildAiCapabilityCatalog(await discoverableAppEntries(appAccessAuthority(c), await listCapabilities()));
+            const result = await aiConversations.submitChatTurn({ ...prepared, form: { ...target, turnId: source.id, catalog } });
+            await enqueueExistingAiTurn({ conversationId: conversation.id, turnId: result.turn.id }).catch(() => undefined);
+            // The chat's normal turn owns the new result card and any Action approval.
+            return c.json({ status: "done", summary: getLocale(c).startsWith("de") ? "Übernommen" : "Accepted" });
+          },
+        }),
+      )
       .route(
         "/conversations",
         createAiChoiceRoutes({

@@ -8,6 +8,7 @@ import { AiModelRequestSchema } from "../shared/ai-models";
 import { aiAttachmentMarker } from "./attachments";
 import { CODE_RUNTIME_TOOL_NAMES } from "./browser-code-contracts";
 import { hasAiChoiceProvenance } from "./choices";
+import { hasAiFormProvenance } from "./forms";
 import { AI_DRAFT_QUOTE_MAX_ITEMS, AI_TURN_ATTACHMENT_MAX_ITEMS } from "./limits";
 import { AI_LOCAL_TOOL_NAMES, AiLocalClientSchema, AiLocalContextSchema } from "./local-tool-contracts";
 import { AiQuotaError } from "./quotas";
@@ -351,6 +352,14 @@ export const AiChoiceInputSchema = z.strictObject({
   ids: z.array(z.string()).max(BLOCK_LIMITS.rows),
 });
 
-export const AiClientToolResultSchema = z.unknown().refine((value) => !hasAiChoiceProvenance(value), {
-  message: "Choice provenance is server-owned.",
+export const AiFormInputSchema = z.strictObject({
+  turnId: z.string().regex(AI_SHORT_ID_PATTERN),
+  toolCallId: z.string().min(1).max(500),
+  blockId: z.string().min(1).max(80),
+  // Semantic types, required values and all field limits come from the issued form under the admission lock.
+  values: z.unknown(),
+});
+
+export const AiClientToolResultSchema = z.unknown().refine((value) => !hasAiChoiceProvenance(value) && !hasAiFormProvenance(value), {
+  message: "Choice and form provenance is server-owned.",
 });

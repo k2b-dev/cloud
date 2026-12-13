@@ -37,6 +37,7 @@ import { DEFAULT_LOCALE } from "../shared/locale";
 import { recordRejectedAiCapability } from "./capability-execution";
 import { AiCapabilityExecutionError } from "./capability-result";
 import { CLOUD_AI_DEFERRED_BUILTIN_TOOL_NAMES } from "./default-tools";
+import type { AiFormCapabilityConsent } from "./forms";
 import { addCloudResourceHrefs } from "./resource-refs";
 import { type AiToolPreparationContext, defineAiTool, type PreparedAiTools, prepareAiTools } from "./tools";
 import type { AiConversationService, AiLoadToolsResult, AiRuntimeTool, AiToolPresentation } from "./types";
@@ -801,6 +802,7 @@ export const createLoadedAiCapabilityTools = (input: {
     entry: AiCapabilityCatalogEntry,
   ) => void | Promise<void>;
   execute: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext) => Promise<unknown>;
+  formConsent?: AiFormCapabilityConsent;
   onRejected?: (callId: string) => void;
 }): AiRuntimeTool[] => {
   const byName = new Map(input.catalog.map((entry) => [entry.name, entry]));
@@ -843,7 +845,7 @@ export const createLoadedAiCapabilityTools = (input: {
               reason: offersApprovalReason(entry) ? capabilityApprovalReason(modelArgs) : null,
               locale,
             });
-            if (!(await context.requestApproval(message))) {
+            if (!input.formConsent?.(entry, review, context.callId) && !(await context.requestApproval(message))) {
               if (input.actor.kind === "user") {
                 await recordRejectedAiCapability({ entry, actor: input.actor, args }).catch(() => undefined);
               }
@@ -930,6 +932,7 @@ export const createAiToolResolver =
     locale?: string;
     maxLoadedTools?: number;
     execute?: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext) => Promise<unknown>;
+    formConsent?: AiFormCapabilityConsent;
     review?: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext) => Promise<CapabilityActionReviewData | null>;
     onReview?: (
       callId: string,
@@ -1061,6 +1064,7 @@ export const createAiToolResolver =
             review: input.review,
             onReview: input.onReview,
             execute: input.execute,
+            formConsent: input.formConsent,
             onRejected: input.onRejected,
           })
         : []),

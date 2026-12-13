@@ -14,6 +14,7 @@ import { appendAiChatDone, appendAiQueuedChatDone } from "./chat-done";
 import { AiChoiceConflict, resolveAiChoice } from "./choices";
 import { aiCodeDecisionContext } from "./code-review-turn";
 import { conversationCreationOwnerFilter, conversationOwner, conversationOwnerFilter, conversationOwnerIds } from "./conversation-owner";
+import { AiFormConflict, resolveAiForm } from "./forms";
 import { AiMapSchema } from "./map-contracts";
 import { assertInteractiveChatTurn } from "./retired-routines";
 
@@ -80,16 +81,16 @@ import type {
   AiWebsiteReceipt,
 } from "./types";
 
-/** Read only choice-bearing results and their Cloud attribution/answers, including compacted history. */
+/** Read issued inputs and their Cloud attribution/answers, including compacted history, in one query. */
 const choiceMessageRows = (db: SQL, conversationId: string): Promise<MessageRow[]> => db<MessageRow[]>`
   WITH results AS (
     SELECT * FROM ai.messages WHERE conversation_id = ${conversationId}::uuid AND role = 'tool_result'
-      AND jsonb_path_exists(message->'result'->'view', '$.** ? (@.kind == "Choice")')
+      AND jsonb_path_exists(message->'result'->'view', '$.** ? (@.kind == "Choice" || @.kind == "Form")')
   )
   SELECT * FROM results
   UNION ALL
   SELECT message.* FROM ai.messages message WHERE conversation_id = ${conversationId}::uuid
-    AND ((role = 'user' AND meta ? 'choice') OR (role = 'assistant' AND EXISTS (
+    AND ((role = 'user' AND (meta ? 'choice' OR meta ? 'form')) OR (role = 'assistant' AND EXISTS (
       SELECT 1 FROM results WHERE results.loop_id = message.loop_id
         AND message.meta->'toolPresentations' ? (results.message->>'callId')
     )))
@@ -3074,6 +3075,7 @@ export const aiConversations: AiConversationService = {
       if (!conversation) throw new AiMessageQueueConflict("Conversation not found.");
       // The dispatcher's snapshot can predate archiving; an archived chat starts no queued turn.
       if (conversation.archived_at) {
+        if (input.form) throw new AiFormConflict("form_closed");
         if (input.choice) throw new AiChoiceConflict("choice_closed");
         // A queued turn names the archive for the dispatcher; a person sees the chat as gone.
         throw new AiMessageQueueConflict(input.queuedMessageId ? "Conversation is archived." : "Conversation not found.");
@@ -3102,6 +3104,36 @@ export const aiConversations: AiConversationService = {
             wakeup: undefined,
             inferenceBudget: undefined,
             ...(config?.kind !== "compact" && config?.sourceRestricted ? { sourceRestricted: true as const } : {}),
+          },
+        };
+      }
+      let form: ReturnType<typeof resolveAiForm> | undefined;
+      if (input.form) {
+        if (input.choice || input.runConfig.actor?.kind !== "user" || conversation.created_by_user_id !== input.runConfig.actor.user.id)
+          throw new AiFormConflict("form_closed");
+        const [busy] = await tx`SELECT id FROM ai.turns WHERE conversation_id = ${input.conversationId}::uuid
+          AND status IN ('queued', 'running', 'waiting_for_action') LIMIT 1`;
+        const [queued] = await tx`SELECT id FROM ai.queued_messages WHERE conversation_id = ${input.conversationId}::uuid
+          AND ${queuedMessageHoldsChat(tx)} LIMIT 1`;
+        if (busy || queued) throw new AiFormConflict("form_busy");
+        form = resolveAiForm(
+          (await choiceMessageRows(tx, input.conversationId)).map(rowToMessage),
+          input.form,
+          input.runConfig.locale ?? "en",
+          new Date().toISOString(),
+        );
+        input = {
+          ...input,
+          userMessage: { role: "user", content: [{ type: "text", text: form.text }] },
+          runConfig: {
+            ...input.runConfig,
+            input: form.text,
+            formCall: {
+              callId: crypto.randomUUID(),
+              appId: form.provenance.appId,
+              name: form.then.entry.name,
+              ...(form.then.visibleInput ? { visibleInput: true as const } : {}),
+            },
           },
         };
       }
@@ -3256,6 +3288,7 @@ export const aiConversations: AiConversationService = {
             ...(input.runConfig.turnTrigger ? { turnTrigger: input.runConfig.turnTrigger } : {}),
             ...(input.runConfig.quotes?.length ? { quotes: input.runConfig.quotes } : {}),
             ...(choice ? { choice: choice.provenance } : {}),
+            ...(form ? { form: form.provenance } : {}),
             ...(input.runConfig.codeReview ? { codeReviewStart: input.runConfig.codeReview } : {}),
             modelRequest: input.runConfig.model,
             modelResolved: input.runConfig.modelResolved,
@@ -3284,6 +3317,31 @@ export const aiConversations: AiConversationService = {
                   appIcon: entry.app.appIcon,
                   appAccent: entry.app.appAccent,
                   capabilityKind: "query",
+                },
+              },
+            },
+          },
+          tx,
+        );
+      }
+      if (form && input.runConfig.formCall) {
+        const entry = form.then.entry;
+        const callId = input.runConfig.formCall.callId;
+        await insertMessageLocked(
+          {
+            conversationId: input.conversationId,
+            loopId: turn.id,
+            message: { role: "assistant", content: [{ type: "tool_call", id: callId, name: entry.providerName, args: form.then.input }] },
+            meta: {
+              toolPresentations: {
+                [callId]: {
+                  kind: "capability",
+                  appId: entry.appId,
+                  appName: entry.display.appName,
+                  title: entry.display.title,
+                  appIcon: entry.app.appIcon,
+                  appAccent: entry.app.appAccent,
+                  capabilityKind: entry.kind,
                 },
               },
             },
