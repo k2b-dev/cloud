@@ -1114,10 +1114,10 @@ for (const view of [
       });
       await emit(page, { ...base, seq: 4, type: "block_delta", blockId: "text-2", blockKind: "text", delta: status });
 
-      // Trailing, the text may be the answer: answer typography, above the receipt in place 4.
-      const answerStyle = await style(place);
+      // Progress is quiet before the next tool starts, too.
+      const initialStyle = await style(place);
       expect(await page.locator(place).innerText()).toBe(status);
-      expect(answerStyle.fontSize).toBe("14px");
+      expect(initialStyle.fontSize).toBe("12px");
       const before = {
         work: await viewportBox(page, ".ai-turn-work"),
         text: await viewportBox(page, place),
@@ -1132,7 +1132,7 @@ for (const view of [
       expect(await page.locator(`${place}.ai-turn__text--status`).count()).toBe(1);
       const statusStyle = await style(place);
       expect(statusStyle.fontSize).toBe("12px");
-      expect(statusStyle.color).not.toBe(answerStyle.color);
+      expect(statusStyle.color).toBe(initialStyle.color);
       expect(await viewportBox(page, ".ai-turn-work")).toEqual(before.work);
       expect(await viewportBox(page, place)).toEqual(before.text);
       expect(await viewportBox(page, receipt)).toEqual(before.receipt);
@@ -1140,7 +1140,7 @@ for (const view of [
 
       // It keeps the answer's line height, so a status and the text that replaces it line up instead of jumping by a few
       // pixels at every switch.
-      expect(statusStyle.lineHeight).toBe(answerStyle.lineHeight);
+      expect(statusStyle.lineHeight).toBe(initialStyle.lineHeight);
     } finally {
       await context.close();
     }

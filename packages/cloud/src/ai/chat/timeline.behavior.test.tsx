@@ -1398,12 +1398,12 @@ const renderFailedTurnTimeline = async (
       return { base, next: () => ++seq };
     };
     try {
-      // Live, the trailing text may be the answer: it keeps answer style.
+      // A live update alongside work steps is quiet from its first paint.
       const first = live("turn");
       await tick();
       expect(place()?.textContent).toContain(status);
-      expect(quiet()).toBe(false);
-      // A step starts after it: the same element turns quiet together with the work line's new step.
+      expect(quiet()).toBe(true);
+      // A step starts after it: the same element stays quiet.
       emit({ ...first.base, seq: first.next(), type: "block_set", block: { ...write, status: "running" } });
       await tick();
       const element = place();
@@ -1419,8 +1419,8 @@ const renderFailedTurnTimeline = async (
       await tick();
       expect(place()).toBe(element);
       expect(place()?.textContent).toContain(answer);
-      expect(quiet()).toBe(false);
-      // Completed: the final message keeps its element and answer style.
+      expect(quiet()).toBe(true);
+      // Completed: the final message keeps its element and takes answer style.
       emit({
         ...first.base,
         seq: first.next(),

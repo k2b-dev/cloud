@@ -28,15 +28,11 @@ type Facts =
   /** The page is not the one the facts would describe anymore; only a reload helps. */
   | { kind: "stale"; message: string };
 
-/** The card's title from the loaded owner, or from the pill's label until it is loaded. */
+/** Once loaded, the facts name the owner beside their avatar. */
 const cardTitle = (t: ProvenanceMessages, label: CodePageLabel, owner: CodePageOwner | null | undefined) => {
-  if (owner === undefined) {
-    if (label.kind === "anonymous") return t.titleSelfBuilt;
-    return label.kind === "resource" ? t.titleResource({ type: label.type }) : t.titleOwner({ name: label.name });
-  }
-  if (!owner || owner.kind === "unavailable") return t.titleSelfBuilt;
-  if (owner.kind === "resource") return owner.name ? t.titleOwner({ name: owner.name }) : t.titleResource({ type: owner.type });
-  return t.titleOwner({ name: owner.name });
+  if (owner !== undefined) return !owner || owner.kind === "unavailable" ? t.titleSelfBuilt : t.aboutPage;
+  if (label.kind === "anonymous") return t.titleSelfBuilt;
+  return label.kind === "resource" ? t.titleResource({ type: label.type }) : t.titleOwner({ name: label.name });
 };
 
 /**
@@ -180,8 +176,7 @@ function ProvenanceLabel(props: Props) {
         </>
       }
     >
-      {/* Shown on every Code page without a press: any page's script can draw a field at any time, and the frame cannot
-          reach this label to hide it. */}
+      {/* The host can switch to the visitor header without remounting this island. */}
       <span class="code-page-provenance__password" data-code-provenance-warning="">
         <span class="code-page-provenance__segment">
           <i class="ti ti-lock" aria-hidden="true" />

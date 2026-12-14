@@ -12,6 +12,8 @@ import type { Action } from "./types";
 type EmptyCommon = {
   /** One sentence that says what is the matter: "Noch keine Einlieferung." is not "Keine Treffer mit diesem Filter." */
   text: string;
+  /** A short, underlined action in the sentence, such as “Reset the active filters”. */
+  inlineAction?: { label: string; onClick: () => void };
   /**
    * The way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". With `floats` it is the page's main action
    * that `Workspace`'s `primary` repeats: on the phone the floating button stands for it and it leaves here (one main
@@ -88,7 +90,19 @@ export const Empty = (props: EmptyProps) => (
         {props.title}
       </Dynamic>
     )}
-    <span class="k2-state-text">{props.text}</span>
+    <span class="k2-state-text">
+      {props.text}
+      <Show when={props.inlineAction}>
+        {(action) => (
+          <>
+            {" "}
+            <button type="button" class="k2-state-inline" onClick={() => action().onClick()}>
+              {action().label}
+            </button>
+          </>
+        )}
+      </Show>
+    </span>
     <Show when={props.action || props.secondary}>
       <span class="k2-state-ways">
         <Show when={props.action}>{(action) => <ActionButton action={action()} floats={action().floats} />}</Show>

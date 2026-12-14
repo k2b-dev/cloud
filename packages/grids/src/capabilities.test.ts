@@ -8,6 +8,7 @@ test("declares only the new Grids: its base as the one type, no discussions, not
   const manifest = compileCapabilityManifest("grids", gridsCapabilities);
   expect(Object.keys(gridsCapabilities.types)).toEqual(["base"]);
   expect(gridsCapabilities.types.base.pages).toEqual(["/app/grids/:id"]);
+  expect(manifest.types[0]?.assistant).toEqual({ provider: "base.context", tools: [], skills: [] });
   expect(gridsCapabilities.code.pages).toEqual({ base: "/app/grids/{id}/-/automationen" });
   expect("discussions" in gridsCapabilities).toBe(false);
   expect(Object.fromEntries(manifest.actions.map((action) => [action.localId, action.target]))).toEqual({
@@ -18,6 +19,7 @@ test("declares only the new Grids: its base as the one type, no discussions, not
   });
   // The new Grids reuses some of the old Grids' IDs (`base.read`, `record.*`); everything else of the old Grids is gone.
   expect(manifest.queries.map((query) => query.localId).sort()).toEqual([
+    "base.context",
     "base.managers",
     "base.read",
     "base.readable",

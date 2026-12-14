@@ -765,8 +765,8 @@ test("the panel starts without selecting an unrelated recent chat and renders no
   // The panel is v2 (PanelLayout ui="v2") without a sidebar: its chats are one step away in "All chats" below.
   expect(html).toContain('data-ui="v2"');
   expect(html).toContain('data-k2-part="Workspace"');
-  // No head row and no suggestions: "All chats" under the composer opens the application in the host window.
-  expect(html).not.toContain("Open full view");
+  // History stays in the panel. The separate full-view link opens the host window.
+  expect(html).toContain("Open in Gustav");
   expect(html).not.toContain("assistant-starters");
   const allChats = /<a[^>]*assistant-panel-link[^>]*>/.exec(html)?.[0] ?? "";
   expect(allChats).toContain('href="/app/assistant"');

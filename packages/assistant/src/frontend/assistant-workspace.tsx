@@ -330,6 +330,7 @@ const ChatWorkspace = lazy(() => import("../chat-code/Workspace").then((module) 
 // instead of breaking the chat. A draft's quote rows render from the first frame, so a saved draft never shifts.
 const QuoteSelection = lazy(async () => (await importOnDemand(() => import("./assistant-quotes"))) ?? { default: () => null });
 /** Loaded once a chat has queued messages; most chats never need it. */
+const AllChats = lazy(() => import("./v2/AssistantAllChatsDialogV2"));
 const AssistantQueue = lazy(() => import("./AssistantQueueConnected"));
 // Like "Queued", the alarms' row loads on first use: it lies on the timeline's free end, so it comes without a shift.
 const AssistantWakeupDock = lazy(async () => (await importOnDemand(() => import("./wakeup-dock"))) ?? { default: () => null });
@@ -3252,8 +3253,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     );
   };
 
-  // The side panel has no head row; a quiet row under the composer leads on. "All chats" opens the Assistant
-  // application at what the panel shows (the current chat, Project or approvals), so a chat continues in the full view.
+  // Open the panel’s current conversation or view in the full application.
   const panelFullViewHref = () => {
     const project = activeProject();
     const pending = project ? pendingProjectChats()[project.id]?.id : undefined;
@@ -3500,18 +3500,45 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       setStartingOver(false);
     }
   };
+  const [allChats, setAllChats] = createSignal<"all" | "done" | null>(null);
+  const ChatHistory = () => (
+    <Show when={allChats()} keyed>
+      {(view) => (
+        <Suspense>
+          <AssistantLiveProvider value={liveHub}>
+            <AllChats
+              basePath={basePath}
+              initialView={view}
+              projects={projects}
+              openConversation={async (conversation) => {
+                if (!mainView() && !projectView() && conversation.id === chat.activeConversationId()) return "unchanged";
+                return (await openAndFocusConversation(conversation.id)) ? "opened" : "stale";
+              }}
+              onClose={() => setAllChats(null)}
+            />
+          </AssistantLiveProvider>
+        </Suspense>
+      )}
+    </Show>
+  );
   const PanelAllChats = () => (
-    <ButtonLink
-      href={panelFullViewHref()}
-      size="xs"
-      variant="ghost"
-      class="assistant-panel-link"
-      // Before the panel scripts run, the host opens the link instead of the panel frame.
-      target={workspaceMounted() ? undefined : "_top"}
-    >
-      <i class="ti ti-messages" aria-hidden="true" />
-      {t().allChats}
-    </ButtonLink>
+    <div class="assistant-panel-history">
+      <Button size="xs" variant="ghost" class="assistant-panel-link" onClick={() => setAllChats("all")}>
+        <i class="ti ti-messages" aria-hidden="true" />
+        {t().allChats}
+      </Button>
+      <ButtonLink
+        href={panelFullViewHref()}
+        size="xs"
+        variant="ghost"
+        class="assistant-panel-link"
+        aria-label={t().openFullView}
+        title={t().openFullView}
+        target={workspaceMounted() ? undefined : "_top"}
+      >
+        <i class="ti ti-external-link" aria-hidden="true" />
+      </ButtonLink>
+    </div>
   );
   // The panel reopens the chat it remembers, so the row also starts a new one whenever the panel holds a chat, even one
   // without messages (a saved draft, or a chat that failed to load).
@@ -3932,6 +3959,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     artifactWorkspace,
     artifactCopy,
     MainContent,
+    ChatHistory,
+    setAllChats,
     PanelRow,
     TabsContent,
     codeHref,

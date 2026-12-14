@@ -609,7 +609,9 @@ export const defineApp = <
     }) => {
       // A URL changes only when what it names changes: the app's own files by their content, Core's shared sheets by
       // the release of the Core build in the registry, so every app links them under one URL per Core build.
-      const sharedVersion = isDevelopment ? String(developmentStamp) : sharedStylesheetVersion(registeredCoreRelease());
+      // All development apps revalidate Core's sheets by ETag. Per-process start times
+      // would force a full download of the same sheet on every app switch.
+      const sharedVersion = isDevelopment ? undefined : sharedStylesheetVersion(registeredCoreRelease());
       const appStylesheet = `/public/${opts.id}/app.css`;
       const appVersion = isDevelopment ? String(developmentStamp) : publicFileVersion(appStylesheet);
       const faviconVersion = isDevelopment

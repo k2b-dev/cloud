@@ -358,7 +358,37 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
       await notice.getByRole("button", { name: "Absendereinstellungen öffnen" }).waitFor();
       // an internal note needs no sender
       await notice.getByRole("button", { name: "Interne Notiz" }).click();
-      await reader(page).locator('[data-mail-reply-box="note"]').waitFor();
+      const box = reader(page).locator('[data-mail-reply-box="note"]');
+      await box.waitFor();
+      await page.route("**/conversations/Demo01/comments", (route) =>
+        route.fulfill({
+          json: {
+            id: "Note01",
+            conversationId: "Demo01",
+            author: { displayName: "Eva" },
+            createdAt: MAIL_V2_NOW,
+            body: "Bitte zurückrufen",
+            deletedAt: null,
+            revision: 1,
+            canEdit: true,
+            canDelete: true,
+          },
+        }),
+      );
+      await box.locator("textarea").fill("Bitte zurückrufen");
+      await box.locator("[data-mail-note-save]").click();
+      const saved = reader(page).locator(".note").filter({ hasText: "Bitte zurückrufen" });
+      await saved.waitFor();
+      await notice.waitFor();
+      for (const band of [notice, saved, reader(page).locator(".brief")]) {
+        expect(
+          await band.evaluate((el) => {
+            const thread = el.closest(".thread")!.getBoundingClientRect();
+            const rect = el.getBoundingClientRect();
+            return [rect.left - thread.left, rect.right - thread.right, getComputedStyle(el).borderTopLeftRadius];
+          }),
+        ).toEqual([0, 0, "0px"]);
+      }
       expect(errors).toEqual([]);
     } finally {
       await page.close();

@@ -45,6 +45,15 @@ A base has its own sign, an icon and a colour, chosen in its settings. Its
 home lists its tables with their record counts and recent changes, and names
 the tables that still have records waiting to be finalized.
 
+## Ask Gustav about a base
+
+Open the assistant from the base or its SQL console and confirm the base as
+the chat context. The `base.context` query supplies the base name, table names,
+labels and record counts, subject to your current access. The catalogue omits
+cell values and SQL drafts. Gustav can request records separately through
+`records.list`. A chat already tied to another place keeps that context until
+you switch.
+
 ## Give people access
 
 Access applies to the whole base: everyone who can open a base sees every

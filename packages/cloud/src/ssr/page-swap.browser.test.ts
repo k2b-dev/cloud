@@ -265,6 +265,24 @@ test("20 regular/fullPage swaps keep the slot, provider, draft, pending work and
   }
 });
 
+test("switching runs on a full page replaces the result for a query-only link without reloading", async () => {
+  const f = await fixture(1440, "/app/fixture/runs");
+  try {
+    const see = (run: string) => f.page.locator("#run").filter({ hasText: run }).waitFor();
+    await f.page.getByRole("link", { name: "First run" }).click();
+    await see("first");
+    await f.page.getByRole("link", { name: "Second run" }).click();
+    await see("second");
+    await f.page.goBack();
+    await see("first");
+    await f.page.goForward();
+    await see("second");
+    expect(f.documents).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
 test("rail, title and trail follow swaps and Back/Forward", async () => {
   const f = await fixture(390);
   try {

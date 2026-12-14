@@ -45,7 +45,14 @@ export default ssr<AuthContext>(async (c) => {
     : undefined;
   return () => (
     // on the phone the shell's bar names the page, as the table pages do, and carries the page's one "…"
-    <Layout c={c} fullWidth ui="v2" headTitle="page" title={v2Messages.resolve([getLocale(c)]).t.sqlConsole}>
+    <Layout
+      c={c}
+      context={{ scope: { type: "grids.base", id: base.data.id } }}
+      fullWidth
+      ui="v2"
+      headTitle="page"
+      title={v2Messages.resolve([getLocale(c)]).t.sqlConsole}
+    >
       <SqlConsole
         base={base.data}
         bases={bases.ok ? bases.data.map(({ id, name, icon, color }) => ({ id, name, icon, color })) : []}

@@ -160,8 +160,8 @@ app.get("/", () => survey(), { public: true, layout: "plain" });
 
 A public route has no visitor (`c.user` is always `null`), so it checks
 something else, such as a closing date. Public routes need the administrator's
-approval by default, and every Code page carries a **Made with feat/code** label
-that warns never to enter passwords.
+approval by default. Press the label on a Code page to check who owns the
+page and what Cloud verifies. Never enter a password on a Code page.
 
 Reference: the complete survey in [Where a page appears](/en/docs/platform/code-sdk#where-a-page-appears).
 

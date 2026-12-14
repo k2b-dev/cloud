@@ -142,8 +142,7 @@ main > .code-page-host {
   background: linear-gradient(to bottom, transparent, var(--code-page-surface, var(--k2b-surface-canvas)));
   pointer-events: none;
 }
-/* One pill, two parts: while the page has a form, "no passwords" leads, then who the page belongs to. The whole pill
-   opens the card. */
+/* The footer names the page owner. The visitor header also warns before the first field. */
 .k2b-ui .k2b-hover-card-trigger.code-page-provenance__pill {
   gap: 0.5625rem;
   height: 1.75rem;
@@ -202,8 +201,10 @@ main > .code-page-host {
 .code-page-host[data-scripts] .code-page-provenance__scripts {
   display: inline-flex;
 }
-/* On every Code page: a page's script can draw a field at any time. */
 .code-page-provenance__password {
+  display: none;
+}
+.code-page-host[data-frame="reception"] .code-page-provenance__password {
   display: inline-flex;
   align-items: center;
   gap: 0.5625rem;
@@ -307,8 +308,14 @@ main > .code-page-host {
 .code-page-provenance__promises li[data-promise="checked"] > i {
   color: var(--k2b-success-text);
 }
+.code-page-provenance__promises li {
+  color: var(--k2b-text-secondary);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+}
 .code-page-provenance__lead {
   color: var(--k2b-text);
+  font-weight: 600;
 }
 .code-page-provenance__notice {
   margin: 0 0 0.625rem;

@@ -322,6 +322,7 @@ suite("system chats use caller-authorized readers", () => {
     );
     expect(message.reactions).toEqual([]);
     const path = `/${chat.id}/messages/${message.id}/reactions/${encodeURIComponent("👍")}`;
+    expect((await f.request(owner.headers, path, "PUT")).status).toBe(403);
     expect((await f.request(reader.headers, path, "PUT")).status).toBe(204);
     const own = [{ emoji: "👍", count: 1, own: true }];
     for (const person of [owner, reader]) {

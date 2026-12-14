@@ -523,6 +523,8 @@ describe("where a Code page stands", () => {
             const pill = (await box(tab, "[data-code-provenance] .code-page-provenance__pill"))!;
             expect(Math.abs((pill.left + pill.right) / 2 - width / 2)).toBeLessThanOrEqual(1);
             expect(pill.bottom).toBeLessThanOrEqual(height - 12);
+            expect(await tab.locator("[data-code-provenance-warning]").isVisible()).toBe(false);
+            expect(await tab.locator(".code-page-provenance__owner").isVisible()).toBe(true);
             // Only the pill covers the page: the label paints no strip or fade, the pill its own surface and edge.
             const paint = await tab.evaluate(() => {
               const label = document.querySelector("[data-code-provenance]")!;

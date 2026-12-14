@@ -87,6 +87,24 @@ test("at 1440 px the list takes the reader's empty place and its rows stand on o
     expect(wide.lines).toEqual([1, 1, 1, 1]);
     expect(wide.columns).toEqual([1, 1, 1]);
     expect(wide.order).toBe(true);
+    const mail = page.locator(".k2-list > .k2-row").nth(2);
+    await mail.hover();
+    const geometry = await mail.evaluate((row) => {
+      const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+      const center = (selector: string) => {
+        const rect = box(selector);
+        return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+      };
+      const marks = box(".k2-row-marks");
+      const assignee = box(".k2-row-marks .k2-av");
+      return {
+        sender: center(".k2-row-lead .k2-av"),
+        checkbox: center(".k2-row-lead .k2-mark"),
+        clipped: assignee.top < marks.top || assignee.bottom > marks.bottom,
+      };
+    });
+    expect(geometry.checkbox).toEqual(geometry.sender);
+    expect(geometry.clipped).toBe(false);
     await page.evaluate(() => window.__k2Open?.());
     await settled(page);
     const open = await measure(page);

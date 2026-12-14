@@ -54,6 +54,26 @@ describe("public assets", () => {
     expect(again.headers.get("Cache-Control")).toBe("no-cache");
   });
 
+  test("development CSS compresses once per revision and revalidates across app switches", async () => {
+    const app = serve(true);
+    const url = "/public/global.css";
+    const original = await Bun.file(css).text();
+    const headers = { "Accept-Encoding": "br, gzip" };
+    const read = async (res: Response) => new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await res.arrayBuffer())));
+    const first = await app.request(url, { headers });
+    expect(first.headers.get("Content-Encoding")).toBe("gzip");
+    expect(await read(first)).toBe(original);
+    const cached = { ...headers, "If-None-Match": first.headers.get("ETag")! };
+    expect((await app.request(url, { headers: cached })).status).toBe(304);
+    expect((await app.request(url, { headers: { "Accept-Encoding": "gzip;q=0" } })).headers.get("Content-Encoding")).toBeNull();
+    try {
+      writeFileSync(css, "body{color:rebeccapurple}");
+      expect(await read(await app.request(url, { headers: cached }))).toBe("body{color:rebeccapurple}");
+    } finally {
+      writeFileSync(css, original);
+    }
+  });
+
   test("shared stylesheets are immutable only for the serving Core build", async () => {
     for (const name of ["fonts", "tabler-icons", "global"]) {
       writeFileSync(join(root, "public", `${name}.css`), `${name}{color:red}`);

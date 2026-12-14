@@ -196,27 +196,16 @@
 .mail-rp.thread {
   padding: 0 20px 20px;
 }
-/* "Kurz gesagt" is a flat band across the reader (cloud-dev/mail-composer-v4 v2): no card, no round edge, a line under
-   it; Gustav's plum for the AI's words, the note's yellow for a person's, and the tones of trouble for the rest */
+/* The summary spans the reader. Reserve warm colours for internal notes and warnings. */
 .mail-rp .brief {
   margin: 0 calc(-1 * var(--k2-edge));
   padding: 14px var(--k2-edge) 16px;
   background: var(--k2-blue-tint);
-  border-bottom: 1px solid #d6e2fb;
+  border-bottom: 1px solid color-mix(in srgb, var(--k2-blue) 16%, var(--k2-surface));
+  overflow-wrap: anywhere;
   font-size: 14px;
   line-height: 22px;
   color: var(--k2-n800);
-}
-.mail-rp .brief.ai {
-  background: var(--k2-ai-tint);
-  border-bottom-color: color-mix(in srgb, var(--k2-ai) 16%, var(--k2-surface));
-}
-.mail-rp .brief.ai .bh b,
-.mail-rp .brief.ai .deeds {
-  color: var(--k2-ai);
-}
-.mail-rp .brief.ai .deeds .primary {
-  border-color: var(--k2-ai);
 }
 .mail-rp .brief .bh {
   display: flex;
@@ -282,14 +271,6 @@
 .mail-rp .brief .sub.warn {
   color: var(--k2-warn-ink);
 }
-.mail-rp .brief.note {
-  background: #fefbf0;
-  border-color: #f3e2b3;
-}
-.mail-rp .brief.note .bh b,
-.mail-rp .brief.note .deeds {
-  color: var(--k2-warn-ink);
-}
 .mail-rp .brief.bad {
   background: #fef4f4;
   border-color: #f6d0d0;
@@ -314,7 +295,7 @@
 .mail-rp .reply .open {
   padding: 12px calc(var(--k2-edge) + 8px);
 }
-.mail-rp .reply .mail-reply-box-frame[data-presentation="frame"] > :is(.mail-reply-frame, [data-mail-reply-box="pending"]:not(section)) {
+.mail-rp .reply .mail-reply-box-frame[data-presentation="frame"] > :is(.mail-reply-frame, [data-mail-reply-box="pending"]:not(section), [data-mail-reply-box="blocked"]) {
   margin: -12px calc(-1 * (var(--k2-edge) + 8px));
 }
 .mail-rp .msg {
@@ -322,7 +303,7 @@
   border-bottom: 1px solid var(--k2-line-subtle);
 }
 .mail-rp .msg:last-child,
-/* a note's own box separates it from the message above (maintainer, 29.11.) */
+/* The note brings its own background. */
 .mail-rp .msg:has(+ .note) {
   border-bottom: 0;
 }
@@ -440,17 +421,18 @@
   color: var(--k2-blue-ink);
 }
 .mail-rp .note {
-  margin: 6px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: #fefbf0;
-  border: 1px solid #f3e2b3;
+  margin: 0 calc(-1 * var(--k2-edge));
+  padding: 12px var(--k2-edge);
+  background: var(--k2-warn-tint);
+  border-bottom: 1px solid var(--k2-line-subtle);
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 19px;
   white-space: pre-line;
 }
 .mail-rp .note .nh {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   white-space: normal;
@@ -537,7 +519,7 @@
   }
   /* the phone keeps the summary's name and its deeds on one row (mockup v4); where a text comes from gives way, while
      a failure or the day's limit keeps saying what happened */
-  .mail-rp .brief:is(.ai, .note) .bm {
+  .mail-rp .brief:is(.ai, .person) .bm {
     display: none;
   }
   .mail-rp.thread {

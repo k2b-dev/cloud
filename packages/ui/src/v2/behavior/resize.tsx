@@ -111,6 +111,7 @@ export function useGrip(options: GripOptions) {
     options.rest ? options.rest.back() : options.onReset ? options.onReset() : options.onChange(clamp(options.reset(), most));
 
   const keydown = (event: KeyboardEvent) => {
+    grip?.removeAttribute("data-pointer-focus");
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const now = read();
     if (!now) return;
@@ -136,7 +137,11 @@ export function useGrip(options: GripOptions) {
       return reset(now.max);
     } else return;
     event.preventDefault();
-    options.onChange(clamp(next, now.max));
+    const width = clamp(next, now.max);
+    // Flex may already have reduced this column to make room for its neighbours. Writing the
+    // rendered maximum back as a new basis would shrink it a second time on a blocked grow.
+    if (width === Math.round(now.now) && options.value() > now.now) return;
+    options.onChange(width);
   };
 
   // a double click puts the column back to its default, as Enter does
@@ -148,14 +153,19 @@ export function useGrip(options: GripOptions) {
     collapse(false);
   };
 
+  const clearPointerFocus = () => grip?.removeAttribute("data-pointer-focus");
   const pointerdown = (event: PointerEvent) => {
     if (event.button !== 0 || !event.isPrimary || !grip || stop) return;
     const now = read();
     if (!now) return;
     // no text selection while dragging; the focus still comes to the grip, so the keys go on from here
     event.preventDefault();
-    grip.focus({ preventScroll: true });
     const element = grip;
+    // Programmatic focus can inherit :focus-visible from the last keyboard interaction.
+    // Keep arrow keys working after release, but leave the highlight to hover or keyboard input.
+    element.setAttribute("data-pointer-focus", "");
+    element.addEventListener("blur", clearPointerFocus, { once: true });
+    element.focus({ preventScroll: true });
     const before = options.value();
     // a column at its own width (a pane's `narrow`) goes back to it on Escape, not to a number
     const rest = options.rest?.on() ? options.rest : undefined;
@@ -168,15 +178,16 @@ export function useGrip(options: GripOptions) {
       stop = undefined;
       setDragging(false);
       element.removeEventListener("lostpointercapture", lost);
+      window.removeEventListener("blur", interrupt);
     };
     // the capture went elsewhere (the grip left the page, another element took the pointer): the drag ends here
     const lost = (lostEvent: PointerEvent) => {
       if (lostEvent.pointerId !== event.pointerId || !stop) return;
-      stop();
-      done();
+      interrupt();
     };
+    const interrupt = () => stop?.();
     setDragging(true);
-    stop = bindDrag(element, event, {
+    const unbind = bindDrag(element, event, {
       cancelOnEscape: true,
       onMove: (sample) => {
         const px = from + (sample.x - x) * way;
@@ -187,7 +198,8 @@ export function useGrip(options: GripOptions) {
           return;
         }
         collapse(false);
-        options.onChange(clamp(px, now.max));
+        const width = clamp(px, now.max);
+        options.onChange(width === Math.round(now.now) && before > now.now ? before : width);
       },
       onEnd: (_, canceled) => {
         done();
@@ -197,6 +209,11 @@ export function useGrip(options: GripOptions) {
         collapse(wasShut);
       },
     });
+    stop = () => {
+      done();
+      unbind();
+    };
+    window.addEventListener("blur", interrupt);
     element.addEventListener("lostpointercapture", lost);
   };
 

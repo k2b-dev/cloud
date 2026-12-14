@@ -721,12 +721,12 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
               failure={item.failure}
               reactions={reactionsOf(item)}
               onToggleReaction={
-                props.onReact && item.messageId
+                props.onReact && !item.own && item.messageId
                   ? (emoji) =>
                       props.onReact?.(item, emoji, !props.reactions?.(item.messageId!).find((reaction) => reaction.emoji === emoji)?.own)
                   : undefined
               }
-              onAddReaction={props.onReact && item.messageId ? (anchor) => setReactionTarget({ anchor, item }) : undefined}
+              onAddReaction={props.onReact && !item.own && item.messageId ? (anchor) => setReactionTarget({ anchor, item }) : undefined}
               actions={
                 item.messageId && !item.deleted
                   ? [
@@ -765,7 +765,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
                       ...(props.onQuote && !item.deleted && item.body
                         ? [{ id: "quote", label: t().quoteSelection, icon: "ti ti-quote", onSelect: () => quoteMessage(item) }]
                         : []),
-                      ...(props.onReact
+                      ...(props.onReact && !item.own
                         ? [
                             {
                               id: "react",
@@ -850,7 +850,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
           const target = reactionTarget();
           setReactionTarget(undefined);
           remember(emoji);
-          if (target && !props.reactions?.(target.item.messageId!).find((reaction) => reaction.emoji === emoji)?.own)
+          if (target && !target.item.own && !props.reactions?.(target.item.messageId!).find((reaction) => reaction.emoji === emoji)?.own)
             props.onReact?.(target.item, emoji, true);
         }}
         onClose={() => setReactionTarget(undefined)}

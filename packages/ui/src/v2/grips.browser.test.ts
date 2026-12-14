@@ -38,7 +38,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (run: (page: Page) => Promise<void>, options: { dir?: "rtl"; touch?: boolean } = {}) => {
+const withPage = async (run: (page: Page) => Promise<void>, options: { dir?: "rtl"; touch?: boolean; fixed?: boolean } = {}) => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 800 }, hasTouch: options.touch });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -46,6 +46,7 @@ const withPage = async (run: (page: Page) => Promise<void>, options: { dir?: "rt
     await page.setContent(
       `<!doctype html><html lang="de"${options.dir ? ` dir="${options.dir}"` : ""}><head><meta charset="utf-8"><title>Griffe</title><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
+    if (options.fixed) await page.locator("#root").evaluate((element) => element.setAttribute("data-fixed", ""));
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -71,6 +72,30 @@ const columns = {
   from: ".k2-table th:nth-child(2)",
 };
 type Name = keyof typeof columns;
+
+test("the fixed neighbour has no grip and the list moves at its free edge only", async () => {
+  await withPage(
+    async (page) => {
+      const handle = page.locator(grips.list);
+      expect(await handle.count()).toBe(1);
+      const list = page.locator(columns.list);
+      // With the extra column the reader already stands at its minimum. Growing must not shrink the list.
+      const squeezed = await list.boundingBox();
+      await handle.press("ArrowRight");
+      await settled(page);
+      expect(await list.boundingBox()).toEqual(squeezed);
+      await page.setViewportSize({ width: 1700, height: 800 });
+      await settled(page);
+      const before = await list.boundingBox();
+      await handle.press("ArrowRight");
+      await settled(page);
+      const after = await list.boundingBox();
+      expect(after?.x).toBe(before?.x);
+      expect(after?.width).toBe(before!.width + 8);
+    },
+    { fixed: true },
+  );
+});
 
 /** Waits until the rendered widths of `expected` match (whole px). */
 const widths = (page: Page, expected: Partial<Record<Name, number>>) =>
@@ -154,8 +179,18 @@ test("the sidebar grip: a drag moves it, the release keeps the width and the foc
     await widths(page, { side: 288, reader: 448 });
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Breite der Ordner");
     expect(await page.locator("[data-dragging]").count()).toBe(0);
+    await page.mouse.move(800, 300);
+    const opacity = () => page.locator(grips.side).evaluate((grip) => getComputedStyle(grip).opacity);
+    expect(await opacity()).toBe("0");
     await page.keyboard.press("ArrowLeft");
     await widths(page, { side: 280 });
+    expect(await opacity()).toBe("1");
+    await drag(page, grips.side, 20);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.mouse.up();
+    await page.mouse.move(800, 300);
+    expect(await page.locator("[data-dragging]").count()).toBe(0);
+    expect(await opacity()).toBe("0");
     // a drag stops at the limits
     await drag(page, grips.side, -400);
     await page.mouse.up();

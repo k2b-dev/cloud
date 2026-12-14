@@ -296,13 +296,17 @@
 }
 .cp-call {
   display: grid;
-  grid-template-columns: 10px 58px minmax(0, 1fr) auto;
+  grid-template-columns: 10px 58px minmax(0, 1fr) fit-content(36%);
   column-gap: 12px;
   align-items: baseline;
   min-height: 32px;
   padding: 6px 0;
   border-bottom: 1px solid var(--k2-line-subtle);
   box-sizing: border-box;
+}
+.cp-call > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .cp-call:last-child {
   border-bottom: 0;

@@ -352,6 +352,13 @@ export default function MailReaderV2(props: {
     shows: (messageId) => data().detailMessages.some((shown) => shown.id === messageId),
     explainSenderUnavailable,
   });
+  // The internal notes as v1's reader keeps them: live updates merged, earlier pages on request, edit and delete.
+  const notes = createMailConversationNotes({
+    mailboxId: () => data().mailbox.id,
+    conversationId: () => data().selectedConversationId,
+    comments: () => data().comments,
+    cursor: () => data().commentsCursor,
+  });
   // One reply per conversation: another conversation, or another mailbox, starts at rest again.
   const reply = createMemo(
     on(
@@ -359,6 +366,7 @@ export default function MailReaderV2(props: {
       () =>
         data().selectedConversationId
           ? createMailV2Reply({
+              createNote: notes.create,
               controller: c(),
               session: props.session,
               dateConfig: props.dateConfig,
@@ -372,13 +380,6 @@ export default function MailReaderV2(props: {
   // The phone's foot opens the reply; while the reply is written its own foot (tools and Send) stands there instead.
   const footShown = () => c().canWrite() && Boolean(reply()?.shown()) && !reply()?.writing();
   // Newest first, each internal note at the time it was written, as v1's reader with the reply on top.
-  // The internal notes as v1's reader keeps them: live updates merged, earlier pages on request, edit and delete.
-  const notes = createMailConversationNotes({
-    mailboxId: () => data().mailbox.id,
-    conversationId: () => data().selectedConversationId,
-    comments: () => data().comments,
-    cursor: () => data().commentsCursor,
-  });
   const timeline = createMemo(() => buildMailConversationTimeline(data().detailMessages, notes.notes()).reverse());
   // A note is edited in a dialog over the reader; the save runs after it closes, a failure offers Retry (v1's).
   const [editing, setEditing] = createSignal<ConversationComment | null>(null);

@@ -166,7 +166,7 @@ for (const width of [1440, 390])
           }),
         );
         for (const each of target) expect(each).toEqual({ wide: 36, high: 36, inside: true, beforeTitle: true });
-        // every box stands on one line, the row of a person too; a title keeps the place it has outside the selection
+        // Each box replaces its own lead at the centre. The title keeps its place outside the selection
         // (the box stands over the face, it takes no room of its own), so nothing moves when a selection starts
         const edges = await page.evaluate(() =>
           [...document.querySelectorAll('[aria-label="Nachrichten"] > .k2-row')].map((row) => ({
@@ -175,7 +175,10 @@ for (const width of [1440, 390])
             face: row.hasAttribute("data-avatar"),
           })),
         );
-        expect(new Set(edges.map((edge) => edge.box)).size).toBe(1);
+        for (const face of [true, false]) {
+          const boxes = edges.filter((edge) => edge.face === face).map((edge) => edge.box);
+          expect(new Set(boxes).size).toBe(1);
+        }
         expect(new Set(edges.filter((edge) => !edge.face).map((edge) => edge.title)).size).toBe(1);
         for (const edge of edges) expect(edge.title).toBeGreaterThan(edge.box);
         const mark = (await page.locator('.k2-row:has-text("Jule Amsel") .k2-check').boundingBox())!;

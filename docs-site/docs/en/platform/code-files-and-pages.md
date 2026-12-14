@@ -446,12 +446,12 @@ Cloud draws it outside the page, so a page cannot hide, move,
 restyle or word it. It says whose page it is, decided per viewer on the server:
 everyone sees an app by its name and a mailbox or place only by its type; a
 person's name only members of the Cloud see, while visitors without an account
-and guests see that someone built the page. On every Code page the same label says not to
-enter passwords there, without a press: any page can draw a field at any time. A press opens a card: what Cloud
-checks, the automation and its running version for people who may see the
-Code, what Cloud passes to the page about the account (nothing on a public
-route), and for members **Report page**, which reaches the Cloud's
-administrators and never the owner
+and guests see that someone built the page. The visitor frame also warns
+against entering passwords above the page. Press the label in any frame to
+read the warning and see what Cloud checks, the automation and its running
+version if you can see the Code, and what Cloud passes to the page about the
+account (nothing on a public route). Members can use **Report page** to
+contact the Cloud's administrators without notifying the owner
 ([Reported pages](/en/docs/operations/code-administration#reported-pages)).
 The card asks Core when it opens, admitted like the page itself, and says so
 when a newer version runs by now. A page can draw any field, so the label and

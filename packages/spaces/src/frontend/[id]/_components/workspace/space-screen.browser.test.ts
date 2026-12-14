@@ -19,6 +19,34 @@ const shoot = async (tab: Page, name: string) => {
 };
 
 describe("a Space on v2", () => {
+  for (const view of ["list", "table"]) {
+    test(`${view}: empty search centres one inline reset in the available pane`, async () => {
+      const { tab, context, errors } = await open(wide, `/app/spaces/Space1?view=${view}&q=missing`, "empty");
+      try {
+        const action = tab.getByRole("button", { name: "reset the active filters." });
+        await action.waitFor();
+        const result = await action.evaluate((button) => {
+          const state = button.closest('[data-k2-part="Empty"]')!;
+          const scroll = state.closest(".k2-scroll")!.getBoundingClientRect();
+          const icon = state.querySelector(".k2-sign")!.getBoundingClientRect();
+          const text = state.querySelector(".k2-state-text")!.getBoundingClientRect();
+          return {
+            x: (icon.left + icon.right - scroll.left - scroll.right) / 2,
+            y: (icon.top + text.bottom - scroll.top - scroll.bottom) / 2,
+            line: getComputedStyle(button).textDecorationLine,
+          };
+        });
+        expect(Math.abs(result.x)).toBeLessThan(2);
+        expect(Math.abs(result.y)).toBeLessThan(2);
+        expect(result.line).toBe("underline");
+        await action.press("Enter");
+        await tab.waitForURL((url) => !url.searchParams.has("q"));
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+  }
   // k2b-ui gap: on the phone the shell's Back cuts a Space name near the 100-character limit, and the floating main
   // action, which the rules require, covers a field of a long item at rest; the phone test below checks the rest.
   for (const view of [wide, narrow, phone])

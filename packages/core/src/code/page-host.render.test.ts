@@ -610,8 +610,8 @@ describe("the feat/code label in the first HTML", () => {
     }
   });
 
-  test("every page's pill leads with no passwords, without a press: no page can tell whether it will draw a field", async () => {
-    // A plain page, a script and an event handler that draws a field later: the label cannot know, so it always warns.
+  test("the host includes the visitor warning before the owner so a frame change can reveal it immediately", async () => {
+    // Presence in the markup is independent of page content. The active frame controls visibility.
     for (const page of [noForm, body, "<p>Hi</p><svg onload=\"document.body.append(document.createElement('input'))\"></svg>"]) {
       const html = await render(page, { kind: "person", name: "Lea Muster" });
       expect(password(html)).toBeDefined();

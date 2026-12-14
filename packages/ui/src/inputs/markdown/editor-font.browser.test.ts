@@ -95,6 +95,23 @@ const caretAtPreview = (page: Page, editor: string, indices: number[]) =>
   );
 
 describe("MarkdownEditor font", () => {
+  test("the v2 placeholder starts at the same inset as the caret", async () => {
+    const page = await load();
+    try {
+      const insets = await page.locator("#empty").evaluate((root) => {
+        root.classList.add("k2-ui");
+        root.style.setProperty("--k2-edge", "20px");
+        return ["textarea", ".k2b-markdown-editor__preview", ".k2b-markdown-editor__placeholder"].map((selector) => {
+          const css = getComputedStyle(root.querySelector(selector)!);
+          return [css.paddingTop, css.paddingLeft, css.paddingRight];
+        });
+      });
+      expect(insets).toEqual(Array(3).fill(["10px", "20px", "20px"]));
+    } finally {
+      await page.close();
+    }
+  });
+
   test("font=sans draws text, preview, and placeholder in the sans font; the default stays mono", async () => {
     const page = await load();
     try {

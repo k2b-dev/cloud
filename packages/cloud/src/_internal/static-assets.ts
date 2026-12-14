@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import type { Context } from "hono";
 
 const publicRoot = resolve(process.cwd(), "public");
@@ -88,7 +90,11 @@ async function encodedFile(path: string, encoding: "br" | "gzip"): Promise<Bun.B
   return (await file.exists()) ? file : null;
 }
 
+const compress = promisify(gzip);
 export function servePublicAsset(isDevelopment: boolean, sharedVersion?: string) {
+  // The dev compiler writes plain CSS. Share one compression per file revision across
+  // concurrent requests. Only Core’s fixed list of public stylesheets enters this cache.
+  const sheets = new Map<string, { etag: string; body: Promise<Blob> }>();
   return async (c: Context) => {
     if (c.req.method !== "GET" && c.req.method !== "HEAD") {
       c.header("Allow", "GET, HEAD");
@@ -102,11 +108,12 @@ export function servePublicAsset(isDevelopment: boolean, sharedVersion?: string)
     const sourceFile = Bun.file(path);
     if (!(await sourceFile.exists())) return c.notFound();
 
+    const devSheet = isDevelopment && isSharedStylesheet(path.slice(publicRoot.length + 1));
     const acceptEncoding = c.req.header("Accept-Encoding") ?? null;
     let selected = sourceFile;
     let selectedEncoding: "br" | "gzip" | null = null;
 
-    if (acceptsEncoding(acceptEncoding, "br")) {
+    if (!devSheet && acceptsEncoding(acceptEncoding, "br")) {
       const br = await encodedFile(path, "br");
       if (br) {
         selected = br;
@@ -115,10 +122,13 @@ export function servePublicAsset(isDevelopment: boolean, sharedVersion?: string)
     }
 
     if (!selectedEncoding && acceptsEncoding(acceptEncoding, "gzip")) {
-      const gz = await encodedFile(path, "gzip");
-      if (gz) {
-        selected = gz;
-        selectedEncoding = "gzip";
+      if (devSheet) selectedEncoding = "gzip";
+      else {
+        const gz = await encodedFile(path, "gzip");
+        if (gz) {
+          selected = gz;
+          selectedEncoding = "gzip";
+        }
       }
     }
 
@@ -150,10 +160,28 @@ export function servePublicAsset(isDevelopment: boolean, sharedVersion?: string)
 
     if (matchesEtag(c.req.header("If-None-Match") ?? null, etag)) return new Response(null, { status: 304, headers });
 
-    headers.set("Content-Length", String(selected.size));
+    let body: Blob = selected;
+    if (devSheet && selectedEncoding === "gzip") {
+      let entry = sheets.get(path);
+      if (entry?.etag !== etag) {
+        const compressed = sourceFile
+          .bytes()
+          .then((bytes) => compress(bytes))
+          .then((bytes) => new Blob([bytes]));
+        entry = { etag, body: compressed };
+        sheets.set(path, entry);
+      }
+      try {
+        body = await entry.body;
+      } catch (error) {
+        if (sheets.get(path) === entry) sheets.delete(path);
+        throw error;
+      }
+    }
+    headers.set("Content-Length", String(body.size));
     headers.set("Content-Type", sourceFile.type || "application/octet-stream");
     if (selectedEncoding) headers.set("Content-Encoding", selectedEncoding);
 
-    return new Response(c.req.method === "HEAD" ? null : selected, { headers });
+    return new Response(c.req.method === "HEAD" ? null : body, { headers });
   };
 }

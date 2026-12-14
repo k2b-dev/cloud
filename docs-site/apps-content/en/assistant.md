@@ -113,6 +113,9 @@ proposed actions before relying on them.
 
 ## Keep active chats in view
 
+In the side panel, choose **All chats** and select a conversation to continue
+it alongside your work. **Open in Gustav** takes the current chat to the full page.
+
 Chats automatically move to **Done** after seven days without use. Sending a message, starting a run, or explicitly reopening a chat counts as use. Opening or reading a chat only marks it as read; it does not reset the activity timestamp. Background metadata changes do not count as use. Running chats and chats waiting for confirmation stay active. **Reopen chat** keeps a chat active until you mark it done again.
 
 The sidebar shows one chat list of plain rows: pinned chats first under
