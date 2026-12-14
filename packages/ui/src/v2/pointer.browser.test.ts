@@ -23,6 +23,7 @@ test("the pointer follows the action including its label and count, never a disa
       expect(await targets.count(), selector).toBe(count);
       for (const element of await targets.all()) {
         await element.hover({ timeout: 2000 });
+        await settled(page);
         const cursor = await element.evaluate((node) => {
           const { x, y, width, height } = node.getBoundingClientRect();
           const hit = document.elementFromPoint(x + width / 2, y + height / 2);
@@ -72,6 +73,7 @@ test("the pointer follows the action including its label and count, never a disa
     expect(failures).toEqual([]);
     const pending = page.locator(".k2-row[data-open]").first();
     await pending.evaluate((node) => node.setAttribute("data-pending", ""));
+    await settled(page);
     expect(await pending.locator(".k2-row-open").evaluate((node) => getComputedStyle(node).cursor)).toBe("progress");
   } finally {
     await browser.close();
