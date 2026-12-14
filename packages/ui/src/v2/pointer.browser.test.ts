@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
-import { launchBrowser, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 
 test("the pointer follows the action including its label and count, never a disabled or static neighbour", async () => {
@@ -22,7 +22,7 @@ test("the pointer follows the action including its label and count, never a disa
       const targets = page.locator(selector);
       expect(await targets.count(), selector).toBe(count);
       for (const element of await targets.all()) {
-        await element.hover({ timeout: 2000 });
+        await hoverInPlace(element);
         await settled(page);
         const cursor = await element.evaluate((node) => {
           const { x, y, width, height } = node.getBoundingClientRect();
