@@ -58,6 +58,8 @@ The positions of an order: the cells say what they are, so the table leaves out 
 
 ### Table
 
+Use `select.byRow` when pressing the row background should toggle its checkbox. The checkbox stays the keyboard and accessible selection control; direct title links and other controls keep their own actions. Modified clicks and text selection do not toggle. Unavailable rows stay unselected. On the phone the title remains a direct link while its background selects. Pass `phone.states` for states that need their own wrapping line below the row’s main text.
+
 Give a table `rowKey={(row) => row.id}` for quiet refreshes. Matching keys keep their mounted rows, selection and the table's row-opening control when a fresh response supplies new row objects. Reordering moves the existing rows, adding a key mounts one row, and removing a key unmounts it. This applies to the desktop table, its `phone` form and mounted virtual rows. Virtualization still recycles rows outside the window unless they hold focus. Without `rowKey`, replacing row objects remounts their rows.
 
 Cell and `phone` callbacks receive the app's current row object, preserving object identity for `===`, `Set` and `indexOf`. Replacing a row object rerenders that row's callback contents; retaining the same object skips that refresh work. The row-opening control keeps focus, but focus and open menus inside app-owned callback contents can be lost when those contents rebuild. Keep a context menu outside the callbacks when it must survive a refresh.
