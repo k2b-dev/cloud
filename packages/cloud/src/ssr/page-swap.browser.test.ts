@@ -304,8 +304,29 @@ test("switching runs on a full page replaces the result for a query-only link wi
     const see = (run: string) => f.page.locator("#run").filter({ hasText: run }).waitFor();
     await f.page.getByRole("link", { name: "First run" }).click();
     await see("first");
-    await f.page.getByRole("link", { name: "Second run" }).click();
+    const second = f.page.getByRole("link", { name: "Second run" });
+    const resume = Promise.withResolvers<void>();
+    await f.page.route(
+      /run=second$/,
+      async (route) => {
+        await resume.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      await second.click();
+      await f.page.locator("a[data-nav-loading]").waitFor();
+      expect(await second.evaluate((link) => [getComputedStyle(link).cursor, getComputedStyle(link).textDecorationLine])).toEqual([
+        "progress",
+        "underline",
+      ]);
+      expect(await f.page.locator("#run").textContent()).toBe("first");
+    } finally {
+      resume.resolve();
+    }
     await see("second");
+    expect(await f.page.locator("[data-nav-loading]").count()).toBe(0);
     await f.page.goBack();
     await see("first");
     await f.page.goForward();
