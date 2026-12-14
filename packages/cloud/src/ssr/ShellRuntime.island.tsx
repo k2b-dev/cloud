@@ -46,6 +46,7 @@ import { shellShortcuts } from "./shell-shortcuts";
 import { syncTimezoneCookie } from "./timezone-cookie";
 
 export type ShellRuntimeProps = {
+  renderedTimeZone?: string;
   appAccess?: { id: string; routes: readonly string[] };
   /** This page has an authorized panel slot. */
   panel?: boolean;
@@ -111,7 +112,7 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
   const locale = useLocale();
   const t = () => platformMessages.resolve([locale()]).t;
   onMount(() => {
-    syncTimezoneCookie(true);
+    syncTimezoneCookie(true, props.renderedTimeZone);
     onCleanup(watchUserSignOut());
   });
   // A soft refresh that waits for unsaved work says so, with a way to try again.

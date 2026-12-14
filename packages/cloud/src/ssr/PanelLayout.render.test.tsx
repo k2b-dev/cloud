@@ -118,13 +118,17 @@ test("PanelLayout ui=v2 makes the panel page the v2 scope and puts its app's v2 
 
 test("PanelLayout passes the declared panel pathname as the runtime scope", async () => {
   const html = await (await server.request("/app/fixture/panel?slash=1")).text();
-  expect(runtimeProps(html)).toEqual({ provider: "fixture", scope: "/app/fixture/panel/" });
+  expect(runtimeProps(html)).toEqual({ renderedTimeZone: "UTC", provider: "fixture", scope: "/app/fixture/panel/" });
 });
 
 for (const query of ["noPanel=1", "missing=1"])
   test(`PanelLayout has no runtime scope when ${query}`, async () => {
     const html = await (await server.request(`/app/fixture/panel?${query}`)).text();
-    expect(runtimeProps(html)).toEqual({ provider: query === "missing=1" ? undefined : "fixture", scope: undefined });
+    expect(runtimeProps(html)).toEqual({
+      renderedTimeZone: "UTC",
+      provider: query === "missing=1" ? undefined : "fixture",
+      scope: undefined,
+    });
   });
 
 test("PanelLayout embeds exactly the validated first URL context, escaping script content", async () => {

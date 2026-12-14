@@ -4,6 +4,7 @@ import type { JSX } from "solid-js/jsx-runtime";
 import { servedStylesheets } from "../_internal/page-stylesheets";
 import { registeredCoreRoutes } from "../_internal/runtime-watcher";
 import { getLocale } from "../server/locale";
+import { getTimeZone } from "../server/time";
 import { resolveAppPresentations } from "../shared/app-presentation";
 import { readThemePreferenceFromCookieHeader } from "../shared/theme";
 import { resolveCurrentApp } from "./app-appearance";
@@ -184,7 +185,7 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
   if (props.preferences === false) {
     return (
       <LocaleProvider locale={locale}>
-        <TimezoneCookie />
+        <TimezoneCookie renderedTimeZone={getTimeZone(props.c)} />
         {content(true, true)}
       </LocaleProvider>
     );
@@ -211,7 +212,7 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
 
   return (
     <LocaleProvider locale={locale}>
-      <TimezoneCookie />
+      <TimezoneCookie renderedTimeZone={getTimeZone(props.c)} />
       {/* On v2 the page and its footer are one v2 scope with v2 menus, so it needs no v1 stylesheet. */}
       {page(
         <>

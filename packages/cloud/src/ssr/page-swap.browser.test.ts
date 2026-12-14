@@ -265,6 +265,39 @@ test("20 regular/fullPage swaps keep the slot, provider, draft, pending work and
   }
 });
 
+test("a first visit in the server zone mounts once and keeps the document on the first click", async () => {
+  const context = await browser.newContext({ timezoneId: "UTC" });
+  try {
+    const page = await context.newPage();
+    const documents = trackDocuments(page);
+    await page.goto(`${origin}/app/fixture/A`);
+    await column(page, "A");
+    await swapTo(page, "B");
+    expect(documents).toEqual(["/app/fixture/A"]);
+    expect((await context.cookies()).find((cookie) => cookie.name === "cloud.timezone")?.value).toBe("UTC");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a first visit in a different zone reloads once to correct displayed times", async () => {
+  const context = await browser.newContext({ timezoneId: "Europe/Berlin" });
+  try {
+    const page = await context.newPage();
+    const documents = trackDocuments(page);
+    const correction = page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame() && documents.length === 2);
+    await page.goto(`${origin}/app/fixture/A`, { waitUntil: "commit" });
+    await correction;
+    await page.waitForLoadState("load");
+    await column(page, "A");
+    await swapTo(page, "B");
+    expect(documents).toEqual(["/app/fixture/A", "/app/fixture/A"]);
+    expect((await context.cookies()).find((cookie) => cookie.name === "cloud.timezone")?.value).toBe("Europe%2FBerlin");
+  } finally {
+    await context.close();
+  }
+});
+
 test("switching runs on a full page replaces the result for a query-only link without reloading", async () => {
   const f = await fixture(1440, "/app/fixture/runs");
   try {
