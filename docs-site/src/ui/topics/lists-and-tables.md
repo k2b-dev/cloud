@@ -6,6 +6,8 @@ thumbnail: table
 
 Many things of one kind. Use a `List` when each entry reads as a line of text, a `Table` when people compare values across rows. Both open an entry by its address.
 
+A quiet underline marks the title of a `Row` with `href` or `onOpen` and the first line of the first data cell in a `Table` with `open`. Completed tasks stay struck through. The line becomes stronger on hover and keyboard focus. A separate button in the row has its own feedback. If only one value leads somewhere, use `Text href` on that value and leave the row itself without a destination.
+
 Each line shares one text baseline across its cells and end; icons centre on the text, and lead marks stay centred beside multi-line cells. In a table, the lead cell's words centre on its mark and line up with the neighbouring columns, with or without selection. Keep a row to at most two type styles (font, size, weight); colour carries quiet and state inside them, and an accent is colour OR weight, never both. Numbers in a table's cells and at a row's end use tabular figures, a title or a sentence does not. Codes such as `B-05-1` use the row font; units keep its size, only quiet. Reserve monospace for a `Facts` value read or copied sign by sign. Give names and codes room, wrap at word boundaries or hide a lesser column on narrow widths; never cut them mid-word.
 
 Quiet status chips inherit the row's weight, including warning and failure states in `Row states`. Their colour and mark carry the state, so they add no third type style.
@@ -252,7 +254,7 @@ Columns of like things: fixed widths, cut text, dropped columns and two-line row
 
 A short table whose cells say what they are, such as the positions of an order, can leave out its column heads with `head={false}`. The first row then starts the table with no line over it, placeholders stand in the rows' place while they load, and the phone folds the rows as usual. The column names stay in the table as column headers for assistive technology. Without a head nothing sorts, sizes or selects all rows: a sortable column shows no control, a column keeps its `width` without a grip, and `select` keeps only the boxes of the rows. A table people sort or select in keeps its head.
 
-In a grid or a table with column widths, a long row link in a single-line cell keeps its ellipsis and shows its full keyboard focus ring.
+In a grid or a table with column widths, a long row link or a `Text href` in a single-line cell keeps its ellipsis and shows its full keyboard focus ring. Hovering over a row preserves the tint of the current entry and the selection.
 
 A cell with `{ lines: [first, second] }` makes data rows 52 px high, including tables with `select`. Text starts at the top with 8 px above it; the selection checkbox stays vertically centred.
 

@@ -500,8 +500,15 @@
 }
 .k2-ui .k2-link {
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 60%, var(--k2-surface));
+  text-decoration-color: color-mix(in srgb, var(--k2-app-text) 60%, var(--k2-surface));
   text-underline-offset: 3px;
+}
+.k2-ui .k2-link[href]:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
+}
+.k2-ui .k2-link[href]:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 1px;
 }
 /* Hit: a search's hit inside words, a quiet tint of the app's colour behind it; ink, weight and place stay, so marking
    the hits of a list moves nothing. Forced colours show it as the system's own mark. */
@@ -4048,6 +4055,42 @@
   display: inline;
   max-width: 100%;
 }
+/* Row stretches a separate control over the title. Table puts the control in its first cell.
+   Keep notes, other cells and the strike on completed tasks intact. */
+.k2-ui .k2-row[data-open],
+.k2-ui .k2-table tr[data-open] {
+  --k2-row-underline: color-mix(in srgb, currentColor 45%, transparent);
+}
+.k2-ui .k2-row[data-open]:not([data-done]) > .k2-row-l1 > .k2-row-title,
+.k2-ui .k2-cell-line > .k2-row-open {
+  text-decoration: underline;
+  text-decoration-color: var(--k2-row-underline);
+  text-underline-offset: 3px;
+}
+/* A tree takes focus on the row itself. */
+.k2-ui .k2-row[data-open]:focus-visible,
+.k2-ui .k2-row:has(> .k2-row-open:focus-visible),
+.k2-ui .k2-table tr[data-open]:focus-visible,
+.k2-ui .k2-cell-line > .k2-row-open:focus-visible {
+  --k2-row-underline: currentColor;
+}
+@media (hover: hover) {
+  /* Match the click passed on by Table's openRow. A control in another cell keeps its own target. */
+  .k2-ui .k2-row:not([data-pending]):has(> .k2-row-open:hover),
+  .k2-ui .k2-table tr[data-open]:hover:not([data-pending]):not(
+    :has(:is(a, button, input, label, select, textarea, [role="menu"], [popover], .k2-tree-chev[data-branch]):not(.k2-row-open):hover)
+  ) {
+    --k2-row-underline: currentColor;
+  }
+  .k2-ui :is(.k2-row-end, .k2-row-time, .k2-cell-line, .k2-table td[data-row-menu], .k2-cell-line > .k2-tools, .k2-row-end > .k2-tools)
+    > .k2-btn:hover:not(:disabled, [aria-disabled="true"], [data-variant="primary"], [data-variant="ai"]) {
+    background: var(--k2-n100);
+  }
+}
+/* A disabled link button has no href and would inherit the row's pointer. */
+.k2-ui .k2-table tr[data-open] .k2-btn[aria-disabled="true"] {
+  cursor: default;
+}
 /* Keep the hand on the whole control, including its icon and label. Limit native actions to
    v2 classes so a page's own controls keep their cursors. Rows and tiles stretch a real
    link or button across their surface. Non-native choices use their own hit targets. */
@@ -4810,14 +4853,15 @@
   overflow-wrap: normal;
   contain: inline-size;
 }
-/* A sized cell clips at the text edge, but the row link's ring reaches 4 px beyond it. Move the clip out by
-   that much without moving the text. A long link clips its own words so its ring ends inside the column too. */
-.k2-ui .k2-table[data-sized] .k2-cell-line:has(> .k2-row-open:focus-visible) {
+/* A sized cell clips at the text edge, but a control's ring reaches up to 4 px beyond it. Move the clip out
+   without moving the text. A long link clips its own words so its ring ends inside the column too. */
+.k2-ui .k2-table[data-sized] .k2-cell-line:has(> :is(.k2-row-open, .k2-link, .k2-btn):focus-visible) {
   padding-inline: 4px;
   margin-inline: -4px;
 }
-.k2-ui .k2-table[data-sized] .k2-cell-line:not([data-wrap]) > .k2-row-open:focus-visible {
+.k2-ui .k2-table[data-sized] .k2-cell-line:not([data-wrap]) > :is(.k2-row-open, .k2-link):focus-visible {
   display: inline-block;
+  max-width: 100%;
   vertical-align: top;
   overflow-x: clip;
   text-overflow: ellipsis;
@@ -4958,7 +5002,7 @@
   animation: k2-edge-in linear both;
   animation-timeline: scroll(nearest inline);
 }
-.k2-ui .k2-table[data-grid] tbody tr:not([data-group]):hover > td {
+.k2-ui .k2-table[data-grid] tbody tr:not([data-group], [aria-current], [data-selected]):hover > td {
   background: var(--k2-n50);
 }
 /* The open row (`current`) is tinted in every table that knows its rows, not only in a large one. */
@@ -5098,6 +5142,7 @@
 /* Forced colours drop the ring's shadow: a row that holds the focus itself stands in a frame of the system's
    highlight, inside its edge, so nothing moves. */
 @media (forced-colors: active) {
+  .k2-ui .k2-row > .k2-row-open:focus-visible,
   .k2-ui .k2-row[tabindex]:focus-visible,
   .k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible {
     outline: 2px solid Highlight;

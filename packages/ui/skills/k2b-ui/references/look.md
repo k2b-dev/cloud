@@ -118,6 +118,10 @@ or address) is a quiet underlined link: `Text href` keeps the text's ink
 and draws the underline. Link the value, not its label; do not turn it blue
 or give it a button frame. A value with no destination stays text.
 
+When the whole entry opens, `Row` (`href` or `onOpen`) and `Table` (`open`)
+underline its title for you. The line strengthens on hover and keyboard
+focus, as it does on `Text href`. Completed tasks stay struck through.
+
 Every overview number, in a hero or a strip of figures, leads to what it
 counts with a quiet “›” after it. These limits apply to both rules:
 
