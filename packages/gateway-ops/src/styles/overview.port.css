@@ -341,6 +341,10 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* Let the tint reach halfway into the 24px section gutters. The outer cells stay aligned with the heading. */
+.gw-ov-tbl tbody tr:hover {
+  box-shadow: -12px 0 var(--k2-n50), 12px 0 var(--k2-n50);
+}
 .gw-ov-tbl tbody tr:hover td {
   background: var(--k2-n50);
 }

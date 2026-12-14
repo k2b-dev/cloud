@@ -596,6 +596,7 @@
 }
 .ih a.ih-vrow:hover {
   background: var(--k2-n50);
+  box-shadow: -12px 0 var(--k2-n50), 12px 0 var(--k2-n50);
 }
 .ih .ih-vrow .ih-b {
   flex: 1;
