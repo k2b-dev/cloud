@@ -1000,6 +1000,7 @@ describe("Code page loader", () => {
       /** The runs Core lists instead of the one run, and the page's design. */
       runs?: (typeof failedRun)[];
       ui?: "v2";
+      onRead?: (capability: string) => void;
       /** Core refuses these capabilities. */
       refused?: string[];
       /** Core's answer by capability, over the default; null fails that read. */
@@ -1019,6 +1020,7 @@ describe("Code page loader", () => {
         if (answer) return { ok: true, data: capabilityResultSchema(schema).parse(answer) };
         return { ok: false, error: { code: "APP_UNAVAILABLE", message: "Another app was asked", status: 503 } };
       }
+      overrides.onRead?.(invocation.capabilityId);
       coreCalls.push(invocation.capabilityId);
       if (overrides.refused?.includes(invocation.capabilityId))
         return { ok: false, error: { code: "CAPABILITY_UNAVAILABLE", message: "Core refused", status: 503 } };
@@ -1099,6 +1101,25 @@ describe("Code page loader", () => {
     });
     if (refused.data.state.kind !== "ready") throw new Error("Expected ready page");
     expect(refused.data.state.failures).toBeNull();
+  });
+
+  test("the active manifest starts with the version list, without a separate round trip", async () => {
+    const firstBatch: string[] = [];
+    let listPending = false;
+    const { data } = await load("reader", "?tab=runs", failedRun, policyCall, manifest, undefined, ["user"], {
+      ui: "v2",
+      onRead: (capability) => {
+        if (capability === "code.version.list") {
+          listPending = true;
+          queueMicrotask(() => {
+            listPending = false;
+          });
+        }
+        if (listPending) firstBatch.push(capability);
+      },
+    });
+    expect(data.state.kind).toBe("ready");
+    expect(firstBatch).toContain("code.version.read");
   });
 
   test("manifest reads carry Core's page selection and titles unchanged; another version's projection is ignored", async () => {

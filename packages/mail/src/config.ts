@@ -30,6 +30,7 @@ export const app = defineApp({
   },
   appearance: { accent: "#0f766e", background: { from: "#0f766e", to: "#2563eb", angle: 135 } },
   basePath: "/app/mail",
+  pageSwap: ["/app/mail/:mailboxId/code"],
   baseUrl: "http://app-mail:3000",
   adminHref: "/admin/mail",
   nav: {

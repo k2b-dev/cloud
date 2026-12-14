@@ -367,7 +367,7 @@ const loadReady = async (
   // The v2 runs tab lists a page of Core's 50; every other view reads the strip's 30.
   const v2Runs = options.ui === "v2" && tab === "runs";
   const user = c.get("user");
-  const [versionsResult, runsResult, attentionResult, automationResult, chatBinding, failures] = await Promise.all([
+  const [versionsResult, runsResult, attentionResult, automationResult, chatBinding, failures, activeManifest] = await Promise.all([
     invoke(coreQuery("code.version.list", { codeId: code.id, limit: PAGE }), VersionListSchema),
     invoke(coreQuery("code.run.list", { codeId: code.id, limit: v2Runs ? CODE_LIST_MAX_ITEMS : RUN_STRIP }), RunListSchema),
     // The same answer the owner's navigation gets, so its dot and this page agree.
@@ -388,6 +388,8 @@ const loadReady = async (
         return { count: failed, latest: latestFailure ? { id: latestFailure.runId, createdAt: latestFailure.at } : null };
       })
       .catch(() => null),
+    // The active version is already known after the access-checked Code read.
+    code.activeVersionId ? loadManifest(invoke, code.id, code.activeVersionId) : Promise.resolve(null),
   ]);
   const receipts = versionsResult.ok ? versionsResult.data.data.items : [];
   const latest = receipts[0];
@@ -399,10 +401,6 @@ const loadReady = async (
     (!activeReceipt || latest.version.number > activeReceipt.version.number)
       ? latest
       : undefined;
-  const [activeManifest, waitingManifest] = await Promise.all([
-    code.activeVersionId ? loadManifest(invoke, code.id, code.activeVersionId) : Promise.resolve(null),
-    waitingReceipt ? loadManifest(invoke, code.id, waitingReceipt.version.id) : Promise.resolve(null),
-  ]);
   const numbers = new Map(receipts.map((receipt) => [receipt.version.id, receipt.version.number]));
   // The running or a linked version can be older than the first history page; read its own metadata then.
   const versionMeta = async (versionId: string | null | undefined) => {
@@ -452,13 +450,14 @@ const loadReady = async (
   const lastRefused =
     (tab === "overview" || tab === "rights") && lastRun?.state === "failed" && lastRun.firstRefusedCallOrdinal ? lastRun : null;
   // The page shows versions in words; the source difference stays in the code tab and in `cld code diff`.
-  const [runCalls, olderActive, olderSelected, lastRead] = await Promise.all([
+  const [runCalls, olderActive, olderSelected, lastRead, waitingManifest] = await Promise.all([
     selectedRunId ? loadCodeRunCallsForDetail(invoke, code.id, selectedRunId, getLocale(c)) : Promise.resolve(null),
     versionMeta(code.activeVersionId),
     selectedVersionId !== code.activeVersionId ? versionMeta(selectedVersionId) : Promise.resolve(null),
     lastRefused && code.permission === "editor"
       ? invoke(coreQuery("code.run.read", { codeId: code.id, runId: lastRefused.id }), RunReadSchema).catch(() => null)
       : Promise.resolve(null),
+    waitingReceipt ? loadManifest(invoke, code.id, waitingReceipt.version.id) : Promise.resolve(null),
   ]);
   for (const version of [olderActive, olderSelected]) if (version) numbers.set(version.id, version.number);
 
