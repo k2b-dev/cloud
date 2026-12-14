@@ -158,6 +158,8 @@ const open = async (state: string, width: number, height: number) => {
     .on("script", { element: (element) => void element.remove() })
     .transform(response)
     .text();
+  // The phone loses the sidebar. Even the server frame needs a menu in its title.
+  if (width < 600) expect(html).toContain("data-workspace-navigation");
   const phone = width < 600;
   const context = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();

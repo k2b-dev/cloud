@@ -1,3 +1,4 @@
+import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { mutation, query } from "@k2b/stdlib/solid";
 import {
   Bar,
@@ -10,6 +11,7 @@ import {
   Loading,
   Menu,
   Nav,
+  type NavGroup,
   Notice,
   Pane,
   Prose,
@@ -369,28 +371,22 @@ export default function TrashScreen(props: TrashScreenProps) {
       </Show>
     </Pane>
   );
+  const groups = (): NavGroup[] => [
+    {
+      items: [
+        { label: t().overview, icon: "arrow-left", href: GRIDS_BASE },
+        { label: t().bases, icon: "trash", current: true, href: v2Paths.trashBases() },
+      ],
+    },
+  ];
   return props.base ? (
     <GridsV2Frame base={frameBase(props.base, basesMessages.resolve([locale()]).t.tables, props.code)} bases={props.bases} current={TRASH}>
       {body()}
     </GridsV2Frame>
   ) : (
-    <Workspace
-      sidebar={
-        <Nav
-          title="Grids"
-          icon="table"
-          groups={[
-            {
-              items: [
-                { label: t().overview, icon: "arrow-left", href: GRIDS_BASE },
-                { label: t().bases, icon: "trash", current: true, href: v2Paths.trashBases() },
-              ],
-            },
-          ]}
-        />
-      }
-    >
-      {body()}
-    </Workspace>
+    <>
+      <V2WorkspaceNavigation label="Grids" groups={groups()} />
+      <Workspace sidebar={<Nav title="Grids" icon="table" groups={groups()} />}>{body()}</Workspace>
+    </>
   );
 }

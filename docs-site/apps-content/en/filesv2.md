@@ -15,6 +15,9 @@ Cloud and FreeIPA directories in one file browser. Administrators manage
 directory creation, assignments, and archives separately from everyday browsing.
 File transfers use short-lived Filegate leases.
 
+On a phone, tap the title on Recent, Shares or Trash to open the Files menu.
+Choose a storage location there or switch to another view without returning to the start page.
+
 The details panel shows five text lines or CSV data rows, followed by the number
 of remaining lines. Open the expanded preview to read more; CSV tables paginate
 through 200 rows at a time. Existing preview size and column limits still apply.

@@ -1,7 +1,8 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
+import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import { type Action, Nav, type NavTreeNode, navTree } from "@k2b/ui/v2";
-import { createSignal } from "solid-js";
+import { type Action, Nav, type NavGroup, type NavItem, type NavTreeNode, navTree } from "@k2b/ui/v2";
+import { createMemo, createSignal } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
@@ -74,48 +75,53 @@ export function FilesNav(props: { bases: readonly BaseSummary[]; shareCount: num
             : { branch: true }),
       };
     });
+  const groups = createMemo<NavGroup[]>(() => [
+    {
+      items: [
+        { label: t().recent, icon: "clock", href: "/app/filesv2", current: props.current === "recent" },
+        { label: t().activity, icon: "history", href: activityUrl({ actor: "me" }) },
+        {
+          label: t().shares,
+          icon: "world-share",
+          href: "/app/filesv2?view=shares",
+          count: props.shareCount || undefined,
+          current: props.current === "shares",
+        },
+      ],
+    },
+    {
+      label: t().storage,
+      tree: navTree({
+        label: t().folders,
+        items: tree(),
+        load: (key) => loadFolders(key),
+        loadMore: (key) => {
+          const next = key ? children().get(key)?.next : null;
+          return key && next ? loadFolders(key, next) : Promise.resolve();
+        },
+      }),
+    },
+  ]);
+  const foot = (): NavItem[] => [{ label: t().trash, icon: "trash", href: "/app/filesv2?view=trash", current: props.current === "trash" }];
   return (
-    <Nav
-      title={t().files}
-      icon="folders"
-      // the search of Files (the Cloud search scoped to files) beside "Neu" at the top (head rule, 29.11.)
-      actions={[
-        {
-          label: t().searchFiles,
-          icon: "search",
-          onClick: () => openGlobalSearch({ query: "", scope: { appId: "filesv2", tag: "file", label: t().files, icon: "ti ti-folders" } }),
-        },
-      ]}
-      primary={createAction(props.bases, t().create)}
-      // the trash of every storage the person reaches, one storage at a time
-      foot={[{ label: t().trash, icon: "trash", href: "/app/filesv2?view=trash", current: props.current === "trash" }]}
-      groups={[
-        {
-          items: [
-            { label: t().recent, icon: "clock", href: "/app/filesv2", current: props.current === "recent" },
-            { label: t().activity, icon: "history", href: activityUrl({ actor: "me" }) },
-            {
-              label: t().shares,
-              icon: "world-share",
-              href: "/app/filesv2?view=shares",
-              count: props.shareCount || undefined,
-              current: props.current === "shares",
-            },
-          ],
-        },
-        {
-          label: t().storage,
-          tree: navTree({
-            label: t().folders,
-            items: tree(),
-            load: (key) => loadFolders(key),
-            loadMore: (key) => {
-              const next = key ? children().get(key)?.next : null;
-              return key && next ? loadFolders(key, next) : Promise.resolve();
-            },
-          }),
-        },
-      ]}
-    />
+    <>
+      <V2WorkspaceNavigation label={t().files} groups={groups()} foot={foot()} />
+      <Nav
+        title={t().files}
+        icon="folders"
+        // the search of Files (the Cloud search scoped to files) beside "Neu" at the top (head rule, 29.11.)
+        actions={[
+          {
+            label: t().searchFiles,
+            icon: "search",
+            onClick: () =>
+              openGlobalSearch({ query: "", scope: { appId: "filesv2", tag: "file", label: t().files, icon: "ti ti-folders" } }),
+          },
+        ]}
+        primary={createAction(props.bases, t().create)}
+        foot={foot()}
+        groups={groups()}
+      />
+    </>
   );
 }

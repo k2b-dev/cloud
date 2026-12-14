@@ -457,6 +457,8 @@ normal cleanup process.
 
 ### Recover deleted records and bases
 
+On a phone, tap **Grids** in the title bar of the base trash to return to the overview.
+
 The [Grids v2 trash contract](/en/docs/reference/grids-trash) describes the
 draft-only record trash, base recovery and guarded removal from trash.
 Removing a record from trash leaves its previous values readable in history.
