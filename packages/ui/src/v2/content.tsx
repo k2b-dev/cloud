@@ -32,6 +32,7 @@ import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
 import {
+  EMPTY_PAGES_STOP,
   focusSoon,
   type RowsHandle,
   shows,
@@ -2210,6 +2211,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   };
   const [loadingMore, setLoadingMore] = createSignal<readonly string[]>([]);
   const [failedMore, setFailedMore] = createSignal<readonly string[]>([]);
+  // empty pages of a branch in a row, by its "Weitere laden" row (as the top level counts them, EMPTY_PAGES_STOP)
+  const emptyPages = new Map<string, number>();
   const paging = useVirtualPaging({
     rows: () => props.rows,
     key: (row, index) => key(row, index),
@@ -2610,7 +2613,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       loads.delete(moreKey);
       const currentParent = rowsByKey().get(parentKey) ?? parent;
       const countAfter = tree.children(currentParent)?.length ?? 0;
-      if (ok && tree.more?.(currentParent) !== undefined && countAfter <= countBefore) ok = false;
+      // a page that added no rows but leaves more to come moved on: the branch goes on loading, unless it keeps coming
+      // back empty (a cursor that never moves)
+      const empty = ok && tree.more?.(currentParent) !== undefined && countAfter <= countBefore;
+      const streak = empty ? (emptyPages.get(moreKey) ?? 0) + 1 : 0;
+      emptyPages.set(moreKey, streak);
+      if (streak >= EMPTY_PAGES_STOP) {
+        ok = false;
+        emptyPages.set(moreKey, 0);
+      }
       if (!ok) {
         // Mark failure before releasing the slot: the prefetch effect must never retry it automatically.
         setFailedMore([...failedMore(), moreKey]);
@@ -2619,7 +2630,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         return;
       }
       setLoadingMore(loadingMore().filter((other) => other !== moreKey));
-      if (!silent && !windowed.restoring() && !phoneWindow.restoring())
+      if (!empty && !silent && !windowed.restoring() && !phoneWindow.restoring())
         announce(virtualWords().loaded({ count: Math.max(0, countAfter - countBefore) }));
       // the focus goes on to the first row that came, which stands where the "Weitere laden" row stood
       const next = treeRows()[before];

@@ -1,0 +1,82 @@
+/* The large picture of a file open beside its folder (DetailPreview, image 02): inside the edge of its pane, the
+   picture whole on a quiet ground, at most as high as wide, so a tall page or a wide plan both show without moving
+   what follows. */
+.fz-detail-preview {
+  padding: 0 var(--k2-edge);
+}
+.fz-detail-preview > button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--k2-text) 5%, var(--k2-surface));
+  cursor: zoom-in;
+}
+.fz-detail-preview > button > img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.fz-detail-preview > button:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+
+/* The way to the place a move or copy goes to (DestinationCrumbs, image 08): a band between lines under the head of
+   the dialog, its words at the edge; the steps back are quiet, the place itself is the strong one. */
+.fz-crumbs {
+  padding: 0 var(--k2-edge);
+  border-block: var(--k2-hairline-subtle);
+}
+.fz-crumbs > ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.fz-crumbs li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--k2-muted);
+}
+.fz-crumbs-sep {
+  display: inline-flex;
+  margin-inline: 4px;
+  color: var(--k2-subtle);
+}
+.fz-crumbs li > :is(button, [aria-current]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.fz-crumbs button {
+  cursor: pointer;
+}
+.fz-crumbs button:hover {
+  color: var(--k2-text);
+}
+.fz-crumbs button:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.fz-crumbs span[aria-current] {
+  color: var(--k2-text);
+  font-weight: 600;
+}

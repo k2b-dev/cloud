@@ -9,7 +9,8 @@ import { Nav, type NavTreeNode, navTree, Pane, Table, Workspace } from "../src/v
 // - "Tief" is twelve levels deep with long names;
 // - a folder's "…" lands its deed in `window.__treeDeeds`;
 // - `window.__holdMore` makes "Weitere laden" wait for `window.__releaseMore()`, `window.__failMore` makes it fail once,
-//   `window.__loadAll()` loads all 10 000 pictures at once;
+//   `window.__loadAll()` loads all 10 000 pictures at once, `window.__emptyMore` answers that many pages without a picture
+//   (as a reader that filters after paging does) before the next one with pictures;
 // - "Archiv", once loaded, has more children of an unknown number;
 // - the table selects rows (`window.__selected`).
 
@@ -22,6 +23,7 @@ declare global {
     __holdMore?: boolean;
     __releaseMore?: () => void;
     __failMore?: boolean;
+    __emptyMore?: number;
     __loadAll?: () => void;
     __selected?: readonly string[];
     __refresh?: () => void;
@@ -122,6 +124,10 @@ export function Demo() {
       throw new Error("offline");
     }
     if (window.__holdMore) await new Promise<void>((release) => (window.__releaseMore = release));
+    if (window.__emptyMore) {
+      window.__emptyMore--;
+      return;
+    }
     setFolders(
       update(folders(), "fotos", (folder) => {
         const have = folder.children?.length ?? 0;
