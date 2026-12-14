@@ -89,14 +89,11 @@ silently rely on an older checkout or rendered HTML.
 passes the `gate` check and is squash-merged. Agents never push to `main`,
 never create or move tags, and never trigger a release.
 
-Ask before creating a branch or worktree: the checkout is shared with parallel
-sessions. The default answer is a worktree; the maintainer may choose the
-current branch instead. Once that is decided, follow this recipe without
-further questions:
+Create a branch and worktree for each task without asking for approval.
+Use the current branch if the maintainer explicitly requests it.
 
 - Branch names are `type/short-slug` (`fix/recovery-401`, `feat/grids-export`).
-- Each piece of work gets its own worktree under `../cloud-wt/<slug>`, outside
-  the repository:
+- Keep worktrees outside the repository under `../cloud-wt/<slug>`.
 
   ```bash
   git fetch origin

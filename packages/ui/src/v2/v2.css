@@ -382,7 +382,6 @@
   padding: 0;
   font: inherit;
   text-align: inherit;
-  cursor: default;
 }
 .k2-ui :where(.k2-ni) {
   width: 100%;
@@ -4047,7 +4046,19 @@
   all: unset;
   display: inline;
   max-width: 100%;
-  cursor: default;
+}
+/* Keep the hand on the whole control, including its icon and label. Limit native actions to
+   v2 classes so a page's own controls keep their cursors. Rows and tiles stretch a real
+   link or button across their surface. Non-native choices use their own hit targets. */
+.k2-ui :where([class^="k2-"], [class*=" k2-"]):where(
+  [href], [type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"],
+  [role="button"], [role="link"], [role="switch"], [role="tab"], [role="treeitem"]
+):not(:disabled, [aria-disabled="true"], [data-disabled], [data-pending], [data-busy]),
+.k2-ui :where(.k2-mi, .k2-opt, .k2-choice, .k2-table tr[data-open]):not(:disabled, [aria-disabled="true"], [data-disabled], [data-pending]) {
+  cursor: pointer;
+}
+.k2-ui :is(.k2-row, .k2-table tr)[data-pending] .k2-row-open {
+  cursor: inherit;
 }
 .k2-ui .k2-row-open::after {
   content: "";
@@ -4998,7 +5009,6 @@
   text-decoration: none;
   text-align: inherit;
   white-space: nowrap;
-  cursor: default;
 }
 .k2-ui .k2-th-sort:hover {
   color: var(--k2-text);
@@ -6815,7 +6825,6 @@
   font-weight: 500;
   white-space: nowrap;
   flex: none;
-  cursor: default;
   color: var(--k2-text);
 }
 .k2-ui .k2-btn:focus-visible {
@@ -7093,7 +7102,6 @@
   height: 100%;
   margin: 0;
   opacity: 0;
-  cursor: default;
 }
 .k2-ui .k2-mark[data-disabled] > .k2-check {
   opacity: 0.5;
@@ -8035,7 +8043,6 @@
 /* the field of a selection is a button: the value on the left, the chevron at the end; its value in the type of an
    input's value */
 .k2-ui .k2-input[data-select] {
-  cursor: default;
   width: 100%;
   text-align: left;
   font: var(--k2-t-row);
@@ -8435,7 +8442,6 @@
   border-radius: var(--k2-r-control);
   border: var(--k2-hairline);
   background: var(--k2-surface);
-  cursor: default;
 }
 .k2-ui .k2-color-swatch:focus-visible {
   outline: none;
@@ -8592,7 +8598,6 @@
   font: var(--k2-t-body);
   font-weight: 500;
   color: var(--k2-text);
-  cursor: default;
 }
 .k2-ui .k2-disc-head:hover {
   background: var(--k2-n50);
@@ -12549,7 +12554,6 @@
   font: var(--k2-t-row);
   text-align: start;
   text-decoration: none;
-  cursor: default;
   outline: none;
   user-select: none;
   -webkit-user-select: none;
@@ -13117,7 +13121,6 @@
   background: none;
   font: var(--k2-t-row);
   color: var(--k2-text-2);
-  cursor: default;
   outline: none;
 }
 .k2-ui .k2-cal-day:hover:not([data-disabled], [data-selected]) {
@@ -16512,7 +16515,6 @@
   border-radius: var(--k2-r-round);
   outline: none;
   text-align: start;
-  cursor: default;
 }
 .k2-ui .k2-stmt:not([data-removable]) > .k2-stmt-b {
   padding-right: 12px;
@@ -16542,7 +16544,6 @@
   background: transparent;
   color: var(--k2-app-text);
   outline: none;
-  cursor: default;
 }
 .k2-ui .k2-stmt-x > .k2-icon {
   font-size: 12px;
@@ -16758,7 +16759,6 @@
   border-radius: var(--k2-r-mark);
   color: var(--k2-text-2);
   outline: none;
-  cursor: default;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -17017,7 +17017,6 @@
   min-height: 52px;
   padding: 0 var(--k2-edge);
   text-align: start;
-  cursor: default;
   outline: none;
 }
 .k2-ui .k2-fsheet-row:focus-visible {
