@@ -422,10 +422,10 @@ test("success disposes, mounts, copies attributes, commits history, focuses and 
     expect(disposed).toBe(1);
     expect(events).toEqual(["cleanup:old", "mount:new"]);
     expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
-    expect(document.querySelectorAll('link[rel="modulepreload"]')).toHaveLength(1);
+    expect(document.querySelectorAll('link[rel="modulepreload"]')).toHaveLength(0);
     await swapPage("/app/new", { replace: true });
     expect(window.history.length).toBe(before + 1);
-    expect(document.querySelectorAll('link[rel="modulepreload"]')).toHaveLength(1);
+    expect(document.querySelectorAll('link[rel="modulepreload"]')).toHaveLength(0);
   } finally {
     window.removeEventListener("ssr:island-dispose", dispose);
   }
@@ -614,10 +614,11 @@ test("an aborted module import can finish later without inserting or mounting it
   window.addEventListener("nav-module-loading", listener, { once: true });
   try {
     spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(response(html("A", wrapper("A", slowId))))
+      .mockResolvedValueOnce(response(html("A", wrapper("A", slowId)).replace("shared.js", "shared.js shared.js")))
       .mockResolvedValueOnce(response(html("B"), {}, "https://example.test/app/B"));
     const a = swapPage("/app/A");
     await loading.promise;
+    expect(document.querySelectorAll('link[rel="modulepreload"][href$="/shared.js"]')).toHaveLength(1);
     expect(document.querySelector("main b")!.textContent).toBe("old");
     await swapPage("/app/B");
     window.dispatchEvent(new Event("nav-module-release"));

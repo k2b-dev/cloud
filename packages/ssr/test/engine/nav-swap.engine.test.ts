@@ -213,6 +213,34 @@ const trackDocuments = (page: Page) => {
   return urls;
 };
 
+test(`${browserName}: a registered column skips the full document's module preloads`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    const documents = trackDocuments(page);
+    // The fetched page can list dependencies of islands outside the column. The swap keeps the current shell.
+    const asset = `${origin}/_ssr/v1/${unseenId}.js`;
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url() === asset) requests.push(request.url());
+    });
+    await page.route(`${origin}/app/B`, (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: html("B").replace("data-ssr-assets", `data-ssr-preload="${unseenId}.js" data-ssr-assets`),
+      }),
+    );
+    await page.click("#B");
+    await page.waitForFunction(() => document.querySelector("main [data-mounted]")?.textContent === "B");
+    expect(documents).toEqual([]);
+    expect(requests).toEqual([]);
+    expect(await page.locator('link[rel="modulepreload"]').count()).toBe(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test(`${browserName}: rapid clicks abort A and commit only B without a document load`, async () => {
   const context = await browser.newContext();
   try {
@@ -677,7 +705,7 @@ test(`${browserName}: 50 swaps keep window and document listeners, the head and 
           consoleErrors: [],
         });
     };
-    // One round trip first: the first swap preloads the shared modules once.
+    // Warm up both destinations before comparing their footprint.
     await swap("B");
     await swap("new");
     const first = await footprint();

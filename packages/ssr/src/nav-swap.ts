@@ -1028,7 +1028,6 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       return;
     }
     next = parsed;
-    preloadModules(fetched);
     // Evaluation cannot be cancelled: an entry registers its component (and mounts wrappers already waiting for it),
     // but only an active swap inserts its column. Registered components need no import: even a loaded module's
     // import() settles a task later, often after the next frame, which would delay a prefetched swap by that frame.
@@ -1040,6 +1039,8 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       ),
     ];
     if (missing.length > 0) {
+      // The preload list covers the whole document, including the shell that stays put.
+      preloadModules(fetched);
       try {
         await Promise.all(missing.map((id) => import(`${prefix}/${id}.js`)));
       } catch (error) {
