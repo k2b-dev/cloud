@@ -186,6 +186,9 @@
 .cp-rr:hover:not([aria-current="true"]) {
   background: var(--k2-n50);
 }
+.cp-rr[data-nav-loading] {
+  box-shadow: inset 2px 0 var(--k2-blue);
+}
 .cp-rr:focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;

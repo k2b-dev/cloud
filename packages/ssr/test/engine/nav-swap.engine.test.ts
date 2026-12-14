@@ -250,10 +250,13 @@ test(`${browserName}: rapid clicks abort A and commit only B without a document 
     const aborted = page.waitForEvent("requestfailed", { predicate: (request) => request.url() === `${origin}/app/A` });
     await page.click("#A");
     await receivedA.promise;
+    expect(await page.locator("#A[data-nav-loading]").count()).toBe(1);
+    expect(await page.locator("#B[data-nav-loading]").count()).toBe(0);
     await page.click("#B");
     await page.waitForFunction(() => location.pathname === "/app/B" && document.querySelector("main [data-mounted]")?.textContent === "B");
     expect((await aborted).failure()?.errorText).toMatch(/abort|cancel/i);
     heldA!.resolve(pageResponse("A"));
+    expect(await page.locator("[data-nav-loading]").count()).toBe(0);
     expect(await page.locator("h1").textContent()).toBe("B");
     expect(await page.title()).toBe("B");
     expect(documents).toEqual([]);

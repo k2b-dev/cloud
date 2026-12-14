@@ -936,6 +936,17 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
   state.active = controller;
   // Hosts can show that the page is changing; the attribute stays while any swap is pending.
   context.shell.setAttribute("data-nav-pending", "");
+  // Mark the pressed link immediately, without claiming the destination is current.
+  // An older request may settle after a second press on the very same link.
+  let pressed = options.activation;
+  const clearPressed = () => {
+    pressed?.removeAttribute("data-nav-loading");
+    pressed = undefined;
+  };
+  if (pressed) {
+    pressed.setAttribute("data-nav-loading", "");
+    controller.signal.addEventListener("abort", clearPressed, { once: true });
+  }
   const active = () => {
     if (state.native?.controller === controller && state.native.event.eventPhase === Event.NONE && !state.native.event.defaultPrevented) {
       // Dispatch finished without prevention, so the browser's native default action ran and wins.
@@ -1070,6 +1081,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
     fail("error", error);
   } finally {
     clearTimeout(deadline);
+    clearPressed();
     if (state.active === controller) state.active = undefined;
     if (!state.active) context.shell.removeAttribute("data-nav-pending");
   }

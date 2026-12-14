@@ -460,8 +460,10 @@ or a call to `navigate()` or `documentNavigate()`. A swap that starts while
 a `Link` handler still loads wins as well: that handler's `push`,
 `replaceWith`, and `fallback` then do nothing.
 
-While a swap is pending, the shell carries `data-nav-pending`, so a host can
-show a progress hint in CSS; the attribute goes once no swap is pending.
+While a swap is pending, the shell carries `data-nav-pending`. A link that
+starts the swap carries `data-nav-loading` until the swap finishes or is
+cancelled. Use these attributes for progress hints and keep `aria-current`
+on the page that is still visible.
 
 Any failure loads the requested URL as a normal document: a status other than
 200, a response that is not HTML, a redirect out of the scope, a missing shell

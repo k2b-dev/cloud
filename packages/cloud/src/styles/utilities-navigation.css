@@ -1497,6 +1497,13 @@
   background: color-mix(in srgb, var(--color-blue-500) 8%, var(--ui-surface)) !important;
 }
 
+/* The pressed link responds even before the delayed progress bar appears. */
+.cloud-app-canvas a[data-nav-loading] {
+  cursor: progress;
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
+}
+
 /* A page swap that takes longer than 200 ms shows a thin bar at the top; faster ones show nothing,
    and the old content stays until the new page arrives. */
 .cloud-app-canvas[data-nav-pending]::before {
