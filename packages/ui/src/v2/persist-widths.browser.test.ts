@@ -151,3 +151,49 @@ test("malformed cookies fall back to both defaults before hydration", async () =
     await page.close();
   }
 });
+
+for (const attached of [false, true])
+  test(`${attached ? "attached server frame" : "hydrated island"}: a grip after the flexible column follows the pointer and keeps the far edge still`, async () => {
+    const { page, errors, load } = await open(attached);
+    try {
+      const edges = () =>
+        page.locator("thead th").evaluateAll((heads) => {
+          const [item, , code, type, location, open] = heads.map((head) => head.getBoundingClientRect());
+          return {
+            item: item!.width,
+            code: code!.width,
+            type: type!.width,
+            start: location!.left,
+            width: location!.width,
+            end: open!.left,
+          };
+        });
+      const before = await edges();
+      const grip = page.locator("thead th").nth(4).locator(".k2-cgrip");
+      const box = await grip.boundingBox();
+      if (!box) throw new Error("Missing location grip");
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 48, y, { steps: 4 });
+      await page.mouse.up();
+      await settled(page);
+      const dragged = { ...before, start: before.start - 48, width: before.width + 48 };
+      expect(await edges()).toEqual(dragged);
+      expect(await grip.getAttribute("aria-label")).toBe("Location");
+      expect(await page.locator("thead th").last().locator(".k2-cgrip").count()).toBe(0);
+      await storedCookie(page, "k2_widths_order-lines");
+      await load();
+      expect(await edges()).toEqual(dragged);
+      await grip.press("ArrowRight");
+      await settled(page);
+      expect(await edges()).toEqual({ ...dragged, start: dragged.start + 8, width: dragged.width - 8 });
+      await grip.press("Enter");
+      await settled(page);
+      expect(await edges()).toEqual(before);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });

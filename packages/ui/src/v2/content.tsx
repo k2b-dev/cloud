@@ -1479,11 +1479,11 @@ const SortArrow = (props: { sorted?: "ascending" | "descending" }) => (
 );
 
 /**
- * The grip at the start of a column head: it moves the width of the column before it (`useGrip`). A column is at
- * most as wide as the table's visible width; the table scrolls sideways when its columns need more.
+ * Each grip sits at the start of a header. It moves the edge facing the flexible column, which absorbs the change.
  */
 const ColumnGrip = (props: {
   label: string;
+  start: boolean;
   width: { min: number; default: number };
   value: number;
   onChange: (px: number) => void;
@@ -1500,9 +1500,9 @@ const ColumnGrip = (props: {
     },
     min: () => props.width.min,
     reset: () => props.width.default,
-    direction: () => 1,
+    direction: () => (props.start ? -1 : 1),
     measure: (element) => {
-      const head = element.parentElement?.previousElementSibling;
+      const head = props.start ? element.parentElement : element.parentElement?.previousElementSibling;
       const scroller = element.closest(".k2-table-scroll");
       const now = head?.getBoundingClientRect().width;
       if (!now || !scroller) return undefined;
@@ -1515,7 +1515,7 @@ const ColumnGrip = (props: {
       return scroller ? [scroller, ...heads] : [...heads];
     },
   });
-  return <span class="k2-cgrip" {...grip} />;
+  return <span class="k2-cgrip" data-start={props.start ? "" : undefined} {...grip} />;
 };
 
 /** Two lines only when they are named so: an array of two parts (a fragment) stays one line. */
@@ -1688,12 +1688,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     // the column that takes the rest of the row has no width of its own to drag
     return draggable(width) && index !== restIndex() ? width : undefined;
   };
-  // the column that takes the rest of the row: the one marked `rest`, else none (the last one does in a small table)
   // the column that takes the rest of the row: the one marked `rest`, else the first that wraps, so the free width goes
   // to the text that needs lines and not to a quiet column at the end
   const restIndex = () => {
     const marked = props.columns.findIndex((column) => column.rest);
     return marked >= 0 ? marked : props.columns.findIndex((column) => column.wrap);
+  };
+  // Before the flexible column the preceding head grows towards it. After it the following head grows towards it.
+  const gripIndex = (index: number) => {
+    const rest = restIndex();
+    return rest >= 0 && rest < index ? index : index - 1;
   };
   const key = (row: T, index: number) => props.rowKey?.(row) ?? String(index);
 
@@ -3127,16 +3131,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   >
                     {/* without a head the column's name is only for assistive technology: no grip, no sort */}
                     <Show when={props.head !== false} fallback={<span class="k2-hidden-text">{column.title}</span>}>
-                      {/* a grip after a column that can be dragged; a fixed one keeps its width */}
-                      <Show when={index() > 0 && dragWidth(index() - 1)}>
+                      {/* Only a resizable edge gets a grip. */}
+                      <Show when={index() > 0 && dragWidth(gripIndex(index()))}>
                         {(width) => (
                           <ColumnGrip
-                            label={props.columns[index() - 1]?.title ?? ""}
+                            start={gripIndex(index()) === index()}
+                            label={props.columns[gripIndex(index())]?.title ?? ""}
                             width={width()}
                             max={props.persist?.max}
-                            value={columnWidth(index() - 1) ?? width().default}
+                            value={columnWidth(gripIndex(index())) ?? width().default}
                             onChange={(px) => {
-                              const indexOf = index() - 1;
+                              const indexOf = gripIndex(index());
                               const next = retainedWidth(props.persist && { ...props.persist, widths: [px] }, 0, width()) ?? px;
                               setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
                               if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
@@ -3145,7 +3150,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               props.persist
                                 ? () => {
                                     // back to the default, and the kept width is forgotten
-                                    const indexOf = index() - 1;
+                                    const indexOf = gripIndex(index());
                                     setSizes((sizes) => ({ ...sizes, [indexOf]: width().default }));
                                     if (props.persist) writeWidthCookie(props.persist.key, indexOf, null);
                                   }
