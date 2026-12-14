@@ -5,7 +5,7 @@ section: Work
 order: 120
 description: Markdown handbooks and collaborative notebooks with structured blocks, discussions, links, and files.
 tags: [notebooks, markdown, collaboration]
-updated: 2026-11-07
+updated: 2026-12-14
 ---
 
 # Notebooks
@@ -103,6 +103,10 @@ Users with read permission always use **Book**. It shows the note as a web page
 with navigation and tag filters, without an editor, detail panel, or discussion
 panel. Query blocks (`:::query`), tables of contents (`:::toc`), and charts (`:::chart`) are rendered
 on the server with the page.
+
+Switching between **All notes** and **Favorites** keeps you in Book. If you
+have no favorites yet, open a note’s menu to add one. If a search or filter
+hides all the notes, choose **Reset filters** to see all notes again.
 
 Page links, tag filters, search, and pagination update the Book content without
 reloading the whole page when JavaScript is available. Browser Back and Forward

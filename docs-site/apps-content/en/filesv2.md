@@ -5,7 +5,7 @@ section: Work
 order: 150
 description: Browse Cloud and FreeIPA storage, manage directories, and download files directly through Filegate.
 tags: [files, storage, freeipa, filegate]
-updated: 2026-12-08
+updated: 2026-12-14
 ---
 
 # Files
@@ -436,8 +436,10 @@ A search in Activity matches names and old paths. Its top result shows where
 the item is now, from the movement chain: confirmed by stable identity, or
 marked probable with path evidence only. **Go there** resolves the item again
 through `/api/filesv2/entries/:id` or the entry endpoint, so a stale entry
-never opens a place the person can no longer read. An empty ordinary search
-offers **Search in history** with the same words. An old folder address can
+never opens a place the person can no longer read. If a folder search finds
+nothing, the message shows the full search term, wrapping long names to fit.
+Choose **Search in history** to try the same words in Activity or **Clear
+search** to return to the folder. An old folder address can
 show **This folder has moved** when visible history records its move or a move
 of an ancestor folder. A location inferred from an ancestor move is marked
 probable and checked at the opened folder’s current address. The old address

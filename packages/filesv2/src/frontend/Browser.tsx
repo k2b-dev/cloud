@@ -2150,7 +2150,7 @@ export default function Browser(props: {
                           class="filesv2-history-placeholder"
                           state="no-results"
                           icon="ti ti-search"
-                          title={h().emptySearchTitle.replace("{query}", current().q)}
+                          title={h().emptySearchTitle(current().q)}
                           description={h().emptySearchText}
                           action={
                             <div class="flex flex-wrap justify-center gap-2">

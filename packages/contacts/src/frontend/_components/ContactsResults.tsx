@@ -313,7 +313,13 @@ export default function ContactsResults(props: Props) {
 
   const handlePopState = () => {
     const href = contactsResultHref(pathWithQuery());
-    if (contactsResultSignature(href) === contactsResultSignature(navigation.committedHref())) return;
+    // Back can reopen a contact on the same list. A search from the entry we left must not replace it.
+    debounce.cancel();
+    if (contactsResultSignature(href) === contactsResultSignature(navigation.committedHref())) {
+      navigation.supersede();
+      setQuery(new URL(href, window.location.origin).searchParams.get("search") ?? "");
+      return;
+    }
     void navigateHref(href, {
       retainCommitted: false,
       onApply: () => syncContactDetailFromUrl(),

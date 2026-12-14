@@ -216,6 +216,40 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
+  for (const view of [phone, wide]) {
+    test(`${view.width}: empty favorites explain how to add notes and All notes keeps Book mode`, async () => {
+      const { context, tab, errors } = await open(view, `${PATH}?favorite=yes&view=favorites&mode=book`, { sample: "empty" });
+      try {
+        const empty = tab.locator('[data-k2-part="Empty"]');
+        const all = tab.locator('[data-k2-part="Tabs"]').getByRole("link", { name: "Alle Notizen" });
+        await expectOutlineClean(tab);
+        expect(await empty.textContent()).toContain("Noch keine Favoriten.");
+        await all.press("Enter");
+        await tab.waitForURL((url) => !url.searchParams.has("view"));
+        expect(new URL(tab.url()).search).toBe("?mode=book");
+        expect(await empty.textContent()).toContain("Noch keine Notizen.");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+
+  test("empty favorites with a search offer to reset the filters in Book", async () => {
+    const { context, tab, errors } = await open(wide, `${PATH}?favorite=yes&view=favorites&mode=book&q=missing`);
+    try {
+      const empty = tab.locator('[data-k2-part="Empty"]');
+      expect(await empty.textContent()).toContain("Keine Notiz passt zu diesen Filtern.");
+      await empty.getByRole("link", { name: "Filter zurücksetzen" }).click();
+      await tab.locator(".nb-notes").waitFor();
+      expect(new URL(tab.url()).search).toBe("?mode=book");
+      expect(await titles(tab)).toHaveLength(10);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a reader in Book opens notes in Book and cannot create one", async () => {
     const { context, tab, errors } = await open(wide, `${PATH}?mode=book`, { permission: "read" });
     try {

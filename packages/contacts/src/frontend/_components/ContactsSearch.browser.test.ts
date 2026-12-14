@@ -89,6 +89,31 @@ const openFilter = async (width: number) => {
 };
 
 for (const width of [390, 1440]) {
+  test(`${width} px: Back to a contact supersedes an unfinished list search`, async () => {
+    const { page, errors } = await openFilter(width);
+    const field = page.locator(FIELD).locator("visible=true").first();
+    const answer = Promise.withResolvers<void>();
+    const requested = page.waitForRequest(/contacts\?.*q=Nobody/);
+    await page.route(/contacts\?.*q=Nobody/, async (route) => {
+      await answer.promise;
+      await route.fulfill({ json: { data: [], favoriteKeys: [], pagination: { total: 0, page: 1, per_page: 30, total_pages: 1 } } });
+    });
+    try {
+      await field.fill("Nobody");
+      await requested;
+      await page.goBack();
+      expect(new URL(page.url()).searchParams.get("contact")).toBe(jana().id);
+      expect(await page.locator(FIELD).first().inputValue()).toBe("");
+    } finally {
+      answer.resolve();
+    }
+    await page.goForward();
+    await field.waitFor();
+    expect(await field.inputValue()).toBe("");
+    expect(new URL(page.url()).searchParams.has("search")).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
   test(`${width} px: a pause after a space keeps it, and words typed while the search answers late stay`, async () => {
     const { page, asked, errors } = await openFilter(width);
     const typed: Typed = { value: "", caret: 0 };

@@ -29,7 +29,7 @@ import { useNotebookSidebar } from "../_components/sidebar/notebook-sidebar-stat
 import type { NotebookContext } from "../_components/sidebar/types";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../_components/sidebar/workspace-events";
 import { notesListMessages } from "./messages";
-import { type NotesState, notesHref, notesListPath, notesQuery, notesViews } from "./query";
+import { type NotesState, notesHref, notesQuery, notesViews } from "./query";
 
 export type NotesListScreenProps = {
   ctx: NotebookContext;
@@ -102,7 +102,8 @@ export default function NotesListScreen(props: NotesListScreenProps) {
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const href = (next: NotesState, page = 1) => notesHref(notebookId(), query(), next, page, props.mode);
   const favoritesView = () => notesViews(query()).favorites;
-  const changed = () => query().serialize(state()).toString() !== query().serialize(query().reset()).toString();
+  const inFavorites = () => state().view === "favorites" && state().filters.favorite === true;
+  const filtered = () => Boolean(state().search || state().filters.tag || (state().filters.favorite !== undefined && !inFavorites()));
   /** The rows' time: when the note was created or changed, by the order of the list. */
   const stampOf = (note: PageListEntry) => (state().sort.field === "created" ? note.createdAt : note.updatedAt);
   /** Days between a time and now in the person's time zone (0 = today): the group a row stands in. */
@@ -151,8 +152,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
     void showChanges();
   };
   const when = (at: string) => dates.formatDateTimeRelative(at, { ...props.ctx.dateConfig, base: props.now });
-  const emptyText = () =>
-    changed() || state().search ? t().noMatches : state().view === "favorites" ? t().noFavoritesYet : t().noNotesYet;
+  const emptyText = () => (filtered() ? t().noMatches : inFavorites() ? t().noFavoritesYet : t().noNotesYet);
   const canWrite = sidebar.canWrite;
   const timeOf = (note: PageListEntry) => when(state().sort.field === "created" ? note.createdAt : note.updatedAt);
   const tagHref = (tag: string) => href(query().set(query().reset(), "tag", tag) ?? query().reset());
@@ -197,7 +197,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                 <Tabs
                   label={t().views}
                   items={[
-                    { label: t().allNotes, icon: "list", href: notesListPath(notebookId()), current: state().view !== "favorites" },
+                    { label: t().allNotes, icon: "list", href: href(query().reset()), current: state().view !== "favorites" },
                     { label: t().favorites, icon: "star", href: href(favoritesView()), current: state().view === "favorites" },
                   ]}
                 />
@@ -229,14 +229,14 @@ export default function NotesListScreen(props: NotesListScreenProps) {
             when={props.items.length > 0}
             fallback={
               <Empty
-                icon={changed() || state().search ? "filter-off" : state().view === "favorites" ? "star" : "file-text"}
+                icon={filtered() ? "filter-off" : inFavorites() ? "star" : "file-text"}
                 text={state().filters.tag ? `${emptyText()} ${t().tagIndexMayBeStale}` : emptyText()}
                 action={
-                  changed() || state().search
+                  filtered()
                     ? {
                         label: t().resetFilters,
                         icon: "filter-off",
-                        href: notesHref(notebookId(), query(), query().reset(), 1, props.mode),
+                        href: href(query().reset()),
                       }
                     : undefined
                 }
