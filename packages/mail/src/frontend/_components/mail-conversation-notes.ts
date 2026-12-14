@@ -26,6 +26,7 @@ export function createMailConversationNotes(props: {
   const [cursor, setCursor] = createSignal(props.cursor());
   const [loadingEarlier, setLoadingEarlier] = createSignal(false);
   const [earlierError, setEarlierError] = createSignal<string | null>(null);
+  const pageOf = new Map<string, string>();
   let extended = false;
   let request = 0;
   let disposed = false;
@@ -35,6 +36,7 @@ export function createMailConversationNotes(props: {
       props.conversationId,
       () => {
         request++;
+        pageOf.clear();
         extended = false;
         setLoadingEarlier(false);
         setEarlierError(null);
@@ -79,6 +81,7 @@ export function createMailConversationNotes(props: {
       if (!response.ok) throw new Error(await readApiError(response, t().loadCommentsFailed));
       const page = await response.json();
       if (id !== request || disposed) return;
+      for (const note of page.items) pageOf.set(note.id, current);
       extended = true;
       setNotes((existing) => reconcileComments(existing, page.items));
       setCursor(page.nextCursor);
@@ -89,14 +92,28 @@ export function createMailConversationNotes(props: {
     }
   };
 
-  type NoteEdit = { mailboxId: string; conversationId: string; note: ConversationComment; body: string };
+  type NoteEdit = { mailboxId: string; conversationId: string; note: ConversationComment; body: string; inline?: boolean };
   const editNote = mutations.create<ConversationComment, NoteEdit, { edit: NoteEdit }>({
     onBefore: (edit) => ({ edit }),
-    mutation: async ({ mailboxId, conversationId, note, body }, { abortSignal }) => {
+    mutation: async ({ mailboxId, conversationId, note, body, inline }, { abortSignal }) => {
       const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].comments[":commentId"].$patch(
         { param: { mailboxId, conversationId, commentId: note.id }, json: { expectedRevision: note.revision, body } },
         { init: { signal: abortSignal } },
       );
+      if (inline && response.status === 409) {
+        // Re-read the same page, including a note opened from the older history.
+        const latest = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].comments.$get(
+          {
+            param: { mailboxId, conversationId },
+            query: { order: "newest", limit: "100", cursor: pageOf.get(note.id) },
+          },
+          { init: { signal: abortSignal } },
+        );
+        if (!latest.ok) throw new Error(await readApiError(latest, t().loadCommentsFailed));
+        const page = await latest.json();
+        if (!abortSignal.aborted && conversationId === props.conversationId())
+          setNotes((current) => reconcileComments(current, page.items));
+      }
       if (!response.ok) throw new Error(await readApiError(response, t().updateCommentFailed));
       return response.json();
     },
@@ -106,7 +123,9 @@ export function createMailConversationNotes(props: {
     },
     // The edit has closed, so Retry saves the captured text again instead of losing it.
     onError: (error, context) =>
-      retryToast(error.message, { retryLabel: t().retry, retry: () => context && editNote.mutate(context.edit) }),
+      context?.edit.inline
+        ? undefined
+        : retryToast(error.message, { retryLabel: t().retry, retry: () => context && editNote.mutate(context.edit) }),
   });
 
   const removeNote = mutations.create<ConversationComment | null, ConversationComment>({
@@ -175,6 +194,14 @@ export function createMailConversationNotes(props: {
       if (!conversationId) return;
       await editNote.mutate({ mailboxId: props.mailboxId(), conversationId, note, body });
     },
+    saveInline: async (note: ConversationComment, body: string) => {
+      if (note.conversationId !== props.conversationId()) return false;
+      return (
+        (await editNote.mutate({ mailboxId: props.mailboxId(), conversationId: note.conversationId, note, body, inline: true })) ===
+        "success"
+      );
+    },
+    editError: editNote.error,
     saving: () => editNote.loading(),
     remove: (note: ConversationComment) => void removeNote.mutate(note),
     create: createNote,

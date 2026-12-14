@@ -217,7 +217,11 @@ export default function MailListV2(props: {
                   lines={[
                     sender(item),
                     marked(item.subject || t().noSubject, props.hits ?? []),
-                    item.preview ? marked(item.preview, props.hits ?? []) : " ",
+                    item.attachmentMatch?.filename
+                      ? marked(item.attachmentMatch.filename, props.hits ?? [])
+                      : item.preview
+                        ? marked(item.preview, props.hits ?? [])
+                        : " ",
                   ]}
                   meta={item.selectionKind === "conversation" && item.messageCount > 1 ? String(item.messageCount) : undefined}
                   time={mailV2RowTime(item.latestMessageAt, props.dateConfig)}

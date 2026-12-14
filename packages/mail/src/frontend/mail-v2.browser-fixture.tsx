@@ -476,6 +476,8 @@ const v2Summary = (url: URL, now: number) => {
     canGenerate: true,
   };
   switch (url.searchParams.get("summary")) {
+    case "manual":
+      return summaryState({ summary: text, coveredMessageCount: 3 });
     case "writing":
       return summaryState({ status: "writing", canGenerate: true });
     case "failed":
@@ -598,10 +600,17 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     assignableUsers: open ? people : [],
     localTags: Object.values(tags),
     selectedSubject: open ? rows[0]![1] : data.selectedSubject,
+    detailErrors: url.searchParams.has("partial")
+      ? { ...data.detailErrors, summary: "failed", drafts: "failed", comments: "failed" }
+      : data.detailErrors,
     detailMessages: open
       ? [
-          message(now, "DemoMsg1", 3 * DAY, "<p>Guten Tag,</p><p>wir brauchen 14 Eichenplatten, 40 mm, bis Mitte Dezember.</p>", []),
-          message(now, "DemoMsg2", 2 * DAY, "<p>Guten Tag Frau Solberg,</p><p>das Angebot liegt bei.</p>", []),
+          url.searchParams.has("partial")
+            ? { ...message(now, "DemoMsg1", 3 * DAY, "", []), hydrationStatus: "failed" }
+            : message(now, "DemoMsg1", 3 * DAY, "<p>Guten Tag,</p><p>wir brauchen 14 Eichenplatten, 40 mm, bis Mitte Dezember.</p>", []),
+          url.searchParams.has("partial")
+            ? message(now, "DemoMsg2", 2 * DAY, "", [])
+            : message(now, "DemoMsg2", 2 * DAY, "<p>Guten Tag Frau Solberg,</p><p>das Angebot liegt bei.</p>", []),
           // `?quarantined=1`: an organization's deny rule has blocked the latest message (links and attachments closed)
           quarantine(
             url,

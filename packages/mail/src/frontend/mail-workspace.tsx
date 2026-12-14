@@ -1923,6 +1923,9 @@ export function createMailboxController(props: MailboxControllerProps) {
         const target = actionTargetForItem(item, actionId);
         return target ? [target] : [];
       });
+    return readerTargets(actionId);
+  };
+  const readerTargets = (actionId: MailActionId): MailBulkTarget[] => {
     if (!data.selectedConversationId) return [];
     // The open row, which in a message list is one message of its conversation.
     const item = selectedListItem();
@@ -3389,6 +3392,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     setRespondRequest,
     respondToItem,
     actionTargetForItem,
+    readerTargets,
     addTagsToSelection,
     applyCollaborationState,
     applyConversationTags,

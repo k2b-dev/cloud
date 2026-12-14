@@ -1,6 +1,6 @@
 import { useLocale } from "@k2b/ui";
 import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
-import { createMemo, createSignal, Index, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createMemo, createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { ConversationContentSummary } from "../../../service/conversation-summary";
 import type { MailSummaryGenerateMode } from "../MailConversationSummaryCard";
 import { mailSummaryMessages } from "../mail-summary-messages";
@@ -32,6 +32,7 @@ export default function MailSummaryV2(props: {
   onGenerate: (mode: MailSummaryGenerateMode) => void;
   onRemind?: (due: string) => void;
   /** Draws "…" with its entries: the reader's v2 `Menu`, placed in its drawing. */
+  action: (deed: () => Deed) => JSX.Element;
   menu: (items: MenuEntry[]) => JSX.Element;
 }) {
   const locale = useLocale();
@@ -98,7 +99,7 @@ export default function MailSummaryV2(props: {
   return (
     <Switch>
       <Match when={view() === "writing"}>
-        <Brief title={props.title} tone="ai" deeds={[]}>
+        <Brief title={props.title} tone="ai">
           {t().writing}
         </Brief>
       </Match>
@@ -107,7 +108,11 @@ export default function MailSummaryV2(props: {
           title={props.title}
           tone="bad"
           meta={mailSummaryFailureMeta(props.state, t(), locale()) || undefined}
-          deeds={props.state.canGenerate ? [{ label: t().tryAgain, onClick: () => props.onGenerate("replace") }] : []}
+          action={
+            <Show when={props.state.canGenerate}>
+              {props.action(() => ({ label: t().tryAgain, onClick: () => props.onGenerate("replace") }))}
+            </Show>
+          }
         >
           {mailSummaryFailureText(props.state, t())}
         </Brief>
@@ -118,7 +123,11 @@ export default function MailSummaryV2(props: {
           title={props.title}
           tone="warn"
           meta={allowanceMeta()}
-          deeds={props.state.canGenerate ? [{ label: t().summarizeThisOne, onClick: () => props.onGenerate("replace") }] : []}
+          action={
+            <Show when={props.state.canGenerate}>
+              {props.action(() => ({ label: t().summarizeThisOne, onClick: () => props.onGenerate("replace") }))}
+            </Show>
+          }
         >
           {mailSummaryLimitText(props.state, t())}
         </Brief>
@@ -129,8 +138,7 @@ export default function MailSummaryV2(props: {
         <Brief
           title={props.title}
           tone={mailSummaryIsAi(props.state) ? "ai" : "note"}
-          deeds={[]}
-          primary={update()}
+          action={<Show when={update()}>{(deed) => props.action(deed)}</Show>}
           more={more().length > 0 ? props.menu(more()) : undefined}
         >
           {body()}
@@ -145,8 +153,7 @@ function Brief(props: {
   title: string;
   tone: "ai" | "note" | "bad" | "warn";
   meta?: string | undefined;
-  deeds: Deed[];
-  primary?: Deed | undefined;
+  action?: JSX.Element;
   /** "…" at the end of the name's line, with the rare things. */
   more?: JSX.Element | undefined;
   children?: JSX.Element;
@@ -164,26 +171,7 @@ function Brief(props: {
         <Show when={props.meta}>
           <span class="bm">{props.meta}</span>
         </Show>
-        <Show when={props.deeds.length > 0 || props.primary}>
-          <span class="deeds">
-            {/* by position: a deed's button keeps its element (and the focus a dialog gives back) when the deeds are
-                built anew */}
-            <Index each={props.deeds}>
-              {(deed) => (
-                <button type="button" disabled={deed().disabled} onClick={() => deed().onClick()}>
-                  {deed().label}
-                </button>
-              )}
-            </Index>
-            <Show when={props.primary}>
-              {(primary) => (
-                <button type="button" class="primary" disabled={primary().disabled} onClick={() => primary().onClick()}>
-                  {primary().label}
-                </button>
-              )}
-            </Show>
-          </span>
-        </Show>
+        <Show when={props.action}>{(action) => <span class="deeds">{action()}</span>}</Show>
         <Show when={props.more}>
           <span class="more">{props.more}</span>
         </Show>

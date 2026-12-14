@@ -202,21 +202,16 @@
   margin: 0 calc(-1 * var(--k2-edge));
   padding: 14px var(--k2-edge) 16px;
   background: var(--k2-blue-tint);
-  border-bottom: 1px solid #d6e2fb;
   font-size: 14px;
   line-height: 22px;
   color: var(--k2-n800);
 }
 .mail-rp .brief.ai {
   background: var(--k2-ai-tint);
-  border-bottom-color: color-mix(in srgb, var(--k2-ai) 16%, var(--k2-surface));
 }
 .mail-rp .brief.ai .bh b,
 .mail-rp .brief.ai .deeds {
   color: var(--k2-ai);
-}
-.mail-rp .brief.ai .deeds .primary {
-  border-color: var(--k2-ai);
 }
 .mail-rp .brief .bh {
   display: flex;
@@ -248,13 +243,6 @@
   font-weight: 500;
   color: var(--k2-blue-ink);
 }
-.mail-rp .brief .deeds .primary {
-  height: 24px;
-  padding: 0 9px;
-  border: 1px solid var(--k2-blue);
-  border-radius: 7px;
-  background: var(--k2-surface);
-}
 .mail-rp .brief .deeds :disabled {
   opacity: 0.5;
   cursor: default;
@@ -283,23 +271,20 @@
   color: var(--k2-warn-ink);
 }
 .mail-rp .brief.note {
-  background: #fefbf0;
-  border-color: #f3e2b3;
+  background: var(--k2-note);
 }
 .mail-rp .brief.note .bh b,
 .mail-rp .brief.note .deeds {
   color: var(--k2-warn-ink);
 }
 .mail-rp .brief.bad {
-  background: #fef4f4;
-  border-color: #f6d0d0;
+  background: var(--k2-bad-tint);
 }
 .mail-rp .brief.bad .bh b {
   color: var(--k2-bad);
 }
 .mail-rp .brief.warn {
-  background: #fefbf0;
-  border-color: #f3e2b3;
+  background: var(--k2-warn-tint);
 }
 .mail-rp .brief.warn .bh b {
   color: var(--k2-warn-ink);
@@ -319,12 +304,19 @@
 }
 .mail-rp .msg {
   padding: 14px 0;
-  border-bottom: 1px solid var(--k2-line-subtle);
 }
-.mail-rp .msg:last-child,
-/* a note's own box separates it from the message above (maintainer, 29.11.) */
-.mail-rp .msg:has(+ .note) {
-  border-bottom: 0;
+.mail-rp .msg + .msg {
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.mail-rp .msg[data-target] {
+  animation: mail-target 2s ease-out;
+}
+@keyframes mail-target {
+  from { background: var(--k2-blue-tint); }
+  to { background: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mail-rp .msg[data-target] { animation: none; }
 }
 .mail-rp .mh {
   display: flex;
@@ -332,6 +324,9 @@
   gap: 10px;
 }
 .mail-rp .mh .nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
   font-size: 13px;
   white-space: nowrap;
@@ -382,7 +377,7 @@
   flex: none;
 }
 .mail-rp .mnotes {
-  margin: 8px 0 0 38px;
+  margin: 8px calc(-1 * var(--k2-edge)) 0;
 }
 .mail-rp .body {
   margin: 8px 0 0 38px;
@@ -432,25 +427,18 @@
   color: var(--k2-n500);
   font-size: 11.5px;
 }
-.mail-rp .att .all {
-  height: 40px;
-  padding: 0 6px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--k2-blue-ink);
-}
-.mail-rp .note {
+.mail-rp .note:not(.brief) {
   margin: 6px 0;
   padding: 10px 12px;
-  border-radius: 8px;
-  background: #fefbf0;
-  border: 1px solid #f3e2b3;
+  background: var(--k2-note);
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 19px;
   white-space: pre-line;
 }
 .mail-rp .note .nh {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   white-space: normal;
@@ -461,6 +449,7 @@
 }
 .mail-rp .note .nh .deeds {
   margin-left: auto;
+  white-space: nowrap;
   display: flex;
   gap: 12px;
   font-size: 12px;
@@ -470,12 +459,6 @@
 .mail-rp .note.gone {
   background: none;
   color: var(--k2-n500);
-}
-.mail-rp .earlier {
-  margin-top: 8px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--k2-blue-ink);
 }
 
 /* ── the phone: the head and the thread on the 16 px edge, the text under the face ── */
@@ -543,12 +526,30 @@
   .mail-rp.thread {
     padding: 0 16px;
   }
-  .mail-rp :is(.body, .att, .mnotes) {
+  .mail-rp .msg:not([data-whole]) .mh {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    row-gap: 0;
+  }
+  .mail-rp .mh button.addr {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    justify-self: start;
+    max-width: 100%;
+    text-align: left;
+  }
+  .mail-rp :is(.body, .att) {
     margin-left: 0;
   }
   /* the foot stands at the bottom of the window while the thread scrolls (the mockup's "Antworten · Später · Archiv");
      the reader is the page there, and the thread keeps the foot's room below its last entry */
+  .mail-rp.thread.with-foot {
+    --mail-reader-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    --mail-reader-foot: calc(10px + 44px + 1px + var(--mail-reader-bottom));
+    padding-bottom: var(--mail-reader-foot);
+  }
   .mail-rp.rfoot {
+    min-height: var(--mail-reader-foot);
     position: fixed;
     left: 0;
     right: 0;
@@ -557,12 +558,9 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 16px var(--mail-reader-bottom);
     background: var(--k2-surface);
     border-top: 1px solid var(--k2-line);
-  }
-  .mail-rp.thread.with-foot {
-    padding-bottom: 72px;
   }
   .mail-rp.rfoot > :first-child {
     flex: 1;

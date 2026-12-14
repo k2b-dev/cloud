@@ -13,6 +13,7 @@ import {
   Nav,
   type NavGroup,
   type NavItem,
+  Notice,
   type OnNavigate,
   Pane,
   phoneQuery,
@@ -686,6 +687,11 @@ export default function MailWorkspaceV2(props: {
               </Show>
             }
           >
+            <Show when={c().liveUnavailable()}>
+              <Notice tone="warn" actions={[{ label: text().retry, onClick: () => location.reload() }]}>
+                {c().listText().updatesPaused}
+              </Notice>
+            </Show>
             <Switch
               fallback={
                 <MailListV2
