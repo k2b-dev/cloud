@@ -89,8 +89,8 @@ test("view changes preserve selection; superseded details cannot replace current
   await flush();
   expect(dom.root.querySelector("h2")?.textContent).toBe("B.txt");
   expect(dom.window.location.search).toContain("file=B.txt");
-  // The details panel labels the personal base and keeps the technical location as tooltip.
-  expect(dom.root.querySelector<HTMLElement>('[title="Home / B.txt"]')?.textContent).toBe("Personal / B.txt");
+  // The location names the containing folder, without repeating the file name.
+  expect([...dom.root.querySelectorAll("span.break-all")].some((node) => node.textContent === "Personal")).toBeTrue();
   [...dom.root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) => button.textContent?.includes("Grid"))!.click();
   await flush();
   expect(dom.root.querySelector('.k2b-file-grid__item[aria-selected="true"]')?.textContent).toContain("B.txt");
@@ -181,6 +181,7 @@ test("a folder lists its contents, files before images, and keeps rarer commands
         initial={{ base: initial.base, entry: folder, favorite: false }}
         onClose={noop}
         onOpen={(entry) => opened.push(entry.path)}
+        onOpenDirectory={(path) => opened.push(path)}
         onPreview={noop}
         onDownload={noop}
         onRename={noop}
@@ -221,6 +222,8 @@ test("a folder lists its contents, files before images, and keeps rarer commands
   expect(dom.root.textContent).toContain("Show all 7");
   dom.root.querySelector<HTMLButtonElement>(".k2b-file-grid__open")?.click();
   expect(opened).toEqual(["Fotos/Plan.pdf"]);
+  [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.trim() === "Personal")!.click();
+  expect(opened).toEqual(["Fotos/Plan.pdf", ""]);
   // Rename, move, trash and the other rarer commands stay one click away in "More actions".
   const menu = [...dom.root.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim());
   expect(menu).toEqual(["Rename", "Duplicate", "Move to…", "Copy to…", "Move to trash"]);
@@ -231,7 +234,36 @@ test("a folder lists its contents, files before images, and keeps rarer commands
   expect(sections.length).toBeGreaterThan(2);
   for (const section of sections) expect(section.querySelector(".k2b-section__icon i")).not.toBeNull();
   expect(dom.root.querySelector(".k2b-detail-panel__group-title")?.textContent).toBe("More about this folder");
-  expect(dom.root.querySelector(".k2b-detail-properties")?.textContent).toContain("TypeFolder");
+  expect(dom.root.querySelector(".k2b-detail-properties")?.textContent).toContain("Cloud storage");
+});
+
+test("a failed branch retries in place without closing its parent", async () => {
+  const dom = createDomTestHarness();
+  const Browser = await browserWithUploads();
+  const folder = { name: "Docs", path: "Docs", directory: true, size: 0, modified: "2026-01-01T00:00:00Z" };
+  const directory = { ...initial, items: [folder] };
+  const dispose = render(() => <Browser directory={directory} bases={[directory.base]} onNavigate={async () => {}} />, dom.root);
+  cleanup = () => {
+    dispose();
+    dom.cleanup();
+  };
+  await flush();
+  [...dom.root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) => button.textContent?.includes("Tree"))!.click();
+  await flush();
+  dom.root.querySelector<HTMLButtonElement>(".filesv2-list__disclosure")!.click();
+  await flush();
+  branchRequests[0]!.resolve(Response.json({}, { status: 503 }));
+  await flush();
+  const retry = dom.root.querySelector<HTMLButtonElement>(".filesv2-list__row--more button")!;
+  expect(retry.textContent).toContain("Try again");
+  retry.click();
+  await flush();
+  branchRequests[1]!.resolve(
+    Response.json({ ...directory, path: "Docs", items: [{ ...folder, name: "Child", path: "Docs/Child" }], next: null }),
+  );
+  await flush();
+  expect(dom.root.textContent).toContain("Child");
+  expect(dom.root.querySelector(".filesv2-list__row--more")).toBeNull();
 });
 
 test("tree branches cannot cross full cloud base identities or accept a superseded branch response", async () => {
@@ -440,7 +472,7 @@ test("list and tree mark their active row with one class; checked rows in select
   expect(row("Notes.md").getAttribute("aria-selected")).toBe("true");
   expect(active()).toEqual([]);
   expect(icon("Drafts").contains("ti-folder-open")).toBeFalse();
-  button("Done").click();
+  dom.root.querySelector<HTMLButtonElement>('.filesv2-selection-pill [aria-label="Clear selection"]')!.click();
   await flush();
 
   // Tree: the current folder carries the same class next to its location marker.

@@ -53,6 +53,7 @@ export default function FileInspector(props: {
   onClose: () => void;
   onMarksChanged?: () => void;
   onOpen: (entry: FileEntry) => void;
+  onOpenDirectory?: (path: string) => void;
   /** Opens the large preview; `onNotPdf` reports a `.pdf` whose bytes are no PDF. */
   onPreview: (entry: FileEntry, onNotPdf?: () => void) => void;
   /** Files Collabora can open; the primary action then edits instead of previewing. */
@@ -266,13 +267,7 @@ export default function FileInspector(props: {
                   <DetailPanel.Header
                     kind={readOnly(item()) ? <StatusBadge tone="neutral" icon="ti ti-lock" label={t().readOnly} /> : undefined}
                     title={<span class="break-all">{item().name}</span>}
-                    subtitle={
-                      <span>
-                        {metaLine(item())}
-                        {" · "}
-                        <Format.DateTime value={item().modified} />
-                      </span>
-                    }
+                    subtitle={metaLine(item())}
                     menu={[...headerMenu(item()), ...cloudId.section(entryRef(item()))]}
                     menuLabel={t().moreActions}
                     actions={close}
@@ -387,12 +382,28 @@ export default function FileInspector(props: {
                           {
                             term: t().location,
                             description: (
-                              <span class="break-all" title={`${props.base.name} / ${item().path}`}>
-                                {`${baseLabel(props.base, t(), locale())} / ${item().path}`}
+                              <span class="break-all">
+                                <For each={[baseLabel(props.base, t(), locale()), ...item().path.split("/").slice(0, -1)]}>
+                                  {(name, index) => (
+                                    <>
+                                      <Show when={index() > 0}> / </Show>
+                                      <Show when={props.onOpenDirectory} fallback={name}>
+                                        {(navigate) => (
+                                          <button
+                                            type="button"
+                                            class="underline"
+                                            onClick={() => navigate()(item().path.split("/").slice(0, index()).join("/"))}
+                                          >
+                                            {name}
+                                          </button>
+                                        )}
+                                      </Show>
+                                    </>
+                                  )}
+                                </For>
                               </span>
                             ),
                           },
-                          { term: t().storageArea, description: props.base.area === "cloud" ? t().cloudArea : t().freeipaArea },
                           {
                             term: f().modified,
                             description: (
@@ -459,24 +470,7 @@ export default function FileInspector(props: {
                         title={t().technicalDetails}
                         summary={t().technicalSummary}
                         items={[
-                          {
-                            id: "kind",
-                            label: t().kind,
-                            value: item().directory ? t().kindFolder : fileKindLabel({ name: item().name }, locale()),
-                          },
-                          ...(!item().directory ? [{ id: "size", label: f().size, value: <Format.Bytes value={item().size} /> }] : []),
-                          {
-                            id: "modified",
-                            label: f().modified,
-                            value: (
-                              <>
-                                <Show when={props.history?.env} fallback={<Format.DateTime value={item().modified} />}>
-                                  {(env) => <time datetime={item().modified}>{formatWhen(item().modified, locale(), h(), env())}</time>}
-                                </Show>
-                                <Show when={currentAuthor()}>{(name) => <span>, {name()}</span>}</Show>
-                              </>
-                            ),
-                          },
+                          { id: "area", label: t().storageArea, value: props.base.area === "cloud" ? t().cloudArea : t().freeipaArea },
                         ]}
                       >
                         <Show when={cloudId.available() && entryRef(item())}>

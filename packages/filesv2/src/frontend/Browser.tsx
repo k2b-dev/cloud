@@ -94,6 +94,7 @@ import { systemEntry, systemEntryLabel } from "./system-files";
 import { openTemplatePicker } from "./Templates";
 import { UploadConflict, uploadFile } from "./uploads";
 import { filesUrl } from "./urls";
+import { FolderEmpty } from "./v2/browser-controls";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
 type Directory = DirectoryView;
@@ -282,10 +283,12 @@ export default function Browser(props: {
             await loadBranch(path, undefined, background);
             return;
           }
+          const inaccessible = Number(response.status) === 403 || Number(response.status) === 404;
           if (!signal.aborted && baseIdentity() === location && JSON.stringify(browseQuery(activeBrowse())) === queryKey)
             setBranch(path, {
-              items: Number(response.status) === 403 || Number(response.status) === 404 ? [] : (previous?.items ?? []),
-              next: null,
+              items: inaccessible ? [] : (previous?.items ?? []),
+              next: inaccessible ? null : (previous?.next ?? null),
+              pages: previous?.pages,
               loading: false,
               error: true,
             });
@@ -333,7 +336,7 @@ export default function Browser(props: {
       else next.delete(path);
       return next;
     });
-    if (expanded && !branch(path)) void loadBranch(path);
+    if (expanded && (!branch(path) || branch(path)?.error)) void loadBranch(path, branch(path)?.next);
   };
   const toggleBranch = (row: FileRow) => expandFolder(row.path, !expandedFolders().has(row.path));
   let treeContext = "";
@@ -387,6 +390,7 @@ export default function Browser(props: {
         known.expanded === row.expanded &&
         known.loading === row.loading &&
         known.more === row.more &&
+        known.branchFailure?.message === row.branchFailure?.message &&
         known.actions?.write === row.actions?.write &&
         known.actions?.move === row.actions?.move &&
         known.actions?.share === row.actions?.share;
@@ -400,7 +404,16 @@ export default function Browser(props: {
         push({ ...item, depth, expanded: !!open, loading: open?.loading });
         if (open) {
           walk(open.items, depth + 1);
-          if (open.next && item.path !== folder()) push({ ...item, path: `${item.path} more`, name: "", more: true, depth: depth + 1 });
+          if ((open.next || open.error) && item.path !== folder())
+            push({
+              ...item,
+              path: `\u0000more:${item.path}`,
+              name: "",
+              more: true,
+              loading: open.loading,
+              branchFailure: open.error ? { message: b().loadFailed, retry: b().retry } : undefined,
+              depth: depth + 1,
+            });
         }
       }
     };
@@ -416,7 +429,7 @@ export default function Browser(props: {
       walk(props.directory.items, 0);
     }
     if (rooted && root?.next && !root.error)
-      push({ name: "", path: " more", directory: true, size: 0, modified: "", more: true, depth: 0 });
+      push({ name: "", path: "\u0000more:", directory: true, size: 0, modified: "", more: true, depth: 0 });
     previousRows = reuse;
     return out;
   });
@@ -443,7 +456,8 @@ export default function Browser(props: {
   };
   createEffect(on(locationKey, () => setMoreError(false), { defer: true }));
   const selection = createCollectionSelection({
-    ids,
+    ids: () => (view().view === "grid" ? [...virtualBefore().map(virtualKey), ...ids(), ...virtualAfter().map(virtualKey)] : ids()),
+    isDisabled: (id) => id.startsWith("\u0000"),
     initial: requestedFile() ? [requestedFile()!] : [],
     onChange: (paths) => {
       if (!mounted || syncing || location !== locationKey()) return;
@@ -1589,7 +1603,7 @@ export default function Browser(props: {
         icon: "ti ti-folder-up",
         action: goUp,
       };
-    if (props.onOpenOverview) return { label: b().allStorage, ariaLabel: b().allStorageUp, icon: "ti ti-layout-grid", action: goUp };
+    if (props.onOpenOverview) return { label: b().recent, ariaLabel: b().recent, icon: "ti ti-history", action: goUp };
     return null;
   };
   // Alt+↑ follows the same way up as the listing; the shell offers no way up for a folder (see `filesTitle`).
@@ -1654,7 +1668,10 @@ export default function Browser(props: {
   // Ranges, toggles and select-all exist only with checkboxes; otherwise clicks and keys move the single highlight.
   const interactiveSelection = {
     ...selection,
+    // Collection selection skips the navigation tiles. FileGrid must still allow opening them.
+    isDisabled: (id: string) => !id.startsWith("\u0000") && selection.isDisabled(id),
     select: (id: string, modifiers?: Parameters<typeof selection.select>[1]) => {
+      if (id.startsWith("\u0000")) return;
       // As in the list: Shift or Ctrl/⌘ on a tile starts choosing several and keeps what is already chosen.
       if (!selecting() && (modifiers?.shiftKey || modifiers?.ctrlKey || modifiers?.metaKey)) setSelecting(true);
       return selecting() ? (modifiers?.shiftKey ? selection.select(id, modifiers) : selection.toggle(id)) : selection.select(id);
@@ -1679,6 +1696,15 @@ export default function Browser(props: {
       return handled;
     },
   };
+  const emptyFolder = () => (
+    <div class="k2-ui">
+      <FolderEmpty
+        filtered={filtered()}
+        reset={() => updateView({ type: "all" })}
+        upload={canCreate() ? () => filePicker?.click() : undefined}
+      />
+    </div>
+  );
   const sortLabel = (key: SortKey) => (key === "modified" ? b().sortModified : key === "size" ? b().sortSize : b().sortName);
   const filterLabel = (key: TypeFilter) => (key === "directories" ? b().filterFolders : key === "files" ? b().filterFiles : b().filterAll);
   const listMessages = () => ({
@@ -1980,35 +2006,25 @@ export default function Browser(props: {
                   </>
                 )}
               </Show>
-              <Show
-                when={selecting()}
-                fallback={
-                  <span class="grid min-h-6 items-center text-xs text-dimmed" role={searching() ? "status" : undefined}>
-                    {/* Both states reserve their space so the toolbar cannot rewrap when a search starts. */}
-                    <span class="col-start-1 row-start-1 flex items-center gap-2" classList={{ invisible: props.pendingSearch }}>
-                      {searching() ? !props.directory.failure && searchCount() : b().pageItems(props.directory.items.length)}
-                      <Show when={props.directory.items.length}>
-                        <span aria-hidden="true">·</span>
-                        <Button size="xs" variant="text" onClick={() => toggleSelecting(true)}>
-                          {b().select}
-                        </Button>
-                      </Show>
+              <span class="grid min-h-6 items-center text-xs text-dimmed" role={searching() ? "status" : undefined}>
+                {/* Both states reserve their space so the toolbar cannot rewrap when a search starts. */}
+                <span class="col-start-1 row-start-1 flex items-center gap-2" classList={{ invisible: props.pendingSearch }}>
+                  {searching() ? !props.directory.failure && searchCount() : b().pageItems(props.directory.items.length)}
+                  <Show when={props.directory.items.length}>
+                    <span class="flex items-center gap-2" classList={{ invisible: selecting() && selected().length > 0 }}>
+                      <span aria-hidden="true">·</span>
+                      <Button size="xs" variant="text" onClick={() => toggleSelecting(!selecting())}>
+                        {selecting() && !selected().length ? b().endSelect : b().select}
+                      </Button>
                     </span>
-                    <Show when={searching()}>
-                      <span class="col-start-1 row-start-1" classList={{ invisible: !props.pendingSearch }}>
-                        {b().searching}
-                      </span>
-                    </Show>
-                  </span>
-                }
-              >
-                <span class="filesv2-selection-status text-xs font-medium" role="status">
-                  {b().selectedActions(selectedPaths().length)}
+                  </Show>
                 </span>
-                <Button size="xs" variant="text" onClick={() => toggleSelecting(false)}>
-                  {b().endSelect}
-                </Button>
-              </Show>
+                <Show when={searching()}>
+                  <span class="col-start-1 row-start-1" classList={{ invisible: !props.pendingSearch }}>
+                    {b().searching}
+                  </span>
+                </Show>
+              </span>
               <Show when={!searching()}>
                 <span class="flex-1" />
               </Show>
@@ -2109,18 +2125,7 @@ export default function Browser(props: {
             <Show
               when={props.directory.items.length || (!searching() && (folder() || props.onOpenTrash || props.onOpenOverview))}
               fallback={
-                <Show
-                  when={search()}
-                  fallback={
-                    <Placeholder
-                      class="flex-1"
-                      variant="panel"
-                      icon="ti ti-folder"
-                      title={b().emptyTitle}
-                      description={b().emptyDescription}
-                    />
-                  }
-                >
+                <Show when={search()} fallback={emptyFolder()}>
                   {(current) => (
                     <Show
                       when={current().q ? props.onSearchHistory : undefined}
@@ -2223,19 +2228,14 @@ export default function Browser(props: {
                           onOpen={open}
                           onToggle={toggleBranch}
                           onLoadMore={(row) => {
-                            const path = row.path.replace(/ more$/, "");
+                            const path = row.path.slice("\u0000more:".length);
                             void loadBranch(path, branch(path)?.next);
                           }}
                           onDetails={(row) => selection.select(row.path)}
                           onContextMenu={focusContext}
                           onRowClick={rowClick}
                         />
-                        <Show when={!props.directory.items.length && !rows().length}>
-                          <Placeholder class="mx-2" icon="ti ti-folder" title={b().emptyTitle} description={b().emptyDescription} />
-                        </Show>
-                        <Show when={filtered()}>
-                          <Placeholder class="mx-2" icon="ti ti-filter-off" title={b().noMatches} />
-                        </Show>
+                        <Show when={!props.directory.items.length && !rows().length}>{emptyFolder()}</Show>
                       </>
                     }
                   >
@@ -2334,12 +2334,7 @@ export default function Browser(props: {
                           return searching() ? <span title={parentOf(row.path)}>{parentOf(row.path)}</span> : null;
                         }}
                       />
-                      <Show when={!props.directory.items.length}>
-                        <Placeholder class="mx-2" icon="ti ti-folder" title={b().emptyTitle} description={b().emptyDescription} />
-                      </Show>
-                      <Show when={filtered()}>
-                        <Placeholder class="mx-2" icon="ti ti-filter-off" title={b().noMatches} />
-                      </Show>
+                      <Show when={!props.directory.items.length}>{emptyFolder()}</Show>
                     </div>
                   </Show>
                   <Show when={props.directory.next}>
@@ -2439,6 +2434,7 @@ export default function Browser(props: {
             busy={busy()}
             onClose={closeInspector}
             onOpen={open}
+            onOpenDirectory={props.onOpenDirectory && openFolder}
             onPreview={preview}
             editable={editable}
             canEdit={selected().length === 1 ? selected()[0]?.actions?.write : undefined}

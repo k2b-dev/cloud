@@ -12,6 +12,7 @@ export type FileRow = FileEntry & {
   expanded?: boolean;
   loading?: boolean;
   more?: boolean;
+  branchFailure?: { message: string; retry: string };
   /** Search matches: code point ranges into the path below the searched folder. */
   highlight?: readonly (readonly [number, number])[];
   /** A new file still being made, such as a merged PDF: its progress or failure in place, with its own commands. */
@@ -147,9 +148,6 @@ export default function FileList(props: {
       onClick={row.onClick}
       onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), row.onClick())}
     >
-      <Show when={props.selecting}>
-        <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--check" />
-      </Show>
       <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--icon">
         {/* The entries' icon slot, so the icon column lines up and keeps its size. */}
         <span class="filesv2-thumbnail" aria-hidden="true">
@@ -184,9 +182,6 @@ export default function FileList(props: {
       data-search={props.pathBase !== undefined && props.pathBase !== null ? "true" : undefined}
     >
       <div role="row" class="filesv2-list__head">
-        <Show when={props.selecting}>
-          <span role="columnheader" class="filesv2-list__cell filesv2-list__cell--check" />
-        </Show>
         <span role="columnheader" class="filesv2-list__cell filesv2-list__cell--icon" />
         {header("name", props.messages.name)}
         {header("size", props.messages.size)}
@@ -207,9 +202,6 @@ export default function FileList(props: {
                   data-state={row().operation!.state}
                   style={{ "--depth": row().depth ?? 0 }}
                 >
-                  <Show when={props.selecting}>
-                    <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--check" />
-                  </Show>
                   <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--icon">
                     <span class="filesv2-thumbnail" aria-hidden="true">
                       <i class={row().operation!.state === "failed" ? "ti ti-alert-triangle" : "ti ti-loader-2 animate-spin"} />
@@ -239,14 +231,14 @@ export default function FileList(props: {
                 when={!row().more}
                 fallback={
                   <div role="row" class="filesv2-list__row filesv2-list__row--more" style={{ "--depth": row().depth ?? 0 }}>
-                    <Show when={props.selecting}>
-                      <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--check" />
-                    </Show>
                     <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--icon" />
                     <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--name">
-                      <Button size="sm" variant="link" onClick={() => props.onLoadMore?.(row())}>
-                        {props.messages.more}
-                        <i class="ti ti-chevron-down" aria-hidden="true" />
+                      <Show when={row().branchFailure}>{(failure) => <span role="alert">{failure().message}</span>}</Show>
+                      <Button size="sm" loading={row().loading} variant="link" onClick={() => props.onLoadMore?.(row())}>
+                        {row().branchFailure?.retry ?? props.messages.more}
+                        <Show when={!row().branchFailure}>
+                          <i class="ti ti-chevron-down" aria-hidden="true" />
+                        </Show>
                       </Button>
                     </span>
                   </div>
@@ -291,15 +283,6 @@ export default function FileList(props: {
                     }
                   }}
                 >
-                  <Show when={props.selecting}>
-                    <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--check">
-                      <Checkbox
-                        value={props.selection.selected().has(path)}
-                        label={<span class="sr-only">{props.messages.select(row().name)}</span>}
-                        onValueChange={() => props.selection.toggle(path)}
-                      />
-                    </span>
-                  </Show>
                   <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--icon">
                     <Show when={props.tree && row().directory} fallback={icon(row())}>
                       <button
@@ -354,15 +337,26 @@ export default function FileList(props: {
                     </span>
                   </Show>
                   <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--info">
-                    <IconButton
-                      size="xs"
-                      variant="ghost"
-                      class="filesv2-list__info"
-                      label={props.messages.details(row().name)}
-                      onClick={() => props.onDetails(row())}
+                    <Show
+                      when={!props.selecting}
+                      fallback={
+                        <Checkbox
+                          value={props.selection.selected().has(path)}
+                          label={<span class="sr-only">{props.messages.select(row().name)}</span>}
+                          onValueChange={() => props.selection.toggle(path)}
+                        />
+                      }
                     >
-                      <i class="ti ti-info-circle" aria-hidden="true" />
-                    </IconButton>
+                      <IconButton
+                        size="xs"
+                        variant="ghost"
+                        class="filesv2-list__info"
+                        label={props.messages.details(row().name)}
+                        onClick={() => props.onDetails(row())}
+                      >
+                        <i class="ti ti-info-circle" aria-hidden="true" />
+                      </IconButton>
+                    </Show>
                   </span>
                 </div>
               </Show>

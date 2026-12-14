@@ -71,11 +71,15 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (options: BrowserContextOptions): Promise<Page> => {
+const open = async (options: BrowserContextOptions, respond?: (after: string | null) => Response): Promise<Page> => {
   const tab = await (await browser.newContext({ ...options, reducedMotion: "reduce" })).newPage();
   await tab.route("http://move.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/") return route.fulfill({ contentType: "text/html", body: html });
+    if (respond && path.startsWith("/api/filesv2/")) {
+      const response = respond(new URL(route.request().url()).searchParams.get("after"));
+      return route.fulfill({ status: response.status, contentType: "application/json", body: await response.text() });
+    }
     if (path.startsWith("/api/filesv2/")) return route.fulfill({ contentType: "application/json", body: JSON.stringify(folders) });
     const asset = assets[path];
     return asset ? route.fulfill({ contentType: asset[0], body: asset[1] }) : route.fulfill({ status: 404 });
@@ -87,6 +91,27 @@ const open = async (options: BrowserContextOptions): Promise<Page> => {
   await settled(tab);
   return tab;
 };
+
+test("a failed page keeps destination choices and retries the same cursor", async () => {
+  const requests: (string | null)[] = [];
+  const tab = await open({ viewport: { width: 1280, height: 844 } }, (after) => {
+    requests.push(after);
+    if (!after) return Response.json({ items: folders.items.slice(0, 1), next: "cursor" });
+    if (requests.length === 2) return Response.json({ code: "unavailable", message: "Busy" }, { status: 503 });
+    return Response.json({ items: folders.items.slice(1, 2), next: null });
+  });
+  try {
+    await tab.getByRole("button", { name: "Show more" }).click();
+    await tab.getByRole("button", { name: "Try again" }).waitFor();
+    await tab.getByText("Folder 01").waitFor({ state: "visible" });
+    await tab.getByRole("button", { name: "Try again" }).click();
+    await tab.getByText("Folder 02").waitFor();
+    expect(requests).toEqual([null, "cursor", "cursor"]);
+    expect(await tab.locator(".filesv2-picker > li").count()).toBe(2);
+  } finally {
+    await tab.context().close();
+  }
+});
 
 test("on a phone the folder picker is a bottom sheet that opens at half height and grows to full", async () => {
   const tab = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

@@ -85,8 +85,10 @@ folders open on click (the opened folder's icon becomes a spinner, a leading
 **Parent folder** row names the folder above and goes up; the header shows
 the current folder's name alone, with no back link at any depth, and Backspace
 in the list or Alt+↑ go up too), files open the details panel, and every row ends with an
-info button. With more than one storage location, the root folder of each one
-starts with an **All storage** row that leads back to the start page; Backspace
+info button. In selection mode a checkbox takes its place. With more than one
+storage location, the root folder of each one starts with a **Recent** row.
+In Grid, arrow keys reach the navigation tiles and Enter opens them without
+adding them to the selection. Backspace
 and Alt+↑ follow it too, also in Tree view and search results, which hide the
 row. Items cannot be moved onto that row; files dropped on it from your computer
 upload into the storage root, as anywhere else in the list. The root folder of each storage location ends with a **Trash** row
@@ -167,6 +169,8 @@ contexts require distinct Filegate roots. Deleting moves entries into the reserv
 Renaming, duplicating and moving reuse Filegate transfers.
 
 The details panel shows a compact preview, actions, facts, versions, and history.
+Select a folder in the location to open it. When choosing a destination for a move
+or copy, you can retry a failed page without losing the folders already listed.
 On phones, the preview is hidden and the version count opens the versions list.
 Folder details show the number of loaded items; “at least” means more items
 may remain. If the count cannot load, **Try again** retries it.
@@ -1057,7 +1061,9 @@ this is not an atomic filesystem precondition. Direct external NFS editing
 remains outside Cloud's coordination guarantees.
 
 **Add → Template** is always present and loads only templates the signed-in
-user can use. Select one and a new file name in the current folder. The target
+user can use. Clear a search to see the catalog again. Results from a previous
+search cannot be selected while the next one loads. Select a template and a new
+file name in the current folder. The target
 must be writable; an existing file is never overwritten. Editable formats open
 in their editor after creation. If a response is lost, inspect the destination
 before retrying; the same name cannot create a second copy or replace the first.

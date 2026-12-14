@@ -6,7 +6,6 @@ import {
   dialogCore,
   FileDropzone,
   Format,
-  IconButton,
   InlineGuidance,
   NoticeCard,
   PanelDialog,
@@ -24,6 +23,7 @@ import type { FileTemplate } from "../template-contracts";
 import { useAssetMessages } from "./asset-messages";
 import { apiFailure } from "./file-preview";
 import { TemplateAccessNote } from "./TemplateAccessNote";
+import { TemplateSearch } from "./v2/browser-controls";
 
 async function read<T>(response: { ok: boolean; json: () => Promise<T> }, fallback: string): Promise<T> {
   if (!response.ok) return apiFailure(response, fallback);
@@ -132,23 +132,18 @@ export function TemplateList(props: { admin?: boolean; onSelect?: (template: Fil
           </Button>
         </div>
       </Show>
-      <form
-        class="flex items-center gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setAfter(undefined);
-          setFilter(search());
-        }}
-      >
-        <div class="min-w-0 flex-1">
-          <TextInput aria-label={t().search} placeholder={t().search} value={search()} onValueChange={setSearch} />
-        </div>
-        <IconButton label={t().search} type="submit" variant="input">
-          <i class="ti ti-search" aria-hidden="true" />
-        </IconButton>
-      </form>
+      <div class="k2-ui">
+        <TemplateSearch
+          value={search()}
+          onInput={setSearch}
+          submit={() => {
+            setAfter(undefined);
+            setFilter(search());
+          }}
+        />
+      </div>
       <div class="filesv2-template-list">
-        <Show when={!list.loading()} fallback={<Placeholder state="loading" title={t().loading} />}>
+        <Show when={!list.loading() && !list.refreshing()} fallback={<Placeholder state="loading" title={t().loading} />}>
           <Show
             when={!list.error()}
             fallback={
@@ -160,7 +155,29 @@ export function TemplateList(props: { admin?: boolean; onSelect?: (template: Fil
               />
             }
           >
-            <Show when={list.data()?.items.length} fallback={<Placeholder title={t().empty} description={t().emptyDetail} />}>
+            <Show
+              when={list.data()?.items.length}
+              fallback={
+                filter() ? (
+                  <Placeholder
+                    title={t().noMatches}
+                    action={
+                      <Button
+                        onClick={() => {
+                          setSearch("");
+                          setAfter(undefined);
+                          setFilter("");
+                        }}
+                      >
+                        {t().reset}
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <Placeholder title={t().empty} description={t().emptyDetail} />
+                )
+              }
+            >
               <DataTable
                 rows={list.data()?.items ?? []}
                 getRowId={(row) => row.id}
@@ -223,7 +240,7 @@ export function TemplateList(props: { admin?: boolean; onSelect?: (template: Fil
             {t().first}
           </Button>
         </Show>
-        <Show when={list.data()?.next}>
+        <Show when={!list.loading() && !list.refreshing() && !list.error() && list.data()?.next}>
           {(next) => (
             <Button variant="secondary" onClick={() => setAfter(next())}>
               {t().more}
