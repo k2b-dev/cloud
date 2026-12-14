@@ -1,3 +1,4 @@
+import { previousBookLevels } from "../lib/book-pager";
 import { SIDEBAR_FIRST_ROWS, type SidebarLevel, type SidebarList, type SidebarNote, type SidebarTreeState } from "../lib/sidebar-tree";
 import { resolveIdsToShortIds } from "./notes";
 import {
@@ -100,7 +101,7 @@ export const firstSidebarNote = async (params: Scope): Promise<string | null> =>
  */
 export const loadBookNavigation = async (
   params: Omit<Scope, "sort" | "book"> & { selectedNoteId: string | null },
-): Promise<SidebarTreeState> => {
+): Promise<SidebarTreeState & { previousLevels: SidebarLevel[] }> => {
   const scope = { ...params, sort: "title" as const, book: true };
   const [total, revealed] = await Promise.all([
     countNotes(params.notebookId),
@@ -112,7 +113,17 @@ export const loadBookNavigation = async (
   const own = params.selectedNoteId
     ? levelWindow(params.selectedNoteId, await readLevel({ ...scope, parentId: params.selectedNoteId }), {})
     : null;
-  const { levels, shortIds } = await projectLevels(own && own.total > 0 ? [...windows, own] : windows);
+  const visible = own && own.total > 0 ? [...windows, own] : windows;
+  const previous = await previousBookLevels(visible, params.selectedNoteId, async (parentId, offset, last) => {
+    const rows = await readLevel({ ...scope, parentId });
+    return levelWindow(parentId, rows, { offset: last ? rows.length - 1 : offset, limit: 1 });
+  });
+  const { levels, shortIds } = await projectLevels([...visible, ...previous]);
   const expanded = [...revealed.expandedIds, ...(own && own.total > 0 ? [params.selectedNoteId!] : [])];
-  return { total, levels, expandedIds: expanded.map((id) => shortIds.get(id)).filter((id): id is string => !!id) };
+  return {
+    total,
+    levels: levels.slice(0, visible.length),
+    previousLevels: levels.slice(visible.length),
+    expandedIds: expanded.map((id) => shortIds.get(id)).filter((id): id is string => !!id),
+  };
 };

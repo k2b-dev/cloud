@@ -226,14 +226,12 @@
   padding-inline-end: 0;
 }
 
-/* The way on at the page's end: two choice cards under a line (the mockup's `.pn`). */
+/* The way on at the page's end: previous and next page (the mockup's `.pn`). */
 .nb-book .nb-book-pn {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   gap: 12px;
-  margin-top: 28px;
-  padding-top: 20px;
-  border-top: var(--k2-hairline);
+  margin-top: 32px;
 }
 .nb-book .nb-book-pn > a {
   display: flex;
@@ -263,11 +261,12 @@
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 .nb-book .nb-book-pn > .nb-book-pn-next {
-  grid-column: 2;
   text-align: right;
 }
 
