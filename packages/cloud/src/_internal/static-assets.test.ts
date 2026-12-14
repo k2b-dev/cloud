@@ -74,6 +74,24 @@ describe("public assets", () => {
     }
   });
 
+  test("development compression also covers this app's sheet, without caching arbitrary public files", async () => {
+    const app = new Hono().all("/public/*", servePublicAsset(true, undefined, "spaces"));
+    const headers = { "Accept-Encoding": "gzip" };
+    for (const name of ["spaces/app.css", "spaces/other.css", "another/app.css"]) {
+      const file = join(root, "public", name);
+      mkdirSync(join(file, ".."), { recursive: true });
+      writeFileSync(file, "body{color:navy}");
+      const res = await app.request(`/public/${name}?v=dev`, { headers });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Encoding")).toBe(name === "spaces/app.css" ? "gzip" : null);
+    }
+    const sheet = "/public/spaces/app.css";
+    const tag = (await app.request(sheet, { method: "HEAD", headers })).headers.get("ETag")!;
+    expect((await app.request(sheet, { headers: { ...headers, "If-None-Match": tag } })).status).toBe(304);
+    const plain = await app.request(sheet, { headers: { "Accept-Encoding": "gzip;q=0", "If-None-Match": tag } });
+    expect(await plain.text()).toBe("body{color:navy}");
+  });
+
   test("shared stylesheets are immutable only for the serving Core build", async () => {
     for (const name of ["fonts", "tabler-icons", "global"]) {
       writeFileSync(join(root, "public", `${name}.css`), `${name}{color:red}`);

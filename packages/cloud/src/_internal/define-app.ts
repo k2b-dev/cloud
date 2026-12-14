@@ -1049,7 +1049,7 @@ export const defineApp = <
         })
         .route(ssrMountPath, routes(config))
         .all(`${ssrMountPath}/*`, (c) => c.notFound())
-        .all("/public/*", servePublicAsset(isDevelopment, sharedStylesheetVersion(buildMetadata.release)))
+        .all("/public/*", servePublicAsset(isDevelopment, sharedStylesheetVersion(buildMetadata.release), opts.id))
         .use(
           "/_internal/sync/*",
           requireInvocation(

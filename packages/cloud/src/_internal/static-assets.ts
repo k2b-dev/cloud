@@ -91,9 +91,9 @@ async function encodedFile(path: string, encoding: "br" | "gzip"): Promise<Bun.B
 }
 
 const compress = promisify(gzip);
-export function servePublicAsset(isDevelopment: boolean, sharedVersion?: string) {
+export function servePublicAsset(isDevelopment: boolean, sharedVersion?: string, appId?: string) {
   // The dev compiler writes plain CSS. Share one compression per file revision across
-  // concurrent requests. Only Core’s fixed list of public stylesheets enters this cache.
+  // concurrent requests. Cache at most the four shared sheets and this app's own sheet.
   const sheets = new Map<string, { etag: string; body: Promise<Blob> }>();
   return async (c: Context) => {
     if (c.req.method !== "GET" && c.req.method !== "HEAD") {
@@ -108,7 +108,8 @@ export function servePublicAsset(isDevelopment: boolean, sharedVersion?: string)
     const sourceFile = Bun.file(path);
     if (!(await sourceFile.exists())) return c.notFound();
 
-    const devSheet = isDevelopment && isSharedStylesheet(path.slice(publicRoot.length + 1));
+    const relative = path.slice(publicRoot.length + 1);
+    const devSheet = isDevelopment && (isSharedStylesheet(relative) || (appId !== undefined && relative === `${appId}/app.css`));
     const acceptEncoding = c.req.header("Accept-Encoding") ?? null;
     let selected = sourceFile;
     let selectedEncoding: "br" | "gzip" | null = null;
