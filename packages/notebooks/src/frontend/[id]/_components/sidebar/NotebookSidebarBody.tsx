@@ -1,16 +1,4 @@
-import {
-  AppWorkspace,
-  Button,
-  Dropdown,
-  type DropdownAnchor,
-  type DropdownReturnFocus,
-  IconButton,
-  NoticeCard,
-  Placeholder,
-  SelectChip,
-  Tooltip,
-  useLocale,
-} from "@k2b/ui";
+import { AppWorkspace, Dropdown, type DropdownAnchor, type DropdownReturnFocus, IconButton, SelectChip, Tooltip, useLocale } from "@k2b/ui";
 import { For, Show } from "solid-js";
 import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
 import { openNoteSearchPrompt } from "../search/openNoteSearchPrompt";
@@ -18,6 +6,7 @@ import NewNoteMenu from "./NewNoteMenu";
 import NoteTree, { focusTreeRow, placementForMove } from "./NoteTree";
 import { NoteRowLabel, NoteRowMenu, NoteRowsContextMenu } from "./note-rows";
 import { type useNotebookSidebar, withoutPagingRows } from "./notebook-sidebar-state";
+import { SidebarFailure, SidebarListFeedback } from "./SidebarFeedback";
 
 /**
  * The notebook sidebar's content on a wide screen: switcher, search and new note, the views (All notes, Favorites, Recent,
@@ -39,9 +28,6 @@ export default function NotebookSidebarBody(props: {
     tags,
     attachmentCount,
     pageTemplates,
-    workspaceError,
-    workspaceRefreshing,
-    refreshWorkspace,
     treeSort,
     treeSortOptions,
     changeTreeSort,
@@ -74,7 +60,7 @@ export default function NotebookSidebarBody(props: {
   /** Opens the tag menu beside its row; the menu has no trigger of its own, so the row stays a sidebar row. */
   let openTags: ((anchor: DropdownAnchor, returnFocus?: DropdownReturnFocus) => void) | undefined;
   return (
-    <div class="notebook-sidebar-frame">
+    <div class="k2-ui notebook-sidebar-frame">
       <div class="notebook-sidebar-head">
         <AppWorkspace.SidebarSwitcher {...switcher()} />
         {/* Search and New note stand at the top of the nav, side by side; no head repeats them (head rule, 29.11.).
@@ -87,13 +73,7 @@ export default function NotebookSidebarBody(props: {
         </Show>
       </div>
 
-      <Show when={workspaceError()}>
-        <NoticeCard role="alert" tone="danger" title={t().updateLoadFailed}>
-          <Button variant="secondary" size="xs" loading={workspaceRefreshing()} onClick={() => void refreshWorkspace()}>
-            {t().retry}
-          </Button>
-        </NoticeCard>
-      </Show>
+      <SidebarFailure sidebar={props.sidebar} />
 
       <AppWorkspace.SidebarBody scrollPreserveKey={`notebooks-sidebar-${notebook().id}`}>
         {/* The notebook's views lead the nav as rows (notebooks-v2-mockup): All notes and the footer's pages are
@@ -208,28 +188,15 @@ export default function NotebookSidebarBody(props: {
         >
           <div class="notebook-sidebar-filter">
             <span class="notebook-sidebar-filter__label k2b-truncate-fade">
-              {filterLabel()} <small>{t().noteCount({ count: list.total() })}</small>
+              <Show when={list.loaded()}>{t().noteCount({ count: list.total() })}</Show>
             </span>
             <IconButton size="xs" label={t().clearFilter} tooltip={t().clearFilter} onClick={() => setFilter({})}>
               <i class="ti ti-x" />
             </IconButton>
           </div>
-          <Show
-            when={listedNotes().length > 0 || !list.loaded()}
-            fallback={
-              <Placeholder
-                variant="inline"
-                align="left"
-                icon={filter().view === "favorites" ? "ti ti-star" : "ti ti-file-text"}
-                description={filter().view === "favorites" ? t().noFavorites : t().noNotesHere}
-              />
-            }
-          >
+          <Show when={listedNotes().length > 0} fallback={<SidebarListFeedback sidebar={props.sidebar} />}>
             <NoteRowsContextMenu menu={listMenu}>
               <AppWorkspace.NavTree ariaLabel={filterLabel()} selectedId={currentNoteId()}>
-                <Show when={!list.loaded() && !list.error()}>
-                  <AppWorkspace.NavTree.Item id="loading:list" label={t().loadingNotes} icon="ti ti-loader-2 animate-spin" disabled />
-                </Show>
                 <For each={listedNotes()}>
                   {(note) => (
                     <AppWorkspace.NavTree.Item

@@ -8,6 +8,8 @@ import {
   Canvas,
   Empty,
   FilterBar,
+  List,
+  ListGroup,
   ListOrder,
   Menu,
   type MenuEntry,
@@ -15,10 +17,14 @@ import {
   Notice,
   Pane,
   type Person,
+  Row,
   Tabs,
   Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { noteEmoji, noteSignClass } from "../../../lib/note-appearance";
+import type { PresentationMode } from "../../../lib/presentation-mode";
+import { withSidebarFilter } from "../../../lib/sidebar-filter";
 import type { SidebarNote } from "../../../lib/sidebar-tree";
 import type { PageListEntry } from "../../../service/page-list";
 import { usePageSwap } from "../../lib/page-swap";
@@ -29,7 +35,7 @@ import { useNotebookSidebar } from "../_components/sidebar/notebook-sidebar-stat
 import type { NotebookContext } from "../_components/sidebar/types";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../_components/sidebar/workspace-events";
 import { notesListMessages } from "./messages";
-import { type NotesState, notesHref, notesListPath, notesQuery, notesViews } from "./query";
+import { NOTES_PER_PAGE, type NotesState, notesHref, notesQuery, notesViews } from "./query";
 
 export type NotesListScreenProps = {
   ctx: NotebookContext;
@@ -41,7 +47,7 @@ export type NotesListScreenProps = {
   /** Parameters of the address that did not apply, already worded. */
   ignored: string | null;
   /** The presentation the list was opened in (`book` for readers); links to notes keep it. */
-  mode?: string;
+  mode?: PresentationMode;
   /** This page's address: Links (the graph) returns here on Close. */
   graphBack: string;
   /** The server's time, so the server and the first browser render show the same times. */
@@ -94,15 +100,28 @@ export default function NotesListScreen(props: NotesListScreenProps) {
   onMount(() => {
     const onEvent = (event: Event) => {
       const change = (event as CustomEvent<WorkspaceEventDetail>).detail.event;
+      if (change.notebookId !== notebookId()) return;
       if (change.type === "note.deleted") setGone((ids) => new Set([...ids, change.noteId]));
+      const favoritesChanged =
+        change.type === "note.favorite.changed" && change.userId === props.ctx.userId && props.state.filters.favorite !== undefined;
+      if (favoritesChanged || (change.type === "note.deleted" && props.pages > 1)) void showChanges();
     };
     window.addEventListener(WORKSPACE_EVENT, onEvent);
     onCleanup(() => window.removeEventListener(WORKSPACE_EVENT, onEvent));
   });
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const href = (next: NotesState, page = 1) => notesHref(notebookId(), query(), next, page, props.mode);
+  const href = (next: NotesState, page = 1) =>
+    withSidebarFilter(notesHref(notebookId(), query(), next, page, props.mode), sidebar.filter());
   const favoritesView = () => notesViews(query()).favorites;
-  const changed = () => query().serialize(state()).toString() !== query().serialize(query().reset()).toString();
+  const favorite = (note: PageListEntry) => sidebar.favorites.favoriteNoteIds().has(note.shortId);
+  const visible = createMemo(() =>
+    props.items.filter(
+      (note) =>
+        !gone().has(note.shortId) && (props.state.filters.favorite === undefined || props.state.filters.favorite === favorite(note)),
+    ),
+  );
+  const total = () => props.total - (props.items.length - visible().length);
+  const pages = () => Math.max(1, Math.ceil(total() / NOTES_PER_PAGE));
   /** The rows' time: when the note was created or changed, by the order of the list. */
   const stampOf = (note: PageListEntry) => (state().sort.field === "created" ? note.createdAt : note.updatedAt);
   /** Days between a time and now in the person's time zone (0 = today): the group a row stands in. */
@@ -127,7 +146,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
   /** The rows in their groups, in the list's order; by title one group without a head. */
   const groups = createMemo(() => {
     const out: { key: string; head?: string; notes: PageListEntry[] }[] = [];
-    for (const note of props.items.filter((entry) => !gone().has(entry.shortId))) {
+    for (const note of visible()) {
       if (state().sort.field === "title") {
         if (!out[0]) out.push({ key: "all", notes: [] });
         out[0]!.notes.push(note);
@@ -140,20 +159,40 @@ export default function NotesListScreen(props: NotesListScreenProps) {
     }
     return out;
   });
-  const noteHref = (note: PageListEntry) => buildNoteUrl(notebookId(), note.shortId, props.mode === "book" ? "book" : undefined);
+  const noteHref = (note: PageListEntry) => withSidebarFilter(buildNoteUrl(notebookId(), note.shortId, props.mode), sidebar.filter());
   const phoneMeta = (note: PageListEntry) =>
-    [...note.tags.slice(0, 1).map((tag) => `#${tag}`), note.lockedAt ? t().lockedNote : null, note.editors[0]?.name, timeOf(note)]
-      .filter(Boolean)
-      .join(" · ");
+    [note.lockedAt ? t().lockedNote : null, note.editors[0]?.name, timeOf(note)].filter(Boolean).join(" · ");
 
   const change = (next: NotesState) => {
     setState(next);
     void showChanges();
   };
   const when = (at: string) => dates.formatDateTimeRelative(at, { ...props.ctx.dateConfig, base: props.now });
-  const emptyText = () =>
-    changed() || state().search ? t().noMatches : state().view === "favorites" ? t().noFavoritesYet : t().noNotesYet;
   const canWrite = sidebar.canWrite;
+  const empty = () => {
+    const current = state();
+    if (current.search)
+      return {
+        icon: "search",
+        text: t().noSearchMatches,
+        action: { label: sidebar.t().clearSearch, href: href({ ...current, search: undefined }) },
+      };
+    if (current.filters.tag || current.filters.favorite === false)
+      return {
+        icon: "filter-off",
+        text: current.filters.tag ? `${t().noMatches} ${t().tagIndexMayBeStale}` : t().noMatches,
+        action: { label: t().resetFilters, icon: "filter-off", href: href(query().reset()) },
+      };
+    if (current.filters.favorite)
+      return { icon: "star", text: t().noFavoritesYet, action: { label: t().allNotes, href: href(query().reset()) } };
+    return {
+      icon: "file-text",
+      text: t().noNotesYet,
+      action: canWrite
+        ? { label: sidebar.t().firstNote, icon: "pencil-plus", onClick: () => sidebar.actions.handleCreateNote() }
+        : undefined,
+    };
+  };
   const timeOf = (note: PageListEntry) => when(state().sort.field === "created" ? note.createdAt : note.updatedAt);
   const tagHref = (tag: string) => href(query().set(query().reset(), "tag", tag) ?? query().reset());
 
@@ -170,7 +209,12 @@ export default function NotesListScreen(props: NotesListScreenProps) {
       updatedAt: note.updatedAt,
       lockedAt: note.lockedAt,
     };
-  const favorite = (note: PageListEntry) => sidebar.favorites.favoriteNoteIds().has(note.shortId);
+  const noteMenu = (note: PageListEntry) => (
+    <Menu
+      label={sidebar.t().noteActions({ title: note.title || sidebar.t().untitled })}
+      items={menuEntries(sidebar.noteMenu(sidebarNote(note), null))}
+    />
+  );
 
   return (
     <>
@@ -197,7 +241,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                 <Tabs
                   label={t().views}
                   items={[
-                    { label: t().allNotes, icon: "list", href: notesListPath(notebookId()), current: state().view !== "favorites" },
+                    { label: t().allNotes, icon: "list", href: href(query().reset()), current: state().view !== "favorites" },
                     { label: t().favorites, icon: "star", href: href(favoritesView()), current: state().view === "favorites" },
                   ]}
                 />
@@ -212,7 +256,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                 onChange={change}
                 icons={{ favorite: "star", tag: "hash" }}
                 // the one count of the list: the notes it holds, all of them or what a filter or search leaves
-                results={t().notesCount({ count: number(props.total) })}
+                results={t().notesCount({ count: number(total()) })}
                 end={<ListOrder query={query()} state={state()} onChange={change} />}
               />
             </>
@@ -225,24 +269,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
               </Notice>
             )}
           </Show>
-          <Show
-            when={props.items.length > 0}
-            fallback={
-              <Empty
-                icon={changed() || state().search ? "filter-off" : state().view === "favorites" ? "star" : "file-text"}
-                text={state().filters.tag ? `${emptyText()} ${t().tagIndexMayBeStale}` : emptyText()}
-                action={
-                  changed() || state().search
-                    ? {
-                        label: t().resetFilters,
-                        icon: "filter-off",
-                        href: notesHref(notebookId(), query(), query().reset(), 1, props.mode),
-                      }
-                    : undefined
-                }
-              />
-            }
-          >
+          <Show when={visible().length > 0} fallback={<Empty {...empty()} />}>
             {/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 1: the mockup's table (and its phone list) as they are,
                 styled by notes-list.port.css; the frame around it stays v2. */}
             <Canvas label={t().notes} height="fill">
@@ -285,7 +312,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                               <tr class="nb-grp">
                                 <td colSpan={5}>
                                   <b>{head()}</b>
-                                  <Show when={props.pages === 1}>{group.notes.length}</Show>
+                                  <Show when={pages() === 1}>{group.notes.length}</Show>
                                 </td>
                               </tr>
                             )}
@@ -339,10 +366,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                                       pressed={favorite(note)}
                                       onClick={() => void sidebar.favorites.toggleFavorite(sidebarNote(note))}
                                     />
-                                    <Menu
-                                      label={sidebar.t().noteActions({ title: note.title || sidebar.t().untitled })}
-                                      items={menuEntries(sidebar.noteMenu(sidebarNote(note), null))}
-                                    />
+                                    {noteMenu(note)}
                                   </span>
                                 </td>
                               </tr>
@@ -353,47 +377,57 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                     </For>
                   </tbody>
                 </table>
-                {/* the phone's two lines per note: its title, then a tag, who changed it and when */}
                 <div class="nb-plist">
-                  <For each={groups()}>
-                    {(group) => (
-                      <>
-                        <Show when={group.head}>
-                          {(head) => (
-                            <div class="nb-pgrp">
-                              <b>{head()}</b>
-                              <Show when={props.pages === 1}>{group.notes.length}</Show>
-                            </div>
-                          )}
-                        </Show>
-                        <For each={group.notes}>
-                          {(note) => (
-                            <div class="nb-prow">
-                              <span class="nb-mark" data-locked={note.lockedAt ? "" : undefined} aria-hidden="true">
-                                <Show when={!note.lockedAt} fallback={<i class="ti ti-lock" />}>
-                                  <NoteSymbolGlyph icon={note.icon} fallback="ti ti-file-text" />
-                                </Show>
-                              </span>
-                              <span class="nb-pmain">
-                                <a class="nb-t" href={noteHref(note)}>
-                                  {note.title}
-                                </a>
-                                <span class="nb-about">{phoneMeta(note)}</span>
-                              </span>
-                            </div>
-                          )}
-                        </For>
-                      </>
-                    )}
-                  </For>
+                  <List label={t().notes}>
+                    <For each={groups()}>
+                      {(group) => (
+                        <>
+                          <Show when={group.head}>
+                            {(head) => <ListGroup label={head()} count={pages() === 1 ? group.notes.length : undefined} />}
+                          </Show>
+                          <For each={group.notes}>
+                            {(note) => (
+                              <Row
+                                mark={{
+                                  icon: note.lockedAt ? "lock" : noteSignClass(note.icon, "ti ti-file-text").replace(/^ti ti-/, ""),
+                                  color: note.lockedAt ? undefined : "var(--k2-app)",
+                                }}
+                                lines={[
+                                  <>
+                                    {!note.lockedAt && noteEmoji(note.icon) ? `${noteEmoji(note.icon)} ` : ""}
+                                    {note.title || sidebar.t().untitled}
+                                  </>,
+                                  <>
+                                    <Show when={note.tags[0]}>
+                                      {(tag) => (
+                                        <>
+                                          <a class="nb-ptag" href={tagHref(tag())}>
+                                            #{tag()}
+                                          </a>{" "}
+                                          ·{" "}
+                                        </>
+                                      )}
+                                    </Show>
+                                    {phoneMeta(note)}
+                                  </>,
+                                ]}
+                                href={noteHref(note)}
+                                end={noteMenu(note)}
+                              />
+                            )}
+                          </For>
+                        </>
+                      )}
+                    </For>
+                  </List>
                 </div>
-                <Show when={props.pages > 1}>
+                <Show when={pages() > 1}>
                   <div class="nb-pager">
-                    <span>{t().pageOf({ page: props.page, pages: props.pages })}</span>
+                    <span>{t().pageOf({ page: props.page, pages: pages() })}</span>
                     <Button icon="chevron-left" href={href(state(), props.page - 1)} disabled={props.page <= 1}>
                       {t().previous}
                     </Button>
-                    <Button href={href(state(), props.page + 1)} disabled={props.page >= props.pages} forward>
+                    <Button href={href(state(), props.page + 1)} disabled={props.page >= pages()} forward>
                       {t().next}
                     </Button>
                   </div>

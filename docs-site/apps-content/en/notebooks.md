@@ -23,17 +23,17 @@ Book keeps the normal Cloud navigation around its page tree and reading area,
 including on tag pages. It still requires sign-in and notebook access; choosing
 Book does not publish a notebook anonymously.
 
-The Notebooks overview lists your notebooks in a sidebar with their note
-count and last edit; opening one enters its workspace. The page itself shows recently edited notes across all notebooks,
-one create action, and one permission-aware activity stream. Pin notebooks to
-keep them first, or use the shared search prompt to open an accessible
-notebook or note directly. Activity stays beside the overview on larger
-screens and opens as a separate panel on mobile so it does not replace the
-note list.
+Notebooks opens the notebook you used last. Open its name in the sidebar
+or phone menu to switch notebooks, create a blank notebook or start from a
+template. You can enter a name while templates load. If loading fails,
+retry or switch to a blank notebook without losing the name.
 
-Open the notebook name in the sidebar or phone menu to switch notebooks.
-Signed-in users can choose **New notebook** to create and open a blank notebook,
-including from Book view. Use the overview to start from a template.
+Choose **New note** to start writing with the title selected. Use **New note
+from template** for a template or to manage templates.
+
+In **All notes**, the sidebar and the list keep separate filters. On a
+phone, tap a note to open it, its first tag to see matching notes, or
+**⋯** to change its favorite status and access other note actions.
 
 `notebook.activity` reads recorded changes for a `notebook` short ID,
 optionally one `item` (note short ID). Each edit bucket remains one row, with

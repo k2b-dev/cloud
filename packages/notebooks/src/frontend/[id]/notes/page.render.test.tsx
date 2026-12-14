@@ -158,9 +158,11 @@ describe("the notes list", () => {
 
   test("favorites are a view; a page past the end opens the last page", async () => {
     const { list } = fixtures("write", 3);
-    const favorites = await request("/app/notebooks/book01/notes?favorite=yes&view=favorites");
+    const favorites = await request("/app/notebooks/book01/notes?view=favorites");
     expect(favorites.status).toBe(200);
     expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ favorite: true, tag: null, search: null, offset: 0 });
+    const read = await request("/app/notebooks/book01/notes?mode=readonly");
+    expect(await read.text()).toContain('href="/app/notebooks/book01/notes/note01?mode=readonly"');
     const past = await request("/app/notebooks/book01/notes?page=9");
     expect(past.status).toBe(302);
     expect(past.headers.get("location")).toBe("/app/notebooks/book01/notes");
