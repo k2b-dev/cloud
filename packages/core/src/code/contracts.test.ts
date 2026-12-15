@@ -327,6 +327,8 @@ test("text chunks make progress without splitting surrogate pairs and reject spl
 test("run content chunks and precise keyset cursors are validated", () => {
   const input = { codeId: "c_8hw2", runId: user.id, content: { kind: "result", ordinal: 1 } };
   expect(codeQueryContracts.runRead.input.parse(input)).toMatchObject({ cursor: 0, offset: 0, length: 16384 });
+  expect(codeQueryContracts.runRead.input.safeParse({ ...input, limit: 20 }).success).toBe(true);
+  for (const limit of [0, 1.5, 21]) expect(codeQueryContracts.runRead.input.safeParse({ ...input, limit }).success).toBe(false);
   expect(codeQueryContracts.runRead.input.safeParse({ ...input, length: 16385 }).success).toBe(false);
   expect(codeQueryContracts.runRead.input.safeParse({ ...input, content: { kind: "result", ordinal: 0 } }).success).toBe(false);
   expect(CodeRunCursorSchema.safeParse(`2026-10-31T12:00:00.123456Z|${user.id}`).success).toBe(true);

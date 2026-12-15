@@ -973,7 +973,9 @@ test("a personal Code opens at its own address with the shared Code page; a malf
 
 test("the Code list loads today's timeline for each card on the server, for the person's local day", async () => {
   quietSidebar();
+  setSystemTime(new Date("2026-11-14T12:00:00.000Z"));
   const day = { from: "2026-11-13T23:00:00.000Z", to: "2026-11-14T23:00:00.000Z" };
+  const last = { id: "run-1", state: "succeeded", createdAt: day.from, startedAt: day.from, endedAt: day.from };
   codeInvoke.mockImplementation(async (invocation, schema) => {
     const data =
       invocation.capabilityId === "code.activity.words"
@@ -985,14 +987,21 @@ test("the Code list loads today's timeline for each card on the server, for the 
           }
         : invocation.capabilityId === "code.list"
           ? { items: [codeItem], nextCursor: null }
-          : { items: [], nextCursor: null };
+          : invocation.capabilityId === "code.run.list"
+            ? { items: [last], nextCursor: null }
+            : { items: [], nextCursor: null };
     return { ok: true, data: { data: schema.parse(data) } };
   });
   const html = await (await request("https://cloud.example.test/app/assistant?code=1")).text();
   const seed = codeSeed(html);
-  expect(seed?.page?.items[0]).toMatchObject({ id: "c_week01", extras: { activity: { timeline: { total: 1 } } } });
+  expect(seed?.page?.items[0]).toMatchObject({
+    id: "c_week01",
+    lastRun: last,
+    extras: { runs: [last], activity: { timeline: { total: 1 } } },
+  });
   const list = renderSeeded(AssistantAppsV2, { userId: user.id, timeZone: "UTC", initial: seed?.page, onCreateInChat: () => {} });
   expect(list).toContain('href="/app/assistant/code/c_week01"');
+  expect(codeInvoke.mock.calls.filter(([invocation]) => invocation.capabilityId === "code.run.list")).toHaveLength(1);
   const activity = codeInvoke.mock.calls.find(([invocation]) => invocation.capabilityId === "code.activity.words");
   expect(activity?.[0].input).toEqual({
     codeId: "c_week01",

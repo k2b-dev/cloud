@@ -433,6 +433,7 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
             codeId: "Stabile Code-ID aus core.code.list oder core.code.read.",
             runId: "UUID eines Laufs dieses Codes.",
             cursor: "Letzte Aufrufnummer aus nextCursor oder 0 für den ersten Aufruf.",
+            limit: "Aufrufe pro Seite, standardmäßig einer, höchstens 20.",
             content: "Optional vollständige JSON-Inhalte einer großen Eingabe, Ausgabe, eines Aufrufs oder Ergebnisses auswählen.",
             "content.kind": "Art des JSON-Inhalts: input, output, call oder result.",
             "content.ordinal": "Aufrufnummer aus der Aufrufseite.",

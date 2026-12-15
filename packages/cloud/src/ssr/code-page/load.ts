@@ -367,9 +367,84 @@ const loadReady = async (
   // The v2 runs tab lists a page of Core's 50; every other view reads the strip's 30.
   const v2Runs = options.ui === "v2" && tab === "runs";
   const user = c.get("user");
-  const [versionsResult, runsResult, attentionResult, automationResult, chatBinding, failures, activeManifest] = await Promise.all([
+  /**
+   * One source for every target name on the page: a type's canonical reader from the per-page catalog, read with the
+   * person's authority. "What it may do" and the latest results both read their targets through it, each target in
+   * its own call with the person's rights; Core's one child Query is never involved.
+   */
+  const readerOf = async (type: string): Promise<string | null> => {
+    if (!type.includes(".")) return null;
+    const app = await catalog(cloudResourceRefAppId({ type, id: "" }));
+    return app?.ok && app.data ? (resolveCapabilityResourceReader(app.data.manifest, { type, id: "" })?.localId ?? null) : null;
+  };
+  const versionWords = async (versionId: string | null | undefined) => {
+    if (!versionId) return null;
+    const model = await words<CodeVersionReadModel>(
+      invoke(coreQuery("code.version.words", { codeId: code.id, versionId }), CodeVersionReadModelSchema),
+    );
+    // A name that cannot be read leaves Core's sentence with the target's type, never an empty row.
+    return model ? nameCodeGrantTargets(model, invoke, readerOf, c.req.raw.signal).catch(() => model) : null;
+  };
+  // The runs tab's filters: failures or skipped runs, and on v2 one automation (`?automation=` names its entrypoint).
+  const runFilter = readRunFilter(url.searchParams.get("filter"));
+  const runAutomation = v2Runs ? (url.searchParams.get("automation")?.slice(0, 200) ?? undefined) : undefined;
+  const dates = getDateConfig(c);
+  const runParam = url.searchParams.get("run");
+  const requestedRun = tab === "runs" && runParam && uuid.safeParse(runParam).success ? runParam : null;
+  const readRunWords = async (runId: string) => {
+    const read = await words<CodeRunReadModel>(invoke(coreQuery("code.run.words", { codeId: code.id, runId }), CodeRunReadModelSchema));
+    return read ? ([runId, read] as const) : null;
+  };
+  const readDetail = (runId: string) => Promise.all([loadCodeRunCallsForDetail(invoke, code.id, runId, getLocale(c)), readRunWords(runId)]);
+  // A direct link already identifies the run. Only the default selection depends on the filtered list.
+  const selectRun = async () => {
+    const [runsResult, requestedDetail] = await Promise.all([
+      invoke(coreQuery("code.run.list", { codeId: code.id, limit: v2Runs ? CODE_LIST_MAX_ITEMS : RUN_STRIP }), RunListSchema),
+      requestedRun ? readDetail(requestedRun) : null,
+    ]);
+    const runs = runsResult.ok ? runsResult.data.data.items : [];
+    const listed =
+      tab === "runs"
+        ? runs.filter(
+            (run) =>
+              (runFilter === "failed"
+                ? run.state === "failed" || run.state === "cancelled"
+                : runFilter === "skipped"
+                  ? run.state === "skipped"
+                  : true) &&
+              (runAutomation === undefined || run.entrypoint === runAutomation),
+          )
+        : [];
+    const selectedRunId = tab === "runs" ? (requestedRun ?? (v2Runs ? listed : runs)[0]?.id ?? null) : null;
+    const otherIds = v2Runs
+      ? []
+      : listed
+          .slice(0, PAGE)
+          .map((run) => run.id)
+          .filter((id) => id !== selectedRunId);
+    if (tab === "overview") {
+      const last = runs.find((run) => run.state === "succeeded" || run.state === "failed");
+      if (last) otherIds.push(last.id);
+    }
+    const [detail, others] = await Promise.all([
+      requestedDetail ?? (selectedRunId ? readDetail(selectedRunId) : null),
+      Promise.all(otherIds.map(readRunWords)),
+    ]);
+    return { runsResult, selectedRunId, runCalls: detail?.[0] ?? null, runWords: [...others, detail?.[1] ?? null] };
+  };
+  const [
+    versionsResult,
+    { runsResult, selectedRunId, runCalls, runWords },
+    attentionResult,
+    automationResult,
+    chatBinding,
+    failures,
+    activeManifest,
+    activeWords,
+    runDays,
+  ] = await Promise.all([
     invoke(coreQuery("code.version.list", { codeId: code.id, limit: PAGE }), VersionListSchema),
-    invoke(coreQuery("code.run.list", { codeId: code.id, limit: v2Runs ? CODE_LIST_MAX_ITEMS : RUN_STRIP }), RunListSchema),
+    selectRun(),
     // The same answer the owner's navigation gets, so its dot and this page agree.
     invoke(coreQuery("code.attention", { owner: codeOwner }), AttentionSchema).catch(() => null),
     // The next and the newest run of each automation; without it the rows name neither.
@@ -390,6 +465,13 @@ const loadReady = async (
       .catch(() => null),
     // The active version is already known after the access-checked Code read.
     code.activeVersionId ? loadManifest(invoke, code.id, code.activeVersionId) : Promise.resolve(null),
+    versionWords(code.activeVersionId),
+    // The runs tab's chart: one grouped count per local day, with the same rights as the run list. Null: not readable now.
+    tab === "runs"
+      ? invoke(coreQuery("code.run.days", { codeId: code.id, days: RUN_DAYS, timeZone: dates.timeZone ?? "UTC" }), RunDaysSchema)
+          .then((result) => (result.ok ? result.data.data.days : null))
+          .catch(() => null)
+      : Promise.resolve(null),
   ]);
   const receipts = versionsResult.ok ? versionsResult.data.data.items : [];
   const latest = receipts[0];
@@ -412,30 +494,6 @@ const loadReady = async (
     ? runsResult.data.data.items.map((run) => ({ ...run, versionNumber: numbers.get(run.versionId) ?? null }))
     : null;
 
-  // The runs tab's filters: failures or skipped runs, and on v2 one automation (`?automation=` names its entrypoint).
-  const runFilter = readRunFilter(url.searchParams.get("filter"));
-  const runAutomation = v2Runs ? (url.searchParams.get("automation")?.slice(0, 200) ?? undefined) : undefined;
-  const runsListed =
-    tab === "runs"
-      ? (runs ?? []).filter(
-          (run) =>
-            (runFilter === "failed"
-              ? run.state === "failed" || run.state === "cancelled"
-              : runFilter === "skipped"
-                ? run.state === "skipped"
-                : true) &&
-            (runAutomation === undefined || run.entrypoint === runAutomation),
-        )
-      : [];
-  // Selection: a run on the runs tab (the newest by default; on v2 the newest the filters list), a version on the
-  // versions tab.
-  const runParam = url.searchParams.get("run");
-  const selectedRunId =
-    tab === "runs"
-      ? runParam && uuid.safeParse(runParam).success
-        ? runParam
-        : ((v2Runs ? runsListed : (runs ?? []))[0]?.id ?? null)
-      : null;
   const versionParam = url.searchParams.get("version");
   const selectedVersionId =
     tab === "versions"
@@ -450,8 +508,7 @@ const loadReady = async (
   const lastRefused =
     (tab === "overview" || tab === "rights") && lastRun?.state === "failed" && lastRun.firstRefusedCallOrdinal ? lastRun : null;
   // The page shows versions in words; the source difference stays in the code tab and in `cld code diff`.
-  const [runCalls, olderActive, olderSelected, lastRead, waitingManifest] = await Promise.all([
-    selectedRunId ? loadCodeRunCallsForDetail(invoke, code.id, selectedRunId, getLocale(c)) : Promise.resolve(null),
+  const [olderActive, olderSelected, lastRead, waitingManifest] = await Promise.all([
     versionMeta(code.activeVersionId),
     selectedVersionId !== code.activeVersionId ? versionMeta(selectedVersionId) : Promise.resolve(null),
     lastRefused && code.permission === "editor"
@@ -747,33 +804,8 @@ const loadReady = async (
       ? latest
       : undefined);
   const currentId = code.activeVersionId ?? proposalReceipt?.version.id ?? latest?.version.id ?? null;
-  /**
-   * One source for every target name on the page: a type's canonical reader from the per-page catalog, read with the
-   * person's authority. "What it may do" and the latest results both read their targets through it, each target in
-   * its own call with the person's rights; Core's one child Query is never involved.
-   */
-  const readerOf = async (type: string): Promise<string | null> => {
-    if (!type.includes(".")) return null;
-    const app = await catalog(cloudResourceRefAppId({ type, id: "" }));
-    return app?.ok && app.data ? (resolveCapabilityResourceReader(app.data.manifest, { type, id: "" })?.localId ?? null) : null;
-  };
-  const versionWords = async (versionId: string | null | undefined) => {
-    if (!versionId) return null;
-    const model = await words<CodeVersionReadModel>(
-      invoke(coreQuery("code.version.words", { codeId: code.id, versionId }), CodeVersionReadModelSchema),
-    );
-    // A name that cannot be read leaves Core's sentence with the target's type, never an empty row.
-    return model ? nameCodeGrantTargets(model, invoke, readerOf, c.req.raw.signal).catch(() => model) : null;
-  };
-  // v2 lists runs without Core's sentences; only its chosen run reads one, so the page costs the same for any page size.
-  const wordRunIds = new Set([
-    ...(v2Runs ? [] : runsListed.slice(0, PAGE).map((run) => run.id)),
-    ...(selectedRunId ? [selectedRunId] : []),
-    ...(tab === "overview" && lastRun ? [lastRun.id] : []),
-  ]);
-  const dates = getDateConfig(c);
-  const [currentWords, proposalWords, selectedWords, activity, runWords, sourceTab, runDays, routeCounts] = await Promise.all([
-    versionWords(currentId),
+  const [currentWords, proposalWords, selectedWords, activity, sourceTab, routeCounts] = await Promise.all([
+    code.activeVersionId ? activeWords : versionWords(currentId),
     proposalReceipt && proposalReceipt.version.id !== currentId ? versionWords(proposalReceipt.version.id) : Promise.resolve(null),
     tab === "versions" && selectedVersionId && selectedVersionId !== currentId && selectedVersionId !== proposalReceipt?.version.id
       ? versionWords(selectedVersionId)
@@ -790,19 +822,7 @@ const loadReady = async (
           ),
         )
       : Promise.resolve(null),
-    Promise.all(
-      [...wordRunIds].map(async (runId) => {
-        const read = await words<CodeRunReadModel>(invoke(coreQuery("code.run.words", { codeId: code.id, runId }), CodeRunReadModelSchema));
-        return read ? ([runId, read] as const) : null;
-      }),
-    ),
     tab === "code" && code.permission === "editor" ? loadSourceTabInitial(invoke, code.id, url).catch(() => null) : Promise.resolve(null),
-    // The runs tab's chart: one grouped count per local day, with the same rights as the run list. Null: not readable now.
-    tab === "runs"
-      ? invoke(coreQuery("code.run.days", { codeId: code.id, days: RUN_DAYS, timeZone: dates.timeZone ?? "UTC" }), RunDaysSchema)
-          .then((result) => (result.ok ? result.data.data.days : null))
-          .catch(() => null)
-      : Promise.resolve(null),
     // The routes tab's numbers: one grouped count over seven days. Null: not readable now; the routes still show.
     tab === "routes" && automations
       ? invoke(coreQuery("code.run.routes", { codeId: code.id, days: 7 }), RouteCountsSchema)
@@ -909,7 +929,7 @@ const loadReady = async (
     secretOrigins,
     runFilter,
     ...(runAutomation === undefined ? {} : { runAutomation }),
-    runSelected: tab === "runs" && Boolean(runParam && uuid.safeParse(runParam).success),
+    runSelected: requestedRun !== null,
     versionSelected: tab === "versions" && Boolean(versionParam && uuid.safeParse(versionParam).success),
     sourceTab: tab === "code" ? sourceTab : null,
     runDays: tab === "runs" ? runDays : undefined,

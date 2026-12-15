@@ -23,7 +23,7 @@ import { loadAssistantChatContextSnapshot } from "../chat-context";
 import { loadAssistantChatWorkspace } from "../chat-workspace-service";
 import { CODE_STATS_FIRST, loadCodeStats, loadManagedCodeRows } from "../code-list";
 import { catalogPerApp, loadCodePlace } from "../code-place";
-import { type CodeQueryInvoke, hasPersonalCode, loadCodeSummaries } from "../code-summary";
+import { type CodeQueryInvoke, hasPersonalCode, loadCodeItems, loadCodeSchedule, loadCodeSummaries } from "../code-summary";
 import { chatCodeVersionRefs, loadCodeVersionCards } from "../code-version-cards";
 import { ssr } from "../config";
 import { loadAssistantProjectContextSnapshot } from "../project-context";
@@ -34,7 +34,7 @@ import AssistantPanel from "./AssistantPanel.island";
 import AssistantWorkspace from "./AssistantWorkspace.island";
 import { assistantPrefsSkillFromHref, assistantPrefsTabFromHref } from "./assistant-navigation";
 import { readAssistantPlace } from "./assistant-place";
-import { loadCodeOverview } from "./code-overview";
+import { loadCodeCardExtras, localDay } from "./code-overview";
 import { assistantMessages } from "./messages";
 import { readChatPanelCookie } from "./v2/chat-panel-state";
 import { describeWakeupLine } from "./wakeup-line";
@@ -83,16 +83,24 @@ export default ssr<AuthContext>(async (c) => {
   // Gustav › Code: the person's own Code and the Code of places they manage side by side, then the runs and failures of
   // every listed Code in one read each (Core's overview: managed, days, failures once per picture). Null: unreadable.
   const loadCodeList = async () => {
-    const [own, managed] = await Promise.all([
-      loadCodeOverview(invokeCode, owner, { timeZone, now: new Date() }).catch(() => null),
-      loadManagedCodeRows(codeCaller, catalog, getLocalizedRuntimeContext(c).apps).catch(() => null),
-    ]);
-    const ownIds = (own?.items ?? []).map((item) => item.id);
+    const day = { day: localDay(timeZone, new Date()), timeZone };
+    const managedRead = loadManagedCodeRows(codeCaller, catalog, getLocalizedRuntimeContext(c).apps).catch(() => null);
+    const listed = await loadCodeItems(invokeCode, owner).catch(() => null);
+    // One history supplies both the last run and the card. Start the rows as soon as their IDs are authorized.
+    const rows = Promise.all(
+      (listed?.items ?? []).map(async (code) => {
+        const [schedule, extras] = await Promise.all([loadCodeSchedule(invokeCode, code), loadCodeCardExtras(invokeCode, code.id, day)]);
+        return { ...code, ...schedule, extras, lastRun: extras.runs ? (extras.runs[0] ?? null) : undefined };
+      }),
+    );
+    const managed = await managedRead;
+    const ownIds = (listed?.items ?? []).map((item) => item.id);
     const managedIds = (managed?.items ?? []).map((item) => item.id);
     // One batch only, so a picture costs Core's overview three reads (managed, days, failures), the budget its limiter
     // gives one render; own Code first. The browser reads the rest of a long first page after it shows.
     const first = [...ownIds, ...managedIds].slice(0, CODE_STATS_FIRST);
-    const stats = first.length ? await loadCodeStats(codeCaller, first, timeZone) : {};
+    const [items, stats] = await Promise.all([rows, loadCodeStats(codeCaller, first, timeZone)]);
+    const own = listed ? { ...listed, items } : null;
     const only = (ids: string[]) => Object.fromEntries(ids.flatMap((id) => (stats[id] ? [[id, stats[id]] as const] : [])));
     return { own, managed: managed ? { ...managed, stats: only(managedIds) } : null, stats: only(ownIds) };
   };

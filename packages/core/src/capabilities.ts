@@ -861,7 +861,7 @@ export const aiCapabilities = defineCapabilities({
     },
     "code.run.read": {
       title: "Read a Code run",
-      description: "Read run and calls, one per page. Managers get content chunks and first-page output; readers get contents:null.",
+      description: "Read run and calls in pages. Managers get content chunks and first-page output; readers get contents:null.",
       ...codeQueryContracts.runRead,
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => readCodeRun(input, ctx)),

@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { type Context, Hono } from "hono";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { z } from "zod";
 import { codeSurfaceFindings } from "../../../../../scripts/checks/code-no-source";
 import { renderedText, withoutComments } from "../../../../../scripts/fixtures/rendered-markup";
 import { withoutRunLogLifecycle } from "../../../../../scripts/fixtures/run-log-lifecycle";
@@ -778,9 +779,10 @@ describe("Code page helpers", () => {
     const calls = [...Array.from({ length: 23 }, () => "query" as const), "action" as const, "query" as const];
     const reads: number[] = [];
     const invoke: CodePageInvoke = async (invocation, schema) => {
-      const cursor = (invocation.input as { cursor: number }).cursor;
+      const { cursor, limit } = z.object({ cursor: z.number(), limit: z.number() }).parse(invocation.input);
       reads.push(cursor);
-      const kind = calls[cursor];
+      // A large first result leaves room for just five calls in Core's first reply.
+      const batch = calls.slice(cursor, cursor + (cursor ? limit : 5));
       return {
         ok: true,
         data: capabilityResultSchema(schema).parse({
@@ -800,20 +802,16 @@ describe("Code page helpers", () => {
               input: null,
               inputChunked: false,
               content: null,
-              calls: kind
-                ? [
-                    {
-                      ordinal: cursor + 1,
-                      kind,
-                      capability: "mail.conversation.list",
-                      call: null,
-                      result: null,
-                      state: "succeeded",
-                      startedAt: "2026-11-01T08:30:01.000Z",
-                    },
-                  ]
-                : [],
-              nextCursor: cursor + 1 < calls.length ? cursor + 1 : null,
+              calls: batch.map((kind, index) => ({
+                ordinal: cursor + index + 1,
+                kind,
+                capability: "mail.conversation.list",
+                call: null,
+                result: null,
+                state: "succeeded",
+                startedAt: "2026-11-01T08:30:01.000Z",
+              })),
+              nextCursor: cursor + batch.length < calls.length ? cursor + batch.length : null,
             },
           },
         }),
@@ -821,7 +819,8 @@ describe("Code page helpers", () => {
     };
     const result = await loadCodeRunCallsForDetail(invoke, "c_3mfa", "00000000-0000-4000-8000-000000000099");
     expect(result?.calls.some((call) => call.kind === "action")).toBe(true);
-    expect(Math.max(...reads)).toBeLessThan(40);
+    expect(reads).toEqual([0, 5, 20]);
+    expect(result?.calls.map((call) => call.ordinal)).toEqual(calls.map((_, index) => index + 1));
   });
 
   test("schedules read as short sentences and fall back to the expression", () => {
@@ -903,7 +902,7 @@ describe("Code page loader", () => {
     },
   };
   /** Core as the page reads it; every other app answers with an error, so any call to one would show. */
-  /** A policy refusal before the target refusal, as Core lists calls one per read. */
+  /** A policy refusal before the target refusal. */
   const policyCall = {
     ordinal: 1,
     kind: "action",
@@ -1502,9 +1501,36 @@ describe("Code page loader", () => {
     expect(v2.listInputs).toEqual([expect.objectContaining({ limit: 50 })]);
     // Only the chosen run reads its sentence: the page costs the same for 1 or 50 listed runs.
     expect(words(v2.coreCalls)).toBe(1);
+    expect(v2.coreCalls.filter((id) => id === "code.run.read")).toHaveLength(1);
     if (v2.data.state.kind !== "ready") throw new Error(`Expected a ready page, got ${v2.data.state.kind}`);
     expect(v2.data.state.runAutomation).toBe("lieferungenEintragen");
     expect(v2.data.state.run?.run.id).toBe(RUN);
+  });
+
+  test("a direct run switch reads five calls in one request alongside the list, chart and words", async () => {
+    const firstBatch: string[] = [];
+    let pending = true;
+    const calls = Array.from({ length: 5 }, (_, i) => ({ ...policyCall, ordinal: i + 1 }));
+    const { data, coreCalls } = await load("editor", `?tab=runs&run=${RUN}`, failedRun, policyCall, manifest, undefined, ["user"], {
+      ui: "v2",
+      runs: [],
+      core: {
+        "code.run.read": { run: failedRun, contents: { input: null, inputChunked: false, content: null, calls, nextCursor: null } },
+      },
+      onRead: (id) => {
+        if (id === "code.run.list")
+          queueMicrotask(() => {
+            pending = false;
+          });
+        if (pending) firstBatch.push(id);
+      },
+    });
+    expect(firstBatch).toEqual(
+      expect.arrayContaining(["code.run.list", "code.run.read", "code.run.words", "code.run.days", "code.version.words"]),
+    );
+    expect(coreCalls.filter((id) => id === "code.run.read")).toHaveLength(1);
+    if (data.state.kind !== "ready") throw new Error("Expected a ready page");
+    expect(data.state.run?.calls?.map((call) => call.ordinal)).toEqual([1, 2, 3, 4, 5]);
   });
 
   test("the run's detail names the same recorded target refusal as the overview, even after an earlier policy refusal", async () => {
