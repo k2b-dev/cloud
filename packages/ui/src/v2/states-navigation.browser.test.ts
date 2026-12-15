@@ -178,7 +178,7 @@ describe("states: loading, empty and failed stand where the data will stand", ()
       );
     });
 
-  test("empty: a round sign, one sentence on the text edge, one way out; a table without rows shows its own", async () => {
+  test("empty: a centred round sign and sentence, one way out; a table without rows shows its own", async () => {
     await withPage(async (page) => {
       await setState(page, "empty");
       const shape = await page.evaluate(() => {
@@ -189,8 +189,9 @@ describe("states: loading, empty and failed stand where the data will stand", ()
         const button = state.querySelector(".k2-btn")!;
         return {
           sign: [sign.getBoundingClientRect().width, sign.getBoundingClientRect().height, getComputedStyle(sign).borderRadius],
-          signLeft: sign.getBoundingClientRect().left - pane.left,
-          textLeft: text.getBoundingClientRect().left - pane.left,
+          signCentre: sign.getBoundingClientRect().left + sign.getBoundingClientRect().width / 2,
+          textCentre: text.getBoundingClientRect().left + text.getBoundingClientRect().width / 2,
+          centre: pane.left + pane.width / 2,
           font: getComputedStyle(text).font,
           button: button.getBoundingClientRect().height,
           box: [getComputedStyle(state).borderTopWidth, getComputedStyle(state).backgroundColor],
@@ -198,7 +199,8 @@ describe("states: loading, empty and failed stand where the data will stand", ()
       });
       expect(shape.sign.slice(0, 2)).toEqual([40, 40]);
       expect(shape.sign[2]).toBe("999px");
-      expect([shape.signLeft, shape.textLeft]).toEqual([textEdge.wide, textEdge.wide]);
+      expect(Math.abs(shape.signCentre - shape.centre)).toBeLessThan(1);
+      expect(Math.abs(shape.textCentre - shape.centre)).toBeLessThan(1);
       expect(shape.font).toContain("13px / 20px");
       expect(shape.button).toBe(heights.controlSmall);
       // no box: no edge, no surface of its own

@@ -68,6 +68,14 @@ for (const theme of ["light", "dark"] as const)
         // assistant, which the ai-button-words check enforces)
         expect(await page.locator(`.k2-btn:has-text("Einrichten")`).getAttribute("aria-description")).toBe("Assistent");
         expect(await page.locator(`.k2-btn:not([data-variant="ai"])`).first().getAttribute("aria-description")).toBeNull();
+        // The secondary next to the assistant stays neutral, with a matching edge and a stronger fill on hover.
+        const secondary = page.getByRole("button", { name: "Herunterladen", exact: true });
+        const fill = theme === "dark" ? "rgb(48, 51, 58)" : "rgb(240, 242, 245)";
+        expect(await look(secondary)).toMatchObject({ fill, edge: fill });
+        expect((await look(secondary)).contrast).toBeGreaterThanOrEqual(4.5);
+        await secondary.hover();
+        const hover = theme === "dark" ? "rgb(62, 66, 75)" : "rgb(230, 234, 240)";
+        expect(await look(secondary)).toMatchObject({ fill: hover, edge: hover });
         const plain = await look(ai);
         expect(plain).toEqual({ fill: plum, edge: plum, words: white, sign: white, contrast: expect.any(Number) });
         expect(plain.contrast).toBeGreaterThanOrEqual(4.5);

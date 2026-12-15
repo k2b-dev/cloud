@@ -43,6 +43,11 @@ export const Fixture = () => (
         head={
           <RecordHead
             name="Auftrag A-2612-00007"
+            meta={
+              <>
+                Auftrag von <Text href="#customer">Lea Sommer</Text>
+              </>
+            }
             facts={[{ label: "Stand", value: "in Arbeit" }]}
             actions={<Button icon="tag">Etikett</Button>}
             problem={
@@ -69,6 +74,7 @@ export const Fixture = () => (
             start={
               <RecordHead
                 name="Werkstatt"
+                meta={<Text href="#company">Bau AG</Text>}
                 switcher={
                   <Menu variant="text" label="Thread" items={[{ label: "Allgemein", onClick: () => {} }]}>
                     Allgemein

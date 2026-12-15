@@ -40,6 +40,7 @@ export type VirtualScene = {
   own?: boolean;
   /** Each `Row` is a person with a time, and the list gives its loading rows that shape (`loadingShape`). */
   people?: boolean;
+  fullDividers?: boolean;
   /**
    * The list stands in its pane's flow in a part that `hide` takes out (`display: none`) and shows again, as a record's
    * tabs do; while it is out, details of the given height stand in the same scroller instead.
@@ -366,6 +367,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
                     : placeKey()
             }
             lines={props.lines}
+            fullDividers={props.fullDividers}
             marked={props.selectable}
             paging={paging()}
             group={

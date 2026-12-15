@@ -34,6 +34,8 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size. The fifth step, figure (600 30px/34px), belongs to `Figures` alone.
 
+On touch screens, a standalone `Text href` in a column or its `Inline` row reserves at least 44 × 44 px. Links inside a sentence follow the surrounding text. For a linked fact, pass the link as the value, for example `{ label: "Customer", value: <Text href={url}>{name}</Text> }`. Its touch target stays separate from the copy button and adjacent facts.
+
 <Props of="Text" />
 
 ### Hit

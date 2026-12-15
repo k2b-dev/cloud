@@ -414,6 +414,44 @@ for (const width of [1440, 390])
     );
   });
 
+for (const width of [1440, 390])
+  test(`virtual full dividers preserve both text positions of List cut at ${width}`, async () => {
+    await withPage(
+      { mode: "list", rows: true, people: true, menus: true, fullDividers: true, lines: 2, initial: 3, total: 3 },
+      async (page) => {
+        const result = await page
+          .locator(".k2-virtual-item .k2-row")
+          .first()
+          .evaluate((row) => {
+            const virtual = row.closest(".k2-virtual")!;
+            const ordinary = document.createElement("div");
+            ordinary.className = "k2-list";
+            ordinary.dataset.cut = "";
+            ordinary.style.width = `${virtual.getBoundingClientRect().width}px`;
+            ordinary.append(row.cloneNode(true), row.cloneNode(true));
+            virtual.after(ordinary);
+            const box = (el: Element) => {
+              const rect = el.getBoundingClientRect();
+              const top = (line: string) => el.querySelector(line)!.getBoundingClientRect().top - rect.top;
+              return [
+                top(".k2-row-l1"),
+                top(".k2-row-l2"),
+                getComputedStyle(el).borderBottomWidth,
+                getComputedStyle(el, "::after").content,
+              ];
+            };
+            const comparison = { actual: box(row), expected: box(ordinary.firstElementChild!) };
+            ordinary.remove();
+            return comparison;
+          });
+        expect(result.actual).toEqual(result.expected);
+        expect(result.actual[2]).toBe("1px");
+        expect(result.actual[3]).toBe("none");
+      },
+      width,
+    );
+  });
+
 // The reason for `rowHeight`: rows of their own markup at 57 px in a list of two lines (53 px by its lines) made the
 // list jump once the client measured its first row. With `rowHeight` the server's list is as tall as the measured one.
 test("virtual rowHeight: the list is as tall in the server markup as after the first measured row", async () => {

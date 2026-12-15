@@ -69,7 +69,7 @@ Selection keeps its fill independently of unread emphasis.
 Everything a person fills in or chooses shares one thin edge: text fields,
 number fields, selects, comboboxes, tag and date fields, colour fields, input
 buttons, the Markdown editor, the signature pad, choice cards, filter chips,
-segments, and secondary buttons. The field is white, and its edge is always
+segments, and subtle buttons. The field is white, and its edge is always
 `--k2b-edge-width` (1 px) wide, drawn inside the box as one border. A second
 source inside it, such as an inset shadow, leaves a lighter seam at
 fractional zoom. Parts inside the field, such as number steppers, fill up to
@@ -117,7 +117,8 @@ control casts a shadow.
 | `FilterChip`, `FilterToggle` | the field edge, as a 1 px inset | `--k2b-edge-hover` edge, `--k2b-edge-hover-bg` | selected edge and fill in the app ink | `--k2b-edge-focus` edge and ring |
 | `SegmentedControl` option | none until selected; options sit on `--k2b-tray` | light tint | 1 px selected edge and fill in the app ink | `--k2b-edge-focus` edge and ring |
 | `Tabs` tab, `ViewTabs` view | none | light tint | selected fill in the app ink, no edge | `--k2b-edge-focus` edge, the band inside (the strip clips) |
-| Secondary and subtle `Button` | 1 px `--k2b-edge` (the field edge) | `--k2b-edge-hover` edge, `--k2b-edge-hover-bg` | | focus ring with a gap |
+| Secondary `Button` | Neutral fill and matching edge | Darker neutral fill in light mode, lighter in dark mode | | focus ring with a gap |
+| Subtle `Button` | 1 px `--k2b-edge` (the field edge) | `--k2b-edge-hover` edge, `--k2b-edge-hover-bg` | | focus ring with a gap |
 | Interactive `Paper` | 1 px `--k2b-border-strong`, never darker | `--k2b-edge-hover-bg` | | focus ring |
 
 A chosen control (an active chip, the selected segment, a chosen card or

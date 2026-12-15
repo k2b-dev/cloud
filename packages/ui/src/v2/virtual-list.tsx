@@ -51,6 +51,8 @@ export type VirtualListProps<T> = VirtualOptions &
      * of its lines is cut to one line with "…", and with two or three lines a mark or a person is 32 px at every width.
      */
     lines?: 1 | 2 | 3;
+    /** Keep the full-width divider of a `List cut` beside a leading avatar or mark. Sections keep their spacing. */
+    fullDividers?: boolean;
     /** A mark or avatar in a one-line row needs its standard 44 px place. */
     marked?: boolean;
     label: string;
@@ -329,6 +331,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       class="k2-list k2-virtual"
       data-k2-part="VirtualList"
       data-lines={props.lines ?? 1}
+      data-full-dividers={props.fullDividers ? "" : undefined}
       data-marked={props.marked ? "" : undefined}
       data-grouped={props.group ? "" : undefined}
       data-row-height={rowHeight() ? "" : undefined}

@@ -48,7 +48,7 @@ type ButtonBase = {
    */
   failed?: string | false | ((error: Error) => string);
   /**
-   * The weight of the action: `primary` filled blue (one per page), `secondary` framed (default), `ghost` without a
+   * The weight of the action: `primary` filled blue (one per page), `secondary` softly filled (default), `ghost` without a
    * frame, `text` a quiet text button in a head or at the end of a row, `ai` filled plum for a deed the assistant
    * does with the person ("Untersuchen" on a failed run), which is not the page's one primary action and may stand
    * beside it. The plum already says "the assistant", so its words are the verb alone, never the assistant's name

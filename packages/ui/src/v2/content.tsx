@@ -680,6 +680,11 @@ export type RowProps = {
    * three lines 72 px (the second a row, the third quiet). A row of three lines cuts each line with "…".
    */
   lines: RowLines;
+  /**
+   * In a three-line row, let the middle line wrap as ordinary row text, for example a note in a history.
+   * The title and quiet last line still cut. `VirtualList` and `List cut` keep every line to one line.
+   */
+  wrapMiddle?: boolean;
   /** A quiet note after the title, such as a count or an address. */
   meta?: JSX.Element;
   /** The lead: a quiet symbol for what the row is … */
@@ -1196,7 +1201,9 @@ export const Row = (incoming: RowProps) => {
         </Show>
       </span>
       <Show when={lines() > 1}>
-        <span class="k2-row-l2">{text()[1]}</span>
+        <span class="k2-row-l2" data-wrap={lines() === 3 && props.wrapMiddle ? "" : undefined}>
+          {text()[1]}
+        </span>
       </Show>
       <Show when={lines() > 2}>
         <span class="k2-row-l3">{text()[2]}</span>

@@ -587,7 +587,7 @@ a way to content already visible ([content links](look.md#content-links)).
 A titled part: `title`, `count`,
 `meta` (a quiet note after the count, such as the day of a day list:
 "Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
-room), `actions` (≤ 2 text buttons in the head), `search` (a
+room), `actions` (≤ 2 text buttons in the head, each at least 44 × 44 px on touch screens), `search` (a
 `SectionSearch` with `label`, `value`, `onInput`: a magnifier in the head
 whose field opens over the head's row, so nothing below moves; Escape,
 “Clear” or leaving it empty closes it and the focus returns to the
@@ -656,7 +656,9 @@ The implementation permits separate controls beside its stretched title
 link; this content rule deliberately uses only the row's link. A `Row`:
 
 - `lines`: 1–3 texts. 1 line 40 px, 2 lines 52 px (second quiet), 3 lines
-  72 px (mail: sender, subject, preview).
+  72 px (mail: sender, subject, preview). For a history entry, use
+  `<Row lines={[event, note, date]} wrapMiddle />` to let the note wrap
+  in the regular row style. `List cut` and `VirtualList` keep one line per part.
 - lead: `mark` (the thing's `Mark`: a base, a file with its thumbnail, a
   table; 24 px, 32 in a list that shows pictures of its things (a mark
   with `image` or `kind`, and the folders beside them); a row with a mark
@@ -1021,7 +1023,9 @@ when it must stay underlined. No `Text href` inside a linked `Row` or
 a quiet “›” only for a target elsewhere ([content links](look.md#content-links)).
 A state word, `Chip` or count with a state tone is not a reference: keep
 its dot and word in their tone, without `Text href`; the tile/head links.
-Without `type`, text takes the role of its place.
+A standalone `Text href` in a column, its `Inline` row or a `Facts` value
+reserves at least 44 × 44 px on touch screens. A link inside a sentence
+stays inline. Without `type`, text takes the role of its place.
 `title` gives text its full words as a tooltip where its place may cut it:
 the title of an open entry in its detail's head takes two lines, then "…".
 Two lines make that head 65 px: beside a list, its line then no longer meets
@@ -1243,7 +1247,7 @@ also in compact bars and filter editors. Textareas keep their rows and growth;
 tags can wrap. From 1024 px, fields keep 36 px and 13 px text, also on touch
 screens. Compact buttons keep 28 px.
 
-- `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
+- `Button`: `variant` `primary` (one per page), `secondary` (default, soft neutral fill), `ghost`,
   `text` (quiet, in heads and at row ends), `ai` (filled plum, a deed the
   assistant does with the person, such as "Untersuchen" on a failed run; its
   words are the verb alone, never the assistant's name, and assistive
@@ -1956,9 +1960,12 @@ screens. Compact buttons keep 28 px.
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
-  The name stands whole at every width, on as many lines as it takes, never
-  with "…" (look rule 5; it needs no `wrap`); its deeds fold into "…" first
-  while it would need more than two lines.
+  For a customer link, pass `meta={<Text href={url}>{customer}</Text>}`.
+  Only plain text repeats in a scrolling head's summary.
+  By default the name wraps in full (look rule 5). Actions fold into "…"
+  first when it needs more than two lines. For a generated title in a pane
+  head or head bar, `clampName` limits it to two lines and keeps the full
+  text in the heading and its tooltip.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, `brief` (with `condense`: what stands
