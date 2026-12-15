@@ -5,7 +5,7 @@ section: Operations
 order: 1160
 description: Use logs, traces, metrics, and health data to operate Cloud applications.
 tags: [observability, health, logs]
-updated: 2026-12-08
+updated: 2026-12-15
 ---
 
 # Observability
@@ -28,6 +28,15 @@ telemetry, jobs, Postgres, Valkey, and metrics.
 
 See [CLI modules](/en/docs/platform/cli-modules) for authentication and output
 formats.
+
+The operations overview (`/admin/observability`) checks Postgres, Valkey and
+NATS in parallel and shares their states for 30 seconds. Each check has one
+second to answer. With NATS system access configured, the overview can finish
+the cluster check as soon as both process and JetStream reports match for the
+standalone server or every node in the reported cluster. The account inventory
+still runs separately. A check that misses the deadline appears as unavailable.
+Open [NATS diagnostics](/en/docs/operations/nats-operations) for the full
+reply window.
 
 ## Read logs
 

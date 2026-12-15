@@ -129,9 +129,9 @@ const valkeySection = async (locale: string): Promise<InfraSection> => {
   return { status: statusOf(notices), cells: valkeyCells(diagnostics, locale), notices };
 };
 
-const natsSection = async (locale: string): Promise<InfraSection> => {
+const natsSection = async (locale: string, mode: "full" | "overview" = "full"): Promise<InfraSection> => {
   const { t } = natsMessages.resolve([locale]);
-  const { cluster, inventory } = await readNatsDiagnostics(NatsQuerySchema.parse({}));
+  const { cluster, inventory } = await readNatsDiagnostics(NatsQuerySchema.parse({}), { mode });
   const count = (value: number | null) => (value === null ? t.unknown : formatNumber(value, { locale }));
   const known = (value: number | null) => (inventory.accountTotal === null ? null : value);
   const notices: InfraNotice[] = [
@@ -199,7 +199,8 @@ export const readInfraSectionWithin = async (
   const late = new Promise<InfraSectionResult>((done) => {
     timer = setTimeout(() => done({ state: "pending" }), budgetMs);
   });
-  const read = readInfraSection(backend, locale).then(
+  const sectionRead = backend === "nats" ? natsSection(locale, "overview") : readInfraSection(backend, locale);
+  const read = sectionRead.then(
     (section): InfraSectionResult => ({ state: "ready", section }),
     (error: unknown): InfraSectionResult => ({ state: "failed", message: error instanceof Error ? error.message : String(error) }),
   );

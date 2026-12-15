@@ -7,6 +7,7 @@ import {
   getNatsInventorySummary,
   type NatsDiagnostics,
   type NatsDiagnosticsConfig,
+  type NatsDiagnosticsDependencies,
   type NatsInventorySummary,
   type NatsStream,
   natsDiagnosticsConfig,
@@ -89,12 +90,12 @@ export const selectNatsStreams = (snapshot: NatsInventorySummary, query: NatsQue
 
 export const readNatsDiagnostics = async (
   query: NatsQuery,
-  config: NatsDiagnosticsConfig | Promise<NatsDiagnosticsConfig> = natsDiagnosticsConfig(),
-  dependencies = natsDiagnosticsDependencies,
+  options: { config?: NatsDiagnosticsConfig; dependencies?: NatsDiagnosticsDependencies; mode?: "full" | "overview" } = {},
 ) => {
-  config = await config;
+  const config = options.config ?? (await natsDiagnosticsConfig());
+  const dependencies = options.dependencies ?? natsDiagnosticsDependencies;
   const [cluster, snapshot] = await Promise.all([
-    getNatsClusterDiagnostics(config, dependencies),
+    getNatsClusterDiagnostics(config, dependencies, options.mode),
     getNatsInventorySummary(config, dependencies),
   ]);
   let consumerData: Pick<
