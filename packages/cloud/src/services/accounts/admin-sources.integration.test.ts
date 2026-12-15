@@ -207,7 +207,7 @@ suiteFor("database", "valkey")("administrator source ownership", () => {
       });
       expect(await german.json()).toEqual({
         code: "ADMIN_PREVIEW_CHANGED",
-        message: "Die Admin-Liste hat sich geändert. Prüfe die aktuelle Liste vor dem Bestätigen.",
+        message: "Die Admin-Liste hat sich geändert. Vor dem Bestätigen die aktuelle Liste prüfen.",
       });
       expect(
         (

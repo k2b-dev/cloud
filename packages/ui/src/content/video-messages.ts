@@ -10,9 +10,10 @@ const videoMessages = i18n.define({
       videoCannotPlayDescription: "Your browser cannot play this video. Download it to watch it in another app.",
     },
     de: {
-      videoUnsupported: "Dein Browser unterstützt keine Videowiedergabe.",
+      videoUnsupported: "Dieser Browser unterstützt keine Videowiedergabe.",
       videoCannotPlay: "Dieses Video kann hier nicht abgespielt werden",
-      videoCannotPlayDescription: "Dein Browser kann dieses Video nicht abspielen. Lade es herunter, um es in einer anderen App anzusehen.",
+      videoCannotPlayDescription:
+        "Dieser Browser kann das Video nicht abspielen. Zum Ansehen in einer anderen App das Video herunterladen.",
     },
   },
 });

@@ -365,7 +365,7 @@ describe("Approvals", () => {
       // The app's stored sentence stays German; Cloud's words follow the reader, who reads English here.
       expect(line).toContain("Mail Wartungsfenster Dienstag an Lea Berg nicht gesendet.");
       expect(line).toContain("You declined.");
-      expect(line).not.toContain("Du hast abgelehnt.");
+      expect(line).not.toContain("Hier abgelehnt.");
     } finally {
       view.cleanup();
     }

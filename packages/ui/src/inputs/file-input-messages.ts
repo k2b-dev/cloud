@@ -32,7 +32,7 @@ const fileInputMessages = i18n.define({
       uploading: "Wird hochgeladen…",
       chooseFile: "Datei auswählen",
       chooseFiles: "Dateien auswählen",
-      chooseMatchingFile: "Wähle eine zu diesem Feld passende Datei aus.",
+      chooseMatchingFile: "Eine zu diesem Feld passende Datei auswählen.",
       changeImage: "Bild ändern",
       cropArea: "Zuschneidebereich. Mit Pfeiltasten verschieben; Umschalt für größere Schritte halten.",
       cropPreview: "Zuschneidevorschau",

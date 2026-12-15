@@ -1056,7 +1056,7 @@ describe("capability tool presentation", () => {
     rejected.approval = undefined;
     const rejectedHtml = render(rejected, "de");
     expect(rejectedHtml).toContain("Abgelehnt: Mail-Entwurf erstellen");
-    expect(rejectedHtml).toContain("Du hast abgelehnt.");
+    expect(rejectedHtml).toContain("Hier abgelehnt.");
 
     // English readers keep the English chrome around whatever title the server presented.
     const english = render(block("awaiting_approval"), "en");

@@ -120,12 +120,12 @@ describe("Code page: overview (Bild 19 to 21)", () => {
 
   test("what it did for you: two counted numbers and the latest effects, never for personal Code", () => {
     const page = text("overview");
-    expect(page).toContain("Was sie für dich getan hat diese Woche");
+    expect(page).toContain("Was die Automation erledigt hat diese Woche");
     expect(page).toContain("41 Aufgaben angelegt");
     expect(page).toContain("44 Unterhaltungen sortiert");
     // #80: only the name is the link; the rest of Core's sentence stays text (v12 picture 19).
     expect(html("overview")).toContain('Aufgabe <a href="/app/spaces/Lg8x2q">Lieferung Polsterei Weber</a> angelegt');
-    expect(text("personal")).not.toContain("Was sie für dich getan hat");
+    expect(text("personal")).not.toContain("Was die Automation erledigt hat");
   });
 
   test("when it runs: schedule in words, what it does, last and next run, and run now", () => {
@@ -184,7 +184,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
 
   test("needs you: the large state turns red, the notice says what happened with two next steps", () => {
     const page = text("needs-you");
-    expect(page).toContain("Eingeschaltet, braucht dich");
+    expect(page).toContain("Eingeschaltet, Eingriff nötig");
     expect(page).toContain("Der Lauf ist fehlgeschlagen. Prüfe vor einer Wiederholung, was bis dahin passiert ist.");
     expect(page).toContain("Unterhaltungen lesen · 2 bestätigt · 1 Aufruf abgelehnt");
     expect(html("needs-you")).toContain('href="/app/spaces/Lg8x2q"');
@@ -260,7 +260,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     expect(words).toContain(locale === "de" ? "12. Nov. 2026" : "Nov 12, 2026");
     expect(page).toContain('href="/code/c_3mfa/rueckruf"');
     expect(words).not.toContain(
-      locale === "de" ? "Du kannst die Seiten nach dem Fortsetzen öffnen" : "Its pages can be opened once it resumes",
+      locale === "de" ? "Nach dem Fortsetzen lassen sich die Seiten öffnen" : "Its pages can be opened once it resumes",
     );
     expect(words).not.toContain(locale === "de" ? "Jetzt ausführen" : "Run now");
     expect(words).not.toContain(locale === "de" ? "vor der Pause" : "before the pause");
@@ -290,7 +290,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
       const expected =
         locale === "de"
           ? who === "viewer"
-            ? "Du hast die Automationen am"
+            ? "über dieses Konto pausiert."
             : who === "other"
               ? "Lea Muster hat die Automationen am"
               : "Die Automationen sind seit"
@@ -301,7 +301,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
               : "Automations have been paused since";
       expect(words).toContain(expected);
       expect(words).toContain(locale === "de" ? "Seiten und Routen bleiben erreichbar." : "Pages and routes remain reachable.");
-      if (who !== "viewer") expect(words).not.toContain(locale === "de" ? "Du hast die Automationen" : "You paused the automations");
+      if (who !== "viewer") expect(words).not.toContain(locale === "de" ? "über dieses Konto pausiert" : "You paused the automations");
       if (who === "hidden") expect(words).not.toContain("Lea Muster");
     }
   });
@@ -574,9 +574,9 @@ describe("Code page: versions (Bilder 23, 24)", () => {
     expect(text("versions-rejected")).toContain("Version 2 wurde abgelehnt.");
     expect(text("versions-rejected")).toContain("Alles ansehen");
     expect(text("versions-first")).toContain("Die erste Version. Es gibt nichts zu vergleichen.");
-    expect(text("versions-list")).toContain("Wähle eine Version. Hier steht dann, was sie geändert hat.");
+    expect(text("versions-list")).toContain("Eine Version auswählen, um ihre Änderungen zu sehen.");
     expect(text("versions-error")).toContain("Diese Version konnte nicht geladen werden.");
-    expect(text("versions-error")).toContain("Deine Auswahl bleibt.");
+    expect(text("versions-error")).toContain("Die Auswahl bleibt erhalten.");
     expect(text("versions-long")).toContain("Ältere Versionen laden");
   });
 });
@@ -614,10 +614,10 @@ describe("Code page: personal Code (CODE_P)", () => {
   test("its own name with the state, your Code, no counted effects, and runs as you", () => {
     const page = text("personal");
     expect(page).toContain("Wochenbericht Vertrieb Automationen laufen · Version 2");
-    expect(page).toContain("Dein Code · Version 2");
-    expect(page).toContain("Läuft als du, mit deinen Rechten und nicht mehr.");
+    expect(page).toContain("Eigener Code · Version 2");
+    expect(page).toContain("Läuft mit den Rechten des eigenen Kontos und keinen weiteren.");
     expect(page).not.toContain("Dienstkonto");
-    expect(text("personal-needs-you")).toContain("Eingeschaltet, braucht dich");
+    expect(text("personal-needs-you")).toContain("Eingeschaltet, Eingriff nötig");
     expect(text("personal-error")).toContain("Diese Automation konnte nicht geladen werden.");
     expect(html("personal-loading")).toContain('aria-busy="true"');
   });
@@ -835,7 +835,7 @@ describe("Code page helpers", () => {
   test("call results become one short line, preferring an error message", () => {
     const reserved = { ok: false, error: { code: "code_ai_budget_reserved" } };
     expect(summarizeCallResult(reserved, "en")).toContain("Wait for that call");
-    expect(summarizeCallResult(reserved, "de-CH")).toContain("Warte vor einem neuen Aufruf");
+    expect(summarizeCallResult(reserved, "de-CH")).toContain("Erst nach seinem Abschluss einen neuen Aufruf starten");
     const budget = { ok: false, error: { code: "code_ai_budget_limit" } };
     expect(summarizeCallResult(budget, "en")).toContain("No AI call was started");
     expect(summarizeCallResult(budget, "de-CH")).toContain("Es wurde kein KI-Aufruf gestartet");
@@ -2100,7 +2100,7 @@ describe("the chat of personal Code", () => {
         " ",
       );
       expect(page).not.toContain(locale === "de" ? "ist archiviert." : "is archived.");
-      expect(page).not.toContain(locale === "de" ? "Eingeschaltet, braucht dich" : "On, needs you");
+      expect(page).not.toContain(locale === "de" ? "Eingeschaltet, Eingriff nötig" : "On, needs you");
       expect(page).not.toContain(locale === "de" ? "Chat wiederherstellen" : "Restore chat");
     }
   });
@@ -2108,14 +2108,14 @@ describe("the chat of personal Code", () => {
   test("a missing chat says so above everything and offers to choose or restore one", () => {
     const page = text("personal-chat-missing");
     expect(page).toContain("Der Chat „Wochenbericht“ ist archiviert.");
-    expect(page).toContain("Die Automation schreibt nichts, bis du einen Chat wählst oder diesen wiederherstellst.");
+    expect(page).toContain("Die Automation schreibt erst wieder, wenn ein Chat ausgewählt oder dieser Chat wiederhergestellt ist.");
     expect(page).toContain("Chat wählen …");
     expect(page).toContain("Chat wiederherstellen");
     expect(page).toContain("In einen Chat schreiben, Gustav antwortet");
     expect(page.indexOf("Der Chat „Wochenbericht“ ist archiviert.")).toBeLessThan(page.indexOf("Was sie darf"));
     // It writes nothing until the person acts, so its state needs them, like a failed run (v5 a-code/chat-fehlt).
-    expect(page).toContain("Eingeschaltet, braucht dich");
-    expect(text("personal")).not.toContain("Eingeschaltet, braucht dich");
+    expect(page).toContain("Eingeschaltet, Eingriff nötig");
+    expect(text("personal")).not.toContain("Eingeschaltet, Eingriff nötig");
   });
 
   test("someone who does not own it learns who can choose a chat, without controls or the chat's name", () => {
@@ -2170,8 +2170,8 @@ test("personal Code without a chat offers its owner to choose one", () => {
   };
   const owner = unbound(true);
   expect(owner).toContain("Diese Automation hat noch keinen Chat.");
-  expect(owner).toContain("Die Automation schreibt nichts, bis du einen Chat wählst.");
-  expect(owner).toContain("Eingeschaltet, braucht dich");
+  expect(owner).toContain("Die Automation schreibt erst wieder, wenn ein Chat ausgewählt ist.");
+  expect(owner).toContain("Eingeschaltet, Eingriff nötig");
   // Once in the notice, once under the chat row of "What it may do"; nothing to restore.
   expect(owner.split("Chat wählen …").length - 1).toBe(2);
   expect(owner).not.toContain("Anderen Chat wählen");
@@ -2182,7 +2182,7 @@ test("personal Code without a chat offers its owner to choose one", () => {
   expect(other).toContain("Nur die Person, der die Automation gehört, kann einen Chat wählen.");
   expect(other).not.toContain("Chat wählen …");
   // Someone who cannot choose a chat is not needed for it.
-  expect(other).not.toContain("Eingeschaltet, braucht dich");
+  expect(other).not.toContain("Eingeschaltet, Eingriff nötig");
   // Personal Code that never writes to a chat shows no notice at all.
   const quiet = codePageFixture("personal-chat-missing");
   if (quiet.state.kind !== "ready" || !quiet.state.chatBinding || !quiet.state.words?.current) throw new Error("Expected fixture");
@@ -2229,7 +2229,7 @@ test("a chat binding that could not be read says so at the chat row, without a n
   expect(page).toContain("In welchen Chat sie schreibt, konnte nicht geladen werden.");
   expect(page).toContain("Erneut versuchen");
   expect(page).not.toContain("Anderen Chat wählen");
-  expect(page).not.toContain("Eingeschaltet, braucht dich");
+  expect(page).not.toContain("Eingeschaltet, Eingriff nötig");
 });
 
 // Rundgang 6, Fable 8: a new week without counted effects says so where the two numbers stand, above the latest results.

@@ -261,7 +261,7 @@ test("lookup: a failed load says so, keeps the choice, and “Erneut versuchen�
     await page.locator(".k2-stmt-b").first().click();
     await page.getByRole("searchbox", { name: "Einlieferer suchen" }).waitFor();
     await page.evaluate(() => window.__lookup?.fail());
-    await page.getByText("Konnte nicht geladen werden. Deine Auswahl bleibt.").waitFor();
+    await page.getByText("Laden fehlgeschlagen. Die Auswahl bleibt erhalten.").waitFor();
     expect(await page.locator(".k2-lookup [role=option]").allTextContents()).toEqual(["Nachlass KesslerWaldkirch"]);
     await page.getByRole("button", { name: "Erneut versuchen" }).click();
     expect((await calls(page)).length).toBe(2);
@@ -900,7 +900,7 @@ test("options locked by the full address say why and what to do, visibly and to 
   const search = `${base}${"x".repeat(1995 - base.length)}`;
   await withPage(search, async (page) => {
     await page.locator(".k2-stmt-b").first().click();
-    const hint = page.getByText("Die Adresse ist voll. Entferne einen Filter oder kürze die Suche, um mehr zu wählen.");
+    const hint = page.getByText("Die Adresse ist voll. Für eine größere Auswahl einen Filter entfernen oder die Suche kürzen.");
     await hint.waitFor();
     const id = (await hint.getAttribute("id")) ?? "";
     expect(id).toBeTruthy();

@@ -18,7 +18,7 @@ const resourceMessages = i18n.define({
       resourceDeleted: "Element gelöscht",
       resourceUnavailable: "Gerade nicht verfügbar",
       resourceKind: "Cloud-Element",
-      resourceNoAccessHint: "Du hast keinen Zugriff. Titel und Inhalt bleiben verborgen.",
+      resourceNoAccessHint: "Kein Zugriff. Titel und Inhalt bleiben verborgen.",
     },
   },
 });

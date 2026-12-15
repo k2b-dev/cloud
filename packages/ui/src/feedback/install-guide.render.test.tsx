@@ -110,7 +110,7 @@ describe("InstallGuide", () => {
     const german = render(prompt("android-samsung"), "de");
     expect(notice(german)).toEqual(["info", "Mit Chrome installieren"]);
     expect(german).toContain("„für eine ältere Android-Version entwickelt“");
-    expect(german).toContain("Ohne Chrome nutze das Menü dieses Browsers und fahre trotz dieser Warnung fort.");
+    expect(german).toContain("Ohne Chrome das Menü dieses Browsers nutzen und trotz dieser Warnung fortfahren.");
     expect(german).toContain("In Chrome öffnen");
   });
 
@@ -137,7 +137,7 @@ describe("InstallGuide", () => {
     const html = render(prompt("apple-mobile"), "de");
     expect(steps(html)).toEqual(["Teilen öffnen", "Zum Home-Bildschirm", "Hinzufügen bestätigen"]);
     const embedded = render(prompt("apple-in-app"), "de");
-    expect(notice(embedded)).toEqual(["warning", "Öffne diese Seite in Safari"]);
+    expect(notice(embedded)).toEqual(["warning", "Diese Seite in Safari öffnen"]);
     expect(embedded).toContain("die Northwind nicht installieren kann");
     expect(embedded).toContain("Link kopieren");
     expect(notice(render(prompt("apple-browser"), "de"))).toEqual(["info", "Am besten mit Safari"]);

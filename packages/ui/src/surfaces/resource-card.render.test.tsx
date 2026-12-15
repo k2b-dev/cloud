@@ -61,7 +61,7 @@ const reasons = [
     state: "no_access",
     icon: "ti ti-lock",
     en: "Cloud element Item not available You have no access. Title and content stay hidden.",
-    de: "Cloud-Element Element nicht verfügbar Du hast keinen Zugriff. Titel und Inhalt bleiben verborgen.",
+    de: "Cloud-Element Element nicht verfügbar Kein Zugriff. Titel und Inhalt bleiben verborgen.",
   },
   { state: "deleted", icon: "ti ti-trash", en: "Cloud element Item deleted", de: "Cloud-Element Element gelöscht" },
   {

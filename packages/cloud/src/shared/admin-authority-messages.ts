@@ -16,12 +16,12 @@ const messages = i18n.define({
     de: {
       LAST_ADMIN: "Mindestens ein aktiver Administrator ohne Ablaufdatum und mit funktionierendem Anmeldeweg muss erhalten bleiben.",
       ADMIN_REMOVE_FIRST:
-        "Entferne zuerst das Admin-Recht über die zuständige Quelle, bevor du dieses Konto oder seinen Verzeichnisbereich änderst.",
+        "Vor Änderungen an diesem Konto oder seinem Verzeichnisbereich zuerst das Admin-Recht über die zuständige Quelle entfernen.",
       ADMIN_SCOPE_UNCERTAIN:
-        "Cloud kann den Verzeichnisbereich der Administratoren nicht prüfen. Führe einen erfolgreichen vollständigen FreeIPA-Abgleich durch und versuche es erneut.",
-      ADMIN_PREVIEW_CHANGED: "Die Admin-Liste hat sich geändert. Prüfe die aktuelle Liste vor dem Bestätigen.",
-      ADMIN_SOURCE_MANAGED: "Die Kontoquelle bestimmt das Admin-Recht. Ändere es dort oder schalte den Admin-Schalter der Quelle aus.",
-      ADMIN_UPGRADE_PENDING: "Admin-Änderungen sind sechs Minuten nach dem Update möglich. Warte bitte und versuche es erneut.",
+        "Cloud kann den Verzeichnisbereich der Administratoren nicht prüfen. Nach einem erfolgreichen vollständigen FreeIPA-Abgleich erneut versuchen.",
+      ADMIN_PREVIEW_CHANGED: "Die Admin-Liste hat sich geändert. Vor dem Bestätigen die aktuelle Liste prüfen.",
+      ADMIN_SOURCE_MANAGED: "Die Kontoquelle bestimmt das Admin-Recht. Dort ändern oder den Admin-Schalter der Quelle ausschalten.",
+      ADMIN_UPGRADE_PENDING: "Admin-Änderungen sind sechs Minuten nach dem Update möglich. Bitte warten und erneut versuchen.",
     },
   },
 });

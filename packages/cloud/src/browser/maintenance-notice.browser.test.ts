@@ -43,8 +43,8 @@ const expected: Record<MaintenanceNoticeScenario, string[]> = {
   vorher: [],
   "app-updating": ["Mail wird gerade aktualisiert", "Speichern ist nach der Aktualisierung möglich."],
   maintenance: ["Wartungsmodus aktiv", "Speichern ist nach der Wartung möglich."],
-  done: ["Aktualisierung abgeschlossen", "Du kannst jetzt wieder speichern."],
-  "bypass-admin": ["Wartungsmodus aktiv", "Nur du siehst die Cloud.", "Wartung beenden"],
+  done: ["Aktualisierung abgeschlossen", "Speichern ist wieder möglich."],
+  "bypass-admin": ["Wartungsmodus aktiv", "Die Cloud ist nur in diesem Browser sichtbar.", "Wartung beenden"],
 };
 
 test("each state shows its notice over the reply without moving the form, on a desktop and a phone", async () => {

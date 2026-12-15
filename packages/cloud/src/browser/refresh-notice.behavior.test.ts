@@ -10,7 +10,7 @@ beforeEach(async () => {
   const { installRefreshNotice } = await import("./refresh-notice");
   stop = installRefreshNotice(() => ({
     title: "Neuere Daten verfügbar",
-    message: "Die Seite aktualisiert sich, sobald deine ungespeicherte Eingabe gespeichert oder verworfen ist.",
+    message: "Nach dem Speichern oder Verwerfen der Eingabe aktualisiert sich die Seite.",
     action: "Aktualisieren",
   }));
 });

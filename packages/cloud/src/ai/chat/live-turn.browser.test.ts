@@ -845,7 +845,7 @@ for (const view of [
         expect(await isOpen()).toBe(true);
         expect(placeOf(await viewportBox(page, summary))).toEqual(before);
         expect(await page.locator(".ai-turn-work > summary").innerText()).toContain(
-          de ? "Wartet auf deine Freigabe" : "Waiting for your approval",
+          de ? "Wartet auf Freigabe" : "Waiting for your approval",
         );
 
         // The keyboard toggles it in every state.
@@ -2415,7 +2415,7 @@ describe("a step's card", () => {
       await page.locator(".ai-turn-work > summary").click();
       await page.locator(".ai-turn-steps").waitFor();
       const step = page.locator(".ai-turn-steps > .k2b-chat-activity", { has: page.locator('.k2b-chat-activity__meta[data-tone="ai"]') });
-      expect(await step.locator(".k2b-chat-activity__meta").innerText()).toBe("Wartet auf dich");
+      expect(await step.locator(".k2b-chat-activity__meta").innerText()).toBe("Wartet auf Rückmeldung");
       await step.getByRole("button", { name: /^Details: / }).click();
       const card = page.locator(".k2b-hover-card:popover-open");
       await card.waitFor();

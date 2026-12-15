@@ -30,7 +30,7 @@ const messages = i18n.define({
     de: {
       connecting: "Verbindung wird hergestellt …",
       stopped: "Updates angehalten. Lade den aktuellen Lauf erneut.",
-      revoked: "Zugriff geändert. Lade die Seite neu, um deinen Zugriff zu prüfen.",
+      revoked: "Zugriff geändert. Zum Prüfen des Zugriffs die Seite neu laden.",
       retry: "Erneut versuchen",
       reload: "Neu laden",
       hidden: "Nur wer diesen Code verwaltet, sieht sein Log.",

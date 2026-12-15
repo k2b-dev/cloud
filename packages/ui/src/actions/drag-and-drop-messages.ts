@@ -18,7 +18,7 @@ const dragAndDropMessages = /* @__PURE__ */ i18n.define({
       overlayUnavailable: "The drop targets are not available right now. Use the menu of the item, or reload the page.",
     },
     de: {
-      pickedUp: ({ label }: { label: string }) => `${label} angehoben. Zieh es an einen Ort und lass los, oder drück Escape zum Abbrechen.`,
+      pickedUp: ({ label }: { label: string }) => `${label} angehoben. Zum Ziel ziehen und loslassen oder mit Escape abbrechen.`,
       over: ({ target }: { target: string }) => `Über ${target}.`,
       refused: ({ target, label }: { target: string; label: string }) => `${target} nimmt ${label} nicht an.`,
       dropped: ({ label, target }: { label: string; target: string }) => `${label} auf ${target} abgelegt.`,
@@ -27,8 +27,8 @@ const dragAndDropMessages = /* @__PURE__ */ i18n.define({
         count > 1 ? `${count} Einträge werden verschoben` : `„${label}“ wird verschoben`,
       statusOver: ({ target }: { target: string }) => `nach „${target}“ · Esc bricht ab`,
       statusIdle: "Esc bricht ab",
-      unavailable: "Verschieben mit der Tastatur geht gerade nicht. Lade die Seite neu und versuch es noch einmal.",
-      overlayUnavailable: "Die Ziele zum Ablegen fehlen gerade. Nutze das Menü des Eintrags oder lade die Seite neu.",
+      unavailable: "Verschieben mit der Tastatur geht gerade nicht. Die Seite neu laden und erneut versuchen.",
+      overlayUnavailable: "Die Ziele zum Ablegen fehlen gerade. Das Menü des Eintrags nutzen oder die Seite neu laden.",
     },
   },
 });

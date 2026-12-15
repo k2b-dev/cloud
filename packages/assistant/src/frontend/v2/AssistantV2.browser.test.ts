@@ -1942,7 +1942,7 @@ describe("Assistant on v2", () => {
         const improve = answer.getByRole("button", { name: "Verbesserungswürdig", exact: true });
         await improve.focus();
         await page.keyboard.press("Enter");
-        await shownAndFocused("Hilf, diese Antwort zu verbessern");
+        await shownAndFocused("Feedback zur Antwort");
         const send = dialog.getByRole("button", { name: "Feedback senden" });
         expect(await send.isDisabled()).toBe(true);
         await dialog.getByText("Unvollständig", { exact: true }).click();

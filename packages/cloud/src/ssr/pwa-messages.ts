@@ -23,15 +23,15 @@ export const pwaMessages = i18n.define({
       start: "Start",
       apps: "Apps",
       settings: "Einstellungen",
-      offline: "Du bist offline",
+      offline: "Keine Internetverbindung",
       newVersion: ({ cloud }: { cloud: string }) => `Neue Version von ${cloud}`,
       reload: "Neu laden",
       otherAccount: ({ cloud, name }: { cloud: string; name: string }) =>
-        `Chrome auf diesem Gerät ist bei ${cloud} als ${name} angemeldet. Änderungen in der App werden womöglich in diesem Konto gespeichert. Melde dich in Chrome von ${cloud} ab.`,
+        `Chrome auf diesem Gerät ist bei ${cloud} als ${name} angemeldet. Änderungen in der App werden womöglich in diesem Konto gespeichert. In Chrome von ${cloud} abmelden.`,
       errorAction: "Zum Start",
-      partForbidden: ({ name }: { name: string }) => `${name} ist für dich nicht freigegeben`,
+      partForbidden: ({ name }: { name: string }) => `${name} ist für dieses Konto nicht freigegeben`,
       partForbiddenDescription: ({ name }: { name: string }) =>
-        `Wer ${name} nutzen darf, legt die Verwaltung fest. Frag dort nach, wenn du es brauchst.`,
+        `Die Verwaltung legt fest, wer ${name} nutzen darf. Bei Bedarf dort nachfragen.`,
     },
   },
 });

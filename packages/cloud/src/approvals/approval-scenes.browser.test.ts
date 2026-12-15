@@ -257,7 +257,7 @@ describe("Approval scenes", () => {
           const errorBefore = await error.boundingBox();
           await shot(page, `review-error-before-${theme}-${width}`);
           await dialog.getByRole("button", { name: "Zurückziehen", exact: true }).click();
-          await error.getByText("Deine Antwort konnte nicht gespeichert werden. Versuch es noch einmal.", { exact: true }).waitFor();
+          await error.getByText("Die Antwort konnte nicht gespeichert werden. Bitte erneut versuchen.", { exact: true }).waitFor();
           const after = await dialog.boundingBox();
           expect(Math.abs(after!.height - before!.height)).toBeLessThanOrEqual(1);
           expect(Math.abs((await error.boundingBox())!.height - errorBefore!.height)).toBeLessThanOrEqual(1);

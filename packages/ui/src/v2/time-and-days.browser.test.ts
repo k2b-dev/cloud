@@ -132,7 +132,7 @@ test("a time is typed as people write it and applies when the field is left; the
     await time(page, "Beginn").fill("24");
     await page.keyboard.press("Tab");
     expect(await time(page, "Beginn").getAttribute("aria-invalid")).toBe("true");
-    expect(await time(page, "Beginn").getAttribute("title")).toBe("Keine Uhrzeit. Schreib sie wie 14:30.");
+    expect(await time(page, "Beginn").getAttribute("title")).toBe("Keine gültige Uhrzeit. Beispiel: 14:30.");
     expect(await time(page, "Beginn").evaluate((input: HTMLInputElement) => input.validity.customError)).toBe(true);
     expect(await page.locator('input[type="hidden"][name="start"]').inputValue()).toBe("09:30");
 

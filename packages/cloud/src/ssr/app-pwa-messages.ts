@@ -10,7 +10,7 @@ export const appPwaMessages = i18n.define({
     },
     de: {
       title: ({ name }: { name: string }) => `${name} installieren`,
-      workerFailed: "Die Offline-Unterstützung ist nicht verfügbar. Du kannst online fortfahren oder es erneut versuchen.",
+      workerFailed: "Die Offline-Unterstützung ist nicht verfügbar. Online fortfahren oder erneut versuchen.",
       retry: "Erneut versuchen",
     },
   },

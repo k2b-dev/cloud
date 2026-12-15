@@ -36,8 +36,8 @@ const mount = async () => {
     () =>
       createComponent(ErrorPageGame, {
         t,
-        keys: "Leertaste drücken, um dir die Zeit zu vertreiben",
-        touch: "Tippen, um dir die Zeit zu vertreiben",
+        keys: "Leertaste drücken, um zu spielen",
+        touch: "Tippen, um zu spielen",
       }),
     host,
   );
@@ -69,8 +69,8 @@ test("the invitation is a plain button in one sentence; the game plays on the st
   try {
     const invite = page.host.querySelector<HTMLButtonElement>('button[data-k2-part="ErrorScreen.Invite"]');
     expect(invite?.getAttribute("aria-label")).toBe("Mini-Spiel starten");
-    expect(invite?.querySelector(".k2-es-invite-keys")?.textContent).toBe("Leertaste drücken, um dir die Zeit zu vertreiben");
-    expect(invite?.querySelector(".k2-es-invite-touch")?.textContent).toBe("Tippen, um dir die Zeit zu vertreiben");
+    expect(invite?.querySelector(".k2-es-invite-keys")?.textContent).toBe("Leertaste drücken, um zu spielen");
+    expect(invite?.querySelector(".k2-es-invite-touch")?.textContent).toBe("Tippen, um zu spielen");
     expect(page.factory).not.toHaveBeenCalled();
     expect(page.host.hasAttribute("data-k2-stage")).toBe(false);
     invite!.click();

@@ -55,7 +55,7 @@ domTest("withdraw remains available in complete details, keeps a failed answer v
     button("Zurückziehen").click();
     await waitFor(() => attempts === 1 && Boolean(document.querySelector(".cloud-approval-details [role=alert]")?.textContent));
     expect(document.querySelector(".cloud-approval-details [role=alert]")?.textContent).toBe(
-      "Deine Antwort konnte nicht gespeichert werden. Versuch es noch einmal.",
+      "Die Antwort konnte nicht gespeichert werden. Bitte erneut versuchen.",
     );
     button("Zurückziehen").click();
     await waitFor(() => attempts === 2);

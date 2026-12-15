@@ -135,8 +135,8 @@ describe("Grids v2 › Automationen on the server", () => {
     expect(html).toContain('data-state="hidden"');
     expect(html).toContain("Code von Werkstatt");
     expect(html).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
-    expect(html).toContain("Wer Werkstatt verwaltet, kann dir Bearbeiten geben.");
-    expect(html).toContain("Seiten, die du öffnen kannst");
+    expect(html).toContain("Wer Werkstatt verwaltet, kann das Recht „Bearbeiten“ erteilen.");
+    expect(html).toContain("Verfügbare Seiten");
     expect(html).toContain("/rechnung");
     expect(html).toContain("/mahnliste");
     expect(html).not.toContain('class="cp-tabs"');

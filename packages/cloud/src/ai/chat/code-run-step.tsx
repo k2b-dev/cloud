@@ -16,8 +16,8 @@ const messages = /* @__PURE__ */ i18n.define({
       stopped: "The run was stopped. Changes already made may remain.",
     },
     de: {
-      working: "Gustav verarbeitet die Daten für deine Anfrage.",
-      completed: "Der Lauf hat die Daten für deine Anfrage verarbeitet.",
+      working: "Gustav verarbeitet die Daten für diese Anfrage.",
+      completed: "Der Lauf hat die Daten für diese Anfrage verarbeitet.",
       rejected: "Die angefragte Aktion wurde nicht freigegeben.",
       stopped: "Der Lauf wurde gestoppt. Bereits vorgenommene Änderungen können bestehen bleiben.",
     },

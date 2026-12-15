@@ -148,7 +148,7 @@ test("a standalone Code review links to its owner and never inherits remembered 
 test("the sole-admin presenter exposes the mandatory localized notice without remembered choices", () => {
   const approval = presentPendingApproval({ ...row, kind: "code_version", soleAdmin: true, canApprove: true }, [], undefined, "de");
   expect(approval.canApprove).toBe(true);
-  expect(approval.soleAdminNotice).toBe("Du gibst deinen eigenen Code frei. Es gibt keinen zweiten Cloud-Admin, der ihn prüft.");
+  expect(approval.soleAdminNotice).toBe("Diese Freigabe betrifft den eigenen Code. Es gibt keinen zweiten Cloud-Admin, der ihn prüft.");
   expect(approval.remember).toEqual({ chat: false, always: false, website: false });
   expect(presentPendingApproval(row, []).soleAdminNotice).toBeUndefined();
 });

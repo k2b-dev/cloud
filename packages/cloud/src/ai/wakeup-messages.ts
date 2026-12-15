@@ -16,15 +16,15 @@ const messages = i18n.define({
     de: {
       origin: "Wecker",
       forbidden:
-        "Mit diesem Zugang kannst du in diesem Chat keine Wecker verwalten. Öffne deinen eigenen Chat mit uneingeschränktem Zugang.",
-      not_found: "Der Chat oder Wecker ist nicht verfügbar. Öffne den Chat erneut.",
-      limit: "Dieser Chat hat schon fünf Wecker. Ändere oder lösche zuerst einen davon.",
-      conflict: "Der Wecker wurde geändert. Öffne die Liste vor dem Speichern erneut.",
+        "Mit diesem Zugang lassen sich in diesem Chat keine Wecker verwalten. Den eigenen Chat mit uneingeschränktem Zugang öffnen.",
+      not_found: "Der Chat oder Wecker ist nicht verfügbar. Den Chat erneut öffnen.",
+      limit: "Dieser Chat hat schon fünf Wecker. Zuerst einen davon ändern oder löschen.",
+      conflict: "Der Wecker wurde geändert. Die Liste vor dem Speichern erneut öffnen.",
       queue_full:
-        "In diesem Chat warten schon zu viele geplante Nachrichten. Warte, bis eine gesendet wurde, oder entferne eine aus der Warteschlange.",
+        "In diesem Chat warten schon zu viele geplante Nachrichten. Warten, bis eine gesendet wurde, oder eine aus der Warteschlange entfernen.",
       invalid:
-        "Prüfe Zeit, Wiederholung und Notiz. Die Zeit muss in der Zukunft liegen; wiederkehrende Wecker enden innerhalb von 30 Tagen.",
-      snooze_limit: "Gustav hat diesen Wecker schon dreimal verschoben. Stelle bei Bedarf selbst eine neue Zeit ein.",
+        "Zeit, Wiederholung und Notiz prüfen. Die Zeit muss in der Zukunft liegen. Wiederkehrende Wecker enden innerhalb von 30 Tagen.",
+      snooze_limit: "Gustav hat diesen Wecker schon dreimal verschoben. Bei Bedarf selbst eine neue Zeit einstellen.",
     },
   },
 });

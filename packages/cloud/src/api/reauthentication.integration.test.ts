@@ -173,7 +173,10 @@ suite("confirm identity through each browser credential", () => {
       const before = await sql`SELECT sid FROM auth.session_families WHERE user_id=${other.id}::uuid`;
       const mismatch = await post(path, body, owner.token);
       expect(mismatch.status).toBe(403);
-      expect(await mismatch.json()).toMatchObject({ code: "ACCOUNT_MISMATCH", message: expect.stringContaining("Melde dich") });
+      expect(await mismatch.json()).toMatchObject({
+        code: "ACCOUNT_MISMATCH",
+        message: expect.stringContaining("Mit dem in diesem Browser geöffneten Konto anmelden"),
+      });
       expect(mismatch.headers.has("set-cookie")).toBe(false);
       expect((await session.authenticate(owner.token))?.user.id).toBe(owner.id);
       expect(await sql`SELECT sid FROM auth.session_families WHERE user_id=${other.id}::uuid`).toHaveLength(before.length);
