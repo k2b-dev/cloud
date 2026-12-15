@@ -298,6 +298,57 @@ test("a first visit in a different zone reloads once to correct displayed times"
   }
 });
 
+test("the shell skips fast swaps and finishes a visible progress bar before fading", async () => {
+  const f = await fixture(1440, "/app/fixture/runs");
+  try {
+    await f.page.emulateMedia({ reducedMotion: "no-preference" });
+    const canvas = f.page.locator(".cloud-app-canvas[data-nav-shell]");
+    const progress = () =>
+      canvas.evaluate((el) => {
+        const bar = getComputedStyle(el, "::before");
+        return { width: new DOMMatrix(bar.transform).a, opacity: Number(bar.opacity) };
+      });
+    await canvas.evaluate((el) => {
+      el.setAttribute("data-nav-pending", "");
+      el.removeAttribute("data-nav-pending");
+    });
+    expect((await progress()).opacity).toBe(0);
+    await canvas.evaluate((el) => el.setAttribute("data-nav-pending", ""));
+    await f.page.waitForFunction(() => {
+      const el = document.querySelector("[data-nav-progress]");
+      return el && new DOMMatrix(getComputedStyle(el, "::before").transform).a > 0;
+    });
+    const running = await progress();
+    expect(running.width).toBeLessThan(1);
+    expect(running.opacity).toBe(1);
+    const completed = await canvas.evaluate((el) => {
+      el.removeAttribute("data-nav-pending");
+      return new Promise<boolean>((resolve) => {
+        const check = () => {
+          const bar = getComputedStyle(el, "::before");
+          if (Number(bar.opacity) === 0) return resolve(false);
+          if (new DOMMatrix(bar.transform).a === 1) return resolve(true);
+          requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      });
+    });
+    expect(completed).toBe(true);
+    await f.page.waitForFunction(() => {
+      const el = document.querySelector(".cloud-app-canvas[data-nav-shell]");
+      return el && !el.hasAttribute("data-nav-progress") && Number(getComputedStyle(el, "::before").opacity) === 0;
+    });
+    await f.page.emulateMedia({ reducedMotion: "reduce" });
+    await canvas.evaluate((el) => el.setAttribute("data-nav-pending", ""));
+    await f.page.locator("[data-nav-progress]").waitFor();
+    expect(await progress()).toEqual({ width: 1, opacity: 1 });
+    await canvas.evaluate((el) => el.removeAttribute("data-nav-pending"));
+    expect((await progress()).opacity).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
 test("switching runs on a full page replaces the result for a query-only link without reloading", async () => {
   const f = await fixture(1440, "/app/fixture/runs");
   try {
