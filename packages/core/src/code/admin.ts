@@ -58,6 +58,7 @@ import { listCodeVersions } from "./versions";
 /** Line totals for a changed version; `lines` counts the whole first version. Null totals mean the summary budget ran out. */
 export type CodeAdminDiffStat = { first: boolean; added: number | null; removed: number | null; lines: number; files: number };
 export type CodeAdminApproval = {
+  activeNumber?: number | null;
   approvalId: string;
   codeId: string;
   versionId: string;
@@ -101,6 +102,7 @@ export type CodeAdminPermissionChange = {
 };
 export type CodeAdminWhyRow = { row: CodePolicyRow; source: "default" | "group" | "veto"; groups: string[] };
 export type CodeAdminApprovalDetail = {
+  summary?: string | null;
   approvalId: string | null;
   status: import("./version-contracts").CodeVersionSubmission["status"];
   code: Pick<Code, "id" | "title" | "owner" | "state">;
@@ -164,14 +166,18 @@ export type CodeAdminCode = {
   ownerName: string | null;
   state: Code["state"];
   status: CodeAdminCodeStatus;
+  activeVersionNumber: number | null;
+  pending: { id: string; number: number } | null;
+  createdBy: string | null;
+  reported: boolean;
   pauseReason: string | null;
   pausedByName: string | null;
-  lastRun: { at: string; state: CodeRun["state"] } | null;
+  lastRun: { at: string; state: CodeRun["state"]; trigger: CodeRun["trigger"] } | null;
 };
-export type CodeAdminCodeFilter = { status?: CodeAdminCodeStatus; app?: string; q?: string };
+export type CodeAdminCodeFilter = { reported?: boolean; status?: CodeAdminCodeStatus; app?: string; q?: string };
 export type CodeAdminCodeDetail = {
-  code: CodeAdminCode & { activeVersionNumber: number | null; createdAt: string; serviceAccountHandle: string | null };
-  versions: Awaited<ReturnType<typeof listCodeVersions>>["items"];
+  code: CodeAdminCode & { createdAt: string; serviceAccountHandle: string | null };
+  versions: Array<Awaited<ReturnType<typeof listCodeVersions>>["items"][number] & { authorName: string | null }>;
   /** Recent runs, each with its automation as its own version declares it, when that version can be read. */
   runs: Array<CodeRun & { automation?: CodeAutomationView }>;
   cleanup: CodeCleanupJob[];
@@ -183,7 +189,7 @@ export type CodeAdminCodeDetail = {
    */
   refusal: { refusal: CodePageRefusal; editor: boolean } | null;
 };
-export type CodeAdminSummary = CodeAdminCounts & { decisions: number; codes: number; groups: number; cleanup: number };
+export type CodeAdminSummary = CodeAdminCounts & { paused: number; decisions: number; codes: number; groups: number; cleanup: number };
 export type CodeAdminPolicy = {
   policy: CodePolicy;
   updatedByName: string | null;
@@ -301,10 +307,11 @@ export async function readCodeAdminSummary(context: CodeContext, preloadedCounts
   const counts = preloadedCounts ?? (await readCodeAdminCounts({ approverUserId: person.id, roleContext: roleContext(context) }));
   const [row] = await sql<Omit<CodeAdminSummary, keyof CodeAdminCounts>[]>`SELECT
     (SELECT count(*)::int FROM code.codes) AS codes,
+    (SELECT count(*)::int FROM code.codes WHERE state='paused') AS paused,
     (SELECT count(*)::int FROM code.version_decisions) AS decisions,
     (SELECT count(DISTINCT group_id)::int FROM code.policy_rules WHERE group_id IS NOT NULL) AS groups,
     ((SELECT count(*)::int FROM code.cleanup_jobs)+(SELECT count(*)::int FROM code.database_deletions)) AS cleanup`;
-  return { ...(row ?? { decisions: 0, codes: 0, groups: 0, cleanup: 0 }), ...counts };
+  return { ...(row ?? { paused: 0, decisions: 0, codes: 0, groups: 0, cleanup: 0 }), ...counts };
 }
 
 /** Open version requests, newest first, bounded to one page. */
@@ -335,14 +342,16 @@ export async function listCodeAdminApprovals(
       cursor_time: string;
       source_files: CodeSourceFiles;
       manifest: unknown;
+      active_number: number | null;
       comparison_files: CodeSourceFiles | null;
     }[]
   >`SELECT to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time,s.approval_id,s.code_id,s.version_id,v.number,c.title,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
       v.created_by AS author_id,COALESCE(NULLIF(u.display_name,''),u.uid) AS author_name,u.avatar_hash AS author_avatar,r.created_at,v.source_files,v.manifest,
-      COALESCE(NULLIF(o.display_name,''),o.uid) AS owner_name,cmp.source_files AS comparison_files
+      COALESCE(NULLIF(o.display_name,''),o.uid) AS owner_name,cmp.source_files AS comparison_files, active.number AS active_number
     FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
       JOIN code.versions v ON v.id=s.version_id JOIN code.codes c ON c.id=s.code_id
       LEFT JOIN auth.users u ON u.id=v.created_by LEFT JOIN auth.users o ON o.id=c.owner_user_id
+      LEFT JOIN code.versions active ON active.id=c.active_version_id
       LEFT JOIN code.versions cmp ON cmp.id=(s.binding->>'comparisonVersionId')::uuid
     WHERE r.status='pending' AND r.expires_at>now()
       AND (${page.q ?? null}::text IS NULL OR strpos(lower(concat_ws(' ',c.title,c.owner_type,c.owner_app_id,coalesce(nullif(u.display_name,''),u.uid),coalesce(nullif(o.display_name,''),o.uid),'Version '||v.number)),lower(${page.q ?? null}::text))>0)
@@ -365,6 +374,7 @@ export async function listCodeAdminApprovals(
     items.push({
       owner,
       ownerName: await ownerName(owner, row.owner_name),
+      activeNumber: row.active_number,
       mainChange: strictest ? texts.reviewReason({ row: strictest.row }) : texts.reviewRequired,
       reason: strictest ? { row: strictest.row, label: texts.reviewRequired } : null,
       approvalId: row.approval_id,
@@ -496,6 +506,7 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
     (OwnerRow & {
       code_id: string;
       title: string;
+      summary: string | null;
       activation_state: CodeAdminApprovalDetail["activationState"];
       state: Code["state"];
       number: number;
@@ -523,7 +534,7 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
       decided_at: Date | null;
     })[]
   >`SELECT c.id AS code_id,c.title,c.state,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
-      v.number,v.created_by,v.created_at,v.manifest,s.binding,s.evidence,s.approval_id,s.origin,
+      v.number,v.created_by,v.created_at,v.manifest,s.binding,s.evidence,s.approval_id,s.origin,s.summary,
       (SELECT act.state FROM code.activations act WHERE act.code_id=c.id AND act.version_id=v.id ORDER BY act.created_at DESC,act.id DESC LIMIT 1) AS activation_state,
       (SELECT avatar_hash FROM auth.users WHERE id=v.created_by) AS author_avatar,
       (SELECT COALESCE(NULLIF(display_name,''),uid) FROM auth.users WHERE id=v.created_by) AS author_name,
@@ -676,6 +687,7 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
                   ? "superseded"
                   : "expired",
     code: { id: row.code_id, title: row.title, owner, state: row.state },
+    summary: textReadable ? row.summary : null,
     ownerName,
     version: { id: versionId, number: row.number, submittedAt: iso(row.created_at), author: { id: row.created_by, name: authorName } },
     binding: row.binding,
@@ -758,8 +770,13 @@ type CodeListRow = OwnerRow & {
   paused_by_name: string | null;
   owner_name: string | null;
   waiting: boolean;
+  pending_id: string | null;
+  pending_number: number | null;
+  author_name: string | null;
+  reported: boolean;
   last_run_at: Date | null;
   last_run_state: CodeRun["state"] | null;
+  last_trigger: CodeRun["trigger"] | null;
   created_at: Date;
   active_number: number | null;
 };
@@ -770,9 +787,16 @@ const mapListRow = (row: CodeListRow): CodeAdminCode => ({
   ownerName: row.owner_name,
   state: row.state,
   status: row.state === "deleting" || row.state === "paused" ? row.state : row.waiting ? "waiting" : row.state,
+  activeVersionNumber: row.active_number,
+  pending: row.pending_id && row.pending_number !== null ? { id: row.pending_id, number: row.pending_number } : null,
+  createdBy: row.author_name,
+  reported: row.reported,
   pauseReason: row.pause_reason,
   pausedByName: row.paused_by_name,
-  lastRun: row.last_run_at && row.last_run_state ? { at: iso(row.last_run_at), state: row.last_run_state } : null,
+  lastRun:
+    row.last_run_at && row.last_run_state && row.last_trigger
+      ? { at: iso(row.last_run_at), state: row.last_run_state, trigger: row.last_trigger }
+      : null,
 });
 /** A Cloud-admin role grants no target context for a resource owner's title. */
 const withPlaceNames = async (items: CodeAdminCode[], _context: CodeContext): Promise<CodeAdminCode[]> =>
@@ -787,11 +811,16 @@ const codeListBase =
       WHERE e.target_type='code' AND e.target_id=c.id AND e.created_at=c.paused_at
         AND e.action='core.code.paused' AND e.outcome='allowed' ORDER BY e.id DESC LIMIT 1
     ) END AS paused_by_name,
-    EXISTS(SELECT 1 FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
-      WHERE s.code_id=c.id AND r.status='pending' AND r.expires_at>now()) AS waiting,
-    last.created_at AS last_run_at,last.state AS last_run_state,active.number AS active_number
+    COALESCE(NULLIF(author.display_name,''),author.uid) AS author_name,
+    pending.id IS NOT NULL AS waiting,pending.id AS pending_id,pending.number AS pending_number,
+    EXISTS(SELECT 1 FROM code.page_reports report WHERE report.code_id=c.id AND report.state='open') AS reported,
+    last.created_at AS last_run_at,last.state AS last_run_state,last.trigger AS last_trigger,active.number AS active_number
   FROM code.codes c LEFT JOIN auth.users u ON u.id=c.owner_user_id
-    LEFT JOIN LATERAL (SELECT created_at,state FROM code.runs r WHERE r.code_id=c.id ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
+    LEFT JOIN auth.users author ON author.id=c.created_by
+    LEFT JOIN LATERAL (SELECT v.id,v.number FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
+      JOIN code.versions v ON v.id=s.version_id
+      WHERE v.code_id=c.id AND s.code_id=v.code_id AND r.status='pending' AND r.expires_at>now() ORDER BY r.created_at DESC,r.id DESC LIMIT 1) pending ON true
+    LEFT JOIN LATERAL (SELECT created_at,state,trigger FROM code.runs r WHERE r.code_id=c.id ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
     LEFT JOIN code.versions active ON active.id=c.active_version_id`;
 const codeListSelect =
   () => sql`SELECT b.*,CASE WHEN b.state IN ('deleting','paused') THEN b.state WHEN b.waiting THEN 'waiting' ELSE b.state END AS status
@@ -809,7 +838,8 @@ export async function listCodeAdminCodes(
   const q = filter.q?.trim() ? `%${filter.q.trim().replace(/[\\%_]/g, (char) => `\\${char}`)}%` : null;
   const where = () => sql`(${status}::text IS NULL OR x.status=${status})
     AND (${app}::text IS NULL OR (${app}='person' AND x.owner_kind='person') OR x.owner_app_id=${app} OR split_part(x.owner_type,'.',1)=${app})
-    AND (${q}::text IS NULL OR x.title ILIKE ${q} OR x.owner_name ILIKE ${q})`;
+    AND (NOT ${filter.reported === true}::boolean OR x.reported)
+    AND (${q}::text IS NULL OR x.title ILIKE ${q} OR x.owner_name ILIKE ${q} OR x.author_name ILIKE ${q} OR x.owner_app_id ILIKE ${q} OR x.owner_type ILIKE ${q})`;
   const rows = await sql<CodeListRow[]>`SELECT * FROM (${codeListSelect()}) x WHERE ${where()}
     AND (${after?.title ?? null}::text IS NULL OR (lower(x.title),x.id) > (lower(${after?.title ?? null}),${after?.id ?? null}))
     ORDER BY lower(x.title),x.id LIMIT ${PAGE + 1}`;
@@ -845,28 +875,29 @@ export async function readCodeAdminCode(codeId: string, context: CodeResourceCon
     SELECT x.*,a.handle AS service_account_handle FROM (${codeListSelect()}) x
     LEFT JOIN auth.service_accounts a ON a.id=x.service_account_id WHERE x.id=${codeId}`;
   if (!row) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  const [versions, runs, cleanup, pending, [named]] = await Promise.all([
+  const [versions, runs, cleanup, [named]] = await Promise.all([
     listCodeVersions({ codeId, limit: 10 }, context),
     listCodeRuns({ codeId, limit: 10 }, context),
     listCodeCleanupJobs({ codeId, limit: 20 }, context),
-    sql<{ version_id: string }[]>`SELECT s.version_id FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
-      WHERE s.code_id=${codeId} AND r.status='pending' AND r.expires_at>now() LIMIT 1`,
     withPlaceNames([mapListRow(row)], context),
   ]);
   const code = named ?? mapListRow(row);
+  const authors = await userNames(versions.items.flatMap(({ version }) => version.createdBy ?? []));
   const last = runs.items.find((run) => run.state === "succeeded" || run.state === "failed");
   return {
     code: {
       ...code,
-      activeVersionNumber: row.active_number,
       createdAt: iso(row.created_at),
       serviceAccountHandle: row.service_account_handle,
     },
-    versions: versions.items,
+    versions: versions.items.map((item) => ({
+      ...item,
+      authorName: item.version.createdBy ? (authors.get(item.version.createdBy) ?? null) : null,
+    })),
     runs: await withRunAutomations(runs.items, code.owner, codeId, context),
     cleanup: cleanup.items,
     database: await readCodeDatabaseUsage(codeId, undefined, context.signal),
-    pendingVersionId: pending[0]?.version_id ?? null,
+    pendingVersionId: code.pending?.id ?? null,
     refusal:
       code.owner.kind === "app" && last?.state === "failed" && last.firstRefusedCallOrdinal ? await appCodeRefusal(last, context) : null,
   };

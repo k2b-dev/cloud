@@ -3,22 +3,17 @@ import { codeRunName } from "@k2b/cloud/ssr/code-page/targets";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import {
   type Action,
-  Avatar,
   Bar,
   Button,
   Canvas,
   Dialog,
-  Empty,
   Facts,
   FilterBar,
-  Inline,
   Notice,
   Pane,
   Progress,
   Row,
   Section,
-  StatusRow,
-  Table,
   Text,
   type TwoActions,
   useLocale,
@@ -26,21 +21,24 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { z } from "zod";
-import type { CodeAdminCode, CodeAdminCodeDetail, CodeAdminSummary } from "../../../code/admin";
+import type { CodeAdminCode, CodeAdminCodeDetail } from "../../../code/admin";
 import type { CodePageReport, CodePageReportPage } from "../../../code/page-report-contracts";
 import { CodePageReportPageSchema } from "../../../code/page-report-contracts";
 import StateWord from "../_area/StateWord";
-import { codeAreaHref } from "./area";
+import { type ApprovalsScreenProps, createApprovalPanes } from "./ApprovalsScreen";
+import { codeAreaHref, reviewAddress } from "./area";
+import { AutomationHead, AutomationTabs } from "./automation-frame";
+import { AutomationMark, AutomationSearch, AutomationTitle, AutomationToolbar, VersionComparison } from "./automations.port";
 import { CodeAdminRequestError, postCodeAdmin, reloadCodeArea } from "./client";
 import { type CodeScreenBase, type Loaded, ok, ownerAppId, ownerLabel, statusText } from "./data";
 import { createDatabaseDelete, databaseExportHref } from "./database";
 import { codeListHref, codeListQuery } from "./list-query";
-import { CodeHead, CodeStatus, LoadFailed, Missing, useCodeText } from "./parts";
+import { LoadFailed, Missing, useCodeText } from "./parts";
 import { CodeRefusal } from "./refusal";
 import { codePageReportMessages } from "./report-messages";
+import { codeReviewMessages } from "./review-messages";
 
-export type AutomationsScreenProps = CodeScreenBase & {
-  summary: Loaded<CodeAdminSummary>;
+export type AutomationsScreenProps = ApprovalsScreenProps & {
   codes: Loaded<{ items: CodeAdminCode[]; total: number; owners: number; nextCursor: string | null }>;
   code: Loaded<CodeAdminCodeDetail>;
   reports?: Loaded<CodePageReportPage>;
@@ -206,8 +204,12 @@ function Database(props: {
 export default function AutomationsScreen(props: AutomationsScreenProps) {
   const t = useCodeText();
   const locale = useLocale();
-  const number = (n: number) => new Intl.NumberFormat(locale()).format(n);
+  const r = () => codeReviewMessages.resolve([locale()]).t;
   const query = props.query;
+  const approvals = createApprovalPanes(props);
+  const review = query.sec === "approvals";
+  const list = approvals.list;
+  const selectedCode = review ? approvals.selectedCode : query.id;
   const appList = () =>
     [
       ...Object.entries(props.apps).map(([id, app]) => ({ id, name: app.name })),
@@ -222,12 +224,15 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
   const [state, setState] = createSignal(initial);
   const summary = ok(props.summary) ? props.summary : null;
   const codes = ok(props.codes) ? props.codes : null;
-  const detail = ok(props.code) ? props.code : null;
+  const detail = !review && ok(props.code) ? props.code : null;
   const open = Boolean(query.id);
-  const filtered = Boolean(query.status || query.app || query.q);
+  const [search, setSearch] = createSignal(query.q ?? "");
+  const [showFilters, setShowFilters] = createSignal(Boolean(query.app || (query.status && query.status !== "paused")));
+  const [detailSearch, setDetailSearch] = createSignal("");
+  const filtered = () => Boolean(query.status || query.app || query.q || query.view || search());
   const ago = (iso: string) => formatRelative(iso, props.dateConfig);
   const when = (iso: string) => formatDateTime(iso, props.dateConfig);
-  const listHref = codeAreaHref({ sec: "code", status: query.status, app: query.app, q: query.q, after: query.after });
+  const listHref = codeAreaHref(list);
   const owner = (code: CodeAdminCode) => ownerLabel(t(), code.owner, code.ownerName, props.apps);
   const lastRun = (code: CodeAdminCode): JSX.Element =>
     code.lastRun ? (
@@ -244,65 +249,148 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
       ? createPause({ id: detail.code.id, title: detail.code.title, paused: detail.code.state === "paused" })
       : null;
 
+  const address = (code: CodeAdminCode) =>
+    code.pending && !query.view && !query.status
+      ? codeAreaHref(reviewAddress(query, code.pending.id))
+      : codeAreaHref({ ...list, id: code.id });
+  const [sort, setSort] = createSignal({ index: 0, dir: 1 });
+  const labels = () => [t().automation, r().area, t().creator, r().versionLabel, t().status, t().lastCall];
+  const rows = createMemo(() => {
+    const words = search().toLocaleLowerCase(locale()).trim().split(/\s+/);
+    const collator = new Intl.Collator(locale(), { numeric: true, sensitivity: "base" });
+    const { index, dir } = sort();
+    return (codes?.items ?? [])
+      .map((code) => {
+        const app = ownerAppId(code.owner),
+          name = app ? (props.apps[app]?.name ?? app) : t().personal;
+        const fields = [
+          code.title,
+          owner(code),
+          code.createdBy ?? t().unknownAuthor,
+          String(code.activeVersionNumber ?? ""),
+          statusText(t(), code),
+          code.lastRun?.at ?? "",
+        ];
+        const kind = code.lastRun ? (code.lastRun.trigger === "path" ? r().pageLabel : t().trigger({ t: code.lastRun.trigger })) : name;
+        const text = [...fields, name, app, kind, code.pending?.number, code.reported ? t().reported : ""]
+          .join(" ")
+          .toLocaleLowerCase(locale());
+        return { code, fields, app, name, kind, text };
+      })
+      .filter((row) => search() === query.q || words.every((word) => row.text.includes(word)))
+      .sort((a, b) => dir * collator.compare(a.fields[index]!, b.fields[index]!));
+  });
   const table = () => (
-    <Table
-      label={t().sectionLabel({ s: "code" })}
-      rows={codes?.items ?? []}
-      rowKey={(code) => code.id}
-      current={query.id}
-      open={(code) => ({
-        href: codeAreaHref({ sec: "code", id: code.id, status: query.status, app: query.app, q: query.q, after: query.after }),
-      })}
-      empty={
-        filtered
-          ? { icon: "filter-off", text: t().emptyFilter, action: { label: t().resetFilters, href: codeAreaHref({ sec: "code" }) } }
-          : {
-              icon: "code",
-              text: t().emptyCodeSub,
-              action: { label: t().viewPolicy, icon: "table-options", href: codeAreaHref({ sec: "policy" }) },
-            }
-      }
-      phone={(code) => ({
-        // slot for #4208/#4223 (DP): the automation's mark leads the phone row
-        // a problem state leads the meta line in its words (identity B, phone); a good one stays quiet
-        lines: [code.title, `${owner(code)} · ${statusText(t(), code)} · ${code.lastRun ? ago(code.lastRun.at) : t().neverRun}`],
-      })}
-      columns={[
-        {
-          title: t().automation,
-          width: { min: 160, default: open ? 200 : 240 },
-          // slot for #4208/#4223 (DP): Column mark, the Code sign "code" in the colour of the app it belongs to (else CODE_COLOR)
-          cell: (code) => code.title,
-        },
-        ...(open
-          ? []
-          : [
-              {
-                title: t().owner,
-                width: { min: 140, default: 190 },
-                drop: true,
-                // slot for #4208/#4223 (DP): Column avatar of the owner (it replaces the Avatar in the cell)
-                cell: (code: CodeAdminCode) => (
-                  <Inline>
-                    <Avatar
-                      name={owner(code)}
-                      color={code.owner.kind !== "person" ? props.apps[ownerAppId(code.owner) ?? ""]?.color : undefined}
-                      decorative
-                    />
-                    {owner(code)}
-                  </Inline>
-                ),
-              },
-            ]),
-        { title: t().status, width: { min: 140, default: 160 }, drop: true, cell: (code) => <CodeStatus code={code} /> },
-        { title: t().lastRunTitle, drop: true, cell: lastRun },
-      ]}
-    />
+    <Canvas label={t().sectionLabel({ s: "code" })} height="fill">
+      <div class="ca ca-all">
+        <Show
+          when={rows().length}
+          fallback={
+            <div class="ca-empty">
+              <p>{filtered() ? t().emptyFilter : t().emptyCodeSub}</p>
+              <Button href={codeAreaHref({ sec: filtered() ? "code" : "policy" })}>{filtered() ? t().resetFilters : t().viewPolicy}</Button>
+            </div>
+          }
+        >
+          <table aria-label={t().sectionLabel({ s: "code" })}>
+            <thead>
+              <tr>
+                <For each={labels()}>
+                  {(label, i) => (
+                    <th scope="col" aria-sort={sort().index === i() ? (sort().dir === 1 ? "ascending" : "descending") : undefined}>
+                      <button type="button" onClick={() => setSort((prev) => ({ index: i(), dir: prev.index === i() ? -prev.dir : 1 }))}>
+                        {label}
+                        <Show when={sort().index === i()}>
+                          <i class={sort().dir === 1 ? "ti ti-arrow-up" : "ti ti-arrow-down"} aria-hidden="true" />
+                        </Show>
+                      </button>
+                    </th>
+                  )}
+                </For>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={rows()}>
+                {({ code, app, name, kind }) => (
+                  <tr data-current={selectedCode === code.id ? "" : undefined}>
+                    <td>
+                      <a href={address(code)} aria-current={selectedCode === code.id ? "page" : undefined}>
+                        <AutomationMark app={app} />
+                        <div class="ca-row-title">
+                          <span title={code.title}>{code.title}</span>
+                          <small>
+                            <span class="ca-wide">{kind}</span>
+                            <span class="ca-compact">
+                              {owner(code)}
+                              {code.activeVersionNumber ? ` · V${code.activeVersionNumber}` : ""}
+                            </span>
+                          </small>
+                        </div>
+                      </a>
+                    </td>
+                    <td title={owner(code)}>
+                      {owner(code)}
+                      <Show when={app && code.owner.kind === "resource" && code.ownerName}>
+                        <small>{name}</small>
+                      </Show>
+                    </td>
+                    <td>{code.createdBy ?? t().unknownAuthor}</td>
+                    <td>
+                      {code.activeVersionNumber ? `V${code.activeVersionNumber}` : "–"}{" "}
+                      <Show when={code.pending}>
+                        {(pending) => (
+                          <b class="ca-pill">
+                            V{pending().number} {t().openWord}
+                          </b>
+                        )}
+                      </Show>
+                    </td>
+                    <td>
+                      <span class="ca-state" title={statusText(t(), code)} data-state={code.reported ? "report" : code.state}>
+                        <i
+                          class={
+                            code.reported
+                              ? "ti ti-flag"
+                              : code.state === "active"
+                                ? "ti ti-circle-check"
+                                : code.state === "paused"
+                                  ? "ti ti-player-pause"
+                                  : "ti ti-circle"
+                          }
+                          aria-hidden="true"
+                        />
+                        {code.reported ? (
+                          t().reported
+                        ) : (
+                          <>
+                            {t().statusLabel({ s: code.state })}
+                            <Show when={code.state === "paused" && statusText(t(), code) !== t().statusLabel({ s: code.state })}>
+                              <span class="ca-reason">{statusText(t(), code)}</span>
+                            </Show>
+                          </>
+                        )}
+                      </span>
+                    </td>
+                    <td>{lastRun(code)}</td>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        </Show>
+        <Show when={codes?.nextCursor}>
+          {(cursor) => <Bar end={<Button href={codeAreaHref({ ...list, after: cursor() })}>{t().loadMore}</Button>} />}
+        </Show>
+      </div>
+    </Canvas>
   );
 
   const detailPane = (): JSX.Element => {
     if (!query.id) return undefined;
-    const back = { label: t().sectionLabel({ s: "code" }), href: listHref };
+    const back = {
+      label: list.sec === "approvals" ? (list.tab === "decided" ? t().decided : t().approvals) : t().sectionLabel({ s: "code" }),
+      href: listHref,
+    };
     if (!detail)
       return (
         <Pane
@@ -327,238 +415,326 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
     // Runs read as their automations do on the Code page; the own place by the name this admin may read, else type and ID.
     const ownerTitle = code.owner.kind === "resource" ? (code.ownerName ?? "") : "";
     const reports = props.reports;
+    const version =
+      detail.versions.find((entry) => entry.version.id === query.selected && entry.status !== "submitted")?.version.id ??
+      detail.pendingVersionId ??
+      detail.versions.find((entry) => entry.version.number === code.activeVersionNumber && entry.status !== "submitted")?.version.id ??
+      detail.versions.find((entry) => entry.status !== "submitted")?.version.id;
+    const selected = detail.versions.find((entry) => entry.version.id === version);
+    const app = ownerAppId(code.owner);
+    const match = (...words: string[]) =>
+      words.join(" ").toLocaleLowerCase(locale()).includes(detailSearch().trim().toLocaleLowerCase(locale()));
+    const versionStatus = (entry: CodeAdminCodeDetail["versions"][number]) =>
+      entry.decision?.soleAdmin ? t().selfApproved : t().versionStatus({ s: entry.status });
+    const versions = () =>
+      detail.versions.filter((entry) =>
+        match(
+          entry.authorName ?? t().unknownAuthor,
+          versionStatus(entry),
+          entry.summary ?? "",
+          t().versionRow({ n: entry.version.number }),
+          entry.version.number === code.activeVersionNumber ? r().activeLabel : "",
+          when(entry.decision?.decidedAt ?? entry.version.createdAt),
+        ),
+      );
+    const runTitle = (run: CodeAdminCodeDetail["runs"][number]) =>
+      codeRunName(run, run.automation ? [run.automation] : null, ownerTitle, locale());
+    const duration = (run: CodeAdminCodeDetail["runs"][number]) =>
+      run.endedAt && run.startedAt
+        ? new Intl.NumberFormat(locale(), { style: "unit", unit: "millisecond", unitDisplay: "short" }).format(
+            Date.parse(run.endedAt) - Date.parse(run.startedAt),
+          )
+        : "–";
+    const runs = () =>
+      detail.runs.filter((run) =>
+        match(runTitle(run), duration(run), t().runState({ s: run.state }), t().trigger({ t: run.trigger }), when(run.createdAt)),
+      );
     return (
       <Pane
         detail
+        ownHead
         label={code.title}
         back={back}
         scrollKey="admin-code-detail"
         head={
-          <Bar
-            start={
-              // slot for #4208/#4223 (DP): the tinted object head (ObjectHead, #4360) with the automation's mark; the name stands in
-              <Text type="body" weight="strong">
-                {code.title}
-              </Text>
-            }
-            end={
-              <>
-                <Show when={pause}>
-                  {(current) => (
-                    <Button
-                      icon={code.state === "paused" ? "player-play" : "player-pause"}
-                      keep
-                      busy={current().busy()}
-                      onClick={() => void current().change()}
-                    >
-                      {code.state === "paused" ? t().resume : t().pause}
-                    </Button>
+          <Canvas label={code.title}>
+            <AutomationTitle
+              title={code.title}
+              app={app}
+              state={code.state}
+              back={listHref}
+              scope={
+                app && code.owner.kind === "resource" && code.ownerName ? `${props.apps[app]?.name ?? app} · ${owner(code)}` : owner(code)
+              }
+            />
+          </Canvas>
+        }
+        status={<Bar start={<AutomationTabs id={code.id} query={query} version={version} pending={!!detail.pendingVersionId} />} />}
+      >
+        <Show when={!query.tab}>
+          <Show when={pause?.failure()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
+          <Show when={query.version}>
+            {(versionId) => (
+              <Notice
+                tone="note"
+                icon="arrow-forward-up"
+                actions={[{ label: t().openReview, href: codeAreaHref({ sec: "approvals", id: versionId(), tab: "code" }) }]}
+              >
+                {t().sourceMoved}
+              </Notice>
+            )}
+          </Show>
+          <Canvas label={r().tabOverview}>
+            <div class="ca ca-overview">
+              <VersionComparison
+                active={code.activeVersionNumber}
+                number={selected?.version.number ?? code.pending?.number}
+                versionId={version}
+                pending={!!version && code.pending?.id === version}
+                summary={selected?.summary}
+              />
+              <Show when={code.pending}>
+                {(pending) => (
+                  <p class="ca-why">
+                    {t().waitsForApproval}{" "}
+                    <a class="ca-link" href={codeAreaHref(reviewAddress(query, pending().id))}>
+                      <span>{t().openApproval}</span>
+                    </a>
+                  </p>
+                )}
+              </Show>
+              <h2>{r().execution}</h2>
+              <dl class="ca-facts">
+                <div>
+                  <dt>{r().area}</dt>
+                  <dd>{owner(code)}</dd>
+                </div>
+                <Show when={account}>
+                  {(value) => (
+                    <div>
+                      <dt>{t().runsAs}</dt>
+                      <dd>{value()}</dd>
+                    </div>
                   )}
                 </Show>
-                <Button variant="ghost" icon="x" closes label={t().close} href={listHref} />
-              </>
-            }
-          />
-        }
-      >
-        <Show when={pause?.failure()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
-        <Show when={query.version}>
-          {(versionId) => (
-            <Notice
-              tone="note"
-              icon="arrow-forward-up"
-              actions={[{ label: t().openReview, href: codeAreaHref({ sec: "approvals", id: versionId(), tab: "code" }) }]}
-            >
-              {t().sourceMoved}
-            </Notice>
-          )}
-        </Show>
-        <Show when={detail.pendingVersionId}>
-          {(versionId) => (
-            <Notice
-              tone="warn"
-              icon="hourglass"
-              actions={[{ label: t().openApproval, href: codeAreaHref({ sec: "approvals", id: versionId() }) }]}
-            >
-              {t().waitsForApproval}
-            </Notice>
-          )}
-        </Show>
-        <Section icon="info-circle" title={t().facts}>
-          <Facts
-            items={[
-              { label: t().owner, value: owner(code) },
-              { label: t().status, value: <CodeStatus code={code} /> },
-              { label: t().activeVersion, value: code.activeVersionNumber ? t().versionRow({ n: code.activeVersionNumber }) : t().none },
-              { label: t().createdAt, value: when(code.createdAt) },
-              ...(account
-                ? [
-                    { label: t().runsAs, value: account },
-                    ...(code.serviceAccountHandle
-                      ? [{ label: t().handle, value: code.serviceAccountHandle, mono: true, copy: code.serviceAccountHandle }]
-                      : []),
-                  ]
-                : []),
-            ]}
-          />
-        </Section>
-        <Show when={account ? detail.refusal : null}>
-          {(shown) => {
-            const run = detail.runs.find((entry) => entry.id === shown().refusal.runId);
-            return (
-              <Section icon="alert-triangle" title={t().lastRunTitle} count={run ? when(run.createdAt) : undefined}>
-                <Canvas label={t().lastRunTitle}>
-                  <CodeRefusal refusal={shown().refusal} account={account!} handle={code.serviceAccountHandle} editor={shown().editor} />
-                </Canvas>
-              </Section>
-            );
-          }}
-        </Show>
-        <Show when={reports === "failed"}>
-          <Notice tone="bad" icon="flag">
-            {codePageReportMessages.resolve([locale()]).t.failed}
-          </Notice>
-        </Show>
-        <Show when={ok(reports) && reports.items.length ? reports : null}>
-          {(page) => <Reports codeId={code.id} page={page()} dateConfig={props.dateConfig} />}
-        </Show>
-        <Show when={detail.database}>
-          {(database) => <Database codeId={code.id} database={database()} dateConfig={props.dateConfig} />}
-        </Show>
-        <Section icon="git-commit" title={t().versions} count={detail.versions.length || undefined}>
-          <Show when={detail.versions.length} fallback={<Row icon="circle-off" lines={[t().noVersions]} />}>
-            <For each={detail.versions}>
-              {(entry) => (
-                <Row
-                  icon="git-commit"
-                  lines={[
-                    t().versionRow({ n: entry.version.number }),
-                    `${entry.decision?.soleAdmin ? t().selfApproved : t().versionStatus({ s: entry.status })} · ${when(entry.decision?.decidedAt ?? entry.version.createdAt)}`,
-                  ]}
-                  href={entry.status !== "submitted" ? codeAreaHref({ sec: "approvals", id: entry.version.id }) : undefined}
-                />
-              )}
-            </For>
+                <div>
+                  <dt>{t().creator}</dt>
+                  <dd>{code.createdBy ?? t().unknownAuthor}</dd>
+                </div>
+                <div>
+                  <dt>{t().createdAt}</dt>
+                  <dd>{when(code.createdAt)}</dd>
+                </div>
+                <div>
+                  <dt>{t().status}</dt>
+                  <dd>{statusText(t(), code)}</dd>
+                </div>
+              </dl>
+              <h2>{t().lastCall}</h2>
+              <Show when={code.lastRun} fallback={<p>{t().noRuns}</p>}>
+                {(last) => (
+                  <a class="ca-link" href={codeAreaHref({ ...query, sec: "code", tab: "runs" })}>
+                    <span>
+                      {when(last().at)} · {t().runState({ s: last().state })}
+                    </span>
+                  </a>
+                )}
+              </Show>
+            </div>
+          </Canvas>
+          <Show when={account && code.serviceAccountHandle}>
+            {(handle) => <Facts items={[{ label: t().handle, value: handle(), mono: true, copy: handle() }]} />}
           </Show>
-        </Section>
-        <Section icon="player-play" title={t().runs} count={detail.runs.length || undefined}>
-          <Show when={detail.runs.length} fallback={<Row icon="circle-off" lines={[t().noRuns]} />}>
-            <For each={detail.runs}>
-              {(run) => (
-                <Row
-                  icon={run.state === "failed" ? "circle-x" : run.state === "succeeded" ? "circle-check" : "clock"}
-                  // the state in words beside how it started, as the Code page reads a run; a failure in its colour
-                  lines={[
-                    codeRunName(run, run.automation ? [run.automation] : null, ownerTitle, locale()),
-                    run.state === "failed" ? (
-                      <>
-                        <Text tone="bad">{t().runState({ s: run.state })}</Text> · {t().trigger({ t: run.trigger })}
-                      </>
-                    ) : (
-                      `${t().runState({ s: run.state })} · ${t().trigger({ t: run.trigger })}`
-                    ),
-                  ]}
-                  time={when(run.createdAt)}
-                />
-              )}
-            </For>
+          <Show when={account ? detail.refusal : null}>
+            {(shown) => {
+              const run = detail.runs.find((entry) => entry.id === shown().refusal.runId);
+              return (
+                <Section icon="alert-triangle" title={t().lastRunTitle} count={run ? when(run.createdAt) : undefined}>
+                  <Canvas label={t().lastRunTitle}>
+                    <CodeRefusal refusal={shown().refusal} account={account!} handle={code.serviceAccountHandle} editor={shown().editor} />
+                  </Canvas>
+                </Section>
+              );
+            }}
           </Show>
-        </Section>
-        <Show when={detail.cleanup.length}>
-          <Section icon="recycle" title={t().cleanup} count={detail.cleanup.length}>
-            <For each={detail.cleanup}>
-              {(job) => (
-                <Row
-                  icon="recycle"
-                  lines={[
-                    job.kind === "database.delete" ? t().jobDeleteDatabase : t().jobDelete,
-                    `${t().attempts({ n: job.attempts })} · ${t().nextAttempt({ when: when(job.nextAttemptAt) })}`,
-                  ]}
-                  end={<StateWord muted={job.state !== "running"}>{t().jobState({ s: job.state })}</StateWord>}
+          <Show when={reports === "failed"}>
+            <Notice tone="bad" icon="flag">
+              {codePageReportMessages.resolve([locale()]).t.failed}
+            </Notice>
+          </Show>
+          <Show when={ok(reports) && reports.items.length ? reports : null}>
+            {(page) => <Reports codeId={code.id} page={page()} dateConfig={props.dateConfig} />}
+          </Show>
+          <Show when={detail.database}>
+            {(database) => <Database codeId={code.id} database={database()} dateConfig={props.dateConfig} />}
+          </Show>
+          <Show when={detail.cleanup.length}>
+            <Section icon="recycle" title={t().cleanup} count={detail.cleanup.length}>
+              <For each={detail.cleanup}>
+                {(job) => (
+                  <Row
+                    icon="recycle"
+                    lines={[
+                      job.kind === "database.delete" ? t().jobDeleteDatabase : t().jobDelete,
+                      `${t().attempts({ n: job.attempts })} · ${t().nextAttempt({ when: when(job.nextAttemptAt) })}`,
+                    ]}
+                    end={<StateWord muted={job.state !== "running"}>{t().jobState({ s: job.state })}</StateWord>}
+                  />
+                )}
+              </For>
+            </Section>
+          </Show>
+          <Show when={pause}>
+            {(current) => (
+              <Bar
+                end={
+                  <Button
+                    icon={code.state === "paused" ? "player-play" : "player-pause"}
+                    keep
+                    busy={current().busy()}
+                    onClick={() => void current().change()}
+                  >
+                    {code.state === "paused" ? t().resume : t().pause}
+                  </Button>
+                }
+              />
+            )}
+          </Show>
+        </Show>
+        <Show when={query.tab}>
+          <Canvas label={query.tab === "versions" ? t().versions : t().callList}>
+            <div class="ca ca-history">
+              <div class="ca-heading">
+                <h2>{query.tab === "versions" ? t().versions : t().callList}</h2>
+                <input
+                  type="search"
+                  aria-label={r().searchShort}
+                  placeholder={r().searchShort}
+                  value={detailSearch()}
+                  onInput={(e) => setDetailSearch(e.currentTarget.value)}
                 />
-              )}
-            </For>
-          </Section>
+              </div>
+              <Show
+                when={query.tab === "versions"}
+                fallback={
+                  <Show when={runs().length} fallback={<p role="status">{detailSearch() ? r().noMatch : t().noRuns}</p>}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{t().createdAt}</th>
+                          <th>{t().status}</th>
+                          <th>{t().duration}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <For each={runs()}>
+                          {(run) => (
+                            <tr>
+                              <td>
+                                {when(run.createdAt)}
+                                <small>{runTitle(run)}</small>
+                              </td>
+                              <td>
+                                <Text tone={run.state === "failed" ? "bad" : undefined}>{t().runState({ s: run.state })}</Text>
+                              </td>
+                              <td>{duration(run)}</td>
+                            </tr>
+                          )}
+                        </For>
+                      </tbody>
+                    </table>
+                  </Show>
+                }
+              >
+                <Show when={versions().length} fallback={<p role="status">{detailSearch() ? r().noMatch : t().noVersions}</p>}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{r().versionLabel}</th>
+                        <th>{t().status}</th>
+                        <th>{r().byAuthor}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <For each={versions()}>
+                        {(entry) => (
+                          <tr>
+                            <td>
+                              <Show when={entry.status !== "submitted"} fallback={t().versionRow({ n: entry.version.number })}>
+                                <a class="ca-link" href={codeAreaHref(reviewAddress(query, entry.version.id))}>
+                                  <span>{t().versionRow({ n: entry.version.number })}</span>
+                                  <i class="ti ti-arrow-up-right" aria-hidden="true" />
+                                </a>
+                              </Show>
+                              <small>{when(entry.decision?.decidedAt ?? entry.version.createdAt)}</small>
+                            </td>
+                            <td>
+                              <Show when={entry.version.number === code.activeVersionNumber}>{r().activeLabel} · </Show>
+                              {versionStatus(entry)}
+                              <Show when={entry.summary}>{(note) => <small>{note()}</small>}</Show>
+                            </td>
+                            <td>{entry.authorName ?? t().unknownAuthor}</td>
+                          </tr>
+                        )}
+                      </For>
+                    </tbody>
+                  </table>
+                </Show>
+              </Show>
+            </div>
+          </Canvas>
         </Show>
       </Pane>
     );
   };
 
-  /** The list: the whole width while nothing is open, beside the open automation at its own width (rule 5). */
   const listPane = () => (
     <Pane
       label={t().sectionLabel({ s: "code" })}
-      width={open ? { min: 360, default: 520 } : undefined}
+      width={open ? { min: 340, default: 420 } : undefined}
       scrollKey="admin-code-list"
+      head={
+        <Canvas label={t().sectionLabel({ s: "code" })}>
+          <AutomationToolbar summary={summary} query={query} />
+        </Canvas>
+      }
       status={
         <>
-          <FilterBar
-            query={listQuery()}
-            state={state()}
-            // the bar wrote the address; the server reads the list for it, so the page loads that address
-            onChange={(next) => {
-              setState(next);
-              window.location.replace(codeListHref(next, query.id));
-            }}
-            icons={{ status: "circle-dot", app: "apps" }}
-            results={codes ? t().codeCount({ n: codes.total }) : undefined}
-          />
-          {/* k2b-ui gap: Hero figure (#4360). The list's count leads; a count of usual size is never cut. The open reports
-              (first: they ask for action) and the owners are figures beside it; each stands whole or gives way whole where
-              the row is narrow (maintainer, 05.12.); below 600 px the count comes first and the figures take what it leaves. */}
-          <StatusRow
-            lead={codes ? (codes.total ? t().codeCount({ n: codes.total }) : t().noneYet) : t().sectionLabel({ s: "code" })}
-            facts={[
-              ...(summary?.reports ? [{ value: number(summary.reports), after: t().openReports({ n: summary.reports }) }] : []),
-              ...(codes?.total ? [{ value: number(codes.owners), after: t().ownersWord({ n: codes.owners }) }] : []),
-            ]}
-          />
+          <Canvas label={t().automationSearch}>
+            <AutomationSearch query={query} search={search()} onSearch={setSearch} filters={() => setShowFilters((v) => !v)} />
+          </Canvas>
+          <Show when={showFilters()}>
+            <FilterBar
+              query={listQuery()}
+              state={state()}
+              onChange={(next) => {
+                setState(next);
+                window.location.replace(codeListHref(next, selectedCode, query.view));
+              }}
+              icons={{ status: "circle-dot", app: "apps" }}
+              results={codes ? t().codeCount({ n: codes.total }) : undefined}
+            />
+          </Show>
         </>
       }
     >
       <Show when={codes} fallback={<LoadFailed />}>
-        <Show
-          when={codes!.items.length || filtered || query.after}
-          fallback={
-            <Empty
-              icon="code"
-              text={t().emptyCodeSub}
-              action={{ label: t().viewPolicy, icon: "table-options", href: codeAreaHref({ sec: "policy" }) }}
-            />
-          }
-        >
-          {table()}
-        </Show>
-        <Show when={codes!.nextCursor}>
-          {(after) => (
-            <Bar
-              end={
-                <Button href={codeAreaHref({ sec: "code", status: query.status, app: query.app, q: query.q, after: after() })}>
-                  {t().loadMore}
-                </Button>
-              }
-            />
-          )}
-        </Show>
+        {table()}
       </Show>
     </Pane>
   );
-
+  const left = list.sec === "code" ? listPane : approvals.listPane;
   return (
-    <AdminWorkspace
-      nav={props.nav}
-      // a detail column only while an automation is open: no empty half (identity rule 5)
-      detail={open ? 440 : undefined}
-      head={<CodeHead section="code" />}
-    >
+    <AdminWorkspace nav={props.nav} detail={open ? 560 : undefined} head={<AutomationHead summary={summary} />}>
       {open ? (
         <Pane.Split>
-          {listPane()}
-          {detailPane()}
+          {left()}
+          {review ? approvals.reviewPane() : detailPane()}
         </Pane.Split>
       ) : (
-        listPane()
+        left()
       )}
+      {approvals.dialog()}
     </AdminWorkspace>
   );
 }

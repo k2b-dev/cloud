@@ -99,21 +99,21 @@ test("every section renders on v2: one workspace, no v1 frame, no loader in the 
     expect(html).not.toContain('data-k2-part="Loading"');
     expect(html).not.toContain('aria-busy="true"');
   }
-  // Without a section the area opens on the approvals, the work that waits.
-  expect(text(render({}))).toContain("Offen 4");
+  // Without a section the area opens on all automations with approvals one click away.
+  expect(text(render({}))).toContain("Alle 14");
 });
 
 test("approvals lead with how many wait and list what, who, whose, what it asks for and since when", () => {
   const list = text(render({ sec: "approvals" }));
-  expect(list).toContain("Offen 4");
+  expect(list).toContain("Freigaben 4");
   expect(list).toContain("Entschieden 7");
-  expect(list).toContain("1 offene Meldung");
+  expect(list).toContain("Meldungen 1");
   for (const value of [
     "Rückruf bestätigen",
     "Lieferzeit beantworten",
     "Postfach info@moebel-beispiel.de",
     "Tom Beispiel, persönlich",
-    "ein Ort in Spaces, den du nicht öffnen darfst",
+    "Spaces · Kein Zugriff auf den Ort",
     "Für andere sichtbar",
     "Ins Internet",
   ])
@@ -134,13 +134,13 @@ test("a review shows access, policy and the three decisions beside the list", ()
   const page = text(html);
   expect(html.match(/data-k2-part="Pane"[^>]*data-detail/g)?.length ?? html.match(/data-detail/g)?.length).toBeGreaterThan(0);
   expect(page).toContain("Rückruf bestätigen");
-  expect(page).toContain("Zugriffe und Auswirkungen");
+  expect(page).toContain("Zugriffe");
   // Why an admin decides (mockup code-admin v13): the rule, then each row with what follows from it.
   expect(page).toContain("Das gibt laut Richtlinie Standard ein Admin frei.");
   expect(page).toContain("Sie darf etwas tun, das andere sehen.");
   expect(page).toContain("Andere sehen, was sie ändert, ohne dass vorher jemand gefragt wird.");
-  expect(page).toContain("info@moebel-beispiel.de · Version 3");
-  for (const tab of ["Übersicht", "Code", "Änderungen"]) expect(html).toContain(tab);
+  expect(page).toContain("Mail · info@moebel-beispiel.de");
+  for (const tab of ["Übersicht", "Freigabe", "Code", "Versionen", "Aufrufe"]) expect(html).toContain(tab);
   for (const value of [
     "Im Code",
     "Cloud prüft Zugriffe und Auslöser, nicht das Verhalten.",
@@ -215,7 +215,7 @@ test("the first paint offers an explicit explanation and only eligible reviews c
       return { ...area, approval: { ...area.approval, canUpdate: true } };
     }),
   );
-  expect(eligible).toContain("Laufende Version 2 durch Version 3 ersetzen");
+  expect(eligible).toContain("V2 durch V3 ersetzen");
   expect(eligible).toContain("Freigeben und aktualisieren");
 });
 
@@ -230,7 +230,7 @@ test("a missing access model cannot be mistaken for a review with no permissions
     }),
   );
   expect(page).toContain("Code nicht geladen");
-  expect(page).not.toContain("Laufende Version 2 durch Version 3 ersetzen");
+  expect(page).not.toContain("V2 durch V3 ersetzen");
 });
 
 test("the reason names the policy that asks: the default or the groups", () => {
@@ -245,9 +245,9 @@ test("the reason names the policy that asks: the default or the groups", () => {
 test("all automations: filters in the address, owner, state and last run per row, and the open one with its facts", () => {
   const list = render({ sec: "code" });
   const words = text(list);
-  expect(words).toContain("14 Automationen");
-  expect(words).toContain("7 Besitzer");
-  expect(list).toContain('data-k2-part="FilterBar"');
+  expect(words).toContain("Alle 14");
+  expect(words).toContain("Erstellt von");
+  expect(list).toContain("Liste filtern");
   for (const value of ["Pausiert: Richtlinie", "info@moebel-beispiel.de", "App Werkstattbuch", "Entwurf", "noch kein Lauf"])
     expect(words).toContain(value);
   expect(words).not.toContain("m_rechn");
@@ -255,16 +255,11 @@ test("all automations: filters in the address, owner, state and last run per row
     ownerLabel(codeAdminMessages.resolve(["de"]).t, { kind: "resource", ref: { type: "mail.mailbox", id: "m_x" } }, null, {
       mail: { name: "Mail" },
     }),
-  ).toBe("ein Ort in Mail, den du nicht öffnen darfst");
+  ).toBe("Mail · Kein Zugriff auf den Ort");
   const detail = text(render({ sec: "code", id: "c_rechn" }));
-  for (const value of [
-    "In „Freigaben“ öffnen",
-    "selbst freigegeben (einziger Admin)",
-    "Letzte Läufe",
-    "Automationen pausieren",
-    "Fehlgeschlagen",
-  ])
-    expect(detail).toContain(value);
+  for (const value of ["In „Freigaben“ öffnen", "Aufrufe", "Automationen pausieren"]) expect(detail).toContain(value);
+  expect(text(render({ sec: "code", id: "c_rechn", tab: "versions" }))).toContain("selbst freigegeben (einziger Admin)");
+  expect(text(render({ sec: "code", id: "c_rechn", tab: "runs" }))).toContain("Fehlgeschlagen");
   expect(text(render({ sec: "code", id: "c_woche" }))).toContain("Automationen fortsetzen");
   expect(text(render({ sec: "code" }, "empty"))).toContain("Sobald jemand eine Automation einreicht");
   const none = (area: AreaData): AreaData => ({ ...area, codes: { items: [], total: 0, owners: 0, nextCursor: null } });
@@ -284,7 +279,7 @@ test("Code of an app shows its service account, its handle to copy and the refus
   expect(detail).toContain("Code von Werkstattbuch");
   expect(detail).toContain("code-7k2q9m4xwt");
   expect(detail).toContain("Letzter Lauf");
-  expect(detail).toContain("Aufgabe fällig · Space k7qm2x9a");
+  expect(text(render({ sec: "code", id: "c_portal", tab: "runs" }))).toContain("Aufgabe fällig · Space k7qm2x9a");
   expect(detail).not.toContain("event:spaces.item.due");
   expect(detail).toContain("Kein Zugriff auf Space k7qm2x9a.");
   expect(html).toContain('href="/app/spaces/k7qm2x9a"');
@@ -441,7 +436,7 @@ test("break-ui: the worst case renders every section with its long, short, forei
     const words = text(render({ sec }, "worst"));
     expect({ sec, ok: words.length > 0 }).toEqual({ sec, ok: true });
   }
-  expect(text(render({ sec: "approvals" }, "worst"))).toContain("Offen 12345");
+  expect(text(render({ sec: "approvals" }, "worst"))).toContain("Freigaben 12.345");
   expect(text(render({ sec: "code" }, "worst"))).toContain("1.234.567");
   expect(text(render({ sec: "approvals", id: data.FIXTURE_VERSIONS.rueckruf3 }, "worst"))).toContain("Niederlassung Nord-Ost");
 });

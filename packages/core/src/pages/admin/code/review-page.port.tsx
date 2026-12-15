@@ -1,7 +1,8 @@
 import { formatRelative } from "@k2b/cloud/shared";
-import { Button, Check } from "@k2b/ui/v2";
+import { Button, Check, Tabs } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { codeAreaHref } from "./area";
+import { VersionComparison } from "./automations.port";
 import { reloadCodeArea } from "./client";
 import { type CodeReview, ReviewChanges, ReviewCodeSection, ReviewExtras, ReviewNotices } from "./review";
 
@@ -79,60 +80,17 @@ function DecisionStatus(props: { review: CodeReview; codeHref: string }) {
   );
 }
 
-export function ReviewQuestion(props: { review: CodeReview; codeHref: string }) {
-  const review = props.review,
-    t = review.t,
-    p = review.props;
-  const explain = () => {
-    if (review.showExplanation() && !review.explainFailed()) {
-      review.setShowExplanation(false);
-      return;
-    }
-    review.setShowExplanation(true);
-    if (!review.explanation() && p.readModel?.description.state !== "restricted") void review.explain();
-  };
-  return (
-    <div data-port="code-review-head" class="ca ca-qhead">
-      <span class="ca-sign">
-        <i class="ti ti-file-code" aria-hidden="true" />
-      </span>
-      <div class="ca-subject">
-        <h1>
-          <a title={p.title} href={props.codeHref}>
-            {p.title}
-          </a>
-        </h1>
-        <p title={p.scope}>
-          {p.scope} · {t().version({ n: p.number })}
-        </p>
-      </div>
-      <button
-        class="ca-explain"
-        type="button"
-        aria-expanded={review.showExplanation()}
-        aria-label={t().explainWith}
-        disabled={review.explaining()}
-        onClick={explain}
-      >
-        <i class="ti ti-sparkles" aria-hidden="true" />
-        <span>{review.explaining() ? t().explaining : t().explainWith}</span>
-      </button>
-    </div>
-  );
-}
-
 function AccessTable(props: { review: CodeReview }) {
   const review = props.review,
     t = review.t,
     p = review.props;
   const [query, setQuery] = createSignal("");
   const rows = createMemo(() => {
-    const list: { label: string; area: string; impact: string; icon: string; file?: string; line?: number }[] = [];
+    const list: { label: string; area: string; impact: string; file?: string; line?: number }[] = [];
     for (const entry of p.access)
       list.push({
         ...entry,
         label: entry.kind === "query" ? t().readLabel : entry.policyRow ? review.ta().rowLabel({ row: entry.policyRow }) : t().actLabel,
-        icon: entry.kind === "query" ? "eye" : "pencil",
         impact: [entry.title, entry.policyRow ? t().rowConsequence({ row: entry.policyRow }) : ""].filter(Boolean).join(" · "),
       });
     for (const route of p.pages)
@@ -140,7 +98,6 @@ function AccessTable(props: { review: CodeReview }) {
         ...route,
         label: t().pageLabel,
         area: route.method + " " + route.path,
-        icon: "world",
         impact: [
           route.public ? t().publicPage : t().privatePage,
           route.ownerData ? t().rowConsequence({ row: "owner_data" }) : "",
@@ -149,16 +106,14 @@ function AccessTable(props: { review: CodeReview }) {
           .filter(Boolean)
           .join(" · "),
       });
-    for (const secret of p.secrets)
-      list.push({ label: t().secret, area: secret.name, icon: "key", impact: secret.origin + secret.pathPrefix });
-    if (p.database) list.push({ label: t().database, area: p.runsAs, icon: "database", impact: t().databaseAccess });
+    for (const secret of p.secrets) list.push({ label: t().secret, area: secret.name, impact: secret.origin + secret.pathPrefix });
+    if (p.database) list.push({ label: t().database, area: p.runsAs, impact: t().databaseAccess });
     for (const rule of p.why) {
       if (rule.source === "default" && p.access.some((entry) => entry.policyRow === rule.row)) continue;
       const script = rule.row === "page_scripts" ? p.pages.find((page) => page.scripts) : undefined;
       list.push({
         label: review.ta().rowLabel({ row: rule.row }),
         area: rule.groups.length ? t().rowFromGroups({ groups: rule.groups.join(", ") }) : p.runsAs,
-        icon: rowIcon(rule.row),
         impact: [t().rowReason({ row: rule.row }), t().rowConsequence({ row: rule.row })].join(" "),
         file: script?.file,
         line: script?.line,
@@ -169,7 +124,6 @@ function AccessTable(props: { review: CodeReview }) {
         list.push({
           label: t().factMay,
           area: fact.app ?? p.runsAs,
-          icon: "key",
           impact: [fact.text, fact.note].filter(Boolean).join(" · "),
         });
     return list;
@@ -213,7 +167,6 @@ function AccessTable(props: { review: CodeReview }) {
           <thead>
             <tr>
               <th scope="col">{t().accessLabel}</th>
-              <th scope="col">{t().area}</th>
               <th scope="col">{t().impact}</th>
               <th scope="col">{t().source}</th>
             </tr>
@@ -222,14 +175,11 @@ function AccessTable(props: { review: CodeReview }) {
             <For each={filtered()}>
               {(row) => (
                 <tr>
+                  <td>{row.label}</td>
                   <td>
-                    <span class="ca-op">
-                      <i class={`ti ti-${row.icon}`} aria-hidden="true" />
-                      {row.label}
-                    </span>
+                    {row.impact}
+                    <small>{row.area}</small>
                   </td>
-                  <td>{row.area}</td>
-                  <td>{row.impact}</td>
                   <td>
                     <Show when={row.file && row.line && (lengths().get(row.file) ?? 0) >= row.line}>
                       <button class="ca-link" type="button" onClick={() => review.jump(row.file!, row.line!)}>
@@ -273,23 +223,26 @@ export function ReviewSections(props: { review: CodeReview }) {
   return (
     <div data-port="code-review" class="ca ca-page">
       <div class="ca-scroll" data-view={review.tab()}>
-        <ReviewNotices review={review} />
-        <Show when={review.showExplanation()}>
-          <section class="ca-ai">
-            <h2>{t().explanationHeading}</h2>
-            <p>
-              {review.explaining()
-                ? t().explaining
-                : review.explainFailed()
-                  ? t().explainFailed
-                  : (review.explanation() ?? t().noDescription)}
-            </p>
-            <Show when={review.explainFailed()}>
-              <Button onClick={() => void review.explain()}>{t().explainRetry}</Button>
+        <Show
+          when={review.tab() === "overview"}
+          fallback={
+            <Show when={review.tabs().length > 2}>
+              <Tabs label={t().tabDiff} items={review.tabs().slice(1)} />
             </Show>
-            <small>{model()?.description.modelLabel ?? t().aiMark}</small>
-          </section>
+          }
+        >
+          <VersionComparison
+            versionId={p.versionId}
+            number={p.number}
+            active={p.activeVersion}
+            pending={p.status === "pending"}
+            summary={p.summary}
+            explanation={model()?.description.text ?? p.explanation}
+            modelLabel={model()?.description.modelLabel}
+            restricted={model()?.description.state === "restricted"}
+          />
         </Show>
+        <ReviewNotices review={review} />
         <Show when={review.closed() && message()}>
           {(note) => (
             <section class="ca-sec">
@@ -314,6 +267,7 @@ export function ReviewSections(props: { review: CodeReview }) {
           <section class="ca-sec">
             <h2>{t().execution}</h2>
             <dl class="ca-facts">
+              {fact(t().area, p.scope)}
               <Show when={p.pages.length}>
                 {fact(t().pagesLabel, [...new Set(p.pages.map((r) => (r.public ? t().publicPage : t().privatePage)))].join(" · "))}
               </Show>
@@ -365,7 +319,7 @@ export function ReviewSections(props: { review: CodeReview }) {
             />
           </Show>
           <div class="ca-actions">
-            <Button variant="ghost" disabled={!review.mayDecide() || review.busy()} onClick={() => void review.ask("reject")}>
+            <Button variant="ghost" danger disabled={!review.mayDecide() || review.busy()} onClick={() => void review.ask("reject")}>
               {t().reject}
             </Button>
             <Button variant="secondary" disabled={!review.mayDecide() || review.busy()} onClick={() => void review.ask("changes")}>
@@ -373,7 +327,6 @@ export function ReviewSections(props: { review: CodeReview }) {
             </Button>
             <Button
               variant="primary"
-              icon="check"
               disabled={!review.mayDecide() || review.busy() || review.dialog()}
               onClick={() => void review.approve()}
             >
@@ -385,25 +338,3 @@ export function ReviewSections(props: { review: CodeReview }) {
     </div>
   );
 }
-
-/** The sign of the policy row an admin is asked for, as in the list. */
-export const rowIcon = (row: string): string =>
-  ({
-    silent_shared: "eye",
-    internet: "world",
-    ai: "sparkles",
-    ai_chat_you: "message",
-    public_routes: "world-www",
-    owner_data: "users",
-    silent_draft: "pencil",
-    silent_you: "user",
-    read: "book",
-    ask_sends: "send",
-    ask_deletes: "trash",
-    ask_cannot_undo: "arrow-back-up",
-    ask_involves_people: "users-group",
-    ask_changes_access: "lock-access",
-    ask_keeps_working: "repeat",
-    ask_sensitive: "shield-lock",
-    ask_app_asks: "apps",
-  })[row] ?? "lock";

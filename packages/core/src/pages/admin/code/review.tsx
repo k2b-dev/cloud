@@ -11,7 +11,6 @@ import {
   Dialog,
   Field,
   Input,
-  type MenuEntry,
   Notice,
   Row,
   Section,
@@ -32,7 +31,7 @@ import {
 } from "../../../code/review-contracts";
 import { type CodeVersionBinding, type CodeVersionDiffFile, codeVersionContracts } from "../../../code/version-contracts";
 import StateWord from "../_area/StateWord";
-import { codeAreaHref } from "./area";
+import { type CodeAreaQuery, codeAreaHref, reviewAddress } from "./area";
 import { CodeAdminRequestError, postCodeAdmin, reloadCodeArea } from "./client";
 import { codeAdminMessages } from "./messages";
 import { ReviewCode, type ReviewThread } from "./review-code";
@@ -56,6 +55,7 @@ export type CodeReviewProps = {
   /** Who submitted the version; they get the notification. */
   recipient: string;
   scope: string;
+  summary?: string | null;
   submittedAt: string;
   database?: boolean;
   secrets: Pick<CodeAdminApprovalDetail["secrets"][number], "name" | "origin" | "pathPrefix">[];
@@ -71,7 +71,7 @@ export type CodeReviewProps = {
   pages: NonNullable<CodeAdminApprovalDetail["pages"]>;
   internet: string[];
   personal: boolean;
-  q?: string;
+  query: CodeAreaQuery;
   own: boolean;
   soleAdminNotice: string | null;
   staleComparison: boolean;
@@ -85,7 +85,7 @@ export type CodeReviewProps = {
   /** The version asks Gustav. */
   ai: boolean;
   readModel: CodeVersionReadModel | null;
-  /** The stored explanation; null asks once by itself while the approval is open. */
+  /** A stored explanation. Only an explicit request can generate one. */
   explanation: string | null;
   activeVersion: number | null;
   comparison: number | null;
@@ -99,7 +99,6 @@ export type CodeReviewProps = {
   commentsTotal: number;
   listHref: string;
   /** The page of the open list the review was opened from. */
-  after?: string;
 };
 
 /** Survives the reload after a decision: what the page tells about it once (the decision, a conflict, a withdrawal). */
@@ -149,7 +148,7 @@ const threadsOf = (comments: readonly CodeReviewComment[]): ReviewThread[] => {
 };
 
 /**
- * The state of one review: the tab in the address, the decision with its recovery, the explanation, and the comments.
+ * The state of one review: the tab in the address, the decision with its recovery, and the comments.
  * The review decides through Cloud's one approval card in its pane; deciding sends the unchanged binding and the server
  * rechecks everything.
  */
@@ -163,7 +162,7 @@ export function createCodeReview(props: CodeReviewProps) {
   const [tab, setTab] = createSignal<CodeReviewTab>(first() && props.tab === "diff" ? "code" : props.tab);
   // The tab is part of the address, so reload and back return to it; the views are already on the page.
   const tabHref = (next: CodeReviewTab) =>
-    codeAreaHref({ sec: "approvals", id: props.versionId, tab: next === "overview" ? undefined : next, after: props.after, q: props.q });
+    codeAreaHref(reviewAddress(props.query, props.versionId, next === "overview" ? undefined : next));
 
   // ---------- Decision ----------
   const [arrival, setArrival] = createSignal<Arrival | null>(null);
@@ -173,7 +172,7 @@ export function createCodeReview(props: CodeReviewProps) {
   const [signingOut, setSigningOut] = createSignal(false);
   const [signOutFailed, setSignOutFailed] = createSignal(false);
   const [replace, setReplace] = createSignal(!!props.replaceVersionId);
-  const [showExplanation, setShowExplanation] = createSignal(false);
+
   const [dialogKind, setDialogKind] = createSignal<"changes" | "reject">("changes");
   const [dialog, showDialog] = createSignal(false);
   const drafts: Record<"changes" | "reject", string> = { changes: "", reject: "" };
@@ -328,26 +327,6 @@ export function createCodeReview(props: CodeReviewProps) {
       // Busy is a moment, not a problem to fix: a toast with the way to try again; every other refusal stays as a notice.
       if (code === "BUSY") toast(text, { status: "bad", retry: () => void approve() });
       else setFailure({ code, text });
-    }
-  };
-
-  // ---------- Explanation ----------
-  const [explanation, setExplanation] = createSignal(props.readModel?.description.text ?? props.explanation);
-  // Generating an explanation is an explicit action, including on an already decided version.
-  const [explaining, setExplaining] = createSignal(false);
-  const [explainFailed, setExplainFailed] = createSignal(false);
-  const explainAbort = new AbortController();
-  onCleanup(() => explainAbort.abort());
-  const explain = async () => {
-    setExplaining(true);
-    setExplainFailed(false);
-    try {
-      const result = await postCodeAdmin("explain", { versionId: props.versionId }, z.object({ text: z.string() }), explainAbort.signal);
-      setExplanation(result.text);
-    } catch {
-      if (!explainAbort.signal.aborted) setExplainFailed(true);
-    } finally {
-      setExplaining(false);
     }
   };
 
@@ -516,8 +495,7 @@ export function createCodeReview(props: CodeReviewProps) {
     setReplace,
     dialogKind,
     setDialogKind,
-    showExplanation,
-    setShowExplanation,
+
     mark,
     setMark,
     jump,
@@ -548,10 +526,7 @@ export function createCodeReview(props: CodeReviewProps) {
     dialog,
     setDialog,
     drafts,
-    explanation,
-    explaining,
-    explainFailed,
-    explain,
+
     comments,
     olderPages,
     total,
@@ -566,24 +541,6 @@ export function createCodeReview(props: CodeReviewProps) {
   };
 }
 export type CodeReview = ReturnType<typeof createCodeReview>;
-
-/** The way to the other waiting approvals, behind "…" in the head. */
-export const reviewMenu = (
-  t: CodeReviewMessages,
-  position: { index: number; total: number; previous: string | null; next: string | null } | null,
-): MenuEntry[] =>
-  position
-    ? [
-        { label: t.previous, icon: "chevron-up", href: position.previous ?? undefined, disabled: !position.previous },
-        {
-          label: t.next,
-          icon: "chevron-down",
-          href: position.next ?? undefined,
-          disabled: !position.next,
-          meta: t.position({ i: position.index + 1, n: position.total }),
-        },
-      ]
-    : [];
 
 /** What the page tells about the review: an arrival after a reload, a newer version, why deciding is locked, a refusal. */
 export function ReviewNotices(props: { review: CodeReview }) {

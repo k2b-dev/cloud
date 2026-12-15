@@ -182,7 +182,15 @@ databaseSuite()("C22 Administration › Code read model", () => {
     expect((await listCodeAdminApprovals(reviewer, { q: "wochen" })).items).toHaveLength(1);
     expect((await listCodeAdminApprovals(reviewer, { q: "%" })).items).toHaveLength(0);
 
-    expect(await readCodeAdminSummary(reviewer)).toEqual({ approvals: 1, decisions: 0, reports: 0, codes: 1, groups: 0, cleanup: 0 });
+    expect(await readCodeAdminSummary(reviewer)).toEqual({
+      approvals: 1,
+      decisions: 0,
+      reports: 0,
+      paused: 0,
+      codes: 1,
+      groups: 0,
+      cleanup: 0,
+    });
     const codeVersions = () =>
       countPending({ approverUserId: reviewerId, roleContext: { kind: "request", authority: reviewer.authority }, kind: "code_version" });
     expect((await codeVersions()).total).toBe(1);
@@ -237,7 +245,14 @@ databaseSuite()("C22 Administration › Code read model", () => {
 
     const codes = await listCodeAdminCodes({}, reviewer);
     expect(codes).toMatchObject({ total: 1, owners: 1, nextCursor: null });
-    expect(codes.items[0]).toMatchObject({ id: "c_admin1", status: "waiting", ownerName: "Lea Muster", lastRun: null });
+    expect(codes.items[0]).toMatchObject({
+      id: "c_admin1",
+      status: "waiting",
+      ownerName: "Lea Muster",
+      createdBy: "Lea Muster",
+      pending: { id: first.version.id, number: 1 },
+      lastRun: null,
+    });
     expect((await listCodeAdminCodes({ status: "waiting" }, reviewer)).total).toBe(1);
     expect((await listCodeAdminCodes({ status: "active" }, reviewer)).total).toBe(0);
     expect((await listCodeAdminCodes({ app: "person", q: "lea" }, reviewer)).total).toBe(1);
@@ -247,7 +262,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
       pendingVersionId: first.version.id,
       runs: [],
       cleanup: [],
-      versions: [{ status: "pending" }],
+      versions: [{ status: "pending", authorName: "Lea Muster" }],
     });
 
     await decideCodeVersion(first.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
@@ -607,6 +622,9 @@ databaseSuite()("C22 Administration › Code read model", () => {
       },
     );
     expect(await (await app.request("/admin/code")).json()).toEqual({ sidebar: 2, bar: 1, approvals: 1, reports: 1 });
+    expect((await listCodeAdminCodes({ reported: true }, author)).items).toMatchObject([
+      { id: "c_count1", reported: true, pending: { id: pending.version.id } },
+    ]);
     const signIn = await createTestBrowserSignIn(authorId);
     await decideCodeVersion(
       pending.binding,

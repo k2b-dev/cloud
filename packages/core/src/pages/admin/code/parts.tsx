@@ -1,9 +1,6 @@
-import { Bar, Chip, Empty, Failed, Path, Text, useLocale } from "@k2b/ui/v2";
-import { type JSX, Show } from "solid-js";
-import type { CodeAdminCode } from "../../../code/admin";
-import StateWord from "../_area/StateWord";
+import { Bar, Empty, Failed, Path, Text, useLocale } from "@k2b/ui/v2";
+import type { JSX } from "solid-js";
 import { type CodeAreaQuery, type CodeAreaSection, codeAreaHref } from "./area";
-import { statusText } from "./data";
 import { type CodeAdminMessages, codeAdminMessages } from "./messages";
 
 export const useCodeText = (): (() => CodeAdminMessages) => {
@@ -11,7 +8,7 @@ export const useCodeText = (): (() => CodeAdminMessages) => {
   return () => codeAdminMessages.resolve([locale()]).t;
 };
 
-/** The head of a Code section: where it stands ("Code › Freigaben") and its deeds. */
+/** The head of a Code section: where it stands ("Code › Automationen") and its deeds. */
 export function CodeHead(props: { section: CodeAreaSection; start?: JSX.Element; end?: JSX.Element }) {
   const t = useCodeText();
   return (
@@ -23,33 +20,6 @@ export function CodeHead(props: { section: CodeAreaSection; start?: JSX.Element;
       }
       end={props.end}
     />
-  );
-}
-
-/**
- * The state of an automation: running is a neutral dot and word; waiting for an approval is yours to decide; paused
- * is a problem in its colour; a draft or a deletion is quiet (identity B, rule 7).
- */
-export function CodeStatus(props: { code: Pick<CodeAdminCode, "status" | "pauseReason" | "pausedByName"> }) {
-  const t = useCodeText();
-  return (
-    <Show
-      when={props.code.status === "active"}
-      fallback={
-        <Show
-          when={props.code.status === "waiting"}
-          fallback={
-            <Show when={props.code.status === "paused"} fallback={<StateWord muted>{statusText(t(), props.code)}</StateWord>}>
-              <Chip status="warn">{statusText(t(), props.code)}</Chip>
-            </Show>
-          }
-        >
-          <Chip yours>{statusText(t(), props.code)}</Chip>
-        </Show>
-      }
-    >
-      <StateWord>{statusText(t(), props.code)}</StateWord>
-    </Show>
   );
 }
 

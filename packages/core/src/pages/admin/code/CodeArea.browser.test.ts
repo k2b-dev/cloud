@@ -47,7 +47,7 @@ const allowSharedWithoutAsking = async () => {
 };
 const tab = (name: string) =>
   main()
-    .getByRole("navigation", { name: "Ansichten" })
+    .getByRole("navigation", { name: name === "Änderungen" ? "Änderungen" : "Ansichten" })
     .getByRole("link", { name: new RegExp(`^${name}\\b`) });
 
 beforeAll(async () => {
@@ -104,64 +104,58 @@ test("every section keeps the v2 rules at every width, the worst case included, 
     }
 }, 240_000);
 
-test("the list's title row is read whole with a usual count: the count leads uncut, the figures beside it give way whole", async () => {
-  for (const state of ["", "&state=worst", "&state=huge"])
-    for (const width of [1440, 1024, 390]) {
-      // k2b-ui gap: in a row below 600 px the figures keep 40 % of the start even where they give way whole, so a count
-      // of five digits and more beside them is still cut on the phone (coordinator decides the StatusRow rule)
-      if (state && width === 390) continue;
-      await goto(`sec=code${state}`, { width, height: 900 });
-      const row = main().locator('[data-k2-part="StatusRow"]').filter({ visible: true }).first();
-      // the words of each part of the row in sight that "…" cuts: wider than their room
-      const cut = await row.evaluate((node) =>
-        [node, ...node.querySelectorAll("*")]
-          .filter(
-            (part) =>
-              part instanceof HTMLElement &&
-              !part.closest("button, a") &&
-              part.getClientRects().length > 0 &&
-              getComputedStyle(part).textOverflow === "ellipsis" &&
-              part.scrollWidth > part.clientWidth + 1,
-          )
-          .map((part) => part.textContent?.replace(/\s+/g, " ").trim()),
-      );
-      expect({ state, width, cut }).toEqual({ state, width, cut: [] });
-    }
-  // the figures that stand on the row's line beside the count: the open report first, the owners where there is room
-  const beside = async (width: number) => {
-    await goto("sec=code", { width, height: 900 });
-    return main()
-      .locator('[data-k2-part="StatusRow"]')
-      .first()
-      .evaluate((row) => {
-        const line = row.querySelector(".k2-status-lead")!.getBoundingClientRect();
-        return [...row.querySelectorAll<HTMLElement>(".k2-fact")]
-          .filter((fact) => Math.abs(fact.getBoundingClientRect().top - line.top) < line.height / 2 + 4)
-          .map((fact) => fact.innerText.replace(/\s+/g, " ").trim());
-      });
-  };
-  expect(await beside(1440)).toEqual(["1 offene Meldung", "7 Besitzer"]);
-  expect(await beside(390)).toEqual(["1 offene Meldung"]);
-  // one baseline in the row: "+ Filter" stands on the count's (a zero-size mark after the first words of each)
-  for (const width of [1440, 1024]) {
-    await goto("sec=code", { width, height: 900 });
-    const lines = await page.evaluate(() =>
-      ['main [data-k2-part="StatusRow"] .k2-status-lead', "main .k2-fbar-add .k2-btn"].map((selector) => {
-        const walker = document.createTreeWalker(document.querySelector(selector)!, NodeFilter.SHOW_TEXT);
-        let at = walker.nextNode();
-        while (at && !at.textContent?.trim()) at = walker.nextNode();
-        const wrap = document.createElement("span");
-        const mark = document.createElement("span");
-        mark.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
-        at!.parentNode!.replaceChild(wrap, at!);
-        wrap.append(at!, mark);
-        const y = mark.getBoundingClientRect().bottom;
-        wrap.replaceWith(at!);
-        return y;
-      }),
-    );
-    expect({ width, off: Math.abs(lines[0]! - lines[1]!) <= 1, lines }).toEqual({ width, off: true, lines });
-  }
+test("one automation list searches, sorts, filters reports and opens the right version", async () => {
+  await goto("sec=code");
+  const toolbar = main().locator(".ca-toolbar");
+  const rows = main().locator(".ca-all tbody tr");
+  await toolbar.getByRole("searchbox").fill("Buchhaltung");
+  expect(await rows.count()).toBe(1);
+  await toolbar.getByRole("searchbox").fill("");
+  await main().getByRole("button", { name: "Automation", exact: true }).click();
+  expect(await main().locator('th[aria-sort="descending"]').count()).toBe(1);
+  await toolbar.getByRole("link", { name: /Meldungen/ }).click();
+  await reload();
+  expect(await rows.count()).toBe(1);
+  await rows.first().getByRole("link").click();
+  await reload();
+  await tab("Versionen").click();
+  await reload();
+  const history = main().locator(".ca-history");
+  await history.getByRole("searchbox").fill("Version 2");
+  expect(await history.locator("tbody tr").count()).toBe(1);
+  expect(await history.getByRole("link").getAttribute("href")).toContain(FIXTURE_VERSIONS.rechnungen2);
+  await tab("Aufrufe").click();
+  await reload();
+  await history.getByRole("searchbox").fill("Fehlgeschlagen");
+  expect(await history.locator("tbody tr").count()).toBe(1);
+  await tab("Freigabe").click();
+  await reload();
+  expect(new URL(page.url()).searchParams.get("id")).toBe(FIXTURE_VERSIONS.rechnungen2);
+  expect(await toolbar.locator("nav [aria-current]").innerText()).toContain("Meldungen");
+  await tab("Code").click();
+  await page.waitForURL(/tab=code/);
+  expect(new URL(page.url()).searchParams.get("view")).toBe("reports");
+});
+
+test("switching between version and automation details preserves the selected row in either list", async () => {
+  await goto("sec=code");
+  await main()
+    .locator(".ca-all")
+    .getByRole("link", { name: /Rückruf/ })
+    .click();
+  await reload();
+  expect(await main().locator(".ca-all tr[data-current]").innerText()).toContain("Rückruf");
+  expect(await tab("Freigabe").getAttribute("aria-current")).toBeTruthy();
+  await goto(review);
+  await tab("Übersicht").click();
+  await reload();
+  expect(await main().locator(".ca-list tr[data-current]").innerText()).toContain("Rückruf");
+  await tab("Aufrufe").click();
+  await reload();
+  await tab("Freigabe").click();
+  await reload();
+  expect(new URL(page.url()).searchParams.get("id")).toBe(FIXTURE_VERSIONS.rueckruf3);
+  expect(await main().locator(".ca-list tr[data-current]").innerText()).toContain("Rückruf");
 });
 
 test("the sections stand nested under Code in the admin bar,with the waiting approvals counted and the open one current", async () => {
@@ -169,8 +163,7 @@ test("the sections stand nested under Code in the admin bar,with the waiting app
   const nav = page.locator('[data-k2-part="Nav"]').first();
   // the sections of Code only: "Anmeldung › Gruppen" stands in the same bar
   for (const label of [
-    "Freigaben",
-    "Alle Automationen",
+    "Automationen",
     "Richtlinie",
     "Gruppen",
     "Wirksame Rechte",
@@ -186,8 +179,8 @@ test("the sections stand nested under Code in the admin bar,with the waiting app
       .waitFor();
   // a screen reader tells Code's "Gruppen" from the people's "Gruppen" by its area
   expect(await nav.getByRole("link", { name: /^Gruppen, Code/ }).count()).toBe(1);
-  expect(await nav.getByRole("link", { name: /^Freigaben/ }).innerText()).toContain("4");
-  expect(await nav.getByRole("link", { name: /^Alle Automationen/ }).getAttribute("aria-current")).toBe("page");
+  expect(await nav.getByRole("link", { name: /^Automationen/ }).innerText()).toContain("4");
+  expect(await nav.getByRole("link", { name: /^Automationen/ }).getAttribute("aria-current")).toBe("page");
   // The notification links still land on the open entry.
   await goto(`sec=approvals&id=${FIXTURE_VERSIONS.rueckruf3}`);
   await main().getByRole("heading", { name: "Rückruf bestätigen" }).waitFor();
@@ -316,7 +309,7 @@ test("a refused decision keeps the dialog with its text; approving sends the bin
     await page
       .locator('[data-k2-part="Nav"]')
       .first()
-      .getByRole("link", { name: /^Freigaben/ })
+      .getByRole("link", { name: /^Automationen/ })
       .innerText(),
   ).toContain("3");
 });
@@ -380,7 +373,7 @@ test("a review opens as its own page on the phone, with the way back to the list
   await back.click();
   await reload();
   await main()
-    .getByRole("link", { name: /^Offen 4/ })
+    .getByRole("link", { name: /^Freigaben 4/ })
     .waitFor();
 });
 
@@ -439,6 +432,7 @@ test("choosing a group opens its rules by address", async () => {
 
 test("filtering all automations writes the address with the old parameter names and loads that list", async () => {
   await goto("sec=code");
+  await button("Liste filtern").click();
   await button("Filter").click();
   await page
     .getByRole("menuitem", { name: /Status/ })
@@ -510,7 +504,10 @@ test("the huge Cloud keeps its pages bounded: one page of rows with Load more, r
   const ready = performance.now() - started;
   expect(await main().getByRole("row").count()).toBeLessThanOrEqual(21);
   await main().getByRole("link", { name: "Weitere laden" }).waitFor();
-  await main().locator('[data-k2-part="StatusRow"]').getByText("25.000 Automationen", { exact: true }).waitFor();
+  await main()
+    .locator(".ca-toolbar")
+    .getByRole("link", { name: /Alle 25.000/ })
+    .waitFor();
   expect(ready).toBeLessThan(5000);
 });
 
@@ -528,11 +525,16 @@ test("review search, source anchors, explanation and the optional exact replacem
   await page.locator(".k2b-code-diff").waitFor();
   expect(new URL(page.url()).searchParams.get("tab")).toBe("code");
   await main().locator('[data-marked="true"]').first().waitFor();
-  const fileSearch = main().getByRole("searchbox", { name: "Dateien durchsuchen" });
+  const fileSearch = main().getByRole("searchbox", { name: "Dateien und Code durchsuchen" });
   await fileSearch.fill(".test.");
   await main().getByText("code.test.ts", { exact: true }).first().waitFor();
+  await fileSearch.fill("owner.message.list");
+  await main().locator('[data-marked="true"]').filter({ hasText: "owner.message.list" }).first().waitFor();
+  await fileSearch.fill("owner.");
+  await fileSearch.press("Enter");
+  await main().locator('[data-marked="true"]').filter({ hasText: "owner.conversation.tag" }).first().waitFor();
   await fileSearch.fill("");
-  const check = main().getByRole("checkbox", { name: /Laufende Version/ });
+  const check = main().getByRole("checkbox", { name: /V2 durch V3/ });
   await check.uncheck();
   await button("Nur freigeben").waitFor();
   await check.check();
@@ -550,22 +552,20 @@ test("an unsuccessful replacement never asks for approval twice", async () => {
   expect(await button("Freigeben und aktualisieren").count()).toBe(0);
 });
 
-test("the approval rail meets the top of the workspace and packs the search beside the tabs", async () => {
+test("the approval rail keeps search below the tabs and shows selected version and area on one row", async () => {
   for (const width of [1024, 1440]) {
     await goto(review, { width, height: 900 });
-    expect(await paneStartsAtTop(page)).toBe(true);
-    const geometry = await main()
-      .locator(".ca-toolbar")
-      .evaluate((head) => {
+    const rail = main().locator(".ca-toolbar").first();
+    expect(
+      await rail.evaluate((head) => {
         const tabs = head.querySelector("nav")!.getBoundingClientRect();
-        const search = head.querySelector("input[type=search]")!.getBoundingClientRect();
-        return { sameLine: Math.abs(tabs.y + tabs.height / 2 - search.y - search.height / 2) < 2, separated: tabs.right < search.left };
-      });
-    expect(geometry).toEqual({ sameLine: true, separated: true });
-    const row = main().locator(".ca-list tbody tr").first();
-    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(64);
-    expect(await row.locator(".ca-by").innerText()).toContain("Lea Muster");
-    expect(await row.locator(".ca-stamp").isVisible()).toBe(true);
+        const search = head.closest("[data-k2-part=Pane]")!.querySelector("input[type=search]")!.getBoundingClientRect();
+        return search.top - tabs.bottom;
+      }),
+    ).toBeGreaterThanOrEqual(10);
+    const row = main().locator(".ca-list tr[data-current]");
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(72);
     expect(await row.locator("small").isVisible()).toBe(true);
+    expect(await row.locator(".ca-pill").innerText()).toBe("V3 offen");
   }
 });

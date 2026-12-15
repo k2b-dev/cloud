@@ -1,14 +1,16 @@
 import { formatRelative } from "@k2b/cloud/shared";
-import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { Bar, Button, Canvas, Pane, Tabs, Text, useLocale } from "@k2b/ui/v2";
+
+import { Bar, Button, Canvas, Pane, Text, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import type { CodeAdminApproval, CodeAdminApprovalDetail, CodeAdminDecided, CodeAdminSummary } from "../../../code/admin";
-import { codeAreaHref } from "./area";
+import { automationList, codeAreaHref } from "./area";
+import { AutomationTabs } from "./automation-frame";
+import { AutomationMark, AutomationSearch, AutomationTitle, AutomationToolbar } from "./automations.port";
 import { approvalPolicy, type CodeScreenBase, type Loaded, ok, ownerAppId, ownerLabel } from "./data";
 import { LoadFailed, Missing, useCodeText } from "./parts";
 import { type CodeReviewProps, type CodeReviewTab, createCodeReview, ReviewDialog } from "./review";
 import { type CodeReviewMessages, codeReviewMessages } from "./review-messages";
-import { ReviewQuestion, ReviewSections } from "./review-page.port";
+import { ReviewSections } from "./review-page.port";
 
 export type ApprovalsScreenProps = CodeScreenBase & {
   summary: Loaded<CodeAdminSummary>;
@@ -36,6 +38,7 @@ export function reviewProps(
     versionId: detail.version.id,
     number: detail.version.number,
     title: detail.code.title,
+    summary: detail.summary,
     viewerId: base.viewerId,
     dateConfig: base.dateConfig,
     tab,
@@ -56,7 +59,7 @@ export function reviewProps(
     pages: detail.pages ?? [],
     internet: detail.internet,
     personal: detail.code.owner.kind === "person",
-    q: base.query.q,
+    query: base.query,
     own: detail.own,
     soleAdminNotice: detail.soleAdminNotice,
     staleComparison: detail.staleComparison,
@@ -95,30 +98,25 @@ export function reviewProps(
     comments: detail.comments?.items ?? [],
     commentsNext: detail.comments?.nextBefore ?? null,
     commentsTotal: detail.comments?.total ?? 0,
-    listHref: codeAreaHref({
-      sec: "approvals",
-      tab: detail.status === "pending" ? undefined : "decided",
-      q: base.query.q,
-      after: base.query.after,
-    }),
-    after: base.query.after,
+    listHref: codeAreaHref(automationList(base.query, detail.status !== "pending")),
   };
 }
 
-/** Port of code-freigabe-kompakt v6. The same list becomes the narrow rail beside a review. */
-export default function ApprovalsScreen(props: ApprovalsScreenProps) {
+/** The approvals view of Automations. The version ID in existing notification links still selects the review. */
+export function createApprovalPanes(props: ApprovalsScreenProps) {
   const t = useCodeText();
   const locale = useLocale();
   const rt = (): CodeReviewMessages => codeReviewMessages.resolve([locale()]).t;
   const query = props.query;
   const summary = ok(props.summary) ? props.summary : null;
   const ago = (iso: string) => formatRelative(iso, props.dateConfig);
-  const detail = ok(props.approval) ? props.approval : null;
+  const detail = query.sec === "approvals" && ok(props.approval) ? props.approval : null;
   // A decided review stands beside the decided list; an open one beside the waiting ones.
-  const decidedList = query.tab === "decided" || (detail !== null && detail.status !== "pending");
+  const list = automationList(query, detail !== null && detail.status !== "pending");
+  const decidedList = list.tab === "decided";
   const waiting = ok(props.approvals) ? props.approvals.items : [];
   const decided = ok(props.decided) ? props.decided.items : [];
-  const listOf = (): readonly { versionId: string }[] => (decidedList ? decided : waiting);
+
   const ownerOf = (entry: Pick<CodeAdminApproval, "owner" | "ownerName">) =>
     !entry.owner
       ? t().ownerUnknown
@@ -130,25 +128,14 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
         reviewProps(props, rt(), detail, t().unknownAuthor, ownerLabel(t(), detail.code.owner, detail.ownerName, props.apps)),
       )
     : null;
-  const listHref = () => codeAreaHref({ sec: "approvals", tab: decidedList ? "decided" : undefined, after: query.after, q: query.q });
+  const listHref = () => codeAreaHref(list);
   const open = Boolean(query.id);
-  const position = () => {
-    if (!detail) return null;
-    const list = listOf();
-    const index = list.findIndex((entry) => entry.versionId === detail.version.id);
-    if (index < 0) return null;
-    const at = (entry: { versionId: string } | undefined) =>
-      entry ? codeAreaHref({ sec: "approvals", id: entry.versionId, after: query.after, q: query.q }) : null;
-    return {
-      index,
-      total: decidedList ? list.length : Math.max(list.length, summary?.approvals ?? 0),
-      previous: at(list[index - 1]),
-      next: at(list[index + 1]),
-    };
-  };
   const reviewPane = (): JSX.Element => {
     if (!query.id) return undefined;
-    const back = { label: decidedList ? t().decided : t().approvals, href: listHref() };
+    const back = {
+      label: list.sec === "code" ? t().sectionLabel({ s: "code" }) : decidedList ? t().decided : t().approvals,
+      href: listHref(),
+    };
     if (!review)
       return (
         <Pane
@@ -168,7 +155,7 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
         </Pane>
       );
     const p = review.props;
-    const at = position();
+
     return (
       <Pane
         detail
@@ -178,37 +165,26 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
         scrollKey="admin-code-review"
         head={
           <Canvas label={rt().headTitle({ title: p.title, n: p.number })}>
-            <ReviewQuestion review={review} codeHref={codeAreaHref({ sec: "code", id: p.codeId })} />
+            <AutomationTitle
+              title={p.title}
+              app={detail && ownerAppId(detail.code.owner)}
+              scope={p.scope}
+              state={p.state}
+              back={listHref()}
+            />
           </Canvas>
         }
-        // the views of the review and the way to the other approvals, under the question (mockup tab bar)
         status={
           <Bar
-            start={<Tabs label={rt().tabsLabel} items={review.tabs()} />}
-            end={
-              <Show when={at}>
-                {(where) => (
-                  <>
-                    <Text type="meta" muted>
-                      {rt().position({ i: where().index + 1, n: where().total })}
-                    </Text>
-                    <Button
-                      variant="ghost"
-                      icon="chevron-up"
-                      label={rt().previous}
-                      href={where().previous ?? undefined}
-                      disabled={!where().previous}
-                    />
-                    <Button
-                      variant="ghost"
-                      icon="chevron-down"
-                      label={rt().next}
-                      href={where().next ?? undefined}
-                      disabled={!where().next}
-                    />
-                  </>
-                )}
-              </Show>
+            start={
+              <AutomationTabs
+                query={query}
+                id={p.codeId}
+                version={p.versionId}
+                pending={p.status === "pending"}
+                review={review.tabs()}
+                decided={decidedList}
+              />
             }
           />
         }
@@ -281,45 +257,18 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
       width={open ? { min: 340, default: 420 } : undefined}
       scrollKey="admin-code-approvals"
       head={
-        <Canvas label={t().approvals}>
-          <div class="ca ca-toolbar">
-            <nav aria-label={t().approvals}>
-              <a href={codeAreaHref({ sec: "approvals", q: query.q })} aria-current={decidedList ? undefined : "page"}>
-                {rt().tabOpen} <span>{summary?.approvals ?? waiting.length}</span>
-              </a>
-              <a href={codeAreaHref({ sec: "approvals", tab: "decided", q: query.q })} aria-current={decidedList ? "page" : undefined}>
-                {rt().tabDecided} <span>{summary?.decisions}</span>
-              </a>
-            </nav>
-            <form role="search" action="/admin/code" method="get">
-              <input type="hidden" name="sec" value="approvals" />
-              <Show when={decidedList}>
-                <input type="hidden" name="tab" value="decided" />
-              </Show>
-              <input
-                name="q"
-                type="search"
-                maxLength={100}
-                aria-label={rt().searchApprovals}
-                placeholder={rt().searchShort}
-                value={search()}
-                onInput={(e) => setSearch(e.currentTarget.value)}
-              />
-              <button type="submit" title={rt().searchAll} aria-label={rt().searchAll}>
-                <i class="ti ti-search" aria-hidden="true" />
-              </button>
-            </form>
-          </div>
+        <Canvas label={t().sectionLabel({ s: "code" })}>
+          <AutomationToolbar summary={summary} query={query} approvals />
+        </Canvas>
+      }
+      status={
+        <Canvas label={t().automationSearch}>
+          <AutomationSearch summary={summary} query={query} approvals decided={decidedList} search={search()} onSearch={setSearch} />
         </Canvas>
       }
     >
       <Canvas label={decidedList ? t().decided : t().approvals} height="fill">
         <div class="ca ca-list">
-          <Show when={!open && !decidedList && summary?.reports}>
-            <a class="ca-reports" href={codeAreaHref({ sec: "code" })}>
-              {summary?.reports} {t().openReports({ n: summary?.reports ?? 0 })}
-            </a>
-          </Show>
           <Show when={decidedList ? ok(props.decided) : ok(props.approvals)} fallback={<LoadFailed />}>
             <Show
               when={rows().length}
@@ -370,17 +319,25 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
                   <For each={rows()}>
                     {(row) => (
                       <tr
-                        data-current={query.id === row.entry.versionId ? "" : undefined}
+                        data-current={(query.selected ?? query.id) === row.entry.versionId ? "" : undefined}
                         data-outcome={row.done?.revoked ? "revoked" : row.done?.outcome}
                       >
                         <td>
                           <a
-                            aria-current={query.id === row.entry.versionId ? "page" : undefined}
+                            aria-current={(query.selected ?? query.id) === row.entry.versionId ? "page" : undefined}
                             href={codeAreaHref({ sec: "approvals", id: row.entry.versionId, after: query.after, q: query.q })}
                           >
-                            <i aria-hidden="true" class="ti ti-file-code" />
-                            <span title={row.title}>{row.title}</span>
-                            <small>V{row.entry.number}</small>
+                            <AutomationMark app={row.entry.owner && ownerAppId(row.entry.owner)} />
+                            <div class="ca-row-title">
+                              <span title={row.title}>{row.title}</span>
+                              <small>
+                                {row.area}
+                                {"activeNumber" in row.entry && row.entry.activeNumber ? ` · V${row.entry.activeNumber}` : ""}
+                              </small>
+                            </div>
+                            <b class="ca-pill" data-done={row.done ? "" : undefined}>
+                              V{row.entry.number} {row.done ? row.reason : rt().tabOpen.toLocaleLowerCase(locale())}
+                            </b>
                           </a>
                         </td>
                         <td title={row.version}>{row.entry.number}</td>
@@ -392,13 +349,11 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
                             class={`ti ti-${row.done?.revoked ? "arrow-back-up" : row.done?.outcome === "approved" ? "circle-check" : row.done?.outcome === "changes_requested" ? "message" : row.done ? "circle-x" : "clock"}`}
                           />
                           {row.reason}
-                          <span class="ca-by"> · {row.author}</span>
                         </td>
                         <td>{row.other}</td>
                         <td>
                           <time dateTime={row.time} title={row.time}>
                             <span class="ca-age">{ago(row.time)}</span>
-                            <span class="ca-stamp">{stamp(row.time)}</span>
                           </time>
                         </td>
                       </tr>
@@ -426,17 +381,11 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
     </Pane>
   );
 
-  return (
-    <AdminWorkspace nav={props.nav} detail={open ? 560 : undefined}>
-      {open ? (
-        <Pane.Split>
-          {listPane()}
-          {reviewPane()}
-        </Pane.Split>
-      ) : (
-        listPane()
-      )}
-      <Show when={review}>{(current) => <ReviewDialog review={current()} />}</Show>
-    </AdminWorkspace>
-  );
+  return {
+    listPane,
+    reviewPane,
+    list,
+    selectedCode: detail?.code.id,
+    dialog: () => <Show when={review}>{(current) => <ReviewDialog review={current()} />}</Show>,
+  };
 }

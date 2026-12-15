@@ -174,11 +174,11 @@ manifest and full source difference. Existing approval surfaces show it as
 passive plain JSON; the Code administration surface can render its full file
 rows as `CodeDiff`.
 
-In **Administration → Code → Approvals**, choose open or decided versions.
+In **Administration → Code → Automations → Approvals**, choose open or decided versions.
 Typing filters the loaded rows. Submit the search to look beyond the current
 page by title, author, owner, application ID or version. Open a row to see
 what each access allows and where it applies. When the source location is
-known, the file and line open the corresponding code. The changes tab compares
+known, the file and line open the corresponding code. Under **Code**, **Changes** compares
 the submission with its review baseline. A reviewer can request changes,
 reject the version or approve it. Revocation is a separate action on an
 approved version.

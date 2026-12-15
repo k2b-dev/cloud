@@ -121,27 +121,69 @@ export function ReviewCode(props: ReviewCodeProps) {
           .filter((file) => file.lines.length > 0),
   );
   const [query, setQuery] = createSignal("");
-  const matches = createMemo(() => files().filter((file) => file.path.toLowerCase().includes(query().trim().toLowerCase())));
+  const [offset, setOffset] = createSignal(0);
+  // Preserve the original file and line numbers. Filtering individual lines would misplace comments.
+  const results = createMemo(() => {
+    const needle = query().trim().toLowerCase();
+    const lines: CodeDiffLocation[] = [];
+    const matching = files().filter((file) => {
+      if (!needle) return true;
+      const start = lines.length;
+      let old = 0,
+        current = 0;
+      for (const row of file.lines) {
+        if (row.kind !== "add") old++;
+        if (row.kind !== "del") current++;
+        if (row.text.toLowerCase().includes(needle))
+          lines.push({ path: file.path, line: row.kind === "del" ? old : current, side: row.kind === "del" ? "old" : "new" });
+      }
+      return lines.length > start || file.path.toLowerCase().includes(needle);
+    });
+    return { matching, lines };
+  });
+  const matches = () => results().matching;
+  const hit = () => results().lines[offset()];
+  const step = (by: number) => {
+    const count = results().lines.length;
+    if (count) setOffset((index) => (index + by + count) % count);
+  };
   return (
     <div class="core-code-review__field" data-code-source-region="admin-approval">
-      <Show when={files().length > 1}>
+      <Show when={files().length}>
         <div class="ca-file-search">
           <input
             type="search"
             aria-label={t().searchFile}
             placeholder={t().searchFile}
             value={query()}
-            onInput={(e) => setQuery(e.currentTarget.value)}
+            onInput={(e) => {
+              setOffset(0);
+              setQuery(e.currentTarget.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.isComposing) {
+                e.preventDefault();
+                step(e.shiftKey ? -1 : 1);
+              }
+            }}
           />
           <span aria-live="polite">
-            {matches().length} / {files().length}
+            {hit() ? offset() + 1 : matches().length} / {hit() ? results().lines.length : files().length}
           </span>
+          <Show when={results().lines.length > 1}>
+            <IconButton size="sm" variant="ghost" label={t().previousMatch} onClick={() => step(-1)}>
+              <i class="ti ti-chevron-up" aria-hidden="true" />
+            </IconButton>
+            <IconButton size="sm" variant="ghost" label={t().nextMatch} onClick={() => step(1)}>
+              <i class="ti ti-chevron-down" aria-hidden="true" />
+            </IconButton>
+          </Show>
         </div>
       </Show>
       <Show when={!query().trim() || matches().length} fallback={<p role="status">{t().noMatch}</p>}>
         <CodeDiff
           files={matches()}
-          mark={props.view === "code" && !query() ? props.mark() : undefined}
+          mark={query().trim() ? hit() : props.view === "code" ? props.mark() : undefined}
           file={matches().some((f) => f.path === props.file()) ? props.file() : matches()[0]?.path}
           onFileChange={props.setFile}
           status={props.files ? undefined : "error"}

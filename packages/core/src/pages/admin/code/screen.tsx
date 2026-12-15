@@ -1,6 +1,6 @@
 import type { RecentChange } from "../_area/RecentChanges";
 import type { RegistryFormSection } from "../_area/RegistryForm";
-import ApprovalsScreen from "./ApprovalsScreen.island";
+
 import AutomationsScreen from "./AutomationsScreen.island";
 import { CODE_LIMIT_KEYS, codeAreaSection } from "./area";
 import type { CodeAreaData, CodeScreenBase } from "./data";
@@ -58,12 +58,19 @@ export default function CodeScreen(props: CodeScreenProps) {
   if (props.noPermission || !props.data) return <NoAccessScreen nav={props.nav} />;
   const data = props.data;
   const section = codeAreaSection(props.query);
-  if (section === "approvals")
+  if (section === "approvals" || section === "code")
     return (
-      <ApprovalsScreen {...base()} summary={data.summary} approvals={data.approvals} decided={data.decided} approval={data.approval} />
+      <AutomationsScreen
+        {...base()}
+        summary={data.summary}
+        approvals={data.approvals}
+        decided={data.decided}
+        approval={data.approval}
+        codes={data.codes}
+        code={data.code}
+        reports={data.reports}
+      />
     );
-  if (section === "code")
-    return <AutomationsScreen {...base()} summary={data.summary} codes={data.codes} code={data.code} reports={data.reports} />;
   if (section === "policy" || section === "groups" || section === "effective" || section === "history")
     return <PolicyScreen {...base()} section={section} policy={data.policy} effective={data.effective} history={data.history} />;
   return (

@@ -5,7 +5,7 @@ section: Operations
 order: 1256
 description: Approve Code versions, edit the Code policy, see all Code, waiting cleanup, limits and runner capacity.
 tags: [operations, code, policy, approvals, administration]
-updated: 2026-11-15
+updated: 2026-12-15
 ---
 
 # Administration › Code
@@ -19,13 +19,17 @@ partial view for them. The "Code" entry in the Administration sidebar shows the
 number of open Code-version approvals for the signed-in Cloud administrator,
 plus the open reports on Code pages. The area shows this breakdown separately
 as **Approvals** and **Reports**, using the same server snapshot as the sidebar.
-The admin bar's **Approvals** badge counts only approval requests.
+The **Automations** entry counts only open approval requests. It opens **All**.
+Use the four filters above the search field to change the list. Typing filters
+the current page. Press Enter to search across pages. Column headings sort
+the loaded rows. On narrow screens the selected automation fills the page.
 
 | Section | What it shows | Source of truth |
 | --- | --- | --- |
-| Approvals | Versions that wait for a Cloud administrator, and recently decided versions | [Code versions](/en/docs/platform/code-versions) |
-| Reports | Number of open page reports. Select the affected Code to resolve a report or pause the automation | [Code pages](/en/docs/platform/code-page) |
-| Code in this Cloud | Every Code with owner, status and last run. A resource owner shows the name its app's reader gives you, or a generic type label when you may not read it | [Code data model](/en/docs/platform/code-data-model) |
+| Automations › Approvals | Versions that wait for a Cloud administrator, and recently decided versions | [Code versions](/en/docs/platform/code-versions) |
+| Automations › Reports | Number of open page reports. Select the affected Code to resolve a report or pause the automation | [Code pages](/en/docs/platform/code-page) |
+| Automations › Paused | Automations paused by an administrator or a policy change | [Code lifecycle](/en/docs/platform/code-lifecycle) |
+| Automations › All | Every Code with owner, status and last run. A resource owner shows the name its app's reader gives you, or a generic type label when you may not read it | [Code data model](/en/docs/platform/code-data-model) |
 | Policies › Default, Groups, Effective for …, History | The policy table, group rules, the resolved table for one person, and recent changes from the audit log | [Code policy](/en/docs/platform/code-policy) |
 | Operations › Cleanup | Pending Code deletion jobs, with status, attempts and the last error | [Code lifecycle](/en/docs/platform/code-lifecycle) |
 | Operations › Limits | Registered Code execution and storage settings | [Code policy operations](/en/docs/operations/code-policy) |
@@ -43,28 +47,27 @@ runner. Imported templates require fresh target grants and activation.
 
 ## Approve or reject a version
 
-A version lands under **Approvals** when one of its classifications resolves
-to **Admin approval** for its author or owner. **Approvals** is a page of its
-own: each row names the automation and version, who submitted it, whom it
-belongs to, its main change and the policy reason. **Open** and **Decided**
-are its two views.
+Open **Automations › Approvals** to see versions that need an administrator's
+decision. **Decided** shows previous decisions. Links in notifications still
+open the requested version directly.
 
-A review has a head with the submitter, how the version arrived (with Gustav or
-from the command line), its owner, its place in the open list, and one row of
-tabs, kept in the URL as `?tab=code` or `?tab=diff`:
+The detail view keeps the automation name and scope above its tabs.
 
-- **Overview**: the approval with the reason, what changes in words against the
-  compared version, the tried examples and the three decisions; beside it what
-  the version does (an AI explanation, marked as not checked by Cloud, asked
-  once per version and language), the comments, everything the version may do,
-  and the examples. Phones stack the two columns.
-- **Code**: the new version's complete source, read-only, in a field of fixed
-  height. Its count is the number of comments.
-- **Diff**: the difference against the last approved or switched-on version,
-  with the number of added and removed lines on the tab. A first version has no
-  difference; the tab is there but locked.
+- **Overview** shows the current state, owner, last run and available actions.
+- **Approval** compares the running and proposed versions. It lists access
+  and effects, execution details, examples, policy reasons and comments.
+  Search by operation, target or source location. Select a file and line to
+  inspect the source. **Explain with Gustav** opens a stored explanation or
+  requests one. The author's summary appears only when its targets are readable.
+- **Code** searches filenames and source text. Enter and Shift+Enter move
+  between matching lines. **Changes** compares the source with its
+  baseline when one exists. The review already includes both views.
+- **Versions** and **Runs** each search the ten most recent entries.
+  Version rows name the author. Completed runs show their duration.
 
-Both views come with the page; switching tabs loads nothing.
+The approval and source tabs appear when a review is available. If an
+administrator can also update the running version, the checkbox selects
+whether approval replaces that exact version. Clear it to approve only.
 
 The decision is bound to the exact version, source hash, bundle hash and
 comparison under review. Cloud rechecks all of them when you decide. A
@@ -84,29 +87,28 @@ current Code editors receive the decision, with a link to that version.
 Reviews expire after 14 days.
 
 Administrators can add line comments and replies while a review is pending:
-the **+** at the start of a line in **Code** or **Diff** opens a thread directly
+the **+** at the start of a line in **Code** or **Changes** opens a thread directly
 under that line (one tab stop for the code; the arrow keys, Home and End move
-between lines, Enter comments). Code and Diff show the same thread at the same
-line; an unchanged file in **Diff** lists its commented lines. A comment that
-cannot be saved keeps its text with **Try again**, and **Load older comments**
-pages back. Only the author may delete a comment before the decision; the
+between lines, Enter comments). Code and Changes show the same thread at the same
+line; an unchanged file in **Changes** lists its commented lines. A comment that
+cannot be saved keeps its text with **Try again**, and older comments load as the list scrolls. Only the author may delete a comment before the decision; the
 decision freezes the comments, and the review then shows no **+** and no reply
 field. Ordinary Code surfaces show the comments as text without file
 names or line numbers. The CLI and Gustav can read the exact anchors.
 
-The approval list includes the author, avatar, submission time, owner, strictest
-policy reason and a sentence describing it. A place name is resolved only when
+The approval list includes the author, submission time, owner and
+policy reason. A place name is resolved only when
 the administrator can read that place; otherwise only its type is available.
 A follow-up version also carries the current administrator's request for changes
 and comments from the directly preceding version; the review shows them on top
-as "You requested changes to version N". After a decision the review reloads with its result at the top
+as "You requested changes to version N". After a decision the review reloads with its result in the action bar
 and moves focus there. To take an approval back, revoke the version's approval;
 that permanently stops the version, including its pages. A manual pause only
 stops automations. Cloud administrators can pause and resume automations from
-the Code's detail under **Code in this Cloud**. Resuming checks the active
+the Code's detail under **Automations**. Resuming checks the active
 version's approval under the current policy again.
 
-The list shows **Automations paused (Name)** / **Automationen pausiert (Name)**
+The status tooltip shows **Automations paused (Name)** / **Automationen pausiert (Name)**
 for a manual pause, naming the person when available, and **Paused: policy** /
 **Pausiert: Richtlinie** for a policy pause. A paused Code keeps that status
 even when a newer version is waiting for approval.
@@ -132,11 +134,11 @@ technical error codes.
 
 ## Read a version's Code
 
-A version's source shows only in its review, in the **Code** and **Diff** tabs.
-The former **View code** in a Code's detail under **Code in this Cloud** is
-gone; a link with a `version` parameter now points to that version's review.
-Each version in the detail opens its review. Like the other reads in this area
-it needs the Cloud administrator role and writes no audit entry.
+Select **Code** on an automation or open a reviewed version under **Versions**.
+The address keeps the selected review and its source view (`tab=code` or
+`tab=diff`). Old links with a `version` parameter point to that version's
+review. Reading source requires the Cloud administrator role and writes no
+audit entry.
 
 ## Edit the policy
 
@@ -180,7 +182,7 @@ Members of the Cloud can report the page there; visitors without an account
 and guests cannot. A report names the person, the page path, an optional
 reason and a short text. It goes to every Cloud administrator as the
 **Reported Code pages** notification, with links to the page and to the
-automation under **Code in this Cloud**; the Code's owner is not notified.
+automation under **Automations**; the Code's owner is not notified.
 Administrators who did not turn the notification off receive it in the browser
 and by email.
 
