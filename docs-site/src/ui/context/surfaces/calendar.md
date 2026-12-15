@@ -373,11 +373,11 @@ and the visible hours.
   heading on top while the day is in view; the calendar's head names the month
   of the day on top, so the date stands once, in that heading. Each day keeps one line for its
   all-day entries, also while it has none, so an entry that loads later moves
-  nothing; more entries add lines. Runs of empty days merge into one
-  row, "Nothing planned", that opens them; today, the day of `date`, and a day
-  that Go to finds inside such a run never fold. When loaded days join a run
-  at either end, it stays the same row, so its focused "Nothing planned"
-  button keeps focus. The wheel slows
+  nothing. More entries add lines. Within each calendar week, consecutive
+  empty days share a "Nothing planned" button that opens those days. Each
+  additional empty week adds a row to scroll to. Days that join a row at
+  either end leave focus on its button. Today, the day of `date`, and a day
+  that Go to finds inside such a run never fold. The wheel slows
   down within 72 px of a day start, and a scroll that rests within 40 px (88 px
   after a finger) glides onto it; a line at the top of the heading fills while
   the start passes. The previous and next buttons glide to the day before or
@@ -477,7 +477,13 @@ cover the day or the week of `date`; the month view reads it as described
 above. Near the first or the last loaded day, scrolling toward it calls
 `onLoadEarlier` or `onLoadLater` once for each range; extend `range` and
 `events` there. Days that arrive above the view do not move what the reader
-sees. `onVisibleDateChange(date, last, focus)` reports the first and the last
+sees. In day view each callback also adds a button at its end of the list.
+The button names the boundary date and works even when all days fit on
+screen. Return a promise that settles after updating the range. If the
+range ends there, the button can open the adjacent day through
+`getDateHref` or `onDateChange`. A rejected load offers a retry.
+
+`onVisibleDateChange(date, last, focus)` reports the first and the last
 day on screen, with the first as `focus`, once the view opened and whenever
 scrolling changed them, for example to keep the first in the URL or to count
 what is in view; the header title, the view switcher, and the previous and

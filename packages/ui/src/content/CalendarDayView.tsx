@@ -12,6 +12,8 @@ import {
   untrack,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { Button } from "../actions/Button";
+import { useUiMessages } from "../intl/messages";
 import { prefersReducedMotion } from "../motion";
 import { brakedScroll, GESTURE_GAP_MS, SETTLE_RADIUS, settleTarget, stopCrossing, stopIndexAt, wheelPixels } from "./calendar-day-scroll";
 import {
@@ -28,7 +30,7 @@ import {
   termsCss,
 } from "./calendar-days";
 import { CalendarDayOverflow } from "./calendar-overflow";
-import { EventChip, eventHref } from "./calendar-shared";
+import { EventChip, eventHref, followCalendarHref } from "./calendar-shared";
 import {
   AllDayChips,
   createTimeView,
@@ -95,6 +97,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
         return view.dayOf(key).empty && !(Number.isInteger(omitted) && omitted > 0);
       },
       new Set([view.nowKey(), view.anchorKey(), ...unfolded()]),
+      view.dateConfig().firstDayOfWeek,
     ),
   );
   const unfold = (keys: readonly string[]) => setUnfolded((value) => new Set([...value, ...keys]));
@@ -250,7 +253,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
     const max = scroller.scrollHeight - scroller.clientHeight;
     // At the ends the wheel asks for more days instead.
     if ((delta > 0 && top >= max - 1) || (delta < 0 && top <= 1)) {
-      loadMore(delta > 0 ? "later" : "earlier");
+      void (delta > 0 ? later : earlier).load();
       return;
     }
     if (event.timeStamp - lastWheel > GESTURE_GAP_MS) carry = 0;
@@ -271,22 +274,71 @@ export const CalendarDayView = (props: TimeViewProps) => {
     carry = bounded - scroller.scrollTop;
   };
 
-  // Loading: each end asks once per range, and only after the view settled at its first position.
-  let askedEarlier = "";
-  let askedLater = "";
-  const loadMore = (edge: "earlier" | "later") => {
-    // Days that come in above move the view, so they wait for a glide to arrive; days below move nothing.
-    if (!ready || view.dragging() || (edge === "earlier" && glideTarget !== null)) return;
-    const { first, last } = view.range();
-    if (edge === "earlier" && props.owner.onLoadEarlier && askedEarlier !== first) {
-      askedEarlier = first;
-      void props.owner.onLoadEarlier();
-    }
-    if (edge === "later" && props.owner.onLoadLater && askedLater !== last) {
-      askedLater = last;
-      void props.owner.onLoadLater();
-    }
+  // Scroll and the button share one request per edge. A short list may have no scroll events at all.
+  const ui = useUiMessages();
+  const createEnd = (edge: "earlier" | "later") => {
+    const earlier = edge === "earlier";
+    const loader = () => (earlier ? props.owner.onLoadEarlier : props.owner.onLoadLater);
+    const boundary = () => (earlier ? view.range().first : view.range().last);
+    const [request, setRequest] = createSignal<{ key: string; state: "loading" | "stopped" | "failed" }>();
+    const state = () => (request()?.key === boundary() ? request()?.state : undefined);
+    const adjacent = () => addDayKeys(boundary(), earlier ? -1 : 1);
+    const canOpen = () => state() === "stopped" && (props.owner.getDateHref || props.owner.onDateChange);
+    const load = async (button?: HTMLButtonElement) => {
+      const read = loader();
+      if (!ready || !read || view.dragging() || state() === "loading" || (!button && state())) return;
+      // Like the month view, use host navigation when a bounded range cannot grow further.
+      if (canOpen()) {
+        const date = view.parseKey(adjacent());
+        const href = props.owner.getDateHref?.(date, "day");
+        if (href) followCalendarHref(props.owner, href);
+        else props.owner.onDateChange?.(date, "day");
+        return;
+      }
+      if (earlier && glideTarget !== null && !button) return;
+      const key = boundary();
+      const pending = { key, state: "loading" } as const;
+      setRequest(pending);
+      try {
+        await read();
+        if (request() !== pending) return;
+        setRequest(boundary() === key ? { key, state: "stopped" } : undefined);
+        // Keep keyboard focus in sight after an explicit load. This movement must not request the next week.
+        if (button && document.activeElement === button && scroller && boundary() !== key) {
+          scroller.scrollTop = earlier ? 0 : scroller.scrollHeight;
+          lastScrollTop = scroller.scrollTop;
+          rememberAnchor();
+        }
+      } catch {
+        if (request() === pending) setRequest({ key, state: "failed" });
+      }
+    };
+    const label = () => {
+      if (state() === "loading") return ui().loading;
+      if (canOpen()) return view.messages().openDate({ label: longDay(view, adjacent()) });
+      if (state()) return ui().retry;
+      const day = shortDay(view, boundary(), true);
+      return earlier ? view.messages().calendarLoadEarlier({ day }) : view.messages().calendarLoadLater({ day });
+    };
+    const control = () => (
+      <Show when={loader() && (!earlier || mounted())}>
+        <div class="k2b-calendar-days__more" aria-live="polite">
+          <Button
+            size="sm"
+            variant="subtle"
+            aria-disabled={state() === "loading" || undefined}
+            onClick={(event) => void load(event.currentTarget)}
+          >
+            <i class={earlier ? "ti ti-chevron-up" : "ti ti-chevron-down"} aria-hidden="true" />
+            {label()}
+          </Button>
+        </div>
+      </Show>
+    );
+    return { load, control };
   };
+  const earlier = createEnd("earlier");
+  const later = createEnd("later");
 
   let reportTimer = 0;
   let reported = "";
@@ -320,10 +372,14 @@ export const CalendarDayView = (props: TimeViewProps) => {
     // days are short, so asking whenever the view is near an end would load one empty week after the other.
     const direction = Math.sign(top - lastScrollTop);
     lastScrollTop = top;
-    if (direction > 0 && top + scroller.clientHeight > scroller.scrollHeight - 2 * scroller.clientHeight) loadMore("later");
-    else if (direction < 0 && top < scroller.clientHeight) loadMore("earlier");
+    // Tabbing through the last few empty weeks must reach the end button instead of adding another tab stop each time.
+    if (!tabbing() && (!settling || atEnd(scroller))) {
+      if (direction > 0 && top + scroller.clientHeight > scroller.scrollHeight - 2 * scroller.clientHeight) void later.load();
+      else if (direction < 0 && top < scroller.clientHeight) void earlier.load();
+    }
     rememberAnchor();
   };
+  const atEnd = (element: HTMLElement) => element.scrollTop <= 1 || element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
   const onScroll = () => {
     if (!scroller) return;
     if (glideTarget !== null && Math.abs(scroller.scrollTop - glideTarget) < 2) glideTarget = null;
@@ -333,7 +389,8 @@ export const CalendarDayView = (props: TimeViewProps) => {
         updateChrome();
       });
     window.clearTimeout(restTimer);
-    restTimer = window.setTimeout(settle, lastInput === "touch" ? 90 : 160);
+    // A scroll that reached an end is already at rest. New rows must not turn it into a glide to another week.
+    if (!atEnd(scroller)) restTimer = window.setTimeout(settle, lastInput === "touch" ? 90 : 160);
   };
 
   onMount(() => {
@@ -512,6 +569,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
 
   /** Tab into the stream lands on the first stop on screen, not on the first loaded day weeks above. */
   let tabbedAt = -1e9;
+  const tabbing = () => performance.now() - tabbedAt <= 400;
   onMount(() => {
     const note = (event: KeyboardEvent) => {
       if (event.key === "Tab") {
@@ -526,7 +584,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
   const onFocusIn = (event: FocusEvent) => {
     if (!scroller) return;
     const from = event.relatedTarget instanceof Node ? event.relatedTarget : null;
-    if (performance.now() - tabbedAt > 400 || (from && scroller.contains(from))) {
+    if (!tabbing() || (from && scroller.contains(from))) {
       restingTop = scroller.scrollTop;
       return;
     }
@@ -572,6 +630,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
         onFocusIn={onFocusIn}
       >
         <div ref={track} class="k2b-calendar-days__track">
+          {earlier.control()}
           <For each={groupIds()}>
             {(id) => {
               const group = () => groupsById().get(id);
@@ -588,9 +647,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
               );
             }}
           </For>
-          <Show when={props.owner.onLoadLater}>
-            <p class="k2b-calendar-days__more">{view.messages().calendarMoreDays}</p>
-          </Show>
+          {later.control()}
         </div>
       </div>
       <p class="k2b-calendar-sr" id={helpId}>
@@ -979,7 +1036,11 @@ const EmptyRun = (props: { view: TimeView; keys: string[]; onUnfold: (keys: read
   const headingId = createUniqueId();
   const first = () => props.keys[0]!;
   const last = () => props.keys[props.keys.length - 1]!;
-  const title = () => (props.keys.length === 1 ? longDay(view, first()) : `${shortDay(view, first())} – ${shortDay(view, last(), true)}`);
+  const title = () => {
+    if (props.keys.length === 1) return longDay(view, first());
+    const crossesMonth = first().slice(0, 7) !== last().slice(0, 7);
+    return `${shortDay(view, first(), crossesMonth)} – ${shortDay(view, last(), true)}`;
+  };
   return (
     <section
       class="k2b-calendar-days__day"

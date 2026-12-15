@@ -53,7 +53,7 @@ const base = [
 const [from, setFrom] = createSignal("2026-10-02");
 const [to, setTo] = createSignal("2026-10-31");
 const [date, setDate] = createSignal(options.date ?? "2026-10-09");
-const [items, setItems] = createSignal(base);
+const [items, setItems] = createSignal(options.empty ? [] : base);
 window.loads = [];
 window.slots = [];
 window.drops = [];
@@ -105,6 +105,7 @@ window.dispose = render(
       dayHours: [6, 22],
       getDateHref: (date, view) => "?view=" + view + "&date=" + date.toISOString(),
       getViewHref: (view) => "?view=" + view,
+      ...(options.bounded ? { onNavigateHref: (href) => { window.opened = href; } } : {}),
       onSlotActivate: (slot) => window.slots.push([slot.start.toISOString(), slot.end.toISOString()]),
       onEventActivate: () => {},
       onEventCheck: (event, checked) => { window.checks.push([event.id, checked]); },
@@ -133,7 +134,7 @@ window.dispose = render(
         return gate(() => {
           earlier++;
           batch(() => {
-            setItems((current) => [...week(-7 * earlier, "-" + earlier, true), ...current]);
+            if (!options.empty) setItems((current) => [...week(-7 * earlier, "-" + earlier, true), ...current]);
             const date = new Date(from() + "T12:00:00Z");
             date.setUTCDate(date.getUTCDate() - 7);
             setFrom(date.toISOString().slice(0, 10));
@@ -142,6 +143,12 @@ window.dispose = render(
       },
       onLoadLater: () => {
         window.loads.push("later");
+        if (options.bounded) return window.loads.length === 1 ? Promise.reject(new Error("offline")) : Promise.resolve();
+        if (options.empty) return gate(() => {
+          const date = new Date(to() + "T12:00:00Z");
+          date.setUTCDate(date.getUTCDate() + 7);
+          setTo(date.toISOString().slice(0, 10));
+        });
       },
     }),
   document.getElementById("host"),
@@ -189,6 +196,8 @@ type Options = {
   view?: "day" | "week";
   date?: string;
   events?: CalendarEvent[];
+  empty?: boolean;
+  bounded?: boolean;
   runningClock?: boolean;
   hiddenPeer?: boolean;
   todayOnMount?: boolean;
@@ -203,6 +212,7 @@ type Fixture = {
   fixtureOptions: Options;
   dispose: () => void;
   loads: string[];
+  opened?: string;
   slots: string[][];
   drops: string[][];
   moves: [string, string, string, boolean][];
@@ -474,14 +484,85 @@ const dayStart = (page: Page, key: string) =>
   );
 
 describe(`Calendar day and week views in ${browserName}`, () => {
+  test("an empty week adds scroll room at either end without requesting another week", async () => {
+    const page = await open(desktop, { empty: true });
+    try {
+      // The 240 empty days after October 9 used to collapse into a single row of constant height.
+      await page.evaluate(() => (window as unknown as Fixture).setRange("2026-10-02", "2027-06-07"));
+      await settled(page);
+      const days = page.locator(DAYS);
+      for (const edge of ["later", "earlier"] as const) {
+        const before = await days.evaluate((element, edge) => {
+          element.scrollTop = edge === "later" ? element.scrollHeight : 0;
+          return element.scrollHeight;
+        }, edge);
+        await settled(page);
+        expect(await loads(page)).toContain(edge);
+        await gesture(page, DAYS, 0, edge === "later" ? 100 : -100, 3);
+        expect(await page.evaluate(() => (window as unknown as Fixture).release())).toBe(1);
+        await settled(page);
+        expect(await days.evaluate((element) => element.scrollHeight)).toBeGreaterThan(before);
+        expect(await loads(page)).toEqual(edge === "later" ? ["later"] : ["later", "earlier"]);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("both ends of a day view that fits on screen load once by keyboard and touch", async () => {
+    const page = await open({ ...phone, viewport: { width: 390, height: 2400 }, colorScheme: "dark" }, { empty: true });
+    try {
+      expect(await page.locator(DAYS).evaluate((element) => element.scrollHeight === element.clientHeight)).toBe(true);
+      expect(await loads(page)).toEqual([]);
+      const buttons = page.locator(".k2b-calendar-days__more button");
+      for (const edge of ["earlier", "later"] as const) {
+        const button = edge === "earlier" ? buttons.first() : buttons.last();
+        const label = await button.innerText();
+        expect(label).toContain(edge === "earlier" ? "Load days before" : "Load days after");
+        if (edge === "earlier") {
+          await button.focus();
+          await page.keyboard.press("Enter");
+          await page.keyboard.press("Enter");
+        } else await button.tap();
+        expect(await button.getAttribute("aria-disabled")).toBe("true");
+        expect(await page.evaluate(() => (window as unknown as Fixture).release())).toBe(1);
+        await settled(page);
+        expect(await button.innerText()).not.toBe(label);
+        expect(await button.getAttribute("aria-disabled")).toBeNull();
+        if (edge === "earlier") expect(await button.evaluate((element) => element === document.activeElement)).toBe(true);
+      }
+      expect(await loads(page)).toEqual(["earlier", "later"]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("a failed week waits for retry and a bounded range offers the next day without loading again", async () => {
+    const page = await open(desktop, { empty: true, bounded: true });
+    try {
+      await page.locator(DAYS).evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      const retry = page.getByRole("button", { name: "Retry" });
+      await retry.waitFor();
+      await gesture(page, DAYS, 0, 100, 3);
+      expect(await loads(page)).toEqual(["later"]);
+      await retry.click();
+      await page.getByRole("button", { name: "Open Saturday, October 31" }).click();
+      expect(await page.evaluate(() => (window as unknown as Fixture).opened)).toBe("?view=day&date=2026-10-30T23:00:00.000Z");
+      expect(await loads(page)).toEqual(["later", "later"]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("the day view keeps the focus on a run of empty days while days join it at either end", async () => {
     const page = await open(desktop);
     try {
       // The fixture starts with October 2–4 empty and ends with October 28–30 empty.
       for (const edge of ["later", "earlier"] as const) {
-        const runs = page.locator("[data-calendar-group][data-empty]");
-        const run = edge === "later" ? runs.last() : runs.first();
-        expect(await run.getAttribute("data-calendar-keys")).toContain(edge === "later" ? "2026-10-30" : "2026-10-02");
+        const key = edge === "later" ? "2026-10-30" : "2026-10-02";
+        const run = page.locator(`[data-calendar-group][data-empty][data-calendar-keys*="${key}"]`);
         const title = await run.locator(".k2b-calendar-days__run").textContent();
         const button = run.locator(".k2b-calendar-days__empty");
         await button.focus();
@@ -505,7 +586,8 @@ describe(`Calendar day and week views in ${browserName}`, () => {
               : `${active?.tagName}.${active?.className}: ${active?.textContent?.slice(0, 100)}`;
           }, edge),
         ).toBe("the run's button");
-        expect(await run.locator(".k2b-calendar-days__summary").textContent()).toBe("10 days");
+        // Oct 28–Nov 1 and Sep 28–Oct 4. The rest of the new week has its own row.
+        expect(await run.locator(".k2b-calendar-days__summary").textContent()).toBe(edge === "later" ? "5 days" : "7 days");
         expect(await run.locator(".k2b-calendar-days__run").textContent()).not.toBe(title);
       }
     } finally {

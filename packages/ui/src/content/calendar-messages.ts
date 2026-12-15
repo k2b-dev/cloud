@@ -74,7 +74,8 @@ const calendarMessages = i18n.define({
         [events ? `${events} ${events === 1 ? "event" : "events"}` : "", tasks ? `${tasks} ${tasks === 1 ? "to-do" : "to-dos"}` : ""]
           .filter(Boolean)
           .join(" · "),
-      calendarMoreDays: "More days load as you scroll …",
+      calendarLoadEarlier: ({ day }: { day: string }) => `Load days before ${day}`,
+      calendarLoadLater: ({ day }: { day: string }) => `Load days after ${day}`,
       calendarAllDayRow: "all day",
       calendarAllDayRowShort: "all day",
       calendarAllDayAndDue: "All day and due",
@@ -177,7 +178,8 @@ const calendarMessages = i18n.define({
         [events ? `${events} ${events === 1 ? "Termin" : "Termine"}` : "", tasks ? `${tasks} ${tasks === 1 ? "To-do" : "To-dos"}` : ""]
           .filter(Boolean)
           .join(" · "),
-      calendarMoreDays: "Weitere Tage laden beim Scrollen …",
+      calendarLoadEarlier: ({ day }) => `Tage vor ${day} laden`,
+      calendarLoadLater: ({ day }) => `Tage nach ${day} laden`,
       calendarAllDayRow: "ganztägig",
       calendarAllDayRowShort: "ganzt.",
       calendarAllDayAndDue: "Ganztägig und fällig",
