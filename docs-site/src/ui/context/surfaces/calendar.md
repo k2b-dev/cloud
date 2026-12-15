@@ -369,19 +369,22 @@ and the visible hours.
   lists its entries as chips with their time; a to-do keeps its checkbox
   there, and in the week view the arrow keys reach the chips after the
   waking hours.
-- **The day view** is one scroll through the loaded days with each day's
-  heading on top while the day is in view; the calendar's head names the month
-  of the day on top, so the date stands once, in that heading. Each day keeps one line for its
-  all-day entries, also while it has none, so an entry that loads later moves
-  nothing. More entries add lines. Within each calendar week, consecutive
-  empty days share a "Nothing planned" button that opens those days. Each
-  additional empty week adds a row to scroll to. Days that join a row at
-  either end leave focus on its button. Today, the day of `date`, and a day
-  that Go to finds inside such a run never fold. The wheel slows
-  down within 72 px of a day start, and a scroll that rests within 40 px (88 px
-  after a finger) glides onto it; a line at the top of the heading fills while
-  the start passes. The previous and next buttons glide to the day before or
-  after, Today to now in the upper third of the view.
+- **The day view** scrolls through the loaded days. The calendar header
+  names the month of the first visible day. Each open day keeps its heading
+  at the top and reserves one line for all-day entries, so the first entry
+  can load without moving the hours. More entries add lines.
+  Within each calendar week, consecutive empty days share one button.
+  The date or range, “Nothing planned” and a chevron fit on one line.
+  Tap anywhere on the row or press Enter or Space to open its days.
+  Keyboard focus moves to the first day's heading button. Today, the day of
+  `date` and a day opened with Go to stay open.
+  Each additional empty week adds a row to scroll to. Days that join a row
+  at either end leave focus on its button. Folded rows scroll freely.
+  The wheel slows within 72 px of an open day's start. A scroll that rests
+  within 40 px (88 px after a touch) glides onto it. A thin line under the
+  heading fills as the day reaches the top. Previous and Next glide to the
+  adjacent day or row. Today brings the current time into the upper third
+  of the view.
 - **The week view** is a strip of the loaded days, seven to a screen or three
   on a phone, with the hours in a column that stays on the left. A trackpad,
   Shift with the wheel, or a finger scroll it sideways; each gesture keeps the

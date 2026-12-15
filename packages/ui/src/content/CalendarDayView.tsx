@@ -64,9 +64,8 @@ import {
 const groupFirst = (group: DayGroup) => (group.kind === "day" ? group.key : group.keys[0]!);
 
 /**
- * The day view with `dayHours`: the loaded days one below the other in a single scroll, each with its heading kept on
- * top while it is in view. Runs of empty days fold into one row. The view slows down and settles at each day start,
- * and a line at the top of the heading fills while a day start passes.
+ * The day view with `dayHours`: the loaded days in a single scroll. Each open day keeps its heading on top while
+ * in view. Runs of empty days fold into one row per week.
  */
 export const CalendarDayView = (props: TimeViewProps) => {
   const view = createTimeView(props);
@@ -100,7 +99,6 @@ export const CalendarDayView = (props: TimeViewProps) => {
       view.dateConfig().firstDayOfWeek,
     ),
   );
-  const unfold = (keys: readonly string[]) => setUnfolded((value) => new Set([...value, ...keys]));
   let runs = 0;
   // Keep a run's identity so focus on its button survives days joining it at either end.
   const entries = createMemo<Array<{ id: string; group: DayGroup }>>((previous) => {
@@ -121,13 +119,22 @@ export const CalendarDayView = (props: TimeViewProps) => {
   // Where each group starts in the scroll, measured after every change of the groups and on resize.
   let sections: HTMLElement[] = [];
   let tops: number[] = [];
+  // A folded row is shorter than the wheel's braking zone. Only open days slow and settle the scroll.
+  let dayStarts: number[] = [];
   const measure = () => {
     if (!track) return;
     sections = [...track.querySelectorAll<HTMLElement>(":scope > [data-calendar-group]")];
     tops = sections.map((section) => section.offsetTop);
+    dayStarts = tops.filter((_, index) => !sections[index]!.hasAttribute("data-empty"));
   };
   const keysOf = (section: HTMLElement | undefined) => (section?.dataset.calendarKeys ?? "").split(",").filter(Boolean);
   const sectionOf = (key: string) => sections.find((section) => keysOf(section).includes(key));
+
+  const unfold = (keys: readonly string[], focused = false) => {
+    setUnfolded((value) => new Set([...value, ...keys]));
+    // The row button leaves the page. Tab should continue in the first day it opened.
+    if (focused) sectionOf(keys[0]!)?.querySelector<HTMLButtonElement>(".k2b-calendar-days__title-button")?.focus({ preventScroll: true });
+  };
 
   /** The group at the top of the view and how far into it the view is, kept across changes above it. */
   let anchor: { key: string; delta: number } | null = null;
@@ -238,7 +245,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
   let lastWheel = 0;
   const settle = () => {
     if (!scroller || fingers > 0 || settling || glideTarget !== null || view.dragging()) return;
-    const target = settleTarget(tops.slice(1), scroller.scrollTop, lastInput === "touch" ? SETTLE_RADIUS.touch : SETTLE_RADIUS.wheel);
+    const target = settleTarget(dayStarts, scroller.scrollTop, lastInput === "touch" ? SETTLE_RADIUS.touch : SETTLE_RADIUS.wheel);
     if (target === undefined) return;
     settling = true;
     scroller.scrollTo({ top: target, behavior: prefersReducedMotion() ? "instant" : "smooth" });
@@ -260,7 +267,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
     // A gesture that goes on takes over from a glide onto a day start; the view settles again once it rests.
     settling = false;
     lastWheel = event.timeStamp;
-    const next = brakedScroll(tops, top + carry, delta);
+    const next = brakedScroll(dayStarts, top + carry, delta);
     lastInput = "wheel";
     if (next === undefined) {
       carry = 0;
@@ -361,6 +368,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
     if (key && key !== untrack(topKey)) setTopKey(key);
     reportVisible();
     for (const [position, section] of sections.entries()) {
+      if (section.hasAttribute("data-empty")) continue;
       const head = section.firstElementChild as HTMLElement | null;
       if (!head) continue;
       const crossing = position > 0 ? stopCrossing(tops[position]!, top) : 0;
@@ -1031,13 +1039,12 @@ const dayHeightTermsNight = (wake: number) => {
   return [0, total[1], total[2], 0] as const;
 };
 
-const EmptyRun = (props: { view: TimeView; keys: string[]; onUnfold: (keys: readonly string[]) => void }) => {
+const EmptyRun = (props: { view: TimeView; keys: string[]; onUnfold: (keys: readonly string[], focused: boolean) => void }) => {
   const view = props.view;
   const headingId = createUniqueId();
   const first = () => props.keys[0]!;
   const last = () => props.keys[props.keys.length - 1]!;
-  const title = () => {
-    if (props.keys.length === 1) return longDay(view, first());
+  const range = () => {
     const crossesMonth = first().slice(0, 7) !== last().slice(0, 7);
     return `${shortDay(view, first(), crossesMonth)} – ${shortDay(view, last(), true)}`;
   };
@@ -1050,36 +1057,43 @@ const EmptyRun = (props: { view: TimeView; keys: string[]; onUnfold: (keys: read
       data-past={last() < view.nowKey() ? "true" : undefined}
       aria-labelledby={headingId}
     >
-      <header class="k2b-calendar-days__head">
-        <Dynamic component={`h${view.props.owner.headingLevel ?? 2}` as const} class="k2b-calendar-days__title" id={headingId}>
-          <span class="k2b-calendar-days__run">{title()}</span>
-        </Dynamic>
-        <span class="k2b-calendar-days__note" />
-        <For each={props.keys.filter((key) => view.props.owner.dayBadges?.[key])}>
-          {(key) => {
-            const badge = view.props.owner.dayBadges![key]!;
-            return (
-              <span class="k2b-calendar-days__badge" data-run="true">
-                <Show when={props.keys.length > 1}>
-                  <span class="k2b-calendar-days__badge-day">{shortDay(view, key).split(/[\s,.]/)[0]}</span>
-                </Show>
-                <Show when={badge.icon}>{(icon) => <i class={`ti ti-${icon()}`} aria-hidden="true" />}</Show>
-                {badge.label}
-              </span>
-            );
-          }}
-        </For>
-        <span class="k2b-calendar-days__summary">
-          {props.keys.length > 1 ? view.messages().calendarDayCount({ count: props.keys.length }) : ""}
-        </span>
-      </header>
-      <button type="button" class="k2b-calendar-days__empty" data-calendar-unfold="" onClick={() => props.onUnfold(props.keys)}>
-        <span>{view.messages().calendarNothingPlannedShort}</span>
-        <span class="k2b-calendar-days__empty-action">
-          <i class="ti ti-arrows-vertical" aria-hidden="true" />
-          {view.messages().calendarUnfoldDays({ count: props.keys.length })}
-        </span>
-      </button>
+      <Dynamic component={`h${view.props.owner.headingLevel ?? 2}` as const} class="k2b-calendar-days__title" id={headingId}>
+        <button
+          type="button"
+          class="k2b-calendar-days__empty"
+          data-calendar-unfold=""
+          onClick={(event) => props.onUnfold(props.keys, document.activeElement === event.currentTarget)}
+        >
+          <span class="k2b-calendar-days__run">
+            <Show when={props.keys.length === 1} fallback={range()}>
+              <span class="k2b-calendar-days__long">{longDay(view, first())}</span>
+              <span class="k2b-calendar-days__short">{shortDay(view, first(), true)}</span>
+            </Show>
+          </span>
+          <Show when={props.keys.length > 1}>
+            <span class="k2b-calendar-days__summary">{view.messages().calendarDayCount({ count: props.keys.length })}</span>
+          </Show>
+          <span class="k2b-calendar-days__badges">
+            <For each={props.keys.filter((key) => view.props.owner.dayBadges?.[key])}>
+              {(key) => {
+                const badge = view.props.owner.dayBadges![key]!;
+                return (
+                  <span class="k2b-calendar-days__badge" data-run="true">
+                    <Show when={props.keys.length > 1}>
+                      <span class="k2b-calendar-days__badge-day">{shortDay(view, key).split(/[\s,.]/)[0]}</span>
+                    </Show>
+                    <Show when={badge.icon}>{(icon) => <i class={`ti ti-${icon()}`} aria-hidden="true" />}</Show>
+                    {badge.label}
+                  </span>
+                );
+              }}
+            </For>
+          </span>
+          <span class="k2b-calendar-days__empty-status">{view.messages().calendarNothingPlannedShort}</span>
+          <i class="ti ti-chevron-down" aria-hidden="true" />
+          <span class="k2b-calendar-sr">{view.messages().calendarUnfoldDays({ count: props.keys.length })}</span>
+        </button>
+      </Dynamic>
     </section>
   );
 };

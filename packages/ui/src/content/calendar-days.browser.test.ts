@@ -423,6 +423,19 @@ test("a previously visible week opens a date chosen while it was hidden", async 
   }
 }, 10_000);
 
+const loadIcons = async (page: Page) => {
+  const assets = "http://k2b-ui.test/";
+  await page.route(`${assets}**`, (route) =>
+    route.fulfill({ path: resolve(packageRoot, "dist", new URL(route.request().url()).pathname.slice(1)) }),
+  );
+  await page.addStyleTag({
+    content: readFileSync(resolve(packageRoot, "dist/tabler.css"), "utf8").replace(
+      /url\((["']?)(?:\.\/)?(?!data:|https?:)/g,
+      `url($1${assets}`,
+    ),
+  });
+  expect(await page.evaluate(async () => (await document.fonts.load("16px tabler-icons")).length)).toBeGreaterThan(0);
+};
 const scrollTop = (page: Page, selector: string) => page.evaluate((value) => document.querySelector(value)!.scrollTop, selector);
 /** A box on screen to the pixel: scroll positions snap to device pixels, layout boxes do not. */
 const place = async (page: Page, selector: string) => {
@@ -484,6 +497,42 @@ const dayStart = (page: Page, key: string) =>
   );
 
 describe(`Calendar day and week views in ${browserName}`, () => {
+  for (const [name, context] of [
+    ["desktop", desktop],
+    ["phone", { ...phone, colorScheme: "dark" }],
+  ] as const)
+    test(`folded days and weeks are single full-width buttons on a ${name}`, async () => {
+      const page = await open(context);
+      try {
+        await loadIcons(page);
+        if (name === "phone") await page.evaluate(() => document.body.setAttribute("data-theme", "dark"));
+        await page.evaluate(() => (window as unknown as Fixture).setRange("2026-10-02", "2026-11-09"));
+        for (const key of ["2026-10-08", "2026-10-28", "2026-11-02"]) {
+          const row = page.locator(`[data-empty][data-calendar-keys*="${key}"]`);
+          const button = row.getByRole("button", { name: /Nothing planned.*Show day/ });
+          const box = await row.boundingBox();
+          expect(box!.height).toBe(44);
+          expect(await button.boundingBox()).toEqual(box);
+          expect(await button.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+          expect(await button.locator(".k2b-calendar-days__run").isVisible()).toBe(true);
+          expect(await button.locator(".ti-chevron-down").isVisible()).toBe(true);
+        }
+        const first = name === "phone" ? "2026-11-02" : "2026-10-08";
+        const button = page.locator(`[data-empty][data-calendar-keys*="${first}"] button`);
+        if (name === "phone") await button.tap();
+        else await button.press("Enter");
+        const day = page.locator(`[data-calendar-keys="${first}"]`);
+        await day.locator("[data-calendar-body]").waitFor();
+        if (name === "desktop") expect(await day.locator("button:focus").count()).toBe(1);
+        else expect(await page.locator('[data-calendar-body="2026-11-08"]').count()).toBe(1);
+        const head = day.locator(".k2b-calendar-days__head");
+        expect(await head.evaluate((element) => getComputedStyle(element, "::before").content)).toBe("none");
+        expect(await head.evaluate((element) => getComputedStyle(element, "::after").height)).toBe("1px");
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
   test("an empty week adds scroll room at either end without requesting another week", async () => {
     const page = await open(desktop, { empty: true });
     try {
@@ -491,18 +540,31 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       await page.evaluate(() => (window as unknown as Fixture).setRange("2026-10-02", "2027-06-07"));
       await settled(page);
       const days = page.locator(DAYS);
-      for (const edge of ["later", "earlier"] as const) {
+      // A small wheel step between empty weeks must scroll freely instead of snapping back to the same row.
+      await days.evaluate(
+        (element, top) => {
+          element.scrollTop = top;
+        },
+        await dayStart(page, "2027-01-11"),
+      );
+      await settled(page);
+      expect(
+        await days.evaluate((element) => element.dispatchEvent(new WheelEvent("wheel", { deltaY: 20, bubbles: true, cancelable: true }))),
+      ).toBe(true);
+      const requested: string[] = [];
+      for (const edge of ["later", "later", "earlier", "earlier"] as const) {
         const before = await days.evaluate((element, edge) => {
           element.scrollTop = edge === "later" ? element.scrollHeight : 0;
           return element.scrollHeight;
         }, edge);
         await settled(page);
-        expect(await loads(page)).toContain(edge);
+        requested.push(edge);
+        expect(await loads(page)).toEqual(requested);
         await gesture(page, DAYS, 0, edge === "later" ? 100 : -100, 3);
         expect(await page.evaluate(() => (window as unknown as Fixture).release())).toBe(1);
         await settled(page);
-        expect(await days.evaluate((element) => element.scrollHeight)).toBeGreaterThan(before);
-        expect(await loads(page)).toEqual(edge === "later" ? ["later"] : ["later", "earlier"]);
+        expect(await days.evaluate((element) => element.scrollHeight)).toBe(before + 44);
+        expect(await loads(page)).toEqual(requested);
       }
     } finally {
       await page.close();
@@ -1004,17 +1066,7 @@ describe(`Calendar day and week views in ${browserName}`, () => {
     const page = await open(desktop);
     try {
       // The real icon font: the dot and the arrow are glyphs of their own width.
-      const assets = "http://k2b-ui.test/";
-      await page.route(`${assets}**`, (route) =>
-        route.fulfill({ path: resolve(packageRoot, "dist", new URL(route.request().url()).pathname.slice(1)) }),
-      );
-      await page.addStyleTag({
-        content: readFileSync(resolve(packageRoot, "dist/tabler.css"), "utf8").replace(
-          /url\((["']?)(?:\.\/)?(?!data:|https?:)/g,
-          `url($1${assets}`,
-        ),
-      });
-      expect(await page.evaluate(async () => (await document.fonts.load("16px tabler-icons")).length)).toBeGreaterThan(0);
+      await loadIcons(page);
       const today = page.locator(".k2b-calendar-header__today");
       expect(await today.getAttribute("data-direction")).toBe("here");
       const before = await place(page, ".k2b-calendar-header__today");
@@ -1085,12 +1137,12 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       const start = await dayStart(page, "2026-10-13");
       await page.locator(DAYS).evaluate((element, top) => {
         element.scrollTop = top;
-      }, start - 160);
+      }, start - 80);
       await page.waitForTimeout(400);
-      // Eight wheel steps toward the day start would move 160 px; near the start they move much less.
-      await gesture(page, DAYS, 0, 20, 8);
+      // Four wheel steps toward the day start would move 80 px; near the start they move much less.
+      await gesture(page, DAYS, 0, 20, 4);
       const braked = await scrollTop(page, DAYS);
-      expect(braked).toBeGreaterThan(start - 160 + 40);
+      expect(braked).toBeGreaterThan(start - 80 + 40);
       expect(braked).toBeLessThan(start);
       // Resting close to the start glides onto it.
       await page.locator(DAYS).evaluate((element, top) => {
