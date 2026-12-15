@@ -245,7 +245,14 @@ export default function SpaceScreen(props: SpaceScreenProps) {
           {
             label: ical.copied() ? t.copiedIcalUrl : t.copyIcalUrl,
             icon: ical.copied() ? "check" : "calendar-share",
-            onClick: () => ical.handleCopy().catch(() => toast(t.headCopyFailed, { status: "bad" })),
+            onClick: async () => {
+              try {
+                await ical.handleCopy();
+                if (ical.copied()) toast(t.copiedIcalUrl, { status: "ok" });
+              } catch {
+                toast(t.headCopyFailed, { status: "bad" });
+              }
+            },
           },
         ]
       : []),

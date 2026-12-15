@@ -2267,21 +2267,16 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
   The returned id goes to `toast.dismiss(id)` to close only that toast without running its action, even before the Workspace loads; gone or unknown ids do nothing.
-  One sentence at the bottom in the middle, five seconds, "Rückgängig" with
-  `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `action`
-  offers a deed of its own words (`{ label, onClick }`) or a link to what the
-  deed made (`{ label, href }`, such as "Zum Ziel" after a move); one button
-  per toast. `title` puts a head of 1–4 words without a full stop over the
-  sentence (`toast("Ein Rest steht oben.", { title: "2 Paare zugeordnet" })`),
-  read first, in the weight of a title; give it only when the sentence says
-  what follows from the deed, otherwise one sentence stays.
-  `status` `ok` or `bad` adds a sign
-  (`bad` is announced at once). `keep` holds a toast with `retry` or `undo`
-  until it is closed (its close button, Escape after F6, a swipe; closing
-  runs nothing) or its button is pressed,
-  for a deed whose input would otherwise be lost (a text whose dialog has
-  closed); without `retry` or `undo` it is ignored, and the toast still goes
-  with the page's Workspace or its owner.
+  Up to three white toasts stack at the bottom right in either theme, newest at the bottom.
+  `toast("Kopiert", { status: "ok" })` shows a compact confirmation for five seconds.
+  Repeating it restarts the timer. A title, action or error adds a close button.
+  `undo` adds "Rückgängig", `retry` adds "Erneut versuchen" after a failure, and
+  `action` offers a custom action (`{ label, onClick }`) or a link (`{ label, href }`).
+  Each action keeps its own toast. `title` puts a short heading above a detail,
+  as in `toast("Ein Rest steht oben.", { title: "2 Paare zugeordnet" })`.
+  `status` sets the icon. Assistive technology announces `bad` at once.
+  `keep` holds a toast with `retry` or `undo` until the person acts, dismisses it
+  or leaves the page. Use this when input would otherwise be lost.
   A toast reports a deed; it never replaces `Failed` or a `Notice` at the
   place of a problem.
 - `announce(text, { assertive? })`: news for assistive technology that no

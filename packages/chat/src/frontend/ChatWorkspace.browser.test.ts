@@ -1214,6 +1214,7 @@ describe("ChatWorkspace browser read state", () => {
           .catch(() => {});
         // settled: the menu helper waits for its target under the pointer, Playwright for the button.
         await chooseFromMessageMenu(page, name, target, "Copy text");
+        await page.locator('.k2b-toast[data-tone="success"]').getByText("Copied", { exact: true }).waitFor();
         await page.locator("[data-k2b-live]").getByText("Copied", { exact: true }).waitFor({ state: "attached" });
         if (errors.length) expect(errors).toEqual([]);
         if (name === "desktop") expect(await page.evaluate(() => window.chatShifts)).toBeLessThan(0.001);

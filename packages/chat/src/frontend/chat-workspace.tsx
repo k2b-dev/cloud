@@ -1355,7 +1355,7 @@ export function ChatWorkspaceView(
   };
   const copy = (item: ChatFeedItem) =>
     void clipboard.copy(item.body).then(
-      () => announce(t().copied),
+      () => toast.success(t().copied),
       () => toast.error(t().copyFailed),
     );
   const markOpenRead = async () => {
@@ -1373,7 +1373,7 @@ export function ChatWorkspaceView(
       setMarker(null);
       setUnreadGap(null);
       target?.reporter.activate();
-      announce(t().markedRead);
+      toast.success(t().markedRead);
     }, `${current.id}:${current.view}`);
   };
   const readAll = async () => {

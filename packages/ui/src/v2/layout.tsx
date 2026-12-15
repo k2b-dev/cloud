@@ -623,7 +623,8 @@ export const Workspace = (incoming: WorkspaceProps) => {
       <Show when={attachFailed()}>
         <div class="k2-ui" data-k2-ws-failed="" style={{ display: "contents" }}>
           <section
-            class="k2-toasts"
+            class="k2-ui k2-toasts"
+            data-theme="light"
             data-k2-part="Toast"
             role="alert"
             popover="manual"

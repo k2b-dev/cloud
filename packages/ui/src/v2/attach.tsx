@@ -170,7 +170,8 @@ const showNotice = () => {
   scope.dataset.retried = String(retried);
   scope.style.display = "contents";
   const region = scope.appendChild(document.createElement("section"));
-  region.className = "k2-toasts";
+  region.className = "k2-ui k2-toasts";
+  region.dataset.theme = "light";
   region.dataset.k2Part = "Toast";
   region.setAttribute("role", "alert");
   region.popover = "manual";

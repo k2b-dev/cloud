@@ -26,7 +26,7 @@ describe("@k2b/ui success check", () => {
     const lead = (handle: number) => dom.document.querySelectorAll<HTMLElement>("[data-k2b-toast] .k2b-toast__icon")[handle]!;
 
     toast.success("Saved", { duration: 0 });
-    expect(lead(0).innerHTML).toBe('<i class="ti ti-check"></i>');
+    expect(lead(0).innerHTML).toBe('<i class="ti ti-circle-check"></i>');
 
     toast.success("Invoice RE-2026-0142 issued", { duration: 0, celebrate: true });
     const check = lead(1).firstElementChild!;

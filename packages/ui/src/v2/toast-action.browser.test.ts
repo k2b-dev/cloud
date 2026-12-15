@@ -8,7 +8,7 @@ import type {} from "../../test/v2-toast-action.client";
 import type { ToastOptions } from "./toast";
 
 // A toast's own button (test/v2-toast-action.client.tsx): a link to what a deed made ("Zum Ziel" after a move to another
-// space, as Spaces' wormholes need) or a deed in words of its own; either closes the toast, and a toast keeps one button.
+// space, as Spaces' wormholes need) or a deed in words of its own; either closes the toast, and a toast keeps one action besides Close.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -110,10 +110,10 @@ for (const width of [1440, 390])
       await settled(page);
       const link = toast.getByRole("link", { name: "Zum Ziel" });
       expect(await link.getAttribute("href")).toBe("#ziel");
-      expect(await buttonsOf(toast)).toEqual(["a Zum Ziel"]);
+      expect(await buttonsOf(toast)).toEqual(["a Zum Ziel", "button "]);
       // the link stands where and as tall as a deed's button, in a toast of the usual height
       expect((await box(link)).height).toBe(deed.height);
-      expect((await box(toast)).height).toBe(44);
+      expect((await box(toast)).height).toBe(54);
       await link.click();
       await gone(page);
       expect(await page.evaluate(() => window.location.hash)).toBe("#ziel");
@@ -122,7 +122,7 @@ for (const width of [1440, 390])
     }
   });
 
-test("a toast's link is reached by keys and followed with Enter, and a toast with undo keeps that one button, and an empty address is a link", async () => {
+test("a toast's link is reached by keys and followed with Enter, and Undo is the only action, and an empty address is a link", async () => {
   const page = await open(1440);
   try {
     await page.getByRole("button", { name: "Verschieben" }).click();
@@ -135,7 +135,7 @@ test("a toast's link is reached by keys and followed with Enter, and a toast wit
 
     await page.getByRole("button", { name: "Löschen" }).click();
     await toast.waitFor();
-    expect(await buttonsOf(toast)).toEqual(["button Rückgängig"]);
+    expect(await buttonsOf(toast)).toEqual(["button Rückgängig", "button "]);
     await toast.getByRole("button", { name: "Rückgängig" }).click();
     await gone(page);
     expect(await page.evaluate(() => window.__k2Deeds)).toEqual(["undo"]);
@@ -143,7 +143,7 @@ test("a toast's link is reached by keys and followed with Enter, and a toast wit
     // an empty address is this page, and still a link, not a button that only closes the toast
     await page.getByRole("button", { name: "Prüfen" }).click();
     await toast.waitFor();
-    expect(await buttonsOf(toast)).toEqual(["a Neu laden"]);
+    expect(await buttonsOf(toast)).toEqual(["a Neu laden", "button "]);
     expect(await toast.getByRole("link", { name: "Neu laden" }).getAttribute("href")).toBe("");
   } finally {
     await page.close();
@@ -191,7 +191,7 @@ for (const width of [1440, 390])
 
 // A kept toast closes by pointer and touch too: its close button runs nothing and hands the focus back.
 for (const width of [1440, 390])
-  test(`at ${width} a kept toast has a close button that closes it without Retry and gives the focus back; a toast that goes by itself has none`, async () => {
+  test(`at ${width} a kept toast has a close button that closes it without Retry and gives the focus back; a timed Undo has Close too`, async () => {
     const page = await open(width);
     try {
       const keep = () =>
@@ -213,12 +213,13 @@ for (const width of [1440, 390])
       const close = kept.getByRole("button", { name: "Schließen" });
       // as tall as the text button beside it and on its line; on a wide screen the toast keeps its usual height (on the
       // phone its words may take a second line)
+      await settled(page);
       const retryBox = await box(kept.getByRole("button", { name: "Erneut versuchen" }));
       const closeBox = await box(close);
       expect(closeBox.height).toBe(retryBox.height);
       expect(closeBox.y).toBe(retryBox.y);
       expect(closeBox.x).toBeGreaterThan(retryBox.x + retryBox.width);
-      if (width === 1440) expect((await box(kept)).height).toBe(44);
+      expect((await box(kept)).height).toBeGreaterThanOrEqual(54);
       await page.getByRole("button", { name: "Verschieben" }).focus();
       await page.keyboard.press("F6");
       await page.waitForFunction(() => document.activeElement?.closest(".k2-toast")?.textContent?.includes("Kommentar") === true);
@@ -228,13 +229,13 @@ for (const width of [1440, 390])
       expect(await page.evaluate(() => window.__k2Deeds ?? [])).toEqual([]);
       await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Verschieben");
 
-      // a pointer: the toast goes and Retry does not run; a toast that goes by itself has no close button
+      // a pointer: the toast goes and Retry does not run; a timed action can be closed too
       await keep();
       await page.evaluate(() => window.__k2Toast("Karte entfernt", { undo: () => {} }));
       const plain = page.locator(".k2-toast", { hasText: "Karte entfernt" });
       await kept.waitFor();
       await plain.waitFor();
-      expect(await buttonsOf(plain)).toEqual(["button Rückgängig"]);
+      expect(await buttonsOf(plain)).toEqual(["button Rückgängig", "button "]);
       await close.click();
       await kept.waitFor({ state: "detached" });
       expect(await page.evaluate(() => window.__k2Deeds ?? [])).toEqual([]);
@@ -422,3 +423,38 @@ for (const mode of ["workspace", "standalone", "region"]) {
     }
   });
 }
+
+for (const width of [1440, 390])
+  test(`${width}: a repeated compact confirmation moves to the bottom for five fresh seconds without merging two Undo actions`, async () => {
+    const page = await open(width);
+    try {
+      await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });
+      const first = await page.evaluate(() => window.__k2Toast("Kopiert", { status: "ok" }));
+      const compact = page.locator(".k2-toast[data-compact]");
+      await compact.waitFor();
+      await page.clock.runFor(3000);
+      await page.evaluate((first) => {
+        for (const id of ["A", "B"]) window.__k2Toast("Karte entfernt", { undo: () => (window.__k2Deeds = [id]), keep: true });
+        window.__k2Toast("Kopiert", { status: "ok" });
+        window.__k2Toast.dismiss(first);
+      }, first);
+      await settled(page);
+      const actions = page.locator(".k2-toast", { hasText: "Karte entfernt" });
+      expect(await actions.count()).toBe(2);
+      expect(await compact.count()).toBe(1);
+      expect(await buttonsOf(compact)).toEqual([]);
+      const recent = await box(compact);
+      const prior = await box(actions.first());
+      expect(recent.y - prior.y - prior.height).toBe(8);
+      expect(recent.x + recent.width).toBe(width - (width === 390 ? 10 : 16));
+      expect(recent.width).toBeLessThan(prior.width);
+      await page.clock.runFor(3000);
+      expect(await compact.isVisible()).toBe(true);
+      await page.clock.runFor(2500);
+      await compact.waitFor({ state: "detached" });
+      await page.keyboard.press("Control+z");
+      expect(await page.evaluate(() => window.__k2Deeds)).toEqual(["B"]);
+    } finally {
+      await page.close();
+    }
+  });

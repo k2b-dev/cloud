@@ -25,7 +25,7 @@ export type ToastOptions = {
   /**
    * Another deed the toast offers under its own words: `onClick` runs it, such as "Anzeigen"; `href` makes it a link
    * that leads to what the deed made, such as "Zum Ziel" after a move to another space. Pressing either closes the
-   * toast. A toast has one button: `retry` comes first, then `undo`, then this.
+   * toast. A toast offers one action. `retry` takes precedence over `undo`, which takes precedence over this action.
    */
   action?: { label: string; onClick: () => unknown; href?: never } | { label: string; href: string; onClick?: never };
   /**
@@ -44,13 +44,13 @@ export type ShowToast = {
   dismiss: (id: string) => void;
 };
 
-/** The sign of a toast that reports a deed that worked or failed. */
+/** Pair every message with a sign. A plain report makes no claim of success. */
 const statusIcon = (type: ToastKind) =>
   type === "success"
     ? ({ name: "circle-check", tone: "ok" } as const)
     : type === "error"
-      ? ({ name: "alert-triangle", tone: "bad" } as const)
-      : undefined;
+      ? ({ name: "alert-circle", tone: "bad" } as const)
+      : ({ name: "info-circle", tone: "muted" } as const);
 
 /**
  * Core keeps the region in the top layer as an open popover all the time, so toasts stand above any dialog. An empty
@@ -101,7 +101,7 @@ const undoByKey = (region: HTMLElement) => (event: KeyboardEvent) => {
   undo.click();
 };
 
-/** The toasts of one owner at the bottom in the middle, newest on top, at most three; nothing moves when one comes. */
+/** The toasts of one owner at the bottom right, newest closest to the bottom, at most three; nothing moves when one comes. */
 const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement) => void }) => {
   const { Region, Toast, Title, Description, Action, Close } = props.parts;
   let region: HTMLElement | undefined;
@@ -117,7 +117,8 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
   });
   return (
     <Region
-      class="k2-toasts"
+      class="k2-ui k2-toasts"
+      data-theme="light"
       data-k2-part="Toast"
       data-k2-toaster={props.host ? "" : undefined}
       ref={(element: HTMLElement) => {
@@ -126,17 +127,18 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
         region = element;
       }}
       side="bottom"
-      align="center"
+      align="end"
       maxVisible={3}
       toast={(view) => (
         <Toast
           id={view().id}
           class="k2-toast"
           data-type={view().type}
+          data-compact={!view().cancelLabel ? "" : undefined}
           data-titled={view().description !== undefined ? "" : undefined}
           data-undo={view().undo ? "" : undefined}
         >
-          <Show when={statusIcon(view().type)}>{(icon) => <Icon name={icon().name} tone={icon().tone} />}</Show>
+          <Icon name={statusIcon(view().type).name} tone={statusIcon(view().type).tone} />
           {/* with a head (`title`) the sentence is the toast's description: both are read, the head first */}
           <Show
             when={view().description !== undefined}
@@ -150,7 +152,9 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
               <Title id={view().id} class="k2-toast-title">
                 {view().title}
               </Title>
-              <Description id={view().id}>{view().description}</Description>
+              <Description id={view().id} class="k2-toast-description">
+                {view().description}
+              </Description>
             </div>
           </Show>
           <Show when={view().actionLabel}>
@@ -172,7 +176,7 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
               </Show>
             )}
           </Show>
-          {/* a kept toast (`keep`) closes by pointer and touch too, not only by Escape or a swipe; closing runs nothing */}
+          {/* Closing never runs the action. Compact acknowledgements have no controls. */}
           <Show when={view().cancelLabel}>
             {(label) => (
               <Close id={view().id} class="k2-btn" data-variant="text" data-icon-only="" aria-label={label()} title={label()}>
@@ -187,18 +191,28 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
 };
 
 /** `id` (internal): the id a toast shown before the toaster loaded was promised (see `attachWorkspace`). */
-const showOf =
-  (parts: ToasterParts, t: () => OverlayMessages) =>
-  (message: string, options: ToastOptions = {}, id?: string): string => {
+const showOf = (parts: ToasterParts, t: () => OverlayMessages) => {
+  // Coalesce identical acknowledgements within this owner. An action always has its own intent and id.
+  const reports = new Map<string, string>();
+  return (message: string, options: ToastOptions = {}, id?: string): string => {
     const undo = options.undo;
     const retry = options.retry;
     const other = options.action;
+    const type = options.status === "bad" ? "error" : options.status === "ok" ? "success" : "default";
+    if (!options.title && type !== "error" && !retry && !undo && !other) {
+      const key = `${type}:${message}`;
+      const previous = reports.get(key);
+      if (previous) parts.toaster.dismiss(previous);
+      const current = parts.toaster.show({ id, title: message, type, onDismiss: () => reports.delete(key) });
+      reports.set(key, current);
+      return current;
+    }
     return parts.toaster.show({
       id,
       ...(options.title ? { title: options.title, description: message } : { title: message }),
-      type: options.status === "bad" ? "error" : options.status === "ok" ? "success" : "default",
-      // only a toast with Retry or Undo is kept: a report alone never stays on the page; a kept one has a close button
-      ...(options.keep && (retry || undo) ? { duration: Number.POSITIVE_INFINITY, cancel: { label: t().close } } : {}),
+      type,
+      cancel: { label: t().close },
+      duration: options.keep && (retry || undo) ? Number.POSITIVE_INFINITY : undefined,
       action: retry
         ? { label: t().retry, onAction: retry }
         : undo
@@ -206,6 +220,7 @@ const showOf =
           : other && ("href" in other ? { label: other.label, href: other.href } : { label: other.label, onAction: other.onClick }),
     });
   };
+};
 
 /**
  * The one toaster of a Workspace and its region (internal; `Workspace` renders it once): every `useToast` on the
@@ -220,7 +235,7 @@ export const Toasts = () => {
 
 /**
  * The toast of the page: one sentence (`title` puts a short head over it) at the bottom for five seconds (`keep`: until closed); hovering or focusing it
- * pauses the time, a swipe or Escape closes it (a kept one also has a close button). `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of
+ * pauses the time, a swipe or Escape closes it (a title, action or error adds a close button). `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of
  * its own. A toast reports a deed; it never replaces an error at its place (something that failed to load is `Failed`, something to fix is a
  * `Notice`).
  *

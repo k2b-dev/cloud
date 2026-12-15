@@ -13344,11 +13344,8 @@
    page's words, so its v2 buttons are the page's (the rule below, which a plain bar never leaves).
    Surface and ink come only together: the bar's colours stand in the donut scope below, with its controls' (`@scope`).
    A browser without it shows the bar as the page shows it, its surface, words, a line and the float shadow, so its
-   plain v2 buttons read on it.
-   A toast that reports or reports success floats at the bottom as these bars do and takes their surface and ink too
-   (approved mockup cloud/toast-app-colour v2, #5589); an error toast keeps its own look (n950, the theme's strongest
-   ink) with the red sign, so a failure never wears the colour of a success. */
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
+   plain v2 buttons read on it. */
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
   --k2-bar-bg: var(--k2-surface);
   --k2-bar-ink: var(--k2-text);
   --k2-bar-quiet: var(--k2-muted);
@@ -13364,7 +13361,7 @@
    descendant, also in the top layer) keeps the colours of that surface. A donut scope: each bar's rules stop at an
    overlay inside it, and a bar inside that overlay (or a bar in a dialog or sheet) starts a scope of its own. `.k2-btn`
    stands three times to keep the weight these rules had before the scope (a scope's root adds none). */
-@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar:not(.k2-floatbar-plain), .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar:not(.k2-floatbar-plain))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
   /* The root is named by its class, twice, never as `:scope:is(…)`: the weight of the plain rule above, which it
      follows, and a class WebKit files the rule under, so it is not tried on every element of the page (#5621). Every
      root matches one of the bars, so each one's class alone names it. The primary is the same blue in dark, so one
@@ -13372,8 +13369,7 @@
   :scope.k2-selbar.k2-selbar,
   :scope.k2-unsaved.k2-unsaved,
   :scope.k2-actionbar.k2-actionbar,
-  :scope.k2-floatbar.k2-floatbar,
-  :scope.k2-toast:not([data-type="error"]) {
+  :scope.k2-floatbar.k2-floatbar {
     --k2-bar-bg: var(--k2-primary);
     --k2-bar-ink: #ffffff;
     /* the quiet ink, also the words of a key (10.5 px): 4.5:1 or more on the blue in both themes */
@@ -13402,15 +13398,9 @@
   :scope .k2-btn.k2-btn.k2-btn:focus-visible {
     box-shadow: 0 0 0 2px var(--k2-bar-bg), 0 0 0 4px var(--k2-bar-ink);
   }
-  /* a toast reached with F6: the focus ring stands off its surface by a gap of the page's, so it shows also where the
-     surface is the focus colour itself; here in the scope, so no rule of the bar's own shadow wins over it */
-  :scope.k2-toast:focus-visible {
-    box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
-  }
   /* with forced colours the shadows are gone: the focus is an outline in the system's colour */
   @media (forced-colors: active) {
-    :scope .k2-btn.k2-btn.k2-btn:focus-visible,
-    :scope.k2-toast:focus-visible {
+    :scope .k2-btn.k2-btn.k2-btn:focus-visible {
       outline: 2px solid Highlight;
       outline-offset: 2px;
     }
@@ -14003,30 +13993,26 @@
   }
 }
 
-/* Toast: one sentence and at most one deed such as "Undo", at the bottom in the middle; the newest stands on top, so
-   nothing that is already shown moves when another comes */
-/* The region is a popover in the top layer (core's popover="manual"), so its inset, margin and box are set here in
-   full. It is centred by layout, not by core's `translate: -50%`, which put a toast of a width with a fraction on a
-   fraction of a pixel and smeared its edges and words; it keeps clear of the safe area and of an open on-screen
-   keyboard (`--keyboard-inset`, which core writes on the region from the visual viewport). */
+/* One light surface in either theme. The popover shares the viewport with the keyboard and safe area. */
 .k2-ui .k2-toasts {
   --k2-toasts-bottom: calc(16px + var(--k2-stack-column, 0px));
+  --k2-toasts-inset: 16px;
   position: fixed;
-  inset: auto 0 calc(var(--k2-toasts-bottom) + var(--keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) 0;
+  inset: auto calc(var(--k2-toasts-inset) + env(safe-area-inset-right, 0px)) auto auto;
+  bottom: max(
+    calc(var(--k2-toasts-bottom) + var(--keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)),
+    min(var(--k2-stack-rail, 0px), 100dvh - var(--k2-stack-toasts, 0px) - 8px)
+  );
   translate: none;
-  margin: 0 auto;
+  margin: 0;
   padding: 0;
   border: 0;
+  color-scheme: light;
   background: none;
-  color: inherit;
   overflow: visible;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
   z-index: 60;
   width: max-content;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100vw - 2 * var(--k2-toasts-inset) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   pointer-events: none;
 }
 /* On a wide screen too the toasts stand on what stands at the bottom of a column, never on it, as the phone's stack
@@ -14041,10 +14027,11 @@
 .k2-ui .k2-toasts[popover]:not(:popover-open) {
   display: none;
 }
+/* The newest comes first for F6 and Undo. Visually it stands closest to the bottom. */
 .k2-ui .k2-toasts > ol {
   display: flex;
-  flex-direction: column;
-  align-items: center;
+  flex-direction: column-reverse;
+  align-items: flex-end;
   gap: 8px;
   max-width: 100%;
   margin: 0;
@@ -14052,80 +14039,120 @@
   list-style: none;
 }
 .k2-ui .k2-toast {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  width: 345px;
   max-width: 100%;
-  min-height: 44px;
-  padding: 0 16px;
-  background: var(--k2-n950);
-  color: var(--k2-surface);
-  border-radius: var(--k2-r-overlay);
-  box-shadow: var(--k2-float);
+  min-height: 54px;
+  padding: 9px 10px 9px 13px;
+  border: var(--k2-hairline);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px #1018280c, 0 6px 20px -4px #1018281e, 0 2px 6px -2px #1018280a;
   font: var(--k2-t-row);
   pointer-events: auto;
   outline: none;
+  animation: k2-toast-in 180ms ease-out;
+}
+@keyframes k2-toast-in {
+  from { opacity: 0; translate: 0 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-toast {
+    animation: none;
+  }
 }
 .k2-ui .k2-toast:focus-visible {
-  box-shadow: 0 0 0 2px var(--k2-blue), var(--k2-float);
+  box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
 }
-.k2-ui .k2-toast:has(> .k2-btn) {
-  padding-right: 8px;
+@media (forced-colors: active) {
+  .k2-ui .k2-toast:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 .k2-ui .k2-toast-text {
   min-width: 0;
-  padding-block: 12px;
+  flex: 1;
   overflow-wrap: anywhere;
 }
-/* a toast with a head (`title`): the head in the weight of a title over the sentence, both in the toast's ink and its
-   line height, so a toast uses two type styles at most */
 .k2-ui .k2-toast-title {
   font-weight: 600;
 }
-/* its sign stands on the head's line, never between head and sentence: the 16 px sign centred on the head's first
-   20 px line, 12 px below the toast's top as the text block's own padding */
-.k2-ui .k2-toast[data-titled] > .k2-icon {
-  align-self: flex-start;
-  margin-block-start: 14px;
+.k2-ui .k2-toast-description {
+  margin-top: 2px;
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
 }
 .k2-ui .k2-toast > .k2-icon {
   flex: none;
-  color: var(--k2-surface);
+  font-size: 18px;
 }
-.k2-ui .k2-toast > .k2-icon[data-tone="ok"] {
-  color: var(--k2-ok-dot);
+.k2-ui .k2-toast[data-titled] > .k2-icon {
+  align-self: flex-start;
+  margin-block-start: 1px;
 }
-.k2-ui .k2-toast > .k2-icon[data-tone="bad"] {
-  color: var(--k2-bad-dot);
+.k2-ui .k2-toast > .k2-btn[data-variant="text"] {
+  padding: 0;
+  color: var(--k2-text);
+  background: transparent;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 38%;
+  height: auto;
+  min-height: 28px;
 }
-/* a toast in the floating bars' colours (above) draws its sign in their ink, as a bar draws its count and dot; only an
-   error toast keeps the red sign on its own surface */
-.k2-ui .k2-toast:not([data-type="error"]) > .k2-icon[data-tone] {
-  color: var(--k2-bar-ink);
+.k2-ui .k2-toast > .k2-btn > .k2-btn-label {
+  text-decoration: underline;
+  text-decoration-color: var(--k2-n400);
+  text-underline-offset: 3px;
 }
-.k2-ui .k2-toast .k2-btn[data-variant="text"] {
-  flex: none;
-  /* the ink of a toast in the bars' colours (also the page's words where a browser has no @scope), else the error
-     toast's light words */
-  color: var(--k2-bar-ink, var(--k2-surface));
-  font: var(--k2-t-row);
-  font-weight: 500;
+.k2-ui .k2-toast > .k2-btn:hover > .k2-btn-label {
+  text-decoration-color: currentColor;
 }
-/* a kept toast's close button: a square as tall as the text button beside it, 4 px from it as a text button's own
-   sign and words stand */
 .k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] {
-  width: var(--k2-h-control-small);
-  margin-inline-start: -8px;
+  width: 26px;
+  color: var(--k2-subtle);
 }
 .k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] > .k2-icon {
+  font-size: 15px;
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-toasts {
+    --k2-toasts-inset: 10px;
+    container: k2-toasts / inline-size;
+    width: 100%;
+  }
+}
+@container k2-toasts (max-width: 530px) {
+  .k2-ui .k2-toast {
+    width: 100%;
+    gap: 7px;
+    padding: 8px 6px 8px 10px;
+  }
+  .k2-ui .k2-toast > .k2-btn[data-variant="text"] {
+    font: var(--k2-t-meta);
+  }
+}
+.k2-ui .k2-toast[data-compact] {
+  width: auto;
+  min-height: 38px;
+  border-radius: 10px;
+  gap: 7px;
+  padding: 7px 12px;
+  font-weight: 500;
+}
+.k2-ui .k2-toast[data-compact] > .k2-icon {
   font-size: 16px;
 }
-/* With a coarse pointer a toast's buttons take 44 px areas that never cover each other: each reaches 8 px above and
-   below its 28 px frame (the 44 px toast's own edges). Close stands 30 px wide and 12 px after the text button; its area
-   reaches to the middle of those 12 px and over the toast's 8 px end, 6 + 30 + 8 = 44 px. The text button's area takes
-   the other half of the gap, or the toast's end where it stands last. Sides are logical, as in a row's end. An area
-   is drawn from the button's padding edge, inside its 1 px border, so each inset is 1 px more than the room it takes. */
+/* Non-overlapping 44px touch targets. The Close button reaches 6px into a 12px gap and 8px to the edge. */
 @media (any-pointer: coarse) {
+  .k2-ui .k2-toast:has(> .k2-btn) {
+    padding-inline-end: 7px;
+    column-gap: 12px;
+  }
   .k2-ui .k2-toast > .k2-btn {
     position: relative;
   }
@@ -14133,17 +14160,13 @@
     content: "";
     position: absolute;
     inset-block: -9px;
-    inset-inline: 0 -9px;
+    inset-inline: -7px -9px;
   }
   .k2-ui .k2-toast > .k2-btn:not(:last-child)::after {
     inset-inline-end: -7px;
   }
   .k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] {
     width: 30px;
-    margin-inline-start: 0;
-  }
-  .k2-ui .k2-toast > .k2-btn[data-icon-only]::after {
-    inset-inline-start: -7px;
   }
 }
 
