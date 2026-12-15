@@ -439,12 +439,16 @@ Code.
   with only the label floating over the page above its bottom edge: for a
   screen you hand out or hang up, such as an information board, public or not.
 
-Every Code page, wherever it stands, carries a label: in a footer at the
-bottom edge of the workspace, floating at the bottom of a plain page, and as
-the card's top row in the visitor frame, so visitors read it before the page.
-Cloud draws it outside the page, so a page cannot hide, move,
-restyle or word it. It says whose page it is, decided per viewer on the server:
-everyone sees an app by its name and a mailbox or place only by its type; a
+The feat/code badge opens the page information. It sits at the bottom right
+of the workspace or floats in the same corner on a plain page. In the
+visitor frame it stays above the page so visitors see the warning before
+the first field. Cloud draws the badge outside the page, so page code cannot
+hide it, move it or change what it says.
+
+The information card distinguishes what Cloud checks on each request from
+what falls outside that review. When a page runs its own scripts, the badge says
+so and the card explains that those scripts can send data outside Cloud.
+The server decides which owner details to show each viewer. Everyone sees an app by its name and a mailbox or place only by its type; a
 person's name only members of the Cloud see, while visitors without an account
 and guests see that someone built the page. The visitor frame also warns
 against entering passwords above the page. Press the label in any frame to

@@ -328,7 +328,8 @@ describe("Code pages in the Cloud layout", () => {
     // The card is a closed dialog beside the pill; a press opens it once the island runs.
     expect(label).toContain('aria-haspopup="dialog"');
     expect(label).toContain('popover="manual"');
-    expect(label).toContain(madeWith);
+    expect(label).not.toContain(madeWith);
+    expect(label).toContain('data-variant="wordmark"');
     // Printing keeps the label: the print region is the host around frame and label.
     expect(html.match(/data-print-region/g)).toHaveLength(1);
     expect(html).toMatch(/<div class="code-page-host" data-code-page-host[^>]*data-print-region/);
@@ -357,7 +358,7 @@ describe("Code pages in the Cloud layout", () => {
       }
       const german = await (await host(false).request("https://cloud.test/code/c_page/", { headers: { "Accept-Language": "de" } })).text();
       expectLabelOutsideFrame(german, "Selbst gebaute Seite", "Erstellt mit");
-      expect(german).toContain("Gib hier nie ein Passwort oder einen Wiederherstellungscode ein.");
+      expect(german).toContain("Keine Passwörter oder Wiederherstellungscodes eingeben.");
     }));
 
   test("a members' route shows the page in the workspace with the member's rail and profile", () =>
@@ -551,13 +552,13 @@ describe("Code pages in the Cloud layout", () => {
 
 describe("the feat/code label in the first HTML", () => {
   const seed = (label: CodePageLabel) => ({ label, version: "v".repeat(32), path: "/", cloudName: "Möbel Beispiel Cloud" });
-  const render = async (page: string, label: CodePageLabel, locale = "en") => {
+  const render = async (page: string, label: CodePageLabel, locale = "en", scripts = false) => {
     const { default: CodePageHost } = await import("./PageHost");
     return renderToString(() =>
       createComponent(CodePageHost, {
         document: codeFrameDocument({ body: page, locale, theme: "light" }),
         title: "Page",
-        scripts: false,
+        scripts,
         codeId: "c_page",
         csrf: "session-bound",
         locale,
@@ -602,11 +603,24 @@ describe("the feat/code label in the first HTML", () => {
       const german = await render(noForm, label, "de");
       expect(pill(german)).toContain(de);
       expect(german).toContain(deTitle);
-      expect(german).toContain("in Möbel Beispiel Cloud");
+      expect(german).toContain("Möbel Beispiel Cloud");
       // The card's facts are not in the first HTML; only its placeholders and the three promises are.
-      expect(german).toContain("Von Cloud geprüft:");
+      expect(german).toContain("Von Cloud geprüft");
       expect(german).not.toContain("Automation öffnen");
       expect(german).not.toContain("Seite melden");
+    }
+  });
+
+  test("one wordmark in the trigger, with a separate disclosure only for pages that run scripts", async () => {
+    for (const scripts of [true, false]) {
+      const html = await render(noForm, { kind: "anonymous" }, "de", scripts);
+      expect(pill(html)).toContain('data-variant="wordmark"');
+      expect(html.match(/data-variant="wordmark"/g)).toHaveLength(1);
+      expect(html).not.toContain("Erstellt mit");
+      expect(html).toContain('aria-label="Schließen"');
+      expect(html.includes("Daten können die Cloud verlassen")).toBe(scripts);
+      expect(html).toContain("Nicht geprüft");
+      expect(html).toContain("Keine Passwörter oder Wiederherstellungscodes eingeben.");
     }
   });
 

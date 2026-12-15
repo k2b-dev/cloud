@@ -142,12 +142,13 @@ main > .code-page-host {
   background: linear-gradient(to bottom, transparent, var(--code-page-surface, var(--k2b-surface-canvas)));
   pointer-events: none;
 }
-/* The footer names the page owner. The visitor header also warns before the first field. */
+/* The footer carries the wordmark. The visitor header also names the owner and warns before the first field. */
 .k2b-ui .k2b-hover-card-trigger.code-page-provenance__pill {
   gap: 0.5625rem;
-  height: 1.75rem;
+  height: 2.125rem;
   max-width: 100%;
-  padding: 0 0.625rem 0 0.6875rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--k2b-border);
   border-radius: 999px;
   color: var(--k2b-text-secondary);
   background: var(--k2b-surface-muted);
@@ -179,7 +180,15 @@ main > .code-page-host {
   color: var(--k2b-text-subtle);
   font-size: 0.875rem;
 }
+.code-page-host:not([data-frame="reception"]) .code-page-provenance__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .code-page-provenance__owner .cloud-featcode {
+  color: var(--k2b-text);
   flex: none;
 }
 .code-page-provenance__divider {
@@ -210,18 +219,49 @@ main > .code-page-host {
   gap: 0.5625rem;
   min-width: 0;
 }
-/* The card: HoverCard with actions above the pill. Title 14/600, entries 13/400, labels and meta 12/400 (6d). */
+/* The heading and actions remain in reach while the disclosures scroll. */
+.k2b-ui .code-page-provenance__card .k2b-hover-card__head {
+  position: relative;
+  padding-inline-end: 2.5rem;
+}
+.code-page-provenance__close {
+  position: absolute;
+  inset-block-start: -0.5rem;
+  inset-inline-end: -0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  color: var(--k2b-text-secondary);
+  background: transparent;
+  cursor: pointer;
+  font-size: 1.125rem;
+}
+.code-page-provenance__close:is(:hover, :focus-visible) {
+  background: var(--k2b-hover);
+}
+.k2b-ui .code-page-provenance__card .k2b-hover-card__foot {
+  border-top: 1px solid var(--k2b-border);
+  padding-top: 0.5rem;
+}
+.code-page-provenance__report:empty,
+.k2b-ui .code-page-provenance__card .k2b-hover-card__foot:has(.code-page-provenance__report:empty) {
+  display: none;
+}
 .k2b-ui .code-page-provenance__card .k2b-hover-card__detail {
   color: var(--k2b-text-subtle);
   font-size: 0.75rem;
   line-height: 1.125rem;
 }
-.k2b-ui .code-page-provenance__card .k2b-hover-card__hint {
-  color: var(--k2b-text-subtle);
-  white-space: nowrap;
+.k2b-ui .code-page-provenance__card .k2b-hover-card__title {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
 }
-.k2b-ui .code-page-provenance__card .k2b-hover-card__hint .cloud-featcode {
-  color: var(--k2b-text-secondary);
+.k2b-ui .code-page-provenance__card .k2b-hover-card__actions {
+  width: 100%;
 }
 .code-page-provenance__facts {
   display: grid;
@@ -286,9 +326,9 @@ main > .code-page-host {
 /* The three promises share one axis with the notices above them. */
 .code-page-provenance__promises {
   display: grid;
-  gap: 0.4375rem;
+  gap: 0.875rem;
   margin: 0;
-  padding: 0.625rem 0 0;
+  padding: 0.875rem 0 0;
   border-top: 1px solid color-mix(in srgb, var(--k2b-border) 72%, transparent);
   list-style: none;
 }
@@ -305,15 +345,19 @@ main > .code-page-host {
   color: var(--k2b-text-subtle);
   font-size: 1rem;
 }
-.code-page-provenance__promises li[data-promise="checked"] > i {
+.code-page-provenance__promises li[data-promise="scripts"] > i {
+  color: var(--k2b-warning-text);
+}
+.code-page-provenance__promises li[data-promise="checked"] :is(i, strong) {
   color: var(--k2b-success-text);
 }
 .code-page-provenance__promises li {
   color: var(--k2b-text-secondary);
-  font-size: 0.75rem;
-  line-height: 1.125rem;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
 }
-.code-page-provenance__lead {
+.code-page-provenance__promises strong {
+  display: block;
   color: var(--k2b-text);
   font-weight: 600;
 }
@@ -332,10 +376,7 @@ main > .code-page-host {
 .code-page-provenance__notice[data-tone="warning"] > i {
   color: var(--k2b-warning-text);
 }
-.code-page-provenance__open {
-  margin: 0.625rem 0 0;
-}
-.code-page-provenance__open a,
+.code-page-provenance__open span,
 .code-page-provenance__link {
   padding: 0;
   border: 0;
@@ -347,11 +388,24 @@ main > .code-page-host {
   text-underline-offset: 0.15em;
   cursor: pointer;
 }
-.code-page-provenance__open a {
+.k2b-ui .code-page-provenance__card .code-page-provenance__open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
   color: var(--k2b-action);
+  text-decoration: none;
+}
+.code-page-provenance__report :is(a, button) {
+  min-height: 2.125rem;
 }
 .code-page-provenance__report {
   display: inline-flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
   min-width: 0;
   color: var(--k2b-text-secondary);
 }
@@ -499,19 +553,19 @@ main > .code-page-host {
     }
   }
 }
-/* Phones: one line of 40px plus the safe area at the window's edge, centred; the page keeps that room free. */
+/* Phones: one line of 52px plus the safe area at the window's edge, aligned to the end; the page keeps that room free. */
 @media (max-width: 63.999rem) {
   .code-page-provenance {
     position: fixed;
     inset-inline: 0;
-    height: calc(2.5rem + env(safe-area-inset-bottom));
+    height: calc(3.25rem + env(safe-area-inset-bottom));
     padding: 0 0.625rem env(safe-area-inset-bottom);
-    justify-content: center;
   }
   .code-page-host {
-    padding-bottom: calc(2.5rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(3.25rem + env(safe-area-inset-bottom));
   }
   .k2b-ui .k2b-hover-card-trigger.code-page-provenance__pill {
+    height: 2.75rem;
     gap: 0.4375rem;
   }
   .code-page-provenance__long {
@@ -551,7 +605,7 @@ main > .code-page-host {
   }
 }
 /* A plain page alone in the window (`layout: "plain"`): the page fills the window, and only the pill floats over it,
-   centred above the bottom edge, on its own surface with an edge, so it reads on any page colour and covers nothing
+   at the bottom right, on its own surface with an edge, so it reads on any page colour and covers nothing
    beside itself. No strip and no fade: the page's own colour runs to the window's edge. */
 .code-page-host[data-frame="plain"] {
   padding-bottom: 0;
@@ -562,7 +616,6 @@ main > .code-page-host {
   bottom: max(0.75rem, env(safe-area-inset-bottom));
   height: auto;
   padding: 0 0.625rem;
-  justify-content: center;
   background: none;
   pointer-events: none;
 }

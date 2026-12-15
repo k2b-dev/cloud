@@ -521,7 +521,8 @@ describe("where a Code page stands", () => {
             expect(card.top).toBe(0);
             expect(card.bottom).toBeGreaterThanOrEqual(height);
             const pill = (await box(tab, "[data-code-provenance] .code-page-provenance__pill"))!;
-            expect(Math.abs((pill.left + pill.right) / 2 - width / 2)).toBeLessThanOrEqual(1);
+            expect(width - pill.right).toBeLessThanOrEqual(16);
+            expect(width - pill.right).toBeGreaterThanOrEqual(8);
             expect(pill.bottom).toBeLessThanOrEqual(height - 12);
             expect(await tab.locator("[data-code-provenance-warning]").isVisible()).toBe(false);
             expect(await tab.locator(".code-page-provenance__owner").isVisible()).toBe(true);
@@ -558,6 +559,11 @@ describe("where a Code page stands", () => {
         try {
           expect(await tab.locator("[data-layout-authenticated='true']").count()).toBe(1);
           expect(await tab.locator(".k2b-app-workspace__main .code-page-host[data-frame='workspace']").count()).toBe(1);
+          const badge = tab.locator(".code-page-provenance__pill");
+          expect(await badge.locator('[data-variant="wordmark"]').isVisible()).toBe(true);
+          const footer = (await box(tab, "[data-code-provenance]"))!;
+          const button = (await box(tab, ".code-page-provenance__pill"))!;
+          expect(footer.right - button.right).toBeLessThanOrEqual(17);
           expect(await tab.locator("[data-reception], .minimal-reception-plate").count()).toBe(0);
         } finally {
           await tab.close();

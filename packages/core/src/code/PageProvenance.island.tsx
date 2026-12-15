@@ -1,13 +1,13 @@
 import { FeatCodeMark } from "@k2b/cloud/code/ui";
 import { Avatar, HoverCard, LocaleProvider, Skeleton } from "@k2b/ui";
-import { createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { openPageReport } from "./PageReport";
 import type { CodePageLabel, CodePageOwner, CodePageProvenance, CodePageProvenanceSeed } from "./page-provenance-contracts";
 import { CODE_PAGE_CHANGED_EVENT } from "./page-request";
 import { type ProvenanceMessages, pillLabel, provenanceMessages } from "./provenance-messages";
 import { type CodePageRef, readCodePageProvenance } from "./provenance-request";
 
-/** Below 64rem HoverCard opens as a sheet on a tap; the same width where the footer becomes one centred line. */
+/** Below 64rem HoverCard opens as a sheet on a tap; the same width where the footer reserves a line below the frame. */
 const PHONE = "(max-width: 63.999rem)";
 
 type Props = {
@@ -132,10 +132,17 @@ function ProvenanceLabel(props: Props) {
       class="code-page-provenance__card"
       side="above"
       align="end"
-      width="23rem"
+      width="24.625rem"
       onClick={pressed}
       title={cardTitle(t(), props.provenance.label, ready() ? ready()!.owner : undefined)}
-      detail={t().inCloud({ cloud: props.provenance.cloudName })}
+      detail={
+        <>
+          {props.provenance.cloudName}
+          <button type="button" class="code-page-provenance__close" aria-label={t().close} onClick={() => trigger?.click()}>
+            <i class="ti ti-x" aria-hidden="true" />
+          </button>
+        </>
+      }
       content={
         <CardBody
           t={t()}
@@ -149,6 +156,14 @@ function ProvenanceLabel(props: Props) {
       // Always a slot, so the card is a dialog that only a press opens, also while it loads or for visitors.
       actions={
         <span class="code-page-provenance__report">
+          <Show when={ready()?.automation}>
+            {(automation) => (
+              <a class="code-page-provenance__open" href={automation().href}>
+                <span>{t().openAutomation}</span>
+                <i class="ti ti-arrow-up-right" aria-hidden="true" />
+              </a>
+            )}
+          </Show>
           <Show when={ready()?.report}>
             {(own) => (
               <Show
@@ -170,11 +185,6 @@ function ProvenanceLabel(props: Props) {
           </Show>
         </span>
       }
-      hint={
-        <>
-          {t().madeWith} <FeatCodeMark />
-        </>
-      }
     >
       {/* The host can switch to the visitor header without remounting this island. */}
       <span class="code-page-provenance__password" data-code-provenance-warning="">
@@ -194,7 +204,7 @@ function ProvenanceLabel(props: Props) {
         <span class="code-page-provenance__divider" aria-hidden="true" />
       </span>
       <span class="code-page-provenance__segment code-page-provenance__owner">
-        <FeatCodeMark variant="glyph" size={14} decorative />
+        <FeatCodeMark size={14} />
         <span class="code-page-provenance__label k2b-truncate-fade">{pillLabel(t(), props.provenance.label)}</span>
         <i class="ti ti-info-circle" aria-hidden="true" />
       </span>
@@ -266,13 +276,18 @@ function CardBody(props: {
         <Match when={data()}>
           {(facts) => (
             <dl class="code-page-provenance__facts">
-              <Show when={facts().owner}>{(owner) => row(props.t.belongsTo, <Owner t={props.t} owner={owner()} />)}</Show>
+              <Show when={facts().owner}>
+                {(owner) => {
+                  const value = owner();
+                  return row(value.kind === "resource" ? value.type : props.t.belongsTo, <Owner t={props.t} owner={value} />);
+                }}
+              </Show>
               <Show when={facts().automation}>
                 {(automation) => (
                   <>
                     {row(props.t.automation, props.t.automationVersion({ title: automation().title, version: automation().version }))}
-                    {row(props.t.activeSince, props.t.since({ date: since(automation().activeSince) }))}
-                    <Show when={automation().approvedBy}>{(name) => row(props.t.approved, props.t.approvedBy({ name: name() }))}</Show>
+                    {row(props.t.activeSince, since(automation().activeSince))}
+                    <Show when={automation().approvedBy}>{(name) => row(props.t.approved, name())}</Show>
                   </>
                 )}
               </Show>
@@ -282,32 +297,34 @@ function CardBody(props: {
         </Match>
       </Switch>
       <ul class="code-page-provenance__promises">
-        <For
-          each={
-            [
-              ["ti ti-shield-check", "checked", props.t.checkedLead, props.scripts ? props.t.checkedScripts : props.t.checked],
-              ["ti ti-eye-off", "unchecked", props.t.uncheckedLead, props.t.unchecked],
-              ["ti ti-lock", "passwords", props.t.passwordsLead, props.t.passwords],
-            ] as const
-          }
-        >
-          {([icon, kind, lead, text]) => (
-            <li data-promise={kind}>
-              <i class={icon} aria-hidden="true" />
-              <span>
-                <span class="code-page-provenance__lead">{lead}</span> {text}
-              </span>
-            </li>
-          )}
-        </For>
+        <li data-promise="checked">
+          <i class="ti ti-shield-check" aria-hidden="true" />
+          <span>
+            <strong>{props.t.checkedLead}</strong>
+            {props.scripts ? props.t.checkedScripts : props.t.checked}
+          </span>
+        </li>
+        <li data-promise="unchecked">
+          <i class="ti ti-eye-off" aria-hidden="true" />
+          <span>
+            <strong>{props.t.uncheckedLead}</strong>
+            {props.t.unchecked}
+          </span>
+        </li>
+        <Show when={props.scripts}>
+          <li data-promise="scripts">
+            <i class="ti ti-world" aria-hidden="true" />
+            <span>
+              <strong>{props.t.externalLead}</strong>
+              {props.t.external}
+            </span>
+          </li>
+        </Show>
+        <li data-promise="passwords">
+          <i class="ti ti-lock" aria-hidden="true" />
+          <strong>{props.t.passwords}</strong>
+        </li>
       </ul>
-      <Show when={data()?.automation}>
-        {(automation) => (
-          <p class="code-page-provenance__open">
-            <a href={automation().href}>{props.t.openAutomation}</a>
-          </p>
-        )}
-      </Show>
     </>
   );
 }
@@ -338,11 +355,7 @@ function Owner(props: { t: ProvenanceMessages; owner: CodePageOwner }) {
         {(resource) => (
           <span class="code-page-provenance__owner-row">
             <i class="ti ti-stack-2" aria-hidden="true" />
-            <span>
-              {resource().name
-                ? props.t.namedResource({ name: resource().name!, type: resource().type })
-                : props.t.hiddenResource({ type: resource().type })}
-            </span>
+            <span>{resource().name ?? props.t.hiddenResource}</span>
           </span>
         )}
       </Match>
