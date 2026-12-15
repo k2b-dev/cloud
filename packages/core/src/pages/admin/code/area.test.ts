@@ -42,7 +42,11 @@ test("page cursors survive the URL, also for the longest Unicode titles", () => 
   }
   const approvalCursor = "2026-11-01T11:10:00.123456Z|e0000000-0000-4000-8000-000000000001";
   expect(parseCodeAreaQuery({ sec: "approvals", after: approvalCursor })).toEqual({ sec: "approvals", after: approvalCursor });
-  expect(parseCodeAreaQuery({ sec: "approvals", tab: "decided", after: approvalCursor })).toEqual({ sec: "approvals", tab: "decided" });
+  expect(parseCodeAreaQuery({ sec: "approvals", tab: "decided", after: approvalCursor })).toEqual({
+    sec: "approvals",
+    tab: "decided",
+    after: approvalCursor,
+  });
   expect(parseCodeAreaQuery({ sec: "cleanup", after: "e0000000-0000-4000-8000-000000000001" })).toMatchObject({
     after: "e0000000-0000-4000-8000-000000000001",
   });

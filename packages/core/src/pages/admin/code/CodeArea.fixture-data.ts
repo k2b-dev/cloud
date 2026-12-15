@@ -44,7 +44,7 @@ const V = {
 };
 export const FIXTURE_VERSIONS = V;
 
-export const fixtureSummary = (): CodeAdminSummary => ({ approvals: 4, reports: 1, codes: 14, groups: 2, cleanup: 2 });
+export const fixtureSummary = (): CodeAdminSummary => ({ approvals: 4, decisions: 7, reports: 1, codes: 14, groups: 2, cleanup: 2 });
 
 export const fixtureApprovals = (): CodeAdminApproval[] => [
   {
@@ -385,6 +385,12 @@ export const fixtureApprovalDetail = (variant: FixtureReviewVariant = "normal"):
       variant === "cli"
         ? { kind: "cli" }
         : { kind: "ai_chat", conversationId: "c0ffee00-0000-4000-8000-000000000001", automaticAfterReview: false },
+    access: first
+      ? []
+      : [
+          { title: "Mails auflisten", kind: "query", area: "Postfach info@moebel-beispiel.de", file: "code.ts", line: 5 },
+          { title: "Aufgaben anlegen", kind: "action", area: "Space Logistik", file: "code.ts", line: 11 },
+        ],
     activeVersion: first ? null : { id: V.rueckruf2, number: 2 },
     comments: {
       items: variant === "nocomments" || first ? [] : fixtureComments(),
@@ -942,7 +948,7 @@ export const fixtureHistory = (): CodeAdminPolicyChange[] => [
 export const fixtureData = (): CodeAreaData => ({
   summary: fixtureSummary(),
   approvals: { items: fixtureApprovals(), nextCursor: null },
-  decided: fixtureDecided(),
+  decided: { items: fixtureDecided(), nextCursor: null },
   approval: null,
   codes: { items: fixtureCodes(), total: 14, owners: 7, nextCursor: null },
   code: null,
@@ -1061,9 +1067,9 @@ export function codeFixtureData(state: CodeFixtureState, query: Record<string, s
   if (state === "empty")
     return {
       ...data,
-      summary: { approvals: 0, reports: 0, codes: 0, groups: 0, cleanup: 0 },
+      summary: { approvals: 0, decisions: 0, reports: 0, codes: 0, groups: 0, cleanup: 0 },
       approvals: { items: [], nextCursor: null },
-      decided: [],
+      decided: { items: [], nextCursor: null },
       codes: { items: [], total: 0, owners: 0, nextCursor: null },
       databases: { items: [], nextCursor: null },
       cleanup: { items: [], nextCursor: null },
@@ -1115,8 +1121,14 @@ export function codeFixtureData(state: CodeFixtureState, query: Record<string, s
       nextCursor: null,
     };
   // In the decided list the chips are short: a title as long as the walkthrough's fits beside them.
-  if (state === "long" && (query.sec ?? "approvals") === "approvals" && query.tab === "decided" && Array.isArray(data.decided))
-    data.decided = data.decided.map((entry, index) =>
+  if (
+    state === "long" &&
+    (query.sec ?? "approvals") === "approvals" &&
+    query.tab === "decided" &&
+    data.decided &&
+    typeof data.decided !== "string"
+  )
+    data.decided.items = data.decided.items.map((entry, index) =>
       index === 0 ? { ...entry, title: "Backups prüfen – wöchentliche Aufgabe im Space Betrieb" } : entry,
     );
   if (state === "long" && query.sec === "history") data.history = { items: [...fixtureHistory(), ...fixtureHistory()], nextPage: 2 };
@@ -1162,7 +1174,7 @@ function worstData(data: CodeAreaData, query: Record<string, string | undefined>
   const runners = fixtureRunners();
   return {
     ...data,
-    summary: { approvals: 12_345, reports: 987, codes: 1_234_567, groups: 999, cleanup: 10_001 },
+    summary: { approvals: 12_345, decisions: 98_765, reports: 987, codes: 1_234_567, groups: 999, cleanup: 10_001 },
     approvals: { items: worstApprovals, nextCursor: "2026-11-01T11:10:00.123456Z|e0000000-0000-4000-8000-000000000001" },
     codes: { items: worstCodes, total: 1_234_567, owners: 98_765, nextCursor: "eyJ0IjoiWiJ9" },
     approval:
@@ -1265,7 +1277,7 @@ function hugeData(data: CodeAreaData): CodeAreaData {
     });
   return {
     ...data,
-    summary: { approvals: 980, reports: 12, codes: 25_000, groups: 40, cleanup: 4_000 },
+    summary: { approvals: 980, decisions: 250, reports: 12, codes: 25_000, groups: 40, cleanup: 4_000 },
     codes: { items: page(0), total: 25_000, owners: 640, nextCursor: "eyJ0IjoiSCJ9" },
     approvals: { items: fixtureApprovals(), nextCursor: "2026-11-01T11:10:00.123456Z|e0000000-0000-4000-8000-000000000001" },
   };

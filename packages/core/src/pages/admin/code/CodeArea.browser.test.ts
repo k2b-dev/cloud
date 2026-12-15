@@ -190,7 +190,7 @@ test("the sections stand nested under Code in the admin bar,with the waiting app
   expect(await nav.getByRole("link", { name: /^Alle Automationen/ }).getAttribute("aria-current")).toBe("page");
   // The notification links still land on the open entry.
   await goto(`sec=approvals&id=${FIXTURE_VERSIONS.rueckruf3}`);
-  await main().getByText("Version 3 von Rückruf bestätigen freigeben?").waitFor();
+  await main().getByRole("heading", { name: "Rückruf bestätigen" }).waitFor();
   await goto("sec=code&id=c_rechn");
   await main().getByText("Eine Version wartet auf die Freigabe.", { exact: false }).waitFor();
 });
@@ -261,7 +261,7 @@ test("a failed reply keeps its text with Try again, and only the author deletes"
 test("requesting changes asks for a text that names who gets it, keeps the draft, and sends the outcome", async () => {
   await goto(review);
   await settled(page);
-  await button("Ablehnen oder ändern …").click();
+  await button("Änderungen anfordern …").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByText("Lea Muster bekommt deine Nachricht.", { exact: false }).waitFor();
   await dialog.getByText("3 Kommentare am Code gehen mit.").waitFor();
@@ -272,7 +272,7 @@ test("requesting changes asks for a text that names who gets it, keeps the draft
   expect(fixture.requests).toEqual([]);
   await dialog.getByRole("textbox").fill("Bitte nur Rückrufwünsche.");
   await dialog.getByRole("button", { name: "Abbrechen" }).click();
-  await button("Ablehnen oder ändern …").click();
+  await button("Änderungen anfordern …").click();
   expect(await page.getByRole("dialog").getByRole("textbox").inputValue()).toBe("Bitte nur Rückrufwünsche.");
   await page.getByRole("dialog").getByRole("button", { name: "Änderungen anfordern" }).click();
   await reload();
@@ -295,9 +295,9 @@ test("requesting changes asks for a text that names who gets it, keeps the draft
 
 test("a refused decision keeps the dialog with its text; approving sends the binding and reloads into the result", async () => {
   await goto(`${review}&state=dialogfail`);
-  await button("Ablehnen oder ändern …").click();
+  await button("Ablehnen …").click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("radio", { name: "Ablehnen …", exact: true }).click();
+  expect(await dialog.getByRole("radio", { name: "Ablehnen …", exact: true }).isChecked()).toBe(true);
   await dialog.getByRole("textbox").fill("Nicht bei uns.");
   await dialog.getByRole("button", { name: "Version 3 ablehnen" }).click();
   await dialog.getByText("Nicht entschieden. Dein Text bleibt hier.", { exact: false }).waitFor();
@@ -369,17 +369,19 @@ for (const [code, german] of [
 
 test("a review opens as its own page on the phone, with the way back to the list", async () => {
   await goto(review, { width: 390, height: 844 });
-  await main().getByText("Version 3 von Rückruf bestätigen freigeben?").waitFor();
+  await main().getByRole("heading", { name: "Rückruf bestätigen" }).waitFor();
   const back = main().getByRole("link", { name: "Freigaben" }).filter({ visible: true }).first();
   expect(await back.getAttribute("href")).toBe("/admin/code?sec=approvals");
   // The decisions stand at the review's foot on the phone too (mockup code-admin v13): both, the approve once on the page.
   const deck = main().locator(".ca-deck");
-  await deck.getByRole("button", { name: "Ablehnen oder ändern …", exact: true }).waitFor();
+  await deck.getByRole("button", { name: "Änderungen anfordern …", exact: true }).waitFor();
   expect(await main().getByRole("button", { name: "Version 3 freigeben" }).filter({ visible: true }).count()).toBe(1);
   await deck.getByRole("button", { name: "Version 3 freigeben" }).waitFor();
   await back.click();
   await reload();
-  await main().getByText("4 Freigaben warten").waitFor();
+  await main()
+    .getByRole("link", { name: /^Offen 4/ })
+    .waitFor();
 });
 
 test("a policy change names what changes and what pauses before saving, and saves at the read revision", async () => {
@@ -453,14 +455,14 @@ test("filtering all automations writes the address with the old parameter names 
 
 test("an approved version's approval is taken back after asking, for exactly that version", async () => {
   await goto(`${review}&state=approved`);
-  await button("Zurücknehmen …").click();
+  await button("Freigabe zurücknehmen …").click();
   const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
   await dialog.getByText("Freigabe von Version 3 zurücknehmen?").waitFor();
   // Cancelling sends nothing.
   await dialog.getByRole("button", { name: "Abbrechen" }).click();
   await dialog.waitFor({ state: "hidden" });
   expect(fixture.requests).toEqual([]);
-  await button("Zurücknehmen …").click();
+  await button("Freigabe zurücknehmen …").click();
   await Promise.all([page.waitForEvent("load"), dialog.getByRole("button", { name: "Freigabe zurücknehmen" }).click()]);
   expect(fixture.requests).toEqual([{ path: "revoke", body: { codeId: "c_rueck", versionId: FIXTURE_VERSIONS.rueckruf3 } }]);
 });
@@ -510,4 +512,60 @@ test("the huge Cloud keeps its pages bounded: one page of rows with Load more, r
   await main().getByRole("link", { name: "Weitere laden" }).waitFor();
   await main().locator('[data-k2-part="StatusRow"]').getByText("25.000 Automationen", { exact: true }).waitFor();
   expect(ready).toBeLessThan(5000);
+});
+
+test("review search, source anchors, explanation and the optional exact replacement", async () => {
+  await goto("sec=approvals");
+  await main().getByRole("searchbox").fill("Rückruf");
+  expect(await main().locator(".ca-list tbody tr").count()).toBe(1);
+  await goto(`${review}&update=yes`);
+  await button("Mit Gustav erklären").click();
+  await main().getByText("Legt werktags um 8 Uhr", { exact: false }).first().waitFor();
+  expect(fixture.requests).toEqual([]);
+  await button("Mit Gustav erklären").click();
+  await main().getByRole("searchbox", { name: "Zugriff suchen" }).fill("code.ts:5");
+  await main().getByRole("button", { name: "code.ts:5" }).click();
+  await page.locator(".k2b-code-diff").waitFor();
+  expect(new URL(page.url()).searchParams.get("tab")).toBe("code");
+  await main().locator('[data-marked="true"]').first().waitFor();
+  const fileSearch = main().getByRole("searchbox", { name: "Dateien durchsuchen" });
+  await fileSearch.fill(".test.");
+  await main().getByText("code.test.ts", { exact: true }).first().waitFor();
+  await fileSearch.fill("");
+  const check = main().getByRole("checkbox", { name: /Laufende Version/ });
+  await check.uncheck();
+  await button("Nur freigeben").waitFor();
+  await check.check();
+  await button("Freigeben und aktualisieren").click();
+  await reload();
+  expect(fixture.requests).toEqual([
+    { path: "approve-and-update", body: { binding: fixtureApprovalDetail().binding, replaceVersionId: FIXTURE_VERSIONS.rueckruf2 } },
+  ]);
+});
+test("an unsuccessful replacement never asks for approval twice", async () => {
+  await goto(`${review}&update=fail`);
+  await button("Freigeben und aktualisieren").click();
+  await reload();
+  await main().getByText("Aktualisierung fehlgeschlagen", { exact: false }).waitFor();
+  expect(await button("Freigeben und aktualisieren").count()).toBe(0);
+});
+
+test("the approval rail meets the top of the workspace and packs the search beside the tabs", async () => {
+  for (const width of [1024, 1440]) {
+    await goto(review, { width, height: 900 });
+    expect(await paneStartsAtTop(page)).toBe(true);
+    const geometry = await main()
+      .locator(".ca-toolbar")
+      .evaluate((head) => {
+        const tabs = head.querySelector("nav")!.getBoundingClientRect();
+        const search = head.querySelector("input[type=search]")!.getBoundingClientRect();
+        return { sameLine: Math.abs(tabs.y + tabs.height / 2 - search.y - search.height / 2) < 2, separated: tabs.right < search.left };
+      });
+    expect(geometry).toEqual({ sameLine: true, separated: true });
+    const row = main().locator(".ca-list tbody tr").first();
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(64);
+    expect(await row.locator(".ca-by").innerText()).toContain("Lea Muster");
+    expect(await row.locator(".ca-stamp").isVisible()).toBe(true);
+    expect(await row.locator("small").isVisible()).toBe(true);
+  }
 });

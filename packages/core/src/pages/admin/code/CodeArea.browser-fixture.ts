@@ -124,6 +124,9 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
     c.set("page", { title: t.area, theme });
     const query = parseCodeAreaQuery(c.req.query());
     const data = state === "noperm" ? null : codeFixtureData(state, c.req.query(), locale);
+    if (data?.approval && typeof data.approval === "object" && c.req.query("update")) {
+      data.approval.canUpdate = true;
+    }
     // A decision persists until reset, so the reloaded page shows its result and the sidebar count drops.
     const decision = query.id ? decisions.get(query.id) : undefined;
     if (data && decision !== undefined) data.approval = fixtureApprovalDetail(decision === "changes_requested" ? "changes" : decision);
@@ -207,7 +210,7 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
         return Response.json({ code: "code_policy_never", message: "Forbidden by policy" }, { status: 409 });
       return Response.json({ data: { state: paused ? "paused" : "active" } });
     }
-    if (path === "decide") {
+    if (path === "decide" || path === "approve-and-update") {
       const refusal = query.get("decisionRefusal");
       if (refusal && ["SELF_APPROVAL", "REAUTHENTICATE", "REJECT_ONLY", "NOT_FOUND", "BUSY", "UNAVAILABLE"].includes(refusal))
         return Response.json(
@@ -230,29 +233,28 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
           : "approved";
       decisions.set(fixtureApprovalDetail().version.id, outcome);
       const detail = fixtureApprovalDetail();
-      return Response.json({
-        data: {
-          version: {
-            ...fixtureCodeDetail().versions[0]!.version,
-            id: detail.version.id,
-            codeId: detail.code.id,
-            number: detail.version.number,
-          },
-          binding: detail.binding,
-          status: outcome,
-          approvalId: detail.approvalId,
-          origin: { kind: "cli" },
-          decision: {
-            approved: outcome === "approved",
-            outcome,
-            comment: body && typeof body === "object" && "comment" in body ? body.comment : null,
-            decidedBy: user.id,
-            decidedAt: "2026-11-01T12:20:00.000Z",
-            soleAdmin: false,
-            label: "",
-          },
+      const submission = {
+        version: {
+          ...fixtureCodeDetail().versions[0]!.version,
+          id: detail.version.id,
+          codeId: detail.code.id,
+          number: detail.version.number,
         },
-      });
+        binding: detail.binding,
+        status: outcome,
+        approvalId: detail.approvalId,
+        origin: { kind: "cli" },
+        decision: {
+          approved: outcome === "approved",
+          outcome,
+          comment: body && typeof body === "object" && "comment" in body ? body.comment : null,
+          decidedBy: user.id,
+          decidedAt: "2026-11-01T12:20:00.000Z",
+          soleAdmin: false,
+          label: "",
+        },
+      };
+      return Response.json({ data: path === "approve-and-update" ? { submission, started: query.get("update") !== "fail" } : submission });
     }
     if (path === "comments/create") {
       if (state === "commentfail") return Response.json({ code: "UNAVAILABLE", message: "Busy" }, { status: 503 });

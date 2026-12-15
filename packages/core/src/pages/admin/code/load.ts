@@ -57,8 +57,12 @@ export async function loadCodeArea(input: {
   const decidedList = query.tab === "decided" || (ok<CodeAdminApprovalDetail>(approval) && approval.status !== "pending");
   return {
     summary,
-    approvals: sec === "approvals" && !decidedList ? await attempt(() => listCodeAdminApprovals(context, { cursor: query.after })) : null,
-    decided: sec === "approvals" && decidedList ? await attempt(() => listCodeAdminDecided(context)) : null,
+    approvals:
+      sec === "approvals" && !decidedList
+        ? await attempt(() => listCodeAdminApprovals(context, { cursor: query.after, q: query.q }))
+        : null,
+    decided:
+      sec === "approvals" && decidedList ? await attempt(() => listCodeAdminDecided(context, { cursor: query.after, q: query.q })) : null,
     approval,
     codes:
       sec === "code"

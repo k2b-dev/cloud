@@ -100,16 +100,17 @@ test("every section renders on v2: one workspace, no v1 frame, no loader in the 
     expect(html).not.toContain('aria-busy="true"');
   }
   // Without a section the area opens on the approvals, the work that waits.
-  expect(text(render({}))).toContain("4 Freigaben warten");
+  expect(text(render({}))).toContain("Offen 4");
 });
 
 test("approvals lead with how many wait and list what, who, whose, what it asks for and since when", () => {
   const list = text(render({ sec: "approvals" }));
-  expect(list).toContain("4 Freigaben warten");
+  expect(list).toContain("Offen 4");
+  expect(list).toContain("Entschieden 7");
   expect(list).toContain("1 offene Meldung");
   for (const value of [
     "Rückruf bestätigen",
-    "Version 1 · erste",
+    "Lieferzeit beantworten",
     "Postfach info@moebel-beispiel.de",
     "Tom Beispiel, persönlich",
     "ein Ort in Spaces, den du nicht öffnen darfst",
@@ -119,8 +120,8 @@ test("approvals lead with how many wait and list what, who, whose, what it asks 
     expect(list).toContain(value);
   expect(list).not.toContain("k7qm2x9a");
   const decided = text(render({ sec: "approvals", tab: "decided" }));
-  expect(decided).toContain("Freigegeben von Ben Schulz");
-  expect(decided).toContain("Änderungen angefordert von dir");
+  expect(decided).toContain("Ben Schulz");
+  expect(decided).toContain("Änderungen angefordert");
   const empty = text(render({ sec: "approvals" }, "empty"));
   expect(empty).toContain("Keine Version wartet auf dich.");
   expect(empty).toContain("Richtlinie ansehen");
@@ -128,46 +129,45 @@ test("approvals lead with how many wait and list what, who, whose, what it asks 
   expect(text(render(review, "missing"))).toContain("Diese Anfrage ist geschlossen.");
 });
 
-test("a review stands beside its list with its views, its question, the reason and both decisions", () => {
+test("a review shows access, policy and the three decisions beside the list", () => {
   const html = render(review);
   const page = text(html);
   expect(html.match(/data-k2-part="Pane"[^>]*data-detail/g)?.length ?? html.match(/data-detail/g)?.length).toBeGreaterThan(0);
   expect(page).toContain("Rückruf bestätigen");
-  expect(page).toContain("Version 3 von Rückruf bestätigen freigeben?");
+  expect(page).toContain("Zugriffe und Auswirkungen");
   // Why an admin decides (mockup code-admin v13): the rule, then each row with what follows from it.
   expect(page).toContain("Das gibt laut Richtlinie Standard ein Admin frei.");
   expect(page).toContain("Sie darf etwas tun, das andere sehen.");
   expect(page).toContain("Andere sehen, was sie ändert, ohne dass vorher jemand gefragt wird.");
-  expect(page).toContain("mit Gustav eingereicht · gehört zu: info@moebel-beispiel.de");
+  expect(page).toContain("info@moebel-beispiel.de · Version 3");
   for (const tab of ["Übersicht", "Code", "Änderungen"]) expect(html).toContain(tab);
   for (const value of [
-    "Darf neu Aufgaben anlegen im Space Logistik",
-    "3 weitere bleiben gleich.",
+    "Im Code",
     "Cloud prüft Zugriffe und Auslöser, nicht das Verhalten.",
     "3 von 3 Beispielen erfolgreich",
-    "Ablehnen oder ändern …",
+    "Änderungen anfordern …",
     "Version 3 freigeben",
-    "Was sie damit tut",
-    "KI-Erklärung, nicht von Cloud geprüft",
+    "Mit Gustav erklären",
     "Kommentare am Code",
     "Hier bekommt jede ungelesene Mail eine Aufgabe",
     "Mit deiner Entscheidung sieht Lea Muster die Kommentare als Text.",
-    "Alles, was Version 3 darf",
-    "Internet: api.buchhaltung-beispiel.de, ohne Secret",
+    "Ausführung",
+    "api.buchhaltung-beispiel.de",
     "Mo–Fr um 08:00",
   ])
     expect(page).toContain(value);
   expect(page).not.toMatch(/[0-9a-f]{4}…[0-9a-f]{2}|sp_2lg8/);
-  expect(text(render(review, "cli"))).toContain("über die Kommandozeile eingereicht");
+  expect(text(render(review, "cli"))).toContain("Eingereicht von");
+  expect(text(render({ ...review, tab: "diff" }))).toContain("Darf neu Aufgaben anlegen im Space Logistik");
 });
 
 test("the first version has no changes view, and a decided version says what happened and freezes its comments", () => {
   const first = render({ sec: "approvals", id: data.FIXTURE_VERSIONS.lieferzeit1 });
   expect(first).not.toContain(">Änderungen<");
-  expect(text(first)).toContain("Ablehnen oder ändern …");
+  expect(text(first)).toContain("Änderungen anfordern …");
   const changes = text(render(review, "changes"));
   expect(changes).toContain("Du hast Änderungen an Version 3 angefordert.");
-  expect(changes).not.toContain("Ablehnen oder ändern …");
+  expect(changes).not.toContain("Änderungen anfordern …");
   expect(changes).not.toContain("Version 3 freigeben");
   expect(changes).toContain("Bitte nur für Mails mit einem Rückrufwunsch eine Aufgabe anlegen");
   expect(text(render(review, "rejected"))).toContain("Version 3 lässt sich nicht mehr einschalten.");
@@ -204,23 +204,33 @@ for (const locale of ["de", "en"]) {
   });
 }
 
-test("a decided version keeps its stored description, or says there is none beside the way to one", () => {
-  expect(text(render(review, "approved"))).toContain("Legt werktags um 8 Uhr");
-  const withoutText = (area: AreaData): AreaData => {
-    const approval = area.approval;
-    if (!approval || approval === "failed" || approval === "missing" || !approval.readModel) return area;
-    return {
-      ...area,
-      approval: {
-        ...approval,
-        explanation: null,
-        readModel: { ...approval.readModel, description: { ...approval.readModel.description, state: "missing", text: null } },
-      },
-    };
-  };
-  const empty = text(render(review, "approved", "de", withoutText));
-  expect(empty).toContain("Noch keine Beschreibung.");
-  expect(empty).toContain("Diese Version erklären lassen");
+test("the first paint offers an explicit explanation and only eligible reviews can replace a running version", () => {
+  const html = text(render(review, "approved"));
+  expect(html).toContain("Mit Gustav erklären");
+  expect(html).not.toContain("Legt werktags um 8 Uhr");
+  expect(text(render(review))).not.toContain("Freigeben und aktualisieren");
+  const eligible = text(
+    render(review, "normal", "de", (area) => {
+      if (!area.approval || typeof area.approval === "string") throw new Error("Missing version");
+      return { ...area, approval: { ...area.approval, canUpdate: true } };
+    }),
+  );
+  expect(eligible).toContain("Laufende Version 2 durch Version 3 ersetzen");
+  expect(eligible).toContain("Freigeben und aktualisieren");
+});
+
+test("a missing access model cannot be mistaken for a review with no permissions", () => {
+  const page = text(
+    render(review, "normal", "de", (area) => {
+      if (!area.approval || typeof area.approval === "string") throw new Error("Missing version");
+      return {
+        ...area,
+        approval: { ...area.approval, canUpdate: true, readModel: null, access: [], why: [], secrets: [], database: false },
+      };
+    }),
+  );
+  expect(page).toContain("Code nicht geladen");
+  expect(page).not.toContain("Laufende Version 2 durch Version 3 ersetzen");
 });
 
 test("the reason names the policy that asks: the default or the groups", () => {
@@ -431,7 +441,7 @@ test("break-ui: the worst case renders every section with its long, short, forei
     const words = text(render({ sec }, "worst"));
     expect({ sec, ok: words.length > 0 }).toEqual({ sec, ok: true });
   }
-  expect(text(render({ sec: "approvals" }, "worst"))).toContain("12.345 Freigaben warten");
+  expect(text(render({ sec: "approvals" }, "worst"))).toContain("Offen 12345");
   expect(text(render({ sec: "code" }, "worst"))).toContain("1.234.567");
   expect(text(render({ sec: "approvals", id: data.FIXTURE_VERSIONS.rueckruf3 }, "worst"))).toContain("Niederlassung Nord-Ost");
 });
@@ -507,13 +517,13 @@ for (const locale of ["en", "de"])
     expect(html).toContain(locale === "en" ? "Submit a new version for approval." : "Reiche eine neue Version zur Freigabe ein.");
     expect(html).not.toContain(locale === "en" ? "can switch the version on" : "kann die Version einschalten");
     // A revoked approval cannot be taken back again.
-    expect(html).not.toContain(locale === "en" ? "Take back …" : "Zurücknehmen …");
+    expect(html).not.toContain(locale === "en" ? "Take back approval …" : "Freigabe zurücknehmen …");
   });
 
 test("an approved version offers to take back its approval; open and rejected ones do not", () => {
   const approved = text(render(review, "approved"));
   expect(approved).toContain("Freigabe zurücknehmen");
-  expect(approved).toContain("Zurücknehmen …");
-  expect(text(render(review))).not.toContain("Zurücknehmen …");
-  expect(text(render(review, "rejected"))).not.toContain("Zurücknehmen …");
+  expect(approved).toContain("Freigabe zurücknehmen …");
+  expect(text(render(review))).not.toContain("Freigabe zurücknehmen …");
+  expect(text(render(review, "rejected"))).not.toContain("Freigabe zurücknehmen …");
 });

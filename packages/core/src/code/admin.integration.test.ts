@@ -179,8 +179,10 @@ databaseSuite()("C22 Administration › Code read model", () => {
       createCodeResourceContext(author),
     );
     expect(first.status).toBe("pending");
+    expect((await listCodeAdminApprovals(reviewer, { q: "wochen" })).items).toHaveLength(1);
+    expect((await listCodeAdminApprovals(reviewer, { q: "%" })).items).toHaveLength(0);
 
-    expect(await readCodeAdminSummary(reviewer)).toEqual({ approvals: 1, reports: 0, codes: 1, groups: 0, cleanup: 0 });
+    expect(await readCodeAdminSummary(reviewer)).toEqual({ approvals: 1, decisions: 0, reports: 0, codes: 1, groups: 0, cleanup: 0 });
     const codeVersions = () =>
       countPending({ approverUserId: reviewerId, roleContext: { kind: "request", authority: reviewer.authority }, kind: "code_version" });
     expect((await codeVersions()).total).toBe(1);
@@ -263,7 +265,9 @@ databaseSuite()("C22 Administration › Code read model", () => {
     expect((await readCodeAdminSummary(reviewer)).approvals).toBe(0);
     expect((await listCodeAdminCodes({ status: "waiting" }, reviewer)).total).toBe(0);
     expect(await listCodeAdminApprovals(reviewer)).toEqual({ items: [], nextCursor: null });
-    expect(await listCodeAdminDecided(reviewer)).toEqual([
+    expect((await listCodeAdminDecided(reviewer, { q: "Ben Schulz" })).items).toHaveLength(1);
+    expect((await listCodeAdminDecided(reviewer, { q: "_" })).items).toHaveLength(0);
+    expect((await listCodeAdminDecided(reviewer)).items).toEqual([
       expect.objectContaining({ versionId: first.version.id, approved: true, soleAdmin: false, decidedBy: "Ben Schulz" }),
     ]);
     expect(await readCodeAdminApproval(first.version.id, reviewer)).toMatchObject({

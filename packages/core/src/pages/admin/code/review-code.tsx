@@ -3,7 +3,7 @@ import { formatRelative } from "@k2b/cloud/shared";
 import type { DateContext } from "@k2b/stdlib";
 import { Discussion, IconButton } from "@k2b/ui";
 import { CodeDiff, type CodeDiffFile, type CodeDiffLocation } from "@k2b/ui/code-diff";
-import { type Accessor, createMemo, For, Show } from "solid-js";
+import { type Accessor, createMemo, createSignal, For, Show } from "solid-js";
 import type { CodeReviewComment } from "../../../code/review-contracts";
 import type { CodeVersionDiffFile } from "../../../code/version-contracts";
 import type { CodeReviewMessages } from "./review-messages";
@@ -23,6 +23,7 @@ export type ReviewCodeProps = {
   remove: (comment: CodeReviewComment) => void;
   deleteFailed: Accessor<string | null>;
   file: Accessor<string | undefined>;
+  mark: Accessor<CodeDiffLocation | undefined>;
   setFile: (path: string) => void;
   viewerId: string;
   dateConfig: DateContext;
@@ -119,31 +120,50 @@ export function ReviewCode(props: ReviewCodeProps) {
           }))
           .filter((file) => file.lines.length > 0),
   );
+  const [query, setQuery] = createSignal("");
+  const matches = createMemo(() => files().filter((file) => file.path.toLowerCase().includes(query().trim().toLowerCase())));
   return (
     <div class="core-code-review__field" data-code-source-region="admin-approval">
-      <CodeDiff
-        files={files()}
-        file={props.file()}
-        onFileChange={props.setFile}
-        status={props.files ? undefined : "error"}
-        errorDescription={t().codeFailed}
-        onRetry={() => window.location.reload()}
-        label={t().codeLabel}
-        toolbarStart={<i class="ti ti-file-code core-code-review__files-icon" aria-hidden="true" />}
-        lineAction={
-          props.closed()
-            ? undefined
-            : {
-                label: (location) => t().commentOnLine({ n: location.line }),
-                onSelect: (location) => {
-                  if (threadAt(location.path, location.line)) props.setOpened({ ...location });
-                  else props.setOpened({ path: location.path, line: location.line, side: "new" });
-                },
-              }
-        }
-        slotLines={slotLines()}
-        lineSlot={(location) => <LineThread path={location.path} line={location.line} />}
-      />
+      <Show when={files().length > 1}>
+        <div class="ca-file-search">
+          <input
+            type="search"
+            aria-label={t().searchFile}
+            placeholder={t().searchFile}
+            value={query()}
+            onInput={(e) => setQuery(e.currentTarget.value)}
+          />
+          <span aria-live="polite">
+            {matches().length} / {files().length}
+          </span>
+        </div>
+      </Show>
+      <Show when={!query().trim() || matches().length} fallback={<p role="status">{t().noMatch}</p>}>
+        <CodeDiff
+          files={matches()}
+          mark={props.view === "code" && !query() ? props.mark() : undefined}
+          file={matches().some((f) => f.path === props.file()) ? props.file() : matches()[0]?.path}
+          onFileChange={props.setFile}
+          status={props.files ? undefined : "error"}
+          errorDescription={t().codeFailed}
+          onRetry={() => window.location.reload()}
+          label={t().codeLabel}
+          toolbarStart={<i class="ti ti-file-code core-code-review__files-icon" aria-hidden="true" />}
+          lineAction={
+            props.closed()
+              ? undefined
+              : {
+                  label: (location) => t().commentOnLine({ n: location.line }),
+                  onSelect: (location) => {
+                    if (threadAt(location.path, location.line)) props.setOpened({ ...location });
+                    else props.setOpened({ path: location.path, line: location.line, side: "new" });
+                  },
+                }
+          }
+          slotLines={slotLines()}
+          lineSlot={(location) => <LineThread path={location.path} line={location.line} />}
+        />
+      </Show>
       <Show when={!props.closed()}>
         <p class="core-code-review__foot">
           <span class="core-code-review__keys">{t().keysHint}</span>

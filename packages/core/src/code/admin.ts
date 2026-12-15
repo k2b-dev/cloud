@@ -2,7 +2,7 @@ import { getApp, sql } from "@k2b/cloud";
 import { runAiStructured } from "@k2b/cloud/ai";
 import { getCapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
 import type { CodeVersionReadModel } from "@k2b/cloud/contracts";
-import { audit, coreSettings } from "@k2b/cloud/services";
+import { audit, canRepairAppAccess, coreSettings } from "@k2b/cloud/services";
 import { listPending, presentPendingApproval } from "@k2b/cloud/services/approvals";
 import { type CodeAdminCounts, readCodeAdminCounts } from "@k2b/cloud/ssr/code-admin-counts";
 import type { CodePageRefusal } from "@k2b/cloud/ssr/code-page/data";
@@ -16,7 +16,7 @@ import { type CodeDatabaseUsage, readCodeDatabaseUsage } from "./database";
 import { listCodeCleanupJobs } from "./lifecycle";
 import type { CodeCleanupJob } from "./lifecycle-contracts";
 import { codeAdminPermissionChanges } from "./permission-changes";
-import { type CodeResourceContext, requireCodeView } from "./permissions";
+import { type CodeResourceContext, codeActivation, createCodeResourceContext, requireCodeView } from "./permissions";
 import { readCodePolicyGroups, readCodePolicyGroupsOf, readCodePolicySnapshot, requireCodePolicyAdmin } from "./policy";
 import {
   CODE_POLICY_ROWS,
@@ -79,6 +79,7 @@ export type CodeAdminDecided = {
   versionId: string;
   number: number;
   title: string;
+  revoked?: boolean;
   approved: boolean;
   /** The admin's outcome; `changes_requested` is a refusal for the platform. */
   outcome: "approved" | "changes_requested" | "rejected";
@@ -114,6 +115,10 @@ export type CodeAdminApprovalDetail = {
     comments: CodeReviewComment[];
     nextBefore: string | null;
   } | null;
+  access?: { title: string; area: string; kind?: "query" | "action"; policyRow?: CodePolicyRow; file: string; line: number }[];
+  canUpdate?: boolean;
+  activationState?: import("./activation-contracts").CodeActivationState | null;
+  pages?: { file: string; line: number; method: string; path: string; public: boolean; ownerData: boolean; scripts: boolean }[];
   activeVersion?: { id: string; number: number } | null;
   version: { id: string; number: number; submittedAt: string; author: { id: string | null; name: string | null } };
   binding: CodeVersionBinding;
@@ -178,7 +183,7 @@ export type CodeAdminCodeDetail = {
    */
   refusal: { refusal: CodePageRefusal; editor: boolean } | null;
 };
-export type CodeAdminSummary = CodeAdminCounts & { codes: number; groups: number; cleanup: number };
+export type CodeAdminSummary = CodeAdminCounts & { decisions: number; codes: number; groups: number; cleanup: number };
 export type CodeAdminPolicy = {
   policy: CodePolicy;
   updatedByName: string | null;
@@ -296,15 +301,16 @@ export async function readCodeAdminSummary(context: CodeContext, preloadedCounts
   const counts = preloadedCounts ?? (await readCodeAdminCounts({ approverUserId: person.id, roleContext: roleContext(context) }));
   const [row] = await sql<Omit<CodeAdminSummary, keyof CodeAdminCounts>[]>`SELECT
     (SELECT count(*)::int FROM code.codes) AS codes,
+    (SELECT count(*)::int FROM code.version_decisions) AS decisions,
     (SELECT count(DISTINCT group_id)::int FROM code.policy_rules WHERE group_id IS NOT NULL) AS groups,
     ((SELECT count(*)::int FROM code.cleanup_jobs)+(SELECT count(*)::int FROM code.database_deletions)) AS cleanup`;
-  return { ...(row ?? { codes: 0, groups: 0, cleanup: 0 }), ...counts };
+  return { ...(row ?? { decisions: 0, codes: 0, groups: 0, cleanup: 0 }), ...counts };
 }
 
 /** Open version requests, newest first, bounded to one page. */
 export async function listCodeAdminApprovals(
   context: CodeContext,
-  page: { cursor?: string } = {},
+  page: { cursor?: string; q?: string } = {},
 ): Promise<{ items: CodeAdminApproval[]; nextCursor: string | null }> {
   requireCodePolicyAdmin(context);
   const [at, id] = page.cursor?.split("|") ?? [];
@@ -339,6 +345,7 @@ export async function listCodeAdminApprovals(
       LEFT JOIN auth.users u ON u.id=v.created_by LEFT JOIN auth.users o ON o.id=c.owner_user_id
       LEFT JOIN code.versions cmp ON cmp.id=(s.binding->>'comparisonVersionId')::uuid
     WHERE r.status='pending' AND r.expires_at>now()
+      AND (${page.q ?? null}::text IS NULL OR strpos(lower(concat_ws(' ',c.title,c.owner_type,c.owner_app_id,coalesce(nullif(u.display_name,''),u.uid),coalesce(nullif(o.display_name,''),o.uid),'Version '||v.number)),lower(${page.q ?? null}::text))>0)
       AND (${after?.at ?? null}::timestamptz IS NULL OR (r.created_at,r.id) < (${after?.at ?? null}::timestamptz,${after?.id ?? null}::uuid))
     ORDER BY r.created_at DESC,r.id DESC LIMIT ${PAGE + 1}`;
   const deadline = performance.now() + SUMMARY_BUDGET_MS;
@@ -376,7 +383,12 @@ export async function listCodeAdminApprovals(
 }
 
 /** Recently decided versions, including the sole-admin label from C8. */
-export async function listCodeAdminDecided(context: CodeContext): Promise<CodeAdminDecided[]> {
+export async function listCodeAdminDecided(
+  context: CodeContext,
+  page: { cursor?: string; q?: string } = {},
+): Promise<{ items: CodeAdminDecided[]; nextCursor: string | null }> {
+  const [at, id] = page.cursor?.split("|") ?? [];
+  const after = at && id && APPROVAL_CURSOR.test(page.cursor ?? "") ? { at, id } : null;
   const admin = requireCodePolicyAdmin(context);
   const rows = await sql<
     (OwnerRow & {
@@ -385,6 +397,8 @@ export async function listCodeAdminDecided(context: CodeContext): Promise<CodeAd
       number: number;
       title: string;
       approved: boolean;
+      cursor_time: string;
+      revoked: boolean;
       outcome: CodeAdminDecided["outcome"] | null;
       sole_admin: boolean;
       decided_by_id: string | null;
@@ -396,22 +410,28 @@ export async function listCodeAdminDecided(context: CodeContext): Promise<CodeAd
       owner_name: string | null;
     })[]
   >`SELECT v.code_id,d.version_id,v.number,c.title,d.approved,d.outcome,d.sole_admin,d.decided_by AS decided_by_id,
+      to_char(d.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time,
+      EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=v.id) AS revoked,
       COALESCE(NULLIF(u.display_name,''),u.uid) AS decided_by,d.decided_at,
       c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,COALESCE(NULLIF(o.display_name,''),o.uid) AS owner_name,
       v.created_by AS author_id,COALESCE(NULLIF(a.display_name,''),a.uid) AS author_name,a.avatar_hash AS author_avatar
     FROM code.version_decisions d JOIN code.versions v ON v.id=d.version_id JOIN code.codes c ON c.id=v.code_id
       LEFT JOIN auth.users u ON u.id=d.decided_by LEFT JOIN auth.users a ON a.id=v.created_by
       LEFT JOIN auth.users o ON o.id=c.owner_user_id
-    ORDER BY d.decided_at DESC,d.version_id DESC LIMIT ${PAGE}`;
+    WHERE (${after?.at ?? null}::timestamptz IS NULL OR (d.decided_at,d.version_id)<(${after?.at ?? null}::timestamptz,${after?.id ?? null}::uuid))
+    AND (${page.q ?? null}::text IS NULL OR strpos(lower(concat_ws(' ',c.title,c.owner_type,c.owner_app_id,coalesce(nullif(a.display_name,''),a.uid),coalesce(nullif(o.display_name,''),o.uid),coalesce(nullif(u.display_name,''),u.uid),'Version '||v.number)),lower(${page.q ?? null}::text))>0)
+    ORDER BY d.decided_at DESC,d.version_id DESC LIMIT ${PAGE + 1}`;
   const ownerName = listOwnerName(context);
-  return Promise.all(
-    rows.map(async (row) => {
+  const last = rows[PAGE - 1];
+  const items = await Promise.all(
+    rows.slice(0, PAGE).map(async (row) => {
       const owner = ownerOf(row);
       return {
         codeId: row.code_id,
         versionId: row.version_id,
         number: row.number,
         title: row.title,
+        revoked: row.revoked,
         approved: row.approved,
         outcome: row.outcome ?? (row.approved ? "approved" : "rejected"),
         mine: row.decided_by_id === admin.id,
@@ -424,6 +444,7 @@ export async function listCodeAdminDecided(context: CodeContext): Promise<CodeAd
       };
     }),
   );
+  return { items, nextCursor: rows.length > PAGE && last ? `${last.cursor_time}|${last.version_id}` : null };
 }
 
 type OwnerRow = {
@@ -475,6 +496,7 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
     (OwnerRow & {
       code_id: string;
       title: string;
+      activation_state: CodeAdminApprovalDetail["activationState"];
       state: Code["state"];
       number: number;
       created_by: string | null;
@@ -502,6 +524,7 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
     })[]
   >`SELECT c.id AS code_id,c.title,c.state,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
       v.number,v.created_by,v.created_at,v.manifest,s.binding,s.evidence,s.approval_id,s.origin,
+      (SELECT act.state FROM code.activations act WHERE act.code_id=c.id AND act.version_id=v.id ORDER BY act.created_at DESC,act.id DESC LIMIT 1) AS activation_state,
       (SELECT avatar_hash FROM auth.users WHERE id=v.created_by) AS author_avatar,
       (SELECT COALESCE(NULLIF(display_name,''),uid) FROM auth.users WHERE id=v.created_by) AS author_name,
       (SELECT COALESCE(NULLIF(display_name,''),uid) FROM auth.users WHERE id=c.owner_user_id) AS owner_name,
@@ -588,6 +611,44 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
     origin: row.origin,
     comments: await readCodeReviewComments({ codeId: row.code_id, versionId, limit: 20 }, true),
     activeVersion: active ?? null,
+    activationState: row.activation_state,
+    canUpdate: Boolean(
+      canApprove &&
+        pending &&
+        !newer &&
+        !staleComparison &&
+        files &&
+        row.state === "active" &&
+        active &&
+        active.number < row.number &&
+        context.authority.credentialProof &&
+        canRepairAppAccess(context.authority) &&
+        (owner.kind !== "person" || (owner.userId === admin.id && context.authority.credentialKind === "session")) &&
+        (await createCodeResourceContext(context).permissions.require(codeActivation, row.code_id, "write")).ok,
+    ),
+    access: permissions
+      .filter((entry) => entry.change !== "removed")
+      .map(({ operation, target, file, line }) => {
+        const action = names.operation(operation);
+        const place = names.target(target ?? { type: "app", id: operation.split(".")[0]! });
+        return { title: action.title, area: place.name, kind: action.kind, policyRow: action.policyRow, file, line };
+      }),
+    pages:
+      manifest?.entrypoints.flatMap(({ route, file, line }) =>
+        route
+          ? [
+              {
+                file,
+                line,
+                method: route.method,
+                path: route.path,
+                public: route.public,
+                ownerData: route.audience === "owner-data",
+                scripts: !!route.scripts,
+              },
+            ]
+          : [],
+      ) ?? [],
     previousChangesRequest:
       previous && previousComments
         ? {

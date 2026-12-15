@@ -69,7 +69,8 @@ export const parseCodeAreaQuery = (query: Record<string, string | undefined>): C
       sec,
       ...(tab ? { tab } : {}),
       ...(detail ? { id } : {}),
-      ...(query.tab !== "decided" && query.after && APPROVAL_AFTER.test(query.after) ? { after: query.after } : {}),
+      ...(query.q?.trim() ? { q: query.q.trim().slice(0, 100) } : {}),
+      ...(query.after && APPROVAL_AFTER.test(query.after) ? { after: query.after } : {}),
     };
   }
   if (sec === "databases") return { sec, ...(CODE_ID.test(query.after ?? "") ? { after: query.after } : {}) };
