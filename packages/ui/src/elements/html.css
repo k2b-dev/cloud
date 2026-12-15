@@ -42,6 +42,9 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
+.k2-ui form > .k2-field {
+  align-self: stretch;
+}
 .k2-ui :is(input, textarea, select).k2-input {
   display: block;
   width: 100%;
