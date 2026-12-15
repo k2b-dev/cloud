@@ -9,7 +9,7 @@ import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { type DateInputResult, dateInputPattern, formatDateInput, parseDateInput } from "./date-input";
-import { resolveDateInputMessages } from "./date-input-messages";
+import { resolveDateInputMessages, useDateInputMessages } from "./date-input-messages";
 import {
   type DateStatusTone,
   draftStatusText,
@@ -152,7 +152,7 @@ function PickerShell<T>(props: {
   onMount(() => {
     void preloadDatePickerPanel();
   });
-  const messages = useUiMessages();
+  const messages = useDateInputMessages();
   const meta = createFieldMeta(props.owner.id, "button");
   const [open, setOpen] = createSignal(false);
   const error = () => resolveMaybeAccessor(props.owner.error);
@@ -310,7 +310,7 @@ function PickerShell<T>(props: {
 }
 
 function PresetRail<T>(props: { presets?: readonly DatePreset<T>[]; onSelect: (value: T) => void }): JSX.Element {
-  const messages = useUiMessages();
+  const messages = useDateInputMessages();
   return (
     <Show when={props.presets?.length}>
       <aside class="k2b-date-presets" aria-label={messages().datePresets}>
@@ -359,7 +359,7 @@ export function DatePickerPanel(props: DatePickerPanelProps): JSX.Element {
 }
 
 function TimeInput(props: { time: string; onChange: (time: string) => void; label?: string }): JSX.Element {
-  const messages = useUiMessages();
+  const messages = useDateInputMessages();
   return (
     <label class="k2b-date-time">
       <Show when={props.label}>
@@ -487,7 +487,7 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
   onMount(() => {
     void preloadDatePickerPanel();
   });
-  const uiMessages = useUiMessages();
+  const pickerMessages = useDateInputMessages();
   const meta = createFieldMeta(props.owner.id);
   const locale = () => props.dateConfig().locale;
   const t = createMemo(() => resolveDateInputMessages(locale()));
@@ -755,7 +755,7 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
               type="button"
               class="k2b-input-shell__clear k2b-input-clear-action k2b-date-field__clear"
               data-hidden={text() ? undefined : "true"}
-              aria-label={uiMessages().clearDate}
+              aria-label={pickerMessages().clearDate}
               onClick={() => {
                 pick(null);
                 input?.focus();
@@ -796,7 +796,7 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
             class="k2b-date-popover"
             popover="manual"
             role="dialog"
-            aria-label={fieldName(props.owner) ?? uiMessages().datePicker}
+            aria-label={fieldName(props.owner) ?? pickerMessages().datePicker}
             onPointerDown={keepFocus}
             onKeyDown={(event) => {
               if (event.key !== "Escape" && !(event.key === "ArrowUp" && event.altKey)) return;
@@ -865,6 +865,7 @@ function DateRangeTextField(props: {
     void preloadDatePickerPanel();
   });
   const uiMessages = useUiMessages();
+  const pickerMessages = useDateInputMessages();
   const meta = createFieldMeta(props.owner.id);
   const locale = () => props.dateConfig().locale;
   const t = createMemo(() => resolveDateInputMessages(locale()));
@@ -1246,7 +1247,7 @@ function DateRangeTextField(props: {
               type="button"
               class="k2b-input-shell__clear k2b-input-clear-action k2b-date-field__clear"
               data-hidden={startText() || endText() ? undefined : "true"}
-              aria-label={uiMessages().clearDate}
+              aria-label={pickerMessages().clearDate}
               onClick={() => {
                 commitRange({ start: null, end: null });
                 startInput?.focus();
@@ -1285,7 +1286,7 @@ function DateRangeTextField(props: {
             class="k2b-date-popover"
             popover="manual"
             role="dialog"
-            aria-label={name() ?? uiMessages().datePicker}
+            aria-label={name() ?? pickerMessages().datePicker}
             onPointerDown={keepFocus}
             onKeyDown={(event) => {
               if (event.key !== "Escape" && !(event.key === "ArrowUp" && event.altKey)) return;
@@ -1365,6 +1366,7 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
 
 export function DateTimePicker(props: DateTimePickerProps): JSX.Element {
   const messages = useUiMessages();
+  const pickerMessages = useDateInputMessages();
   const value = () => resolveMaybeAccessor(props.value);
   const dateConfig = useDateConfigLocale(() => props.dateConfig);
   const parts = () => splitDateTime(value(), dateConfig());
@@ -1451,7 +1453,7 @@ export function DateTimePicker(props: DateTimePickerProps): JSX.Element {
                     fallback={
                       <button ref={addTimeButton} type="button" class="k2b-date-optional-time__add" onClick={addTime}>
                         <i class="ti ti-clock-plus" aria-hidden="true" />
-                        {messages().addTime}
+                        {pickerMessages().addTime}
                       </button>
                     }
                   >
@@ -1459,8 +1461,8 @@ export function DateTimePicker(props: DateTimePickerProps): JSX.Element {
                     <button
                       type="button"
                       class="k2b-date-optional-time__remove"
-                      aria-label={messages().removeTime}
-                      title={messages().removeTime}
+                      aria-label={pickerMessages().removeTime}
+                      title={pickerMessages().removeTime}
                       onClick={removeTime}
                     >
                       <i class="ti ti-x" aria-hidden="true" />
@@ -1481,6 +1483,7 @@ export function DateTimePicker(props: DateTimePickerProps): JSX.Element {
 
 export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
   const messages = useUiMessages();
+  const pickerMessages = useDateInputMessages();
   const withTime = () => props.withTime ?? false;
   const value = () => resolveMaybeAccessor(props.value);
   const dateConfig = useDateConfigLocale(() => props.dateConfig);
@@ -1651,7 +1654,7 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
 
             <div class="k2b-date-actions">
               <Show when={withTime() && props.durationPresets?.length}>
-                <div class="k2b-date-durations" role="group" aria-label={messages().durationPresets}>
+                <div class="k2b-date-durations" role="group" aria-label={pickerMessages().durationPresets}>
                   <For each={props.durationPresets}>
                     {(preset) => (
                       <button
