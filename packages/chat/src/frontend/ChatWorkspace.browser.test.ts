@@ -1149,7 +1149,7 @@ describe("ChatWorkspace browser read state", () => {
         const target = page.locator(`[data-key="${harness.messageId(chat, 5)}"]`);
         const own = page.locator(`[data-key="${harness.messageId(chat, 7)}"]`);
 
-        // Own messages never count as unread, so their menu has no such entry; "Reply" and "Copy text" are on every message.
+        // Own messages allow neither marking unread nor adding a reaction. Reply and copy remain available.
         // settled: the menu helper waits for its target under the pointer, Playwright for the button.
         const ownMenu = await openMessageMenu(page, name, own);
         expect(await ownMenu.getByRole("menuitem").allInnerTexts()).toEqual([
@@ -1157,7 +1157,6 @@ describe("ChatWorkspace browser read state", () => {
           expect.stringContaining("Delete message"),
           expect.stringContaining("Reply"),
           expect.stringContaining("Quote"),
-          expect.stringContaining("Add reaction"),
           expect.stringContaining("Copy text"),
         ]);
         await page.keyboard.press("Escape");

@@ -570,7 +570,9 @@ function LightboxStage(props: {
         <div class="k2b-lightbox__notice" role="alert">
           <i class="ti ti-file-alert k2b-lightbox__notice-icon" aria-hidden="true" />
           <b>{props.kind === "office" ? t().notPossible : t().failed}</b>
-          <span>{props.kind === "office" ? t().notPossibleHint : t().failedHint}</span>
+          <Show when={props.kind === "office"}>
+            <span>{t().notPossibleHint}</span>
+          </Show>
           <div class="k2b-lightbox__notice-actions">
             <Show when={props.kind === "office" && props.item.open}>
               {(open) => (

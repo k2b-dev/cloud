@@ -170,6 +170,8 @@ contexts require distinct Filegate roots. Deleting moves entries into the reserv
 Renaming, duplicating and moving reuse Filegate transfers.
 
 The details panel shows a compact preview, actions, facts, versions, and history.
+If an image or PDF fails in the full preview, choose **Try again** or use
+**Download** when available.
 On phones, the preview is hidden and the version count opens the versions list.
 Folder details show the number of loaded items; “at least” means more items
 may remain. If the count cannot load, **Try again** retries it.

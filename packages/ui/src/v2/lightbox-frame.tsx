@@ -643,7 +643,9 @@ const LightboxStage = (props: {
         <div class="k2-lightbox-notice" role="alert">
           <Icon name="file-alert" />
           <b>{props.kind === "office" ? t().notPossible : t().failed}</b>
-          <span>{props.kind === "office" ? t().notPossibleHint : t().failedHint}</span>
+          <Show when={props.kind === "office"}>
+            <span>{t().notPossibleHint}</span>
+          </Show>
           <div class="k2-lightbox-notice-actions">
             <Show when={props.kind === "office" && props.item.open}>
               {(open) => <Button onClick={() => open().onOpen()}>{open().label ?? t().open}</Button>}

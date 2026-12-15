@@ -63,6 +63,8 @@ describe("CodeProject head", () => {
     const routes = data.state.kind === "ready" ? (data.state.automations ?? []).filter((a) => a.kind === "route" && !a.isNew).length : 0;
     const markup = html({ data: ready({ fileCount: 7 }) });
     expect(tabs(markup).map((tab) => tab.label)).toEqual(["Übersicht", "Läufe", `Routen ${routes}`, "Dateien 7", "Rechte"]);
+    // Label and count share one text run, so the underline also covers the space.
+    expect(markup.replace(/<!--.*?-->/g, "")).toContain('<span class="cp-tab-label">Dateien <span class="cp-c">7</span></span>');
     expect(openTab(markup)).toBe("Übersicht");
     expect(tabs(markup)[2]?.href).toBe("/app/mail/Mb4kd2/code?tab=routes");
     expect(tabs(markup)[4]?.href).toBe("/app/mail/Mb4kd2/code?tab=rights");

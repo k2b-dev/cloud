@@ -2,31 +2,24 @@ import type { DateContext } from "@k2b/stdlib";
 import {
   type Action,
   Empty,
-  Failed,
   Icon,
-  List,
-  Loading,
   type MarkProps,
   Menu,
   type MenuEntry,
   Notice,
   type OnNavigate,
   Row,
-  Section,
   useLocale,
   VirtualList,
   type VirtualPaging,
 } from "@k2b/ui/v2";
-import { type Accessor, For, type JSX, Match, Show, Switch } from "solid-js";
+import { type Accessor, type JSX, Match, Show, Switch } from "solid-js";
 import type { z } from "zod";
 import { chatMessages } from "../../messages";
 import type { ConversationSchema } from "../../service/contracts";
 import { type ChatDeviceNoticeProps, createDeviceNotice } from "../ChatDeviceNotice";
 import { channelLine, notificationMarks } from "../ChatList";
 import { lastMessageLine, listTime } from "../chat-format";
-import type { ChatSearchState } from "../chat-search-state";
-import type { SearchHit } from "../search-api";
-import { threadHref } from "../threads";
 import { chatV2Messages } from "./chat-v2-messages";
 
 type Conversation = z.infer<typeof ConversationSchema>;
@@ -198,6 +191,8 @@ const LeadRow = (props: { lead: NonNullable<ChatListModel["lead"]> }) => (
 export function ChatDeviceNoticeV2(props: ChatDeviceNoticeProps): JSX.Element {
   const notice = createDeviceNotice(props);
   const t = notice.t;
+  const locale = useLocale();
+  const v2 = () => chatV2Messages.resolve([locale()]).t;
   return (
     <Switch>
       <Match when={notice.quiet()}>
@@ -216,13 +211,10 @@ export function ChatDeviceNoticeV2(props: ChatDeviceNoticeProps): JSX.Element {
         )}
       </Match>
       <Match when={notice.notice().kind === "ask"}>
-        <Notice
-          tone="note"
-          icon="bell"
-          actions={[{ label: t().notNow, disabled: notice.busy(), onClick: notice.notNow }]}
-          primary={{ label: t().enableNotifications, disabled: notice.busy(), onClick: () => void notice.enable() }}
-        >
-          {t().enableAsk}
+        <Notice tone="note" icon="bell" actions={[{ label: t().notNow, disabled: notice.busy(), onClick: notice.notNow }]}>
+          <button type="button" class="chat-device-enable" disabled={notice.busy()} onClick={() => void notice.enable()}>
+            {v2().devicePrefix} <u>{v2().deviceAction}</u>
+          </button>
         </Notice>
       </Match>
       <Match when={notice.notice().kind === "home-screen"}>
@@ -242,89 +234,4 @@ export function NoAccessV2(props: { back: Action }): JSX.Element {
   const locale = useLocale();
   const t = () => chatMessages.resolve([locale()]).t;
   return <Empty icon="lock" text={t().noAccessDescription} action={props.back} />;
-}
-
-type ThreadHit = Extract<SearchHit, { kind: "thread" }>;
-type SystemHit = Extract<SearchHit, { kind: "system" }>;
-
-/**
- * What the head's search finds, in place of the list: chats and channels as their ordinary rows, threads with their
- * chat, and places whose discussion nobody has started yet. The last answer stays while the next one loads, so typing
- * moves nothing; a place that cannot answer says so under the hits.
- */
-export function ChatSearchV2(props: {
-  search: ChatSearchState;
-  basePath: string;
-  active: { chatId: string | null; view: string };
-  context: ChatRowsContext;
-  /** The list's own row of a hit, once the list holds it, so pinning and reading show at once. */
-  known: (row: Conversation) => Conversation;
-  onThread: (chatId: string, thread: string) => OnNavigate;
-  onSystem: (ref: SystemHit["ref"]) => void;
-}): JSX.Element {
-  const locale = useLocale();
-  const t = () => chatMessages.resolve([locale()]).t;
-  const v2 = () => chatV2Messages.resolve([locale()]).t;
-  const answer = () => props.search.answer();
-  const items = () => answer()?.result.items ?? [];
-  const threadIcon = (hit: ThreadHit) => iconName(hit.thread.resource?.icon ?? "ti ti-hash");
-  return (
-    <Switch>
-      <Match when={props.search.status() === "failed"}>
-        <Failed text={t().searchFailed} onRetry={() => props.search.retry()} />
-      </Match>
-      <Match when={answer() === null}>
-        <Loading rows={4} lines={2} />
-      </Match>
-      <Match when={items().length === 0}>
-        <Empty icon="search" text={t().searchNoResults({ q: answer()?.q ?? "" })} />
-      </Match>
-      <Match when={true}>
-        <Section title={v2().searchResults} count={items().length}>
-          <List label={v2().searchResults}>
-            <For each={items()}>
-              {(hit) => (
-                <Switch>
-                  <Match when={hit.kind === "chat" && hit}>
-                    {(chat) => <ChatRowV2 row={props.known(chat().conversation)} context={props.context} />}
-                  </Match>
-                  <Match when={hit.kind === "system" && hit.conversation}>
-                    {(conversation) => <ChatRowV2 row={props.known(conversation())} context={props.context} />}
-                  </Match>
-                  <Match when={hit.kind === "system" && hit}>
-                    {(system) => (
-                      <Row
-                        mark={{ icon: iconName(system().icon), color: CHAT_COLOR }}
-                        lines={[system().name, t().systemMembers]}
-                        onOpen={() => props.onSystem(system().ref)}
-                      />
-                    )}
-                  </Match>
-                  <Match when={hit.kind === "thread" && hit}>
-                    {(thread) => (
-                      <Row
-                        mark={{ icon: threadIcon(thread()), color: CHAT_COLOR }}
-                        lines={[thread().thread.name, t().searchThreadIn({ title: thread().conversation.title })]}
-                        current={props.active.chatId === thread().conversation.id && props.active.view === thread().thread.id}
-                        href={threadHref(thread().conversation.id, thread().thread.id, null, props.basePath)}
-                        onNavigate={props.onThread(thread().conversation.id, thread().thread.id)}
-                      />
-                    )}
-                  </Match>
-                </Switch>
-              )}
-            </For>
-          </List>
-        </Section>
-        <Show when={answer()?.result.systemUnavailable || answer()?.result.incomplete}>
-          <Notice
-            tone={answer()?.result.systemUnavailable ? "bad" : "warn"}
-            actions={[{ label: t().retry, onClick: () => props.search.retry() }]}
-          >
-            {answer()?.result.systemUnavailable ? t().searchSystemUnavailable : t().discussionsIncomplete}
-          </Notice>
-        </Show>
-      </Match>
-    </Switch>
-  );
 }
