@@ -2441,6 +2441,7 @@ export default function Browser(props: {
             onOpen={open}
             onPreview={preview}
             editable={editable}
+            canCreate={parentPath(selectedPaths()[0] ?? "") === props.directory.path ? canCreate() : undefined}
             canEdit={selected().length === 1 ? selected()[0]?.actions?.write : undefined}
             onDownload={startDownload}
             onRename={(item) => void rename(item)}

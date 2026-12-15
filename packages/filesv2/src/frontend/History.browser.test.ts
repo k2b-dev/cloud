@@ -42,7 +42,7 @@ const inspectorHistory = historyPage(
       itemId: "20000000-0000-4000-8000-000000000010",
       directory: false,
       size: historyFile.size,
-      revision: null,
+      revision: index === 0 ? (historyFile.revision ?? null) : null,
     },
   })),
 );
@@ -146,6 +146,8 @@ async function open(
   }, new Date(historyNow).getTime());
   const errors = pageErrors(tab);
   let fail = false;
+  let inspectedFile = historyFile;
+  let versions = inspector === true ? historyVersions : [];
   let recoveryFails = false;
   const recoveryRequests: { method: string; path: string; failed: boolean }[] = [];
   let holdContacts = !mountInitially;
@@ -160,7 +162,7 @@ async function open(
     if (url.pathname === "/app/filesv2")
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="${lang}" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css"><style>html,body,#root {height:100%;margin:0}${inspector ? "#root {container: k2b-app-area / inline-size; width:700px}" : ""}</style></head><body class="k2b-ui" data-theme="${theme}"><div id="root">${renderHistory(url.pathname + url.search, lang)}</div>${mountInitially ? '<script src="/harness.js"></script>' : ""}</body></html>`,
+        body: `<!doctype html><html lang="${lang}" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css"><style>html,body,#root {height:100%;margin:0}${inspector ? "#root {container: k2b-app-area / inline-size; width:min(700px, 100%)}" : ""}</style></head><body class="k2b-ui" data-theme="${theme}"><div id="root">${renderHistory(url.pathname + url.search, lang)}</div>${mountInitially ? '<script src="/harness.js"></script>' : ""}</body></html>`,
       });
     const json = (body: unknown) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
     if (url.pathname === "/api/filesv2/activity") {
@@ -207,9 +209,20 @@ async function open(
       return json({ oldLocation: { baseId: historyBase.id, path: "" }, trash: null, canMoveBack: true });
     if (url.pathname === "/api/filesv2/bases") return json({ items: [historyBase], issues: [], editor: null });
     if (inspector || activity !== historyActivity) {
-      if (url.pathname.endsWith("/entries")) return json(historyDirectory);
-      if (url.pathname.endsWith("/entry")) return json({ base: historyBase, entry: historyFile });
-      if (url.pathname.endsWith("/versions")) return json(historyVersions);
+      if (url.pathname.endsWith("/entries")) return json({ ...historyDirectory, items: [inspectedFile] });
+      if (url.pathname.endsWith("/entry")) return json({ base: historyBase, entry: inspectedFile });
+      if (url.pathname.endsWith("/versions")) return json(versions);
+      if (url.pathname.endsWith("/versions/restore")) {
+        if (fail)
+          return route.fulfill({
+            status: 409,
+            contentType: "application/json",
+            body: JSON.stringify({ code: "version_restore_changed", message: "File changed" }),
+          });
+        versions = [...versions, { ...historyVersions[0]!, id: "notes-before-restore", created: inspectedFile.modified }];
+        inspectedFile = { ...historyFile, revision: "restored", modified: "2026-10-20T12:31:00.000Z" };
+        return json({ base: historyBase, entry: inspectedFile });
+      }
       if (url.pathname === "/api/filesv2/shares") return json({ items: [], next: null });
       if (url.pathname.endsWith("/download"))
         return json({ url: "http://files-history.test/notes-content", method: "GET", expires: "2026-10-20T13:00:00.000Z" });
@@ -533,13 +546,10 @@ for (const touch of [false, true])
       // The preview leads the body without a heading of its own.
       const preview = tab.locator(".filesv2-inspector-preview");
       const modified = tab.locator(".filesv2-inspector-info .k2b-description-list__item").filter({ hasText: "Modified" });
-      const versions = tab.locator(".filesv2-inspector-versions");
-      const count = tab
-        .locator(".filesv2-inspector-info")
-        .getByRole("button", { name: "View versions (2)", exact: true, includeHidden: true });
-      await count.waitFor({ state: "visible" });
-      await preview.waitFor({ state: "attached" });
-      await versions.waitFor({ state: "attached" });
+      const history = tab.getByRole("group", { name: "History", exact: true });
+      const current = history.getByRole("button", { name: /Version 2.*Current/ });
+      const older = history.getByRole("button", { name: /Version 1/ });
+      await older.waitFor();
       expect(await host.evaluate((element) => getComputedStyle(element).containerName)).toBe("k2b-app-area");
       expect(await tab.evaluate(() => matchMedia("(any-pointer: coarse)").matches)).toBe(touch);
       expect(await tab.locator(".filesv2-inspector .k2b-detail-panel__body").evaluate((element) => getComputedStyle(element).rowGap)).toBe(
@@ -548,42 +558,30 @@ for (const touch of [false, true])
       expect(await host.evaluate((element) => element.getBoundingClientRect().width)).toBe(700);
       expect(await tab.evaluate(() => innerWidth)).toBe(1200);
       expect(await preview.isVisible()).toBe(true);
-      expect(await versions.isVisible()).toBe(false);
-      expect(await versions.getAttribute("data-open")).toBeNull();
-      expect(await count.innerText()).toBe("2");
+      expect(await current.getAttribute("aria-current")).toBe("true");
+      expect(await older.getAttribute("aria-expanded")).toBe("false");
       expect(await modified.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(30);
-      expect(await count.getAttribute("aria-expanded")).toBe("false");
-
-      await count.click();
-      await versions.waitFor({ state: "visible" });
-      expect(await count.getAttribute("aria-expanded")).toBe("true");
-      const rowHeight = await versions
-        .locator("button.k2b-detail-panel__action")
-        .first()
-        .evaluate((element) => element.getBoundingClientRect().height);
-      if (touch) expect(rowHeight).toBeGreaterThanOrEqual(44);
-      else expect(rowHeight).toBeLessThanOrEqual(32);
-      expect(await versions.getByText(/^Initial draft · Mia Weber · /).isVisible()).toBe(true);
+      if (touch) expect(await older.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      await older.click();
+      expect(await older.getAttribute("aria-expanded")).toBe("true");
+      expect(await history.getByText("Initial draft · Mia Weber").isVisible()).toBe(true);
+      expect(await history.getByRole("button", { name: "Restore", exact: true }).isVisible()).toBe(true);
       expect(await preview.isVisible()).toBe(true);
-      await count.click();
-      await versions.waitFor({ state: "hidden" });
-      expect(await versions.getAttribute("data-open")).toBeNull();
-
-      // Only the host grows: a viewport media query would leave the initial compact assertions failing.
       await host.evaluate((element) => {
         element.style.width = "900px";
       });
       await preview.waitFor({ state: "visible" });
-      await versions.waitFor({ state: "visible" });
-      await count.waitFor({ state: "hidden" });
-      expect(await versions.getByText(/^Initial draft · Mia Weber · /).isVisible()).toBe(true);
-      // The current version has no menu, yet its date ends on the same edge as the dates of older versions.
-      const dateEdges = await versions
+      expect(await history.getByText("Initial draft · Mia Weber").isVisible()).toBe(true);
+      const dateEdges = await history
         .locator("time")
         .evaluateAll((times) => times.map((time) => Math.round(time.getBoundingClientRect().right)));
       expect(dateEdges).toHaveLength(2);
       expect(Math.abs(dateEdges[0]! - dateEdges[1]!)).toBeLessThanOrEqual(1);
-      expect(await versions.getAttribute("data-open")).toBeNull();
+      await current.click();
+      expect(await older.getAttribute("aria-expanded")).toBe("false");
+      expect(await current.getAttribute("aria-expanded")).toBe("true");
+      expect(await history.getByRole("button", { name: "Restore", exact: true }).count()).toBe(0);
+      expect(await history.getByRole("button", { name: "Download", exact: true }).isVisible()).toBe(true);
       expect(await host.evaluate((element) => element.getBoundingClientRect().width)).toBe(900);
       expect(await modified.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(30);
       expect(await tab.evaluate(() => innerWidth)).toBe(1200);
@@ -592,6 +590,53 @@ for (const touch of [false, true])
       await context.close();
     }
   }, 30_000);
+for (const width of [390, 1440]) {
+  test(`version restore confirms the displayed revision and keeps keyboard focus at ${width}px`, async () => {
+    const { context, tab, errors, fail } = await open(width, width === 390 ? "dark" : "light", "", "en", true, true);
+    try {
+      const address = tab.url();
+      const history = tab.getByRole("group", { name: "History", exact: true });
+      const earlier = history.getByRole("button", { name: /Version 1/ });
+      const restore = history.getByRole("button", { name: "Restore", exact: true });
+      const cancel = history.getByRole("button", { name: "Cancel", exact: true });
+      await tabTo(tab, earlier);
+      await tab.keyboard.press("Enter");
+      await focused(tab, earlier);
+      await tabTo(tab, restore);
+      await tab.keyboard.press("Space");
+      await focused(tab, cancel);
+      expect(await history.getByRole("list").evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      await tab.keyboard.press("Enter");
+      await focused(tab, restore);
+      await tab.keyboard.press("Enter");
+      await focused(tab, cancel);
+      fail(true);
+      await tab.keyboard.press("Shift+Tab");
+      await focused(tab, restore);
+      const request = tab.waitForRequest((req) => req.url().endsWith("/versions/restore"));
+      await tab.keyboard.press("Enter");
+      expect((await request).postDataJSON()).toEqual({
+        path: historyFile.path,
+        id: historyVersions[0]!.id,
+        expectedRevision: historyFile.revision,
+      });
+      await history.getByRole("alert").filter({ hasText: "File changed" }).waitFor();
+      expect(tab.url()).toBe(address);
+      fail(false);
+      await history.locator('.filesv2-item-history[aria-busy="false"]').waitFor();
+      await tabTo(tab, restore);
+      await tab.keyboard.press("Enter");
+      await focused(tab, cancel);
+      await tab.keyboard.press("Shift+Tab");
+      await tab.keyboard.press("Enter");
+      await focused(tab, history.getByRole("button", { name: /Version 3.*Current/ }));
+      expect(tab.url()).toBe(address);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+}
 for (const width of [1440, 768, 390])
   for (const theme of ["light", "dark"] as const)
     test(`history and vanished folder fit ${width}px ${theme}`, async () => {

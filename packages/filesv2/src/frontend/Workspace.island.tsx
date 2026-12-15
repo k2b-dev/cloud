@@ -1137,6 +1137,10 @@ export default function Workspace(props: {
                             onChanged={(selectPath) => {
                               // Refresh every loaded tree level in place; lists are swapped only when fresh data arrives.
                               ensureLoaded(Object.keys(folders()), true);
+                              // An in-place change keeps the selected file, its search and all loaded directory pages.
+                              const source = workspace.committedSource();
+                              if (selectPath && new URL(source, window.location.origin).searchParams.get("file") === selectPath)
+                                return go(source, true);
                               return go(
                                 filesUrl(directory().base.id, directory().path, null, selectPath ?? null, currentSearch(), currentBrowse()),
                                 true,

@@ -163,11 +163,20 @@ export async function recheckActivity(entry: ActivityEntry, fallback: string) {
 }
 
 /** The existing in-place version restore; the server checks the file and the version again. */
-export async function restoreVersion(baseId: string, file: Pick<FileEntry, "path" | "revision">, versionId: string, fallback: string) {
-  const response = await apiClient.bases[":baseId"].versions.restore.$post({
-    param: { baseId },
-    json: { path: file.path, id: versionId, expectedRevision: file.revision },
-  });
+export async function restoreVersion(
+  baseId: string,
+  file: Pick<FileEntry, "path" | "revision">,
+  versionId: string,
+  fallback: string,
+  signal?: AbortSignal,
+) {
+  const response = await apiClient.bases[":baseId"].versions.restore.$post(
+    {
+      param: { baseId },
+      json: { path: file.path, id: versionId, expectedRevision: file.revision },
+    },
+    { init: { signal } },
+  );
   if (!response.ok) return apiFailure(response, fallback);
   return response.json();
 }
