@@ -70,7 +70,8 @@ const groupFirst = (group: DayGroup) => (group.kind === "day" ? group.key : grou
 export const CalendarDayView = (props: TimeViewProps) => {
   const view = createTimeView(props);
   const [mounted, setMounted] = createSignal(false);
-  const [unfolded, setUnfolded] = createSignal<ReadonlySet<string>>(new Set());
+  // Remember which days were opened together. A following week or a separately opened day is independent.
+  const [unfolded, setUnfolded] = createSignal<ReadonlyMap<string, readonly string[]>>(new Map());
   const [topKey, setTopKey] = createSignal(untrack(view.anchorKey));
   const [hover, setHover] = createSignal<{ key: string; minute: number } | null>(null);
   /** Where today's day lies from the view, kept current while scrolling for the Today button's arrow. */
@@ -87,18 +88,25 @@ export const CalendarDayView = (props: TimeViewProps) => {
     const from = mounted() || anchor < first || anchor > last ? first : anchor;
     return dayKeyRange(from, last);
   });
-  // Today and the day the reader opened never fold, so a day opened from the month shows its hours to create in.
+  // The host can echo the first visible day into the URL. Only a navigation pins a new day open.
+  const pinned = createMemo<string>((previous) => {
+    const key = view.anchorKey();
+    return previous && key === untrack(topKey) ? previous : key;
+  });
+  const empty = (key: string) => {
+    const omitted = props.owner.omittedByDay?.[key] ?? 0;
+    return view.dayOf(key).empty && !(Number.isInteger(omitted) && omitted > 0);
+  };
   const groups = createMemo(() =>
-    dayGroups(
-      keys(),
-      (key) => {
-        const omitted = props.owner.omittedByDay?.[key] ?? 0;
-        return view.dayOf(key).empty && !(Number.isInteger(omitted) && omitted > 0);
-      },
-      new Set([view.nowKey(), view.anchorKey(), ...unfolded()]),
-      view.dateConfig().firstDayOfWeek,
-    ),
+    dayGroups(keys(), empty, new Set([view.nowKey(), pinned(), ...unfolded().keys()]), view.dateConfig().firstDayOfWeek),
   );
+  const foldable = (key: string) => {
+    const run = unfolded().get(key);
+    if (!run) return [];
+    // A live update can bring entries, including omitted ones, into a previously empty week.
+    const days = run.filter((day) => unfolded().get(day) === run && loaded(day) && day !== pinned() && day !== view.nowKey() && empty(day));
+    return days.includes(key) ? days : [];
+  };
   let runs = 0;
   // Keep a run's identity so focus on its button survives days joining it at either end.
   const entries = createMemo<Array<{ id: string; group: DayGroup }>>((previous) => {
@@ -131,7 +139,9 @@ export const CalendarDayView = (props: TimeViewProps) => {
   const sectionOf = (key: string) => sections.find((section) => keysOf(section).includes(key));
 
   const unfold = (keys: readonly string[], focused = false) => {
-    setUnfolded((value) => new Set([...value, ...keys]));
+    const next = new Map(unfolded());
+    for (const key of keys) next.set(key, keys);
+    setUnfolded(next);
     // The row button leaves the page. Tab should continue in the first day it opened.
     if (focused) sectionOf(keys[0]!)?.querySelector<HTMLButtonElement>(".k2b-calendar-days__title-button")?.focus({ preventScroll: true });
   };
@@ -157,6 +167,27 @@ export const CalendarDayView = (props: TimeViewProps) => {
     const top = tops[index]! + Math.min(saved.delta, sections[index]!.offsetHeight - 1);
     if (Math.abs(scroller.scrollTop - top) > 0.5) scroller.scrollTop = top;
     lastScrollTop = scroller.scrollTop;
+  };
+
+  const fold = (key: string, button: HTMLButtonElement) => {
+    const days = foldable(key);
+    if (!scroller || !days.length) return;
+    const focused = document.activeElement === button;
+    const top = button.getBoundingClientRect().top;
+    const next = new Map(unfolded());
+    for (const day of days) next.delete(day);
+    if (days.includes(view.selection()?.key ?? "")) view.setSelection(null);
+    if (days.includes(view.touchDraft()?.key ?? "")) view.setTouchDraft(null);
+    if (days.includes(hover()?.key ?? "")) setHover(null);
+    glideTarget = null;
+    setUnfolded(next);
+    // A sticky heading can be many hours into the day. Keep its replacement in the same place.
+    const row = sectionOf(key)?.querySelector<HTMLButtonElement>("[data-calendar-unfold]");
+    if (!row) return;
+    scroller.scrollTop += row.getBoundingClientRect().top - top;
+    lastScrollTop = scroller.scrollTop;
+    rememberAnchor();
+    if (focused) row.focus({ preventScroll: true });
   };
 
   /** The scroll position of a minute of a day, or of the day's start without a minute. */
@@ -646,7 +677,15 @@ export const CalendarDayView = (props: TimeViewProps) => {
                 <Show when={group()}>
                   {(current) =>
                     current().kind === "day" ? (
-                      <DaySection view={view} dayKey={groupFirst(current())} hover={hover} setHover={setHover} scroller={() => scroller} />
+                      <DaySection
+                        view={view}
+                        dayKey={groupFirst(current())}
+                        foldCount={foldable(groupFirst(current())).length}
+                        onFold={fold}
+                        hover={hover}
+                        setHover={setHover}
+                        scroller={() => scroller}
+                      />
                     ) : (
                       <EmptyRun view={view} keys={(current() as Extract<DayGroup, { kind: "empty" }>).keys} onUnfold={unfold} />
                     )
@@ -671,6 +710,8 @@ export const CalendarDayView = (props: TimeViewProps) => {
 const DaySection = (props: {
   view: TimeView;
   dayKey: string;
+  foldCount: number;
+  onFold: (key: string, button: HTMLButtonElement) => void;
   hover: () => { key: string; minute: number } | null;
   setHover: (value: { key: string; minute: number } | null) => void;
   scroller: () => HTMLElement | undefined;
@@ -684,6 +725,10 @@ const DaySection = (props: {
   const selectedDay = () => {
     const current = view.selection();
     return Boolean(current && current.key === props.dayKey && current.start === undefined);
+  };
+  const selectionHint = () => {
+    if (selectedDay()) return view.messages().calendarClearSelection;
+    return view.canCreate() ? view.messages().calendarSelectForCreate : view.messages().calendarSelectDay;
   };
   const soon = () => soonNote(view, props.dayKey);
   const wake = () => view.wake();
@@ -769,6 +814,8 @@ const DaySection = (props: {
             type="button"
             class="k2b-calendar-days__title-button"
             aria-pressed={selectedDay() ? "true" : "false"}
+            title={selectionHint()}
+            aria-description={selectionHint()}
             onClick={() => {
               view.setTouchDraft(null);
               view.setSelection(selectedDay() ? null : { key: props.dayKey });
@@ -783,6 +830,10 @@ const DaySection = (props: {
         </Dynamic>
         <span class="k2b-calendar-days__note" data-cheer={view.cheered() === props.dayKey ? "true" : undefined}>
           <span class="k2b-calendar-days__soon">
+            <Show when={selectedDay()}>
+              <i class="ti ti-check" aria-hidden="true" />
+              <span>{view.messages().calendarDaySelected}</span>
+            </Show>
             <Show when={soon()}>
               <i class="ti ti-clock" aria-hidden="true" />
               <span>{soon()}</span>
@@ -813,7 +864,18 @@ const DaySection = (props: {
             ]),
           ]}
         />
-        <span class="k2b-calendar-days__summary">{daySummary(view, props.dayKey)}</span>
+        <Show when={props.foldCount > 0} fallback={<span class="k2b-calendar-days__summary">{daySummary(view, props.dayKey)}</span>}>
+          <button
+            type="button"
+            class="k2b-calendar-days__collapse"
+            aria-expanded="true"
+            aria-label={view.messages().calendarFoldDays({ count: props.foldCount })}
+            onClick={(event) => props.onFold(props.dayKey, event.currentTarget)}
+          >
+            <span class="k2b-calendar-days__summary">{view.messages().calendarFoldDays({ count: props.foldCount })}</span>
+            <i class="ti ti-chevron-up" aria-hidden="true" />
+          </button>
+        </Show>
       </header>
       {/* Always one line, also while empty, so an all-day entry that arrives later moves nothing in the common case;
           more entries still add lines. */}
@@ -1062,6 +1124,7 @@ const EmptyRun = (props: { view: TimeView; keys: string[]; onUnfold: (keys: read
           type="button"
           class="k2b-calendar-days__empty"
           data-calendar-unfold=""
+          aria-expanded="false"
           onClick={(event) => props.onUnfold(props.keys, document.activeElement === event.currentTarget)}
         >
           <span class="k2b-calendar-days__run">

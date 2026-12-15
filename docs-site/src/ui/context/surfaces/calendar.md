@@ -375,9 +375,17 @@ and the visible hours.
   can load without moving the hours. More entries add lines.
   Within each calendar week, consecutive empty days share one button.
   The date or range, “Nothing planned” and a chevron fit on one line.
+  The hover and focus area extends a little beyond the text on both sides.
   Tap anywhere on the row or press Enter or Space to open its days.
-  Keyboard focus moves to the first day's heading button. Today, the day of
-  `date` and a day opened with Go to stay open.
+  Keyboard focus moves to the first day's heading button. The up chevron
+  in any expanded day's header folds the empty days that opened together
+  and returns keyboard focus to the row. Today, the day opened through
+  `date` and days with entries or omitted counts stay open. Go to opens
+  its target on its own. A host writing the first visible date back into
+  `date` leaves the choice of folded rows alone.
+  Selecting a date heading marks it with a check and “Selected”. This sets
+  the day for the next new entry. Select it again to clear the selection.
+  Folding a row clears any day or time selection it would hide.
   Each additional empty week adds a row to scroll to. Days that join a row
   at either end leave focus on its button. Folded rows scroll freely.
   The wheel slows within 72 px of an open day's start. A scroll that rests

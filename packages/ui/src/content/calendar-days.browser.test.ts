@@ -83,6 +83,7 @@ if (options.hiddenPeer) {
 }
 window.setDate = setDate;
 window.setRange = (from, to) => batch(() => { setFrom(from); setTo(to); });
+window.addEvent = (id, day) => setItems((current) => [...current, event(id, "New meeting", day + "T11:00", day + "T12:00")]);
 window.removeEvent = (id) => setItems((current) => current.filter((event) => event.id !== id));
 const dateKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" });
 let gates = [];
@@ -128,6 +129,7 @@ window.dispose = render(
           }
         : {}),
       onVisibleDateChange: (date) => window.visible.push(dateKey.format(date)),
+      onSelectionChange: (range) => { window.selection = range && dateKey.format(range.start); },
       controller: (value) => (window.controller = value),
       onLoadEarlier: () => {
         window.loads.push("earlier");
@@ -214,6 +216,7 @@ type Fixture = {
   loads: string[];
   opened?: string;
   slots: string[][];
+  selection: string | null;
   drops: string[][];
   moves: [string, string, string, boolean][];
   copies: [string, string, string, boolean][];
@@ -226,6 +229,8 @@ type Fixture = {
   setHiddenRange: (value: { from: string; to: string }) => void;
   setDate: (value: string) => void;
   setRange: (from: string, to: string) => void;
+  addEvent: (id: string, day: string) => void;
+  controller: { createTarget: () => { start: Date } };
   removeEvent: (id: string) => void;
   release: () => number;
 };
@@ -512,7 +517,14 @@ describe(`Calendar day and week views in ${browserName}`, () => {
           const button = row.getByRole("button", { name: /Nothing planned.*Show day/ });
           const box = await row.boundingBox();
           expect(box!.height).toBe(44);
-          expect(await button.boundingBox()).toEqual(box);
+          const hit = (await button.boundingBox())!;
+          expect(hit.x).toBeLessThan(box!.x);
+          expect(hit.x + hit.width).toBeGreaterThan(box!.x + box!.width);
+          expect(hit.height).toBe(box!.height);
+          expect(await button.getAttribute("aria-expanded")).toBe("false");
+          expect((await button.locator(".k2b-calendar-days__run").boundingBox())!.x).toBeCloseTo(box!.x);
+          expect(hit.x).toBeGreaterThan(0);
+          expect(hit.x + hit.width).toBeLessThan(page.viewportSize()!.width);
           expect(await button.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
           expect(await button.locator(".k2b-calendar-days__run").isVisible()).toBe(true);
           expect(await button.locator(".ti-chevron-down").isVisible()).toBe(true);
@@ -528,10 +540,69 @@ describe(`Calendar day and week views in ${browserName}`, () => {
         const head = day.locator(".k2b-calendar-days__head");
         expect(await head.evaluate((element) => getComputedStyle(element, "::before").content)).toBe("none");
         expect(await head.evaluate((element) => getComputedStyle(element, "::after").height)).toBe("1px");
+        const close = head.getByRole("button", { name: name === "phone" ? "Collapse 7 days" : "Collapse day" });
+        expect(await close.getAttribute("aria-expanded")).toBe("true");
+        if (name === "phone") await close.tap();
+        else await close.press("Space");
+        await button.waitFor();
+        expect(await page.locator(`[data-calendar-body="${first}"]`).count()).toBe(0);
+        if (name === "desktop") expect(await button.evaluate((element) => document.activeElement === element)).toBe(true);
+        else expect(await page.locator('[data-calendar-body="2026-11-08"]').count()).toBe(0);
       } finally {
         await page.close();
       }
     }, 30_000);
+
+  test("the heading selects the target for new entries, folding from a later day keeps a newly arrived event", async () => {
+    const page = await open(desktop);
+    try {
+      const row = page.locator('[data-empty][data-calendar-keys*="2026-10-16"] button');
+      await row.click();
+      const head = page.locator('[data-calendar-keys="2026-10-16"] .k2b-calendar-days__head');
+      const select = head.locator(".k2b-calendar-days__title-button");
+      await select.click();
+      expect(await select.getAttribute("aria-pressed")).toBe("true");
+      expect(await head.getByText("Selected", { exact: true }).isVisible()).toBe(true);
+      expect(await page.evaluate(() => (window as unknown as Fixture).controller.createTarget().start.toISOString())).toBe(
+        "2026-10-16T07:00:00.000Z",
+      );
+      await select.click();
+      expect(await select.getAttribute("aria-pressed")).toBe("false");
+      await select.click();
+      await page.evaluate(() => (window as unknown as Fixture).addEvent("meeting", "2026-10-15"));
+      const dayWithEvent = page.locator('[data-calendar-keys="2026-10-15"]');
+      expect(await dayWithEvent.locator("[data-calendar-body]").count()).toBe(1);
+      expect(await dayWithEvent.locator('[aria-expanded="true"].k2b-calendar-days__collapse').count()).toBe(0);
+      // Scroll until the heading sticks, then let the host reflect the first visible date in the URL.
+      await head.evaluate((element) => {
+        const scroller = element.closest(".k2b-calendar-days__scroll")!;
+        scroller.scrollTop += element.parentElement!.getBoundingClientRect().top - scroller.getBoundingClientRect().top + 290;
+      });
+      await page.waitForFunction(() => (window as unknown as Fixture).visible.at(-1) === "2026-10-16");
+      await page.evaluate(() => (window as unknown as Fixture).setDate("2026-10-16"));
+      expect(await page.evaluate(() => (window as unknown as Fixture).selection)).toBe("2026-10-16");
+      await head.locator(".k2b-calendar-days__collapse").press("Enter");
+      expect(await page.evaluate(() => (window as unknown as Fixture).selection)).toBeNull();
+      expect(await row.evaluate((element) => document.activeElement === element)).toBe(true);
+      expect(await dayWithEvent.locator("[data-calendar-body]").count()).toBe(1);
+      expect(await page.locator('[data-calendar-body="2026-10-09"]').count()).toBe(1);
+      expect(await page.locator('[data-calendar-body="2026-10-18"]').count()).toBe(0);
+      expect(
+        await row.evaluate((element) => {
+          const bounds = element.closest(".k2b-calendar-days__scroll")!.getBoundingClientRect();
+          const rect = element.getBoundingClientRect();
+          return rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+        }),
+      ).toBe(true);
+      // A reopened row is independent of the still open day even after its meeting disappears.
+      await row.press("Enter");
+      await page.evaluate(() => (window as unknown as Fixture).removeEvent("meeting"));
+      await dayWithEvent.getByRole("button", { name: "Collapse day" }).press("Enter");
+      expect(await page.locator('[data-calendar-body="2026-10-16"]').count()).toBe(1);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
   test("an empty week adds scroll room at either end without requesting another week", async () => {
     const page = await open(desktop, { empty: true });
