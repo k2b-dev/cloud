@@ -97,6 +97,10 @@ Reference: [Schedules](/en/docs/platform/code-sdk#schedule-a-recurring-local-tim
 
 ## Give a team a form that files tasks
 
+Use a native field for a form that must work without scripts. With a script
+grant, [Web Components](/en/docs/platform/code-files-and-pages#html-classes-and-web-components)
+can add a calendar, formatted notes and a searchable table to the page.
+
 Code pages are HTML with Cloud's kit: key figures, tables, forms and charts in
 Cloud's look, in light and dark and on phones. Cloud shows them in a sandboxed
 frame. Every signed-in person can open a non-public route, so the Code decides

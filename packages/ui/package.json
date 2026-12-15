@@ -12,7 +12,8 @@
   "type": "module",
   "types": "./dist/types/index.d.ts",
   "sideEffects": [
-    "./dist/*.css"
+    "./dist/*.css",
+    "./dist/elements.js"
   ],
   "exports": {
     ".": {
@@ -21,6 +22,14 @@
       "import": "./dist/ssr/index.js",
       "default": "./dist/ssr/index.js"
     },
+    "./elements": {
+      "types": "./dist/types/elements/index.d.ts",
+      "browser": "./dist/browser/elements/index.js",
+      "default": "./dist/ssr/elements/index.js"
+    },
+    "./elements.js": "./dist/elements.js",
+    "./elements.css": "./dist/elements.css",
+    "./html.css": "./dist/html.css",
     "./base.css": "./dist/base.css",
     "./global.css": "./dist/global.css",
     "./styles.css": "./dist/styles.css",

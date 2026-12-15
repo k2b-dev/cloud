@@ -94,6 +94,7 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
     }
     if (message.type === "theme" && (message.theme === "light" || message.theme === "dark")) {
       root.dataset.theme = message.theme;
+      if (root.classList.contains("k2-ui")) root.classList.toggle("dark", message.theme === "dark");
       root.style.colorScheme = message.theme;
     }
   };

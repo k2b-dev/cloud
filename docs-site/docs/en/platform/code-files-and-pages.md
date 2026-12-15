@@ -5,7 +5,7 @@ section: Platform services
 order: 683
 description: Generate files, attach them to app resources, and return checked Code pages.
 tags: [code, capabilities, sdk, handles]
-updated: 2026-12-12
+updated: 2026-12-15
 ---
 
 # Code files and pages
@@ -415,6 +415,38 @@ Core serves the kit below
 `/public/code-kit/` with content-hashed names, and the frame's policy allows
 exactly that path for styles, `/public/fonts.css` and `/public/fonts/` of the public Cloud
 origin (`app.url`).
+
+### HTML classes and Web Components
+
+For new pages, use the same `k2-` classes and elements as standalone
+`@k2b/ui` HTML pages. The original class names above continue to work.
+A page with a `k2-` class gets the native control styles even without a
+script grant. Use `k2-field`, `k2-input` and `k2-btn` for a script-free form.
+
+With an approved `page_scripts` grant, Cloud loads the component bundle
+when the HTML contains a `<k2-…>` tag or a call to `ui.toast`, `ui.dismiss`,
+`ui.prompt` or `ui.confirm`. Add `<meta name="k2-ui">` for elements created
+entirely in JavaScript. Cloud supplies the stylesheet, script and theme.
+Only that exact hashed script URL is added to the frame policy above.
+
+```html
+<form method="post">
+  <k2-select name="site" label="Warehouse" required>
+    <option value="north">North</option>
+    <option value="south">South</option>
+  </k2-select>
+  <k2-date-input name="day" label="Arrival"></k2-date-input>
+  <k2-markdown-editor name="note" label="Notes"></k2-markdown-editor>
+  <button class="k2-btn" data-variant="primary">Save</button>
+</form>
+```
+
+Custom fields require JavaScript. The browser submits their text values
+through the existing form bridge. Multiple selections repeat the field name.
+`k2-file-drop` gives the page local File objects. The bridge sends text
+fields only. A page dialog only collects a decision inside the page. Cloud
+still handles its own confirmations outside the frame. The bundle adds no
+network access or permissions.
 
 ### Where a page appears
 
