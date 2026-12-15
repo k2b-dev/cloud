@@ -27,8 +27,8 @@ describe("Contacts results i18n", () => {
     expect(t.contactCount({ total: 2 })).toBe("2 Kontakte");
     expect(t.moveContactsTitle({ count: 1 })).toBe("1 Kontakt verschieben");
     expect(t.moveContactsTitle({ count: 3 })).toBe("3 Kontakte verschieben");
-    expect(t.tagsAddedToContacts({ count: 1 })).toBe("Tags zu 1 Kontakt hinzugefügt");
-    expect(t.tagsAddedToContacts({ count: 3 })).toBe("Tags zu 3 Kontakten hinzugefügt");
+    expect(t.tagsAddedToContacts({ count: 1 })).toBe("1 Kontakt aktualisiert");
+    expect(t.tagsAddedToContacts({ count: 3 })).toBe("3 Kontakte aktualisiert");
     expect(t.deleteContactsConfirm({ count: 1 })).toBe(
       "1 ausgewählten Kontakt endgültig löschen? Kommentare und Kontaktdaten werden ebenfalls gelöscht.",
     );

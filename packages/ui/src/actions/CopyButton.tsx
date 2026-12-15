@@ -68,7 +68,7 @@ export function CopyButton(props: CopyButtonProps): JSX.Element {
       return;
     }
     setCopied(true);
-    if (iconOnly() && !local.onCopied) toast.success(copiedLabel());
+    if (iconOnly() && !local.onCopied) toast.success(messages().copied);
     local.onCopied?.();
     if (resetTimer) clearTimeout(resetTimer);
     resetTimer = setTimeout(() => setCopied(false), local.resetAfter ?? 2000);

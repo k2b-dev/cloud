@@ -154,7 +154,9 @@ export default function ContactsBulkActions(props: {
         .then(() => props.onChanged())
         .then(() => {
           if (disposed) return;
-          if (result.action === "tags") toast.success(t().tagsAddedToContacts({ count: result.contactCount }));
+          if (result.action === "tags") {
+            toast.success(t().tagsAddedToContacts({ count: result.contactCount }), { title: t().tagsAdded });
+          }
           // Clearing selection unmounts this owner; reconcile and announce before that cleanup.
           props.onClear();
         })
