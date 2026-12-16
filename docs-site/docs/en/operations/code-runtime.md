@@ -17,7 +17,17 @@ eight-second deadline including queueing, capped further by
 per-run capability call limits apply. Admission refuses excess work with 503;
 there is no unbounded HTTP queue and no automatic request replay after failure.
 
-The HTTP contract limits bodies to 8 KiB, public bodies to 4 KiB and responses
+Private scripted POST routes also accept a single binary upload. Deploy
+Core, the Code checker and runners together before activating versions that use
+[page uploads](/en/docs/platform/code-files-and-pages#send-a-file-to-a-processing-service).
+Core transfers the body through the existing run file channel and buffers up to
+8 MiB per active upload, also bounded by `core.code.file_bytes`. The usual
+interactive deadline, admission, network approvals and call budgets apply.
+No new storage or migration is required. Before rolling back, switch affected
+pages to a version without uploads and drain active requests. Deleting a Code
+does not remove data already sent to a processor.
+
+The HTTP contract limits text bodies to 8 KiB, public bodies to 4 KiB and responses
 to 128 KiB. Public routes share 20 requests per minute per client network and
 per Code across Core replicas, enforced through Valkey. A 429 response carries
 `Retry-After`. Unsupported body content types return 415; oversized bodies

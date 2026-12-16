@@ -816,3 +816,33 @@ test("G1: hosting asks the read check with the visitor and route before anything
   expect(failed.status).toBe(503);
   expect(await failed.json()).toEqual({ code: "code_page_access_unavailable" });
 });
+
+test("only signed, script-enabled private POST routes accept a bounded file and keep its bytes out of the run input", async () => {
+  const page = hosting(false, true);
+  const path = `/code/${codeId}/`;
+  const bytes = new Uint8Array([0, 255, 1, 128]);
+  const headers = {
+    "Content-Type": "application/octet-stream",
+    "X-Code-Upload-Bytes": String(bytes.length),
+    "X-Code-CSRF": codeCsrf("fixture-session", codeId),
+  };
+  const post = { method: "POST", headers, body: bytes };
+  expect((await page.router.request(path, post)).status).toBe(415);
+  page.manifest.entrypoints[0]!.route!.scripts = true;
+  const visitor = hosting(true, true);
+  visitor.manifest.entrypoints[0]!.route!.scripts = true;
+  expect((await visitor.router.request(path, post)).status).toBe(415);
+  expect((await page.router.request(path, { ...post, headers: { ...headers, "X-Code-CSRF": "" } })).status).toBe(403);
+  expect(
+    (
+      await page.router.request(path, {
+        ...post,
+        headers: { ...headers, "X-Code-Upload-Bytes": String(CODE_REQUEST_LIMITS.uploadBytes + 1) },
+      })
+    ).status,
+  ).toBe(413);
+  expect(page.calls).toHaveLength(0);
+  expect((await page.router.request(path, post)).status).toBe(200);
+  expect(page.calls[0]?.request).toMatchObject({ body: "", user: { id }, upload: { uploadId: expect.any(String), size: 4 } });
+  expect(new Uint8Array(await new Response(page.calls[0]?.uploadBody).arrayBuffer())).toEqual(bytes);
+});

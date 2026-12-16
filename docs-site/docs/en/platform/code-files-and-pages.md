@@ -392,6 +392,106 @@ styles does not reload the page or reset its script state.
 Limits: 4 requests at a time and 60 per minute, plus hosting's own
 per-visitor limit; 10 Cloud notices per minute about failed navigations.
 
+### Send a file to a processing service
+
+A signed-in member can send one nonempty `Blob`, `File` or single-file
+`FormData` with `fetch("./jobs", { method: "POST", body: file })`. A private
+POST route with `scripts: true` receives `c.req.upload` with its byte count.
+Send other fields as query parameters. The text body is empty. Public
+routes and ordinary form submissions cannot upload files this way.
+
+The handle works once within this request. Pass it to `http.fetch` with POST
+or PUT and no text body. A redirect fails. The file stays outside the runner
+and its JSON budget. The smaller of 8 MiB and the configured file limit applies.
+Queueing, upload and the service's acceptance all share the interactive deadline.
+Use a short job request and poll separately. A slow connection can time out
+even below the size limit.
+
+This example expects an approved processor at `photos.example`. Give each
+page its own service account. The processor must authenticate the page and
+scope every operation to that account and the viewer supplied by the route.
+It must validate image bytes, reject unsafe paths and duplicates, issue
+unpredictable job IDs, cap decoded dimensions and remove expired jobs and
+partial uploads. Agree on retention and cancellation before using real images.
+Replace the example origin and configure the processor's authentication
+before deployment.
+
+<!-- code-photo-upload -->
+```ts
+import { app, html, http } from "@sdk";
+http.allow(["https://photos.example"]);
+
+app.get("/", () => html`<title>Photo export</title>
+  <input type="file" id="image" accept="image/png,image/jpeg">
+  <button id="start">Process</button>
+  <output id="result"></output>
+  <script>
+    const result = document.querySelector("#result");
+    document.querySelector("#start").onclick = async function () {
+      const file = document.querySelector("#image").files[0];
+      if (!file) return;
+      this.disabled = true;
+      result.textContent = "Uploading…";
+      try {
+        const response = await fetch("./jobs", {method:"POST", body:file});
+        if (!response.ok) throw new Error();
+        const job = await response.text();
+        const link = document.createElement("a");
+        link.href = "./result?id=" + encodeURIComponent(job);
+        link.textContent = "Check result";
+        result.replaceChildren(link);
+      } catch {
+        result.textContent = "Upload failed. Check your file and try again.";
+      } finally {
+        this.disabled = false;
+      }
+    };
+  </script>`, { scripts: true });
+
+app.post("/jobs", async c => {
+  if (!c.user || !c.req.upload) return c.text("Choose a file", 400);
+  const response = await http.fetch("https://photos.example/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream", "x-viewer": c.user.id },
+    upload: c.req.upload,
+  });
+  const id = await response.text();
+  if (response.status !== 202 || !/^[a-zA-Z0-9_-]+$/.test(id))
+    return c.text("Upload rejected", 400);
+  return c.text(id, 202);
+}, { scripts: true });
+
+app.get("/result", async c => {
+  const id = c.req.query("id") ?? "";
+  if (!c.user || !/^[a-zA-Z0-9_-]+$/.test(id)) return c.text("Invalid job", 400);
+  const url = "https://photos.example/jobs/" + id;
+  const headers = { "x-viewer": c.user.id };
+  const status = await http.fetch(url, { headers });
+  if (status.status === 202)
+    return html`<p>Processing…</p><a href="./result?id=${id}">Check again</a>`;
+  if (status.status !== 200) return c.text("Result unavailable", 404);
+  const size = Number(await status.text());
+  if (!Number.isSafeInteger(size) || size <= 0) return c.text("Invalid size", 400);
+  async function* chunks() {
+    for (let offset = 0; offset < size; offset += 65536) {
+      const part = await http.fetch(url + "?offset=" + offset, { headers });
+      if (part.status !== 200) throw new Error("Missing file part");
+      const bytes = Uint8Array.from(atob(part.bodyBase64), ch => ch.charCodeAt(0));
+      if (bytes.length !== Math.min(size - offset, 65536)) throw new Error("Invalid file part");
+      yield bytes;
+    }
+  }
+  return c.file(chunks(), { name: "result.png", type: "image/png" });
+});
+export default app;
+```
+
+The service returns the ID as text with HTTP 202. Status returns 202 while busy,
+then 200 with the result size in bytes. Each offset request returns the next
+64 KiB or the remaining bytes of that immutable result. Budget one bridge call
+for status and one per part. The configured call, rate and file limits still
+apply. Use a link for the download so the browser streams the file.
+
 ### The kit
 
 Cloud loads the kit into every page's frame: Cloud's v2 design tokens on the

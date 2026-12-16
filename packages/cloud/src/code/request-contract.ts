@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CodePageUploadSchema } from "../contracts/code-secrets";
 import { UserProfileSchema } from "../contracts/shared";
 
 import { CODE_REQUEST_LIMITS } from "./request-limits";
@@ -9,7 +10,8 @@ export const CodeRouteRequestSchema = z
     method: z.enum(["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]),
     path: z.string().max(CODE_REQUEST_LIMITS.urlBytes),
     query: z.string().max(CODE_REQUEST_LIMITS.urlBytes),
-    contentType: z.enum(["application/json", "text/plain", "application/x-www-form-urlencoded"]),
+    upload: CodePageUploadSchema.optional(),
+    contentType: z.enum(["application/octet-stream", "application/json", "text/plain", "application/x-www-form-urlencoded"]),
     body: z.string().max(CODE_REQUEST_LIMITS.bodyBytes),
     params: z.record(z.string(), z.string()),
     user: z

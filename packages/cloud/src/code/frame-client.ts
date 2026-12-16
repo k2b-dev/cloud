@@ -1,3 +1,5 @@
+import { CODE_REQUEST_LIMITS } from "./request-limits";
+
 /**
  * Cloud's script in a Code page's frame. It runs first, by its hash, and gives the page no API of its own: it lets
  * the page's plain web code reach its own Code routes as the viewer. `fetch`, links, forms and `form.submit()` go to
@@ -127,16 +129,27 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
   if (document.body) observe();
   else addEventListener("DOMContentLoaded", observe, { once: true });
 
-  // Request bodies Code routes read: text, JSON, URL-encoded forms; a FormData sends its text fields.
+  // Send text fields or one file. Refuse mixed data instead of silently dropping part of the request.
   const encode = (body, type) => {
     if (body === undefined || body === null) return { contentType: type || "text/plain", body: "" };
+    if (body instanceof FormData) {
+      const entries = [...body.values()];
+      if (entries.some(value => value instanceof Blob)) {
+        if (entries.length !== 1) throw new TypeError("Send one file per request. Put other fields in the URL.");
+        body = entries[0];
+      }
+    }
+    if (body instanceof Blob) {
+      if (!body.size || body.size > ${CODE_REQUEST_LIMITS.uploadBytes}) throw new RangeError("Invalid Code upload size.");
+      return { contentType: "application/octet-stream", body };
+    }
     if (body instanceof FormData || body instanceof URLSearchParams)
       return {
         contentType: "application/x-www-form-urlencoded",
         body: new URLSearchParams([...body].filter(([, value]) => typeof value === "string")).toString(),
       };
     if (typeof body === "string") return { contentType: type || "text/plain", body };
-    throw new TypeError("A Code page sends text, JSON or form fields.");
+    throw new TypeError("A Code page sends text, JSON, form fields or one file.");
   };
   // Addresses go as the page wrote them; the Cloud page resolves them against the address of the page it shows.
   const address = value => (value instanceof Request ? value.url : String(value));
@@ -145,13 +158,19 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
   window.fetch = async (input, init = {}) => {
     const request = input instanceof Request ? input : null;
     const headers = new Headers(init.headers ?? request?.headers ?? undefined);
-    const { contentType, body } = encode(
-      init.body ?? (request && request.method !== "GET" && request.method !== "HEAD" ? await request.text() : undefined),
-      headers.get("content-type")?.split(";")[0].trim(),
-    );
-    const value = await ask("fetch", {
+    const type = headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    let source = init.body;
+    if (source == null && request && request.method !== "GET" && request.method !== "HEAD") {
+      if (type === "multipart/form-data") source = await request.formData();
+      else if (type === "application/octet-stream" || type?.startsWith("image/")) source = await request.blob();
+      else source = await request.text();
+    }
+    const { contentType, body } = encode(source, type);
+    const method = String(init.method ?? request?.method ?? "GET").toUpperCase();
+    if (body instanceof Blob && method !== "POST") throw new TypeError("Send the file with POST.");
+    const value = await ask(body instanceof Blob ? "upload" : "fetch", {
       url: address(input),
-      method: String(init.method ?? request?.method ?? "GET").toUpperCase(),
+      method,
       contentType,
       body,
     }, init.signal ?? request?.signal);

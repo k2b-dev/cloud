@@ -75,6 +75,11 @@ repeated key returns the first result instead of acting twice.
 opaque reference, never bytes. Pass it to an Action with a `file` input, or to
 `core.ai.generate` as `files`.
 
+**Files picked in a page.** A private page can send one file to its own
+script-enabled POST route. Forward `c.req.upload` once with `http.fetch` to an
+approved processor. A separate route can return the result with `c.file`.
+See [page uploads](/en/docs/platform/code-files-and-pages#send-a-file-to-a-processing-service).
+
 **Internet responses decode UTF-8.** `http.fetch()` returns `bodyBase64`
 for binary bytes, `await response.text()` for text, and
 `await response.json()` for parsed JSON.

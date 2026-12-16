@@ -18,8 +18,10 @@ import {
 } from "@k2b/cloud/contracts";
 import { purposeSecretCipher, requestPublicHttps } from "@k2b/cloud/services";
 import { withNetworkDeadline } from "@k2b/cloud/services/network-transport";
+import type { SQL } from "bun";
 import { z } from "zod";
 import { rememberCodeOutputSecrets } from "./output";
+import { takePageUpload } from "./page-upload";
 import { CODE_SECRET_PURPOSE, codeSecretContext, validateCodeSecretBindings } from "./secrets";
 import { codeSettings } from "./settings";
 
@@ -46,6 +48,7 @@ export function codeSecretHeaderPlan(
   ownOrigins: readonly string[],
 ) {
   const url = codeSecretRequestUrl(request.url, ownOrigins);
+  if (request.upload && (request.body !== undefined || !["POST", "PUT"].includes(request.method))) return deny("code_http_invalid_call");
   if (request.body?.includes("[secret:")) return deny();
   if ((request.method === "GET" || request.method === "HEAD") && request.body !== undefined) return deny("code_http_invalid_call");
   const seen = new Set<string>();
@@ -138,16 +141,20 @@ export async function dispatchCodeSecretHttp(
     const remaining = input.claims.exp * 1000 - Date.now();
     if (remaining <= 0) return deny("runner_lease_lost");
     return await withNetworkDeadline(remaining, input.signal, new CodeBridgeRefusal("code_http_timeout"), async (signal) => {
-      const prepare = async (request: CodeHttpRequest) => {
-        const prepared = await sql.begin(async (tx) => {
-          const [version] = await tx<{ manifest: unknown }[]>`SELECT jsonb_build_object(
+      const destination = async (request: CodeHttpRequest, tx: SQL) => {
+        const [version] = await tx<{ manifest: unknown }[]>`SELECT jsonb_build_object(
             'secrets',COALESCE(manifest->'secrets','[]'::jsonb),'internet',COALESCE(manifest->'internet','[]'::jsonb)) AS manifest
             FROM code.versions WHERE code_id=${input.claims.codeId} AND id=${input.claims.versionId}::uuid`;
-          const parsed = VersionSecretsSchema.safeParse(version?.manifest);
-          if (!parsed.success) return deny();
-          const bindings = parsed.data.secrets ?? [];
-          // Classify an undeclared origin before the origin-bound mandate can return a generic refusal.
-          const url = requireCodeHttpOrigin(request.url, parsed.data.internet ?? [], input.ownOrigins);
+        const parsed = VersionSecretsSchema.safeParse(version?.manifest);
+        if (!parsed.success) return deny();
+        const bindings = parsed.data.secrets ?? [];
+        // Classify an undeclared origin before the origin-bound mandate can return a generic refusal.
+        const url = requireCodeHttpOrigin(request.url, parsed.data.internet ?? [], input.ownOrigins);
+        return { bindings, url, origins: parsed.data.internet ?? [] };
+      };
+      const prepare = async (request: CodeHttpRequest) => {
+        const prepared = await sql.begin(async (tx) => {
+          const { bindings, url, origins } = await destination(request, tx);
           const issued = await input.authority.withMandateIssueAuthority(
             {
               mandateId: input.authority.mandateId,
@@ -189,7 +196,7 @@ export async function dispatchCodeSecretHttp(
                   }),
                 );
                 if (Buffer.byteLength(JSON.stringify(headers)) > payloadLimit) return deny("code_http_input_limit");
-                return { ok: true as const, headers, inserted, bindings, origins: parsed.data.internet ?? [] };
+                return { ok: true as const, headers, inserted, bindings, origins };
               } catch (error) {
                 // Expected preparation refusals remain data, so the mandate wrapper cannot erase their codes.
                 if (error instanceof CodeBridgeRefusal) return { ok: false as const, code: error.code, origin: error.origin };
@@ -205,10 +212,17 @@ export async function dispatchCodeSecretHttp(
       };
       // Locks protect issuance, not the remote effect. A slow endpoint must not block pause, revoke or heartbeats.
       signal.throwIfAborted();
+      if (request.upload) {
+        // Reject malformed calls before consuming the single-use body. Do not hold database locks during transfer.
+        const { bindings } = await destination(request, sql);
+        codeSecretHeaderPlan(request, bindings, input.ownOrigins);
+      }
       let current = request;
       for (let redirects = 0; ; redirects++) {
         signal.throwIfAborted();
         // Every hop rechecks current authority, immutable destinations and current secret values before issuance.
+        // The source is scoped to this live run. Authorize the network effect after the last byte arrives.
+        const upload = current.upload ? await takePageUpload(input.claims.runId, current.upload, signal) : undefined;
         const prepared = await prepare(current);
         await rememberCodeOutputSecrets(input.claims, prepared.inserted);
         inserted.push(...prepared.inserted);
@@ -216,13 +230,14 @@ export async function dispatchCodeSecretHttp(
           url: current.url,
           method: current.method,
           headers: prepared.headers,
-          body: current.body === undefined ? undefined : Buffer.from(current.body),
+          body: upload ?? (current.body === undefined ? undefined : Buffer.from(current.body)),
           maxBytes: Math.floor((CAPABILITY_MAX_RESULT_BYTES * 3) / 4),
           signal,
           includeRedirectLocation: true,
         });
         if (![301, 302, 303, 307, 308].includes(response.status) || !response.redirectLocation)
           return Response.json({ ok: true, data: redactCodeHttpResponse(response, inserted) });
+        if (upload) return deny("code_http_upload_redirect");
         if (redirects >= MAX_REDIRECTS) return deny("code_http_redirect_limit");
         const next = new URL(response.redirectLocation, current.url).href;
         requireCodeHttpOrigin(next, prepared.origins, input.ownOrigins);

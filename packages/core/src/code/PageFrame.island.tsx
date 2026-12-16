@@ -110,13 +110,19 @@ export default function CodePageFrame(props: {
         : null;
     };
     /** One request to an own route as the viewer. `frame` asks hosting for the next page; `raw` for the route's answer. */
-    const send = (url: string, init: Request, marker: "frame" | "raw", signal?: AbortSignal) => {
+    const send = (
+      url: string,
+      init: Request | Extract<CodeFrameMessage, { type: "upload" }>,
+      marker: "frame" | "raw",
+      signal?: AbortSignal,
+    ) => {
       const bodyless = init.method === "GET" || init.method === "HEAD";
       return fetch(url, {
         method: init.method,
         headers: {
           "X-Code-Page": marker,
           ...(bodyless ? {} : { "Content-Type": init.contentType }),
+          ...(init.body instanceof Blob ? { "X-Code-Upload-Bytes": String(init.body.size) } : {}),
           ...(csrf ? { "X-Code-CSRF": csrf } : {}),
         },
         ...(bodyless ? {} : { body: init.body }),
@@ -243,7 +249,7 @@ export default function CodePageFrame(props: {
     };
 
     /** The page's fetch: the route's answer goes back as it is, or fails as a network error would. */
-    const proxy = async (port: MessagePort, message: Extract<CodeFrameMessage, { type: "fetch" }>) => {
+    const proxy = async (port: MessagePort, message: Extract<CodeFrameMessage, { type: "fetch" | "upload" }>) => {
       const refuse = (error: string) => {
         if (port === active) port.postMessage({ type: "result", id: message.id, error });
       };
@@ -305,6 +311,7 @@ export default function CodePageFrame(props: {
           wrapper.style.height = `${Math.ceil(message.px)}px`;
           wrapper.style.minHeight = "0px";
           return;
+        case "upload":
         case "fetch":
           return void proxy(port, message);
         case "abort":
