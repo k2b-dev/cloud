@@ -229,14 +229,24 @@ const splitTopLevel = (text: string, separator: RegExp): string[] => {
 // Every class the shipped stylesheet names, read once: a fresh pattern over the whole stylesheet per token took
 // seconds and ran past the test timeout on a loaded machine.
 const styledClasses = new Set(Array.from(styles.matchAll(/\.([\w-]+)/g), (match) => match[1]!));
-// v2 (`src/v2`) ships its own stylesheet, `dist/v2.css`, and owns `k2-` names below `.k2-ui` beside v1.
-const v2StylesPath = resolve(packageRoot, "dist/v2.css");
-const styledV2Classes = new Set(
-  existsSync(v2StylesPath) ? Array.from(readFileSync(v2StylesPath, "utf8").matchAll(/\.([\w-]+)/g), (match) => match[1]!) : [],
-);
-const isV2 = (file: string) => relative(packageRoot, file).startsWith("src/v2/");
-const hasRule = (token: string, file: string) => (isV2(file) ? styledV2Classes : styledClasses).has(token);
-const ownPrefix = (file: string) => (isV2(file) ? "k2-" : "k2b-");
+// Each entry point must style its own markup. The Web Components bundle includes the HTML kit and v2.
+const classesIn = (name: string) =>
+  new Set(Array.from(readFileSync(resolve(packageRoot, "dist", name), "utf8").matchAll(/\.([\w-]+)/g), (match) => match[1]!));
+const styledV2Classes = classesIn("v2.css");
+const styledElementClasses = classesIn("elements.css");
+const classesFor = (file: string) => {
+  const path = relative(packageRoot, file);
+  if (path.startsWith("src/elements/")) return styledElementClasses;
+  if (path.startsWith("src/v2/")) return styledV2Classes;
+  return styledClasses;
+};
+const hasRule = (token: string, file: string) => classesFor(file).has(token);
+const ownsClass = (token: string, file: string) => {
+  const classes = classesFor(file);
+  // The fields and chart host legacy controls in their own scoped root.
+  if (classes === styledElementClasses && token === "k2b-ui") return true;
+  return token.startsWith(classes === styledClasses ? "k2b-" : "k2-");
+};
 
 describe("@k2b/ui package class contract", () => {
   test("renders no class the shipped stylesheet cannot style", () => {
@@ -252,7 +262,7 @@ describe("@k2b/ui package class contract", () => {
   test("renders only package-owned or externally-contracted class names", () => {
     const foreign = sources.flatMap((file) =>
       literalClassTokens(readFileSync(file, "utf8"))
-        .filter((token) => !token.startsWith(ownPrefix(file)) && !isForeignContract(token) && !isStateModifier(token))
+        .filter((token) => !ownsClass(token, file) && !isForeignContract(token) && !isStateModifier(token))
         .map((token) => `${relative(packageRoot, file)}: ${token}`),
     );
 
