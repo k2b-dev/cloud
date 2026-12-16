@@ -25,6 +25,41 @@
   padding-bottom: 88px;
 }
 
+/* A failed import leaves the preview in Read. The editor takes over the retry line's space when it mounts. */
+.nb-note .notebook-comments-host {
+  padding-top: var(--nb-retry-space, 0);
+}
+.nb-note .nb-look[inert] :is(.nb-offers, .nb-cover-act) {
+  visibility: hidden;
+}
+.nb-note .nb-editor-error {
+  grid-column: 2;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  padding-block: 4px 8px;
+  color: var(--k2-n600);
+  font: var(--k2-t-meta);
+  white-space: normal;
+  cursor: default;
+}
+.nb-note .nb-editor-error button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--k2-n950);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.nb-note .nb-editor-error button[aria-disabled="true"] {
+  cursor: wait;
+  opacity: 0.6;
+}
+
 /* ── the row and the pill ── */
 .nb-note .notebooks-editor-toolbar.nb-pillrow {
   display: contents;
@@ -198,6 +233,10 @@
 }
 .nb-note .nb-seg a i {
   color: var(--k2-bar-quiet);
+}
+.nb-note .nb-seg a[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 /* the view shown: filled with the bar's ink and its colour as the words, as a floating bar's filled action */
 .nb-note .nb-seg a[aria-current],

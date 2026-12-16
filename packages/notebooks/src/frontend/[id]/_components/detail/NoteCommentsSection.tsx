@@ -20,7 +20,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { PublicNoteComment } from "@/api/public-resources";
 import { shortWhen } from "../../../lib/short-when";
@@ -129,7 +129,7 @@ export const createNoteComments = (props: Props) => {
 
   /** This section, found by its title (the v2 Section takes no ref). */
   const findSection = () =>
-    [...document.querySelectorAll<HTMLElement>('[data-k2-part="Section"]')].find(
+    [...document.querySelectorAll<HTMLElement>('[data-k2-part="Section"], [data-discussion]')].find(
       (section) => section.getAttribute("aria-label") === t().comments,
     );
 
@@ -192,10 +192,12 @@ export const createNoteComments = (props: Props) => {
   };
   /** The head's "Kommentieren": focus returns there when the composer closes. */
   const focusCommentAction = () =>
-    // after the head shows the button enabled again
-    queueMicrotask(() =>
-      [...(findSection()?.querySelectorAll("button") ?? [])].find((button) => button.textContent?.trim() === t().comment)?.focus(),
-    );
+    queueMicrotask(() => {
+      const action =
+        document.querySelector<HTMLButtonElement>(".nb-dhead [data-add-comment] button") ??
+        [...(findSection()?.querySelectorAll("button") ?? [])].find((button) => button.textContent?.trim() === t().comment);
+      action?.focus();
+    });
 
   const createMutation = mutations.create<{ target: CommentTarget; comment: PublicNoteComment }, CommentTarget & { content: string }>({
     mutation: async (target, { abortSignal }) => {
@@ -208,15 +210,7 @@ export const createNoteComments = (props: Props) => {
     },
     // The new comment appears in the list and the composer closes, so a screen reader is told. A failure stays under
     // the composer, which keeps the draft.
-    onSuccess: ({ target }) => {
-      if (source() === sourceFor(target.notebookId, target.noteId)) {
-        // Focus that was in the composer goes back to the button that opened it, not to the page.
-        const hadFocus = composerField !== undefined && composerField === document.activeElement;
-        setComposerOpen(false);
-        if (hadFocus) focusCommentAction();
-      }
-      reconcile(target, t().commentAdded);
-    },
+    onSuccess: ({ target }) => reconcile(target, t().commentAdded),
   });
 
   const updateMutation = mutations.create<
@@ -282,16 +276,29 @@ export const createNoteComments = (props: Props) => {
   /** The newest few, or all once unfolded; the list reads oldest first, so the conversation continues at its end. */
   const shownComments = () => (expanded() ? commentsPage().items : commentsPage().items.slice(-NEWEST));
   const hiddenComments = () => commentsPage().items.length - shownComments().length;
-  const [draft, setDraft] = createSignal("");
+  // The panel survives navigation. Only unfinished notes need an entry, and each edit has its own identity.
+  const [drafts, setDrafts] = createSignal(new Map<string, { text: string }>());
+  const draft = () => drafts().get(source())?.text ?? "";
+  const setDraft = (text: string, key = source()) => {
+    const next = new Map(drafts());
+    if (text) next.set(key, { text });
+    else next.delete(key);
+    setDrafts(next);
+  };
   const [editDraft, setEditDraft] = createSignal("");
   const submitDraft = async () => {
-    const content = draft().trim();
+    const key = source();
+    const submitted = drafts().get(key);
+    const content = submitted?.text.trim();
     if (!content || createMutation.loading()) return;
     const outcome = await createMutation.mutate({ notebookId: props.notebookId, noteId: props.noteId, content });
     // A call that did not run keeps the draft.
-    if (outcome === "success") {
-      setDraft("");
+    if (outcome === "success" && drafts().get(key) === submitted) {
+      setDraft("", key);
+      if (source() !== key) return;
+      const hadFocus = composerField === document.activeElement;
       setComposerOpen(false);
+      if (hadFocus) focusCommentAction();
     }
   };
   const submitEdit = async (comment: PublicNoteComment) => {
@@ -388,26 +395,42 @@ export default function NoteCommentsSection(props: Props & { comments?: NoteComm
     setComposerField,
   } = props.comments ?? createNoteComments(props);
 
-  return (
-    <Show when={props.canWrite || commentsPage().total > 0}>
+  const more = () =>
+    hiddenComments() > 0
+      ? { label: t().showOlderComments({ count: hiddenComments() }), onClick: () => setExpanded(true) }
+      : commentsPage().hasNext
+        ? { label: t().loadEarlierComments, onClick: () => void commentsQuery.loadMore() }
+        : undefined;
+  const Discussion = (body: { children: JSX.Element }) =>
+    props.comments ? (
+      <section data-discussion="" aria-label={t().comments}>
+        {body.children}
+        <Show when={more()}>
+          {(action) => (
+            <Button variant="text" onClick={action().onClick}>
+              {action().label}
+            </Button>
+          )}
+        </Show>
+      </section>
+    ) : (
       <Section
         level={3}
         title={t().comments}
         count={commentsPage().total || undefined}
-        // Stays in the head while the composer is open, so the head never changes its shape; offline it waits, disabled.
         actions={
           props.canWrite
             ? [{ label: t().comment, icon: "plus", disabled: composerOpen() || !!props.offline, onClick: () => setComposerOpen(true) }]
             : undefined
         }
-        more={
-          hiddenComments() > 0
-            ? { label: t().showOlderComments({ count: hiddenComments() }), onClick: () => setExpanded(true) }
-            : commentsPage().hasNext
-              ? { label: t().loadEarlierComments, onClick: () => void commentsQuery.loadMore() }
-              : undefined
-        }
+        more={more()}
       >
+        {body.children}
+      </Section>
+    );
+  return (
+    <Show when={props.canWrite || commentsPage().total > 0}>
+      <Discussion>
         <Switch>
           <Match when={commentsQuery.error() && commentsPage().items.length === 0}>
             <Failed text={commentsQuery.error()?.message ?? t().loadingComments} onRetry={() => void commentsQuery.refresh()} />
@@ -513,7 +536,7 @@ export default function NoteCommentsSection(props: Props & { comments?: NoteComm
             }
           />
         </Show>
-      </Section>
+      </Discussion>
     </Show>
   );
 }

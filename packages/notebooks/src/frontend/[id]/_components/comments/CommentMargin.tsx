@@ -157,13 +157,13 @@ export function CommentMargin(props: Props) {
   });
   const sheetOpen = () => (layout() === "phone" ? !!(ui.draft() || ui.active() || list()) : layout() === "compact" && list());
   /**
-   * Closing the sheet by hand lets go of the comment being written, the open one and the list. A sheet that closes
+   * Closing the sheet by hand parks the comment being written, the open one and the list. A sheet that closes
    * because nothing is left to show (or a comment chosen in the list opens at its passage) keeps what is open.
    */
   const onSheetChange = (open: boolean) => {
     if (open || !sheetOpen()) return;
     batch(() => {
-      ui.setDraft(null);
+      ui.hideDraft();
       ui.setActive(null);
       setList(false);
     });

@@ -23,6 +23,7 @@ import {
   Facts,
   Failed,
   Input,
+  List,
   Loading,
   Menu,
   type MenuEntry,
@@ -1477,6 +1478,17 @@ export default function NoteDetails(props: NoteDetailsProps) {
                         <span title={noteTitle() || t().untitled}>{noteTitle() || t().untitled}</span>
                       </p>
                     </div>
+                    <Show when={view() === "comments" && props.canWrite}>
+                      <span data-add-comment="">
+                        <Button
+                          variant="ghost"
+                          icon="plus"
+                          label={t().comment}
+                          disabled={comments.composerOpen() || offline()}
+                          onClick={() => comments.setComposerOpen(true)}
+                        />
+                      </span>
+                    </Show>
                     <span class="nb-x">
                       <Button variant="ghost" icon="x" label={t().closeNoteDetails} closes onClick={closePanel} />
                     </span>
@@ -1751,7 +1763,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Match>
 
           <Match when={view() === "attachments"}>
-            <Section level={3} title={t().attachments} count={visibleAttachments().length || undefined}>
+            <List label={t().attachments}>
               <Show
                 when={!attachmentMetadata.error()}
                 fallback={<Failed text={t().attachmentsLoadDescription} onRetry={() => void attachmentMetadata.refresh()} />}
@@ -1773,7 +1785,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                   )}
                 </For>
               </Show>
-            </Section>
+            </List>
           </Match>
 
           {/* "Mehr zu dieser Notiz": who may see it, the named blocks, its properties and its activity, as v2 sections. */}

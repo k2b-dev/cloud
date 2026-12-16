@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { createComponent } from "solid-js";
+import { createComponent, createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
 import type { PublicNoteComment } from "../../../../api/public-resources";
@@ -68,7 +68,7 @@ describe("Note comment feedback", () => {
     dom.cleanup();
   });
 
-  const renderSection = async (items: PublicNoteComment[] = [], locale = "en") => {
+  const renderSection = async (items: PublicNoteComment[] = [], locale = "en", note = () => "Note01") => {
     const { LocaleProvider } = await import("@k2b/ui");
     const { default: NoteCommentsSection } = await import("./NoteCommentsSection");
     return render(
@@ -78,7 +78,9 @@ describe("Note comment feedback", () => {
           get children() {
             return createComponent(NoteCommentsSection, {
               notebookId: "Book01",
-              noteId: "Note01",
+              get noteId() {
+                return note();
+              },
               currentUserId,
               canWrite: true,
               initialCommentsPage: { ...emptyPage, items, total: items.length },
@@ -89,6 +91,26 @@ describe("Note comment feedback", () => {
       dom.root,
     );
   };
+
+  test("a note switch parks the draft and returning restores it", async () => {
+    const [note, setNote] = createSignal("Note01");
+    const dispose = await renderSection([], "en", note);
+    try {
+      const compose = () => buttonNamed(dom.root, "Comment")!.click();
+      compose();
+      const input = field(dom.root)!;
+      input.value = "Only on the first note";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      setNote("Note02");
+      compose();
+      expect(field(dom.root)?.value).toBe("");
+      setNote("Note01");
+      compose();
+      expect(field(dom.root)?.value).toBe("Only on the first note");
+    } finally {
+      dispose();
+    }
+  });
 
   test("German comments fold to the newest three, call the viewer Du and open the composer below the list", async () => {
     const comments = Array.from(

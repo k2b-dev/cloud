@@ -349,6 +349,7 @@ export const notebookWorkspaceMessages = i18n.define({
       imageResizedDescription: ({ name, before, after, limit }: { name: string; before: string; after: string; limit: string }) =>
         `${name}: ${before} to ${after} (automatically resized to fit the ${limit} limit)`,
       readonlySurface: "Readonly note surface",
+      editorLoadFailed: "The editor could not load.",
       editorSurface: "Note editor surface",
       tabIndentHint: "Tab indents. To leave the editor, press Escape, then Tab.",
       linkToNote: "Link to note",
@@ -947,6 +948,7 @@ export const notebookWorkspaceMessages = i18n.define({
       imageResizedDescription: ({ name, before, after, limit }) =>
         `${name}: von ${before} auf ${after} verkleinert, damit das Limit von ${limit} eingehalten wird`,
       readonlySurface: "Schreibgeschützte Notiz",
+      editorLoadFailed: "Der Editor konnte nicht geladen werden.",
       editorSurface: "Notizeditor",
       tabIndentHint: "Tab rückt ein. Um den Editor zu verlassen, drücke Escape und dann Tab.",
       linkToNote: "Notiz verlinken",

@@ -1,3 +1,4 @@
+import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { useLocale } from "@k2b/ui";
 import { type Component, createEffect, createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { parseNoteIcon } from "../../../../lib/note-appearance";
@@ -37,12 +38,13 @@ export function NoteCoverBand(props: { notebookId: string; cover: { kind: string
  * rest, so a pointer over the title moves nothing; on a phone the offers live in the note's sheet. Readers see the look
  * without any offer.
  */
-export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boolean; me: string }) {
+export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boolean; unavailable?: boolean; me: string }) {
   const locale = useLocale();
   const t = () => noteLookMessages.resolve([locale()]).t;
   const symbol = () => parseNoteIcon(props.store.look().icon);
   const cover = () => props.store.look().cover;
   const [Pickers, setPickers] = createSignal<Component<LookPickersProps>>();
+  const id = createUniqueId();
   let root: HTMLDivElement | undefined;
   let opener: HTMLElement | null = null;
 
@@ -64,13 +66,21 @@ export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boo
     });
   };
   createEffect(() => {
-    if (props.store.picker() && !Pickers()) void import("./NoteLookPickers").then((module) => setPickers(() => module.default));
+    if (!props.store.picker() || !props.store.owns(id) || Pickers()) return;
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    void importOnDemand(() => import("./NoteLookPickers")).then((module) => {
+      if (!active) return;
+      if (module) setPickers(() => module.default);
+      else close();
+    });
   });
   // a picker opened from the phone's sheet starts from the note's place, not from an offer
   createEffect(() => {
     if (props.store.picker() && !opener) opener = (document.activeElement as HTMLElement | null) ?? null;
   });
-  const id = createUniqueId();
   onMount(() => onCleanup(props.store.claim(id)));
 
   return (
@@ -79,6 +89,7 @@ export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boo
       <div
         ref={root}
         class="nb-look"
+        inert={props.unavailable}
         data-cover={cover() ? "" : undefined}
         data-symbol={symbol() ? "" : undefined}
         onMouseDown={(event) => event.stopPropagation()}

@@ -13,7 +13,7 @@ import { noteLookMessages } from "./look/messages";
 import { NoteSymbolGlyph } from "./look/NoteLook";
 import { type LookPicker, NOTE_LOOK_OPEN_EVENT } from "./look/note-look";
 import { PageFaces } from "./NotePageFaces";
-import NoteViewMenu from "./NoteViewMenu";
+import NoteViewMenu, { useTextView } from "./NoteViewMenu";
 
 export type NotePageProps = {
   notebookId: string;
@@ -26,6 +26,7 @@ export type NotePageProps = {
   initialDetailsOpen: boolean;
   fullWidth: boolean;
   initialRich: boolean;
+  toolsUnavailable?: boolean;
   /** The note's symbol and cover: in Write the phone's sheet offers to change them (look/NoteLook.tsx). */
   look?: () => NoteLook;
 };
@@ -39,6 +40,7 @@ const useViews = (props: NotePageProps) => {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const book = () => bookMessages.resolve([locale()]).t;
+  const unavailable = (view: View) => (view === "write" && props.toolsUnavailable ? t().editorLoadFailed : undefined);
   const shown = (view: View) => (view === "write" && props.mode === "edit") || (view === "readonly" && props.mode === "read");
   const views = () => [
     ...(props.canEdit ? [{ view: "write" as const, label: t().openAsEdit, icon: "pencil" }] : []),
@@ -48,9 +50,9 @@ const useViews = (props: NotePageProps) => {
   // Another view goes through the editor's leave guard, as a link click does, so unsent text is never dropped. The
   // view already shown keeps the page, the editor and its unsent text as they are.
   const open = (view: View) => {
-    if (!shown(view)) void navigateToNotebookNote(buildNoteUrl(props.notebookId, props.noteId(), view));
+    if (!shown(view) && !unavailable(view)) void navigateToNotebookNote(buildNoteUrl(props.notebookId, props.noteId(), view));
   };
-  return { t, views, shown, open, href: (view: View) => buildNoteUrl(props.notebookId, props.noteId(), view) };
+  return { t, views, shown, open, unavailable, href: (view: View) => buildNoteUrl(props.notebookId, props.noteId(), view) };
 };
 
 const toggleDetails = () => window.dispatchEvent(new CustomEvent(DETAIL_PANEL_TOGGLE_EVENT));
@@ -89,9 +91,14 @@ export function NotePagePill(props: NotePageProps) {
         <For each={views.views()}>
           {(entry) => (
             <a
-              href={views.href(entry.view)}
+              href={views.unavailable(entry.view) ? undefined : views.href(entry.view)}
+              role={views.unavailable(entry.view) ? "link" : undefined}
+              tabIndex={views.unavailable(entry.view) ? 0 : undefined}
+              aria-disabled={views.unavailable(entry.view) ? "true" : undefined}
+              aria-label={entry.label}
+              aria-description={views.unavailable(entry.view)}
               aria-current={views.shown(entry.view) ? "page" : undefined}
-              title={entry.label}
+              title={views.unavailable(entry.view) ?? entry.label}
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
                 event.preventDefault();
@@ -138,6 +145,7 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
   const views = useViews(props);
   const t = views.t;
   const locale = useLocale();
+  const textView = useTextView(props.initialRich);
   const look = () => noteLookMessages.resolve([locale()]).t;
   let button: HTMLButtonElement | undefined;
   // the sheet closes first; the picker then opens over the note, and the focus comes back to this button
@@ -146,16 +154,34 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
   const items = (): DropdownItem[] => [
     {
       sectionLabel: t().view,
-      layout: "row",
+      // Let the reason for the disabled choice use a whole line, even on a narrow phone.
+      layout: props.toolsUnavailable ? undefined : "row",
       items: views.views().map((entry) => ({
         choice: "radio" as const,
         label: entry.label,
         icon: `ti ti-${entry.icon}`,
         checked: views.shown(entry.view),
+        disabled: !!views.unavailable(entry.view),
+        description: views.unavailable(entry.view),
         action: () => views.open(entry.view),
       })),
     },
     ...(props.writing?.() ?? []),
+    ...(props.mode === "edit" && props.writing
+      ? [
+          {
+            layout: "row" as const,
+            sectionLabel: textView().title,
+            items: textView().items.map((item) => ({
+              choice: "radio" as const,
+              label: item.label,
+              icon: `ti ti-${item.icon}`,
+              checked: textView().choice === item.value,
+              action: () => textView().onChoose(item.value),
+            })),
+          },
+        ]
+      : []),
     {
       items: [
         // the phone has no pointer over the title: the sheet offers the note's symbol and cover (cloud-dev/notebooks-editor-pill v4, 5g)
