@@ -1195,6 +1195,9 @@ describe("Mail on the v2", () => {
       expect(await other.locator("strong").innerText()).toBe("schriftlich");
       expect(await page.locator('[role="note"]', { hasText: "Notiz von Jonas Weber gelöscht" }).count()).toBe(1);
 
+      // The reply editor above the notes takes its full height when it mounts.
+      await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
+      await settled(page);
       await own.getByRole("button", { name: "Bearbeiten" }).click();
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("textbox").fill("Ich rufe Brandt heute noch an.");
