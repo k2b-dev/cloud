@@ -535,6 +535,9 @@ describe("Cloud layouts SSR", () => {
     expect(html.match(/<header[^>]*class="(layout-header[^"]*)"/)?.[1]).toContain("lg:hidden");
     expect(html).not.toContain("min-w-0 items-center max-lg:hidden lg:flex");
     expect(html.split('class="layout-profile-preferences"').length - 1).toBe(1);
+    const actions = html.slice(html.indexOf('class="layout-rail-actions'), html.indexOf('class="layout-profile-preferences"'));
+    expect(actions).toContain("aria-keyshortcuts");
+    expect(actions.indexOf("cloud-privacy-countdown")).toBeLessThan(actions.indexOf("aria-keyshortcuts"));
     expect(html).toContain('class="layout-rail w-14 shrink-0 flex-col max-lg:hidden lg:flex"');
     // Home stays in the rail. Phones have no bottom dock: their title row holds search, the panel and the app menu, which
     // leads with Start, and a panel button when a provider is available.
