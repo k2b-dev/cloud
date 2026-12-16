@@ -13,6 +13,8 @@ export const mailV2Messages = i18n.define({
       manageMailboxes: "Manage mailboxes",
       search: "Search",
       newShort: "New",
+      display: "Display",
+      limitReached: ({ count }: { count: string }) => `${count} selected · Limit reached`,
       selected: ({ count }: { count: string }) => `${count} selected`,
       clearSelection: "Clear selection",
       messages: ({ count }: { count: number }) => (count === 1 ? "1 message" : `${count} messages`),
@@ -51,26 +53,12 @@ export const mailV2Messages = i18n.define({
       since: ({ value }: { value: string }) => `since ${value}`,
       toMe: "to me",
       empty: "No messages here",
-      emptyInbox: "New messages appear here as soon as they arrive.",
-      emptyAll: "Messages of this mailbox appear here as soon as they arrive.",
       emptyInboxTitle: "Your inbox is empty",
       emptyAllTitle: "No messages",
       emptyFolderTitle: "This folder is empty",
-      emptyFolder: ({ role }: { role: string }): string =>
-        role === "sent"
-          ? "Messages you send appear here."
-          : role === "archive"
-            ? "Messages you archive appear here."
-            : role === "trash"
-              ? "Messages you delete appear here."
-              : role === "junk"
-                ? "Messages recognised as spam appear here."
-                : "Messages you move here appear here.",
-      emptyView: "Conversations that fit this view appear here.",
+      emptyArchive: "Archive empty",
       noResultsFor: ({ query }: { query: string }) => `Nothing found for “${query}”`,
       noResults: "Nothing found",
-      noResultsQuery: "Check the spelling or search with other words.",
-      noResultsFilter: "No message matches these filters.",
       listFailedTitle: "Could not be loaded",
       loadMore: "Load more",
       editNoteTitle: "Edit note",
@@ -134,6 +122,8 @@ export const mailV2Messages = i18n.define({
       manageMailboxes: "Postfächer verwalten",
       search: "Suchen",
       newShort: "Neu",
+      display: "Darstellung",
+      limitReached: ({ count }: { count: string }) => `${count} ausgewählt · Höchstzahl erreicht`,
       selected: ({ count }: { count: string }) => `${count} ausgewählt`,
       clearSelection: "Auswahl aufheben",
       messages: ({ count }: { count: number }) => (count === 1 ? "1 Nachricht" : `${count} Nachrichten`),
@@ -171,26 +161,12 @@ export const mailV2Messages = i18n.define({
       since: ({ value }: { value: string }) => `seit ${value}`,
       toMe: "an mich",
       empty: "Hier sind keine Nachrichten",
-      emptyInbox: "Neue Nachrichten erscheinen hier, sobald sie ankommen.",
-      emptyAll: "Nachrichten dieses Postfachs erscheinen hier, sobald sie ankommen.",
-      emptyInboxTitle: "Dein Posteingang ist leer",
+      emptyInboxTitle: "Posteingang leer",
       emptyAllTitle: "Keine Nachrichten",
       emptyFolderTitle: "Dieser Ordner ist leer",
-      emptyFolder: ({ role }: { role: string }): string =>
-        role === "sent"
-          ? "Nachrichten, die du sendest, erscheinen hier."
-          : role === "archive"
-            ? "Nachrichten, die du archivierst, erscheinen hier."
-            : role === "trash"
-              ? "Nachrichten, die du löschst, erscheinen hier."
-              : role === "junk"
-                ? "Nachrichten, die als Spam erkannt werden, erscheinen hier."
-                : "Nachrichten, die du hierher verschiebst, erscheinen hier.",
-      emptyView: "Unterhaltungen, die zu dieser Ansicht passen, erscheinen hier.",
+      emptyArchive: "Archiv leer",
       noResultsFor: ({ query }: { query: string }) => `Nichts gefunden für „${query}“`,
       noResults: "Nichts gefunden",
-      noResultsQuery: "Prüf die Schreibweise oder such mit anderen Wörtern.",
-      noResultsFilter: "Keine Nachricht passt zu diesen Filtern.",
       listFailedTitle: "Konnte nicht geladen werden",
       loadMore: "Weitere laden",
       editNoteTitle: "Notiz bearbeiten",

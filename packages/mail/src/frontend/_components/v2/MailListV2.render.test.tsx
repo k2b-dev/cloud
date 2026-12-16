@@ -49,11 +49,11 @@ const sentence = (html: string) => html.match(/class="k2-state-text">([^<]*)</)?
 const buttons = (html: string) => [...html.matchAll(/<span class="k2-btn-label">([^<]*)</g)].map((match) => match[1]);
 
 describe("Mail's empty list", () => {
-  test("an empty inbox shows the inbox, says new mail comes here, and offers the new message the floating button repeats", () => {
+  test("an empty inbox says so once and offers the new message the floating button repeats", () => {
     const html = render({ kind: "inbox", compose: { label: "Neue Nachricht", icon: "pencil", href: "/app/mail/compose", floats: true } });
     expect(motif(html)).toBe("inbox");
-    expect(title(html)).toBe("Dein Posteingang ist leer");
-    expect(sentence(html)).toBe("Neue Nachrichten erscheinen hier, sobald sie ankommen.");
+    expect(title(html)).toBeNull();
+    expect(sentence(html)).toBe("Posteingang leer");
     expect(buttons(html)).toEqual(["Neue Nachricht"]);
     // on the phone the floating button stands for it: one main action per screen
     expect(html).toMatch(/<a[^>]*data-floats[^>]*href="\/app\/mail\/compose"|<a[^>]*href="\/app\/mail\/compose"[^>]*data-floats/);
@@ -62,11 +62,11 @@ describe("Mail's empty list", () => {
   test("all mail without a folder is not the inbox: it says the mailbox holds nothing and offers the new message", () => {
     const html = render({ kind: "all", compose: { label: "Neue Nachricht", icon: "pencil", href: "/app/mail/compose", floats: true } });
     expect(motif(html)).toBe("inbox");
-    expect(title(html)).toBe("Keine Nachrichten");
-    expect(sentence(html)).toBe("Nachrichten dieses Postfachs erscheinen hier, sobald sie ankommen.");
+    expect(title(html)).toBeNull();
+    expect(sentence(html)).toBe("Keine Nachrichten");
     expect(buttons(html)).toEqual(["Neue Nachricht"]);
     expect(html).not.toContain("Posteingang");
-    expect(title(render({ kind: "all" }, { locale: "en" }))).toBe("No messages");
+    expect(sentence(render({ kind: "all" }, { locale: "en" }))).toBe("No messages");
   });
 
   // Mail v3, V7: once something was done today, the empty inbox says so once, as its success
@@ -81,7 +81,7 @@ describe("Mail's empty list", () => {
     const english = render({ kind: "inbox", done: { today: 12, automated: 5 } }, { locale: "en" });
     expect([title(english), sentence(english)]).toEqual(["All done", "12 done today, 5 of them automatically."]);
     // nothing done today: only that it is empty
-    expect(title(render({ kind: "inbox", done: { today: 0, automated: 0 } }))).toBe("Dein Posteingang ist leer");
+    expect(sentence(render({ kind: "inbox", done: { today: 0, automated: 0 } }))).toBe("Posteingang leer");
   });
 
   test("an inbox the person may only read has no way out", () => {
@@ -90,37 +90,37 @@ describe("Mail's empty list", () => {
     expect(buttons(html)).toEqual([]);
   });
 
-  test("an empty folder shows a folder and says what comes into it", () => {
-    expect(sentence(render({ kind: "folder", role: "sent" }))).toBe("Nachrichten, die du sendest, erscheinen hier.");
-    expect(sentence(render({ kind: "folder", role: "trash" }, { locale: "en" }))).toBe("Messages you delete appear here.");
+  test("an empty folder names the archive and omits the generic explanation", () => {
+    expect(sentence(render({ kind: "folder", role: "archive" }))).toBe("Archiv leer");
+    expect(sentence(render({ kind: "folder", role: "trash" }, { locale: "en" }))).toBe("This folder is empty");
     const html = render({ kind: "folder", role: null });
     expect(motif(html)).toBe("folder");
-    expect(title(html)).toBe("Dieser Ordner ist leer");
-    expect(sentence(html)).toBe("Nachrichten, die du hierher verschiebst, erscheinen hier.");
+    expect(title(html)).toBeNull();
+    expect(sentence(html)).toBe("Dieser Ordner ist leer");
     expect(buttons(html)).toEqual([]);
   });
 
   test("an empty view shows the inbox as all done", () => {
     const html = render({ kind: "view" }, { locale: "en" });
     expect(motif(html)).toBe("inbox");
-    expect(title(html)).toBe("No messages here");
-    expect(sentence(html)).toBe("Conversations that fit this view appear here.");
+    expect(title(html)).toBeNull();
+    expect(sentence(html)).toBe("No messages here");
   });
 
   test("a search without a match names it, and clears the search only where no head row does", () => {
     const html = render({ kind: "search", query: "Angebot 2027", reset: true }, { path: "/app/mail/box1?q=Angebot+2027" });
     expect(motif(html)).toBe("search");
-    expect(title(html)).toBe("Nichts gefunden für „Angebot 2027“");
-    expect(sentence(html)).toBe("Prüf die Schreibweise oder such mit anderen Wörtern.");
+    expect(title(html)).toBeNull();
+    expect(sentence(html)).toBe("Nichts gefunden für „Angebot 2027“");
     expect(buttons(html)).toEqual(["Suche zurücksetzen"]);
     expect(html).toContain('href="/app/mail/box1"');
     // a list of conversations clears the search in its head row: the empty place keeps its picture and words, no button
     const headed = render({ kind: "search", query: "Angebot 2027", reset: false }, { path: "/app/mail/box1?q=Angebot+2027" });
-    expect(title(headed)).toBe("Nichts gefunden für „Angebot 2027“");
+    expect(sentence(headed)).toBe("Nichts gefunden für „Angebot 2027“");
     expect(buttons(headed)).toEqual([]);
     const filtered = render({ kind: "search", query: "", reset: true }, { locale: "en" });
-    expect(title(filtered)).toBe("Nothing found");
-    expect(sentence(filtered)).toBe("No message matches these filters.");
+    expect(title(filtered)).toBeNull();
+    expect(sentence(filtered)).toBe("Nothing found");
   });
 
   test("a list that could not load shows the error picture and tries again", () => {

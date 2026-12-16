@@ -77,6 +77,7 @@ test("390 px: the shell's menu lists the mailboxes and folders, and a folder cho
   const sentFolder = entries.find((entry) => entry.href?.includes("folder=Sent1"));
   const filed = entries.find((entry) => entry.href?.includes("folder=Filed1"));
   expect(sentFolder?.label).toBeTruthy();
+  expect(entries.find((entry) => entry.href?.includes("view=send_problems"))?.label).toContain("Versandprobleme");
   expect(filed?.label).toBe("Lieferanten");
   expect(entries.find((entry) => entry.active)?.label).toBe("Kontakt");
 

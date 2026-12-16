@@ -102,7 +102,7 @@ test("the list renders on v2 with its rows, the admin bar and Mail's views, and 
   const page = await html(await server.request("/admin/mail/kept?q=Miet&cursor=abc", { headers: { "Accept-Language": "de" } }));
   expect(list).toHaveBeenCalledWith(expect.anything(), { q: "Miet", cursor: "abc", limit: 50 });
   expect(page).toContain('data-k2-part="Table"');
-  expect(page).toContain('href="/admin/mail/kept/Pub001/Pub001"');
+  expect(page).toContain('href="/admin/mail/kept/Pub001/Pub001?q=Miet&amp;cursor=abc"');
   expect(page).toContain("Kündigung Mietvertrag 1");
   expect(page).toContain("(Kein Betreff)");
   expect(page).toContain("3 von 214 angezeigt");
@@ -150,8 +150,11 @@ test("the record renders its messages, figures and history, and an unknown one s
       },
     }),
   );
-  const page = await html(await server.request("/admin/mail/kept/Box001/Con001", { headers: { "Accept-Language": "de" } }));
+  const page = await html(
+    await server.request("/admin/mail/kept/Box001/Con001?q=Miet&cursor=abc", { headers: { "Accept-Language": "de" } }),
+  );
   expect(page).toContain("Kündigung Mietvertrag Lindenstraße 14");
+  expect(page).toContain('href="/admin/mail/kept?q=Miet&amp;cursor=abc"');
   expect(page).toContain('data-k2-part="Cells"');
   expect(page).toContain("Nicht gesendet (abgebrochen)");
   expect(page).toContain("wollte die Aufbewahrung aufheben (abgelehnt)");

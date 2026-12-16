@@ -3,6 +3,7 @@ import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, Illustration, List, 
 import { createSignal, For, Show } from "solid-js";
 import type { ScheduledSendPage } from "../../../contracts";
 import { createMailScheduledCancel, type MailScheduledDisposition } from "../mail-scheduled-cancel";
+import { useMailRowHover } from "./mail-row-hover";
 import type { MailV2Text } from "./mail-v2-messages";
 import { mailV2DueTime } from "./mail-v2-time";
 
@@ -37,6 +38,7 @@ export default function MailScheduledListV2(props: {
     choose: () => new Promise<MailScheduledDisposition>((resolve) => setAsking(() => resolve)),
   });
   const t = scheduled.t;
+  const hover = useMailRowHover();
   const recipients = (item: ScheduledSend) => {
     const all = [...item.to, ...item.cc, ...item.bcc];
     if (all.length === 0) return t().noRecipients;
@@ -59,10 +61,7 @@ export default function MailScheduledListV2(props: {
   return (
     <>
       <Show when={!props.error} fallback={<Failed text={`${t().scheduledUnavailable}. ${props.error}`} onRetry={props.onRetry} />}>
-        <Show
-          when={props.page.items.length > 0}
-          fallback={<Empty illustration={<Illustration name="inbox" />} title={t().noScheduled} text={t().noScheduledDescription} />}
-        >
+        <Show when={props.page.items.length > 0} fallback={<Empty illustration={<Illustration name="inbox" />} text={t().noScheduled} />}>
           <List label={props.label}>
             <For each={props.page.items}>
               {(item) => {
@@ -85,11 +84,10 @@ export default function MailScheduledListV2(props: {
                         <Avatar name={item.scheduledBy.displayName} />
                       </>
                     }
-                    // the "…" shows on hover and focus only; on the phone a long press on the row opens the same menu
                     end={
                       props.canWrite ? <Menu label={t().actionsFor({ name: item.subject || t().noSubject })} items={menu()} /> : undefined
                     }
-                    endOnHover
+                    endOnHover={hover()}
                   />
                 );
                 return (

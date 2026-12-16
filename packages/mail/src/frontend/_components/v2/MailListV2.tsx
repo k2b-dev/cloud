@@ -6,7 +6,6 @@ import {
   Avatar,
   Band,
   Button,
-  Chip,
   Empty,
   Failed,
   Hit,
@@ -18,6 +17,7 @@ import {
   Notice,
   Row,
   Text,
+  VisuallyHidden,
 } from "@k2b/ui/v2";
 import { For, type JSX, Match, Show, Switch } from "solid-js";
 import type { MailListError, MailListItem } from "../../../service/workspace";
@@ -25,6 +25,7 @@ import { mailRowSnoozeDay, mailRowSuggestedBy } from "../MailConversationRow";
 import { mailConversationListMessages } from "../mail-conversation-list-messages";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { buildMailSearchClearHref, buildMailSelectionHref, isMailListItemActive, mailRouteUrl } from "../mail-navigation";
+import { useMailRowHover } from "./mail-row-hover";
 import type { MailV2Text } from "./mail-v2-messages";
 import { mailV2RowTime } from "./mail-v2-time";
 
@@ -79,6 +80,7 @@ export default function MailListV2(props: {
   onLoadMore: () => void;
 }) {
   const locale = useLocale();
+  const hover = useMailRowHover();
   const t = () => mailConversationUiMessages.resolve([locale()]).t;
   const listText = () => mailConversationListMessages.resolve([locale()]).t;
   // The server names what failed; the list says it in words. A search that is not valid cannot succeed again: its way
@@ -99,15 +101,13 @@ export default function MailListV2(props: {
             illustration={<Illustration name="inbox" />}
             // the empty inbox says what was done today, once (cloud-dev/mail-v3-study v3, V7); with nothing done today it
             // says only that it is empty
-            title={
-              start().done?.today ? props.text.allDone : start().kind === "inbox" ? props.text.emptyInboxTitle : props.text.emptyAllTitle
-            }
+            title={start().done?.today ? props.text.allDone : undefined}
             text={
               start().done?.today
                 ? props.text.allDoneToday({ done: start().done!.today, automated: start().done!.automated })
                 : start().kind === "inbox"
-                  ? props.text.emptyInbox
-                  : props.text.emptyAll
+                  ? props.text.emptyInboxTitle
+                  : props.text.emptyAllTitle
             }
             action={start().compose}
           />
@@ -117,20 +117,18 @@ export default function MailListV2(props: {
         {(folder) => (
           <Empty
             illustration={<Illustration name="folder" />}
-            title={props.text.emptyFolderTitle}
-            text={props.text.emptyFolder({ role: folder().role ?? "other" })}
+            text={folder().role === "archive" ? props.text.emptyArchive : props.text.emptyFolderTitle}
           />
         )}
       </Match>
       <Match when={props.empty.kind === "view"}>
-        <Empty illustration={<Illustration name="inbox" />} title={props.text.empty} text={props.text.emptyView} />
+        <Empty illustration={<Illustration name="inbox" />} text={props.text.empty} />
       </Match>
       <Match when={props.empty.kind === "search" && props.empty}>
         {(search) => (
           <Empty
             illustration={<Illustration name="search" />}
-            title={search().query ? props.text.noResultsFor({ query: search().query }) : props.text.noResults}
-            text={search().query ? props.text.noResultsQuery : props.text.noResultsFilter}
+            text={search().query ? props.text.noResultsFor({ query: search().query }) : props.text.noResults}
             action={search().reset ? { label: listText().clearSearch, icon: "x", href: buildMailSearchClearHref(requestUrl()) } : undefined}
           />
         )}
@@ -151,9 +149,9 @@ export default function MailListV2(props: {
     const parts = [
       item.workStatus === "waiting" ? props.text.waiting : null,
       tag ? (
-        <Chip tag color={tag.color}>
-          {tag.name}
-        </Chip>
+        <Text type="meta">
+          <Icon name="tag" color={tag.color} /> {tag.name}
+        </Text>
       ) : null,
       snoozeDay(item) ? (
         <>
@@ -215,7 +213,10 @@ export default function MailListV2(props: {
                   // the mockup's rows with a face: who wrote, in their colour (PORT, mailbox screen)
                   avatar={{ name: sender(item) }}
                   lines={[
-                    sender(item),
+                    <>
+                      {sender(item)}
+                      <VisuallyHidden> · {item.subject || t().noSubject}</VisuallyHidden>
+                    </>,
                     marked(item.subject || t().noSubject, props.hits ?? []),
                     item.preview ? marked(item.preview, props.hits ?? []) : " ",
                   ]}
@@ -233,10 +234,14 @@ export default function MailListV2(props: {
                       : undefined
                   }
                   marks={marks(item)}
+                  end={
+                    entries().length ? (
+                      <Menu label={t().actionsFor({ name: item.subject || t().noSubject })} items={entries()} />
+                    ) : undefined
+                  }
+                  endOnHover={hover()}
                 />
               );
-              // A right click, a long press, Shift+F10 or the context menu key open the menu on the row. Its "…" at the end
-              // waits for the Row primitive: an end makes a row of three lines grow from 72 to 80 px (reported to TI).
               return (
                 <Show when={entries().length > 0} fallback={row()}>
                   <Menu.Context items={entries()} title={item.subject || t().noSubject} label={sender(item)}>

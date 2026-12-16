@@ -117,6 +117,7 @@ export default function MailboxCodeV2(props: {
             .map((entry) => entry.folder),
           canWrite: canWrite(),
           scheduledCount: props.mailbox.scheduledCount,
+          sendProblems: { label: sidebarText().sendProblems, count: props.mailbox.viewCounts.send_problems, active: false },
           current: { root: false, folderId: null, scheduled: false },
           // The same rule as the mailbox page's dot, from the data this page already has.
           code: { active: true, ...(codePageNeedsAttention(props.code.state) ? { attention: true } : {}) },

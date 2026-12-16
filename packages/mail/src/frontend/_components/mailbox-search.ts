@@ -209,15 +209,11 @@ export function createMailboxSearch(props: {
     setScopeFolderId(folderId);
     if (searchValue().trim()) quickSearch.trigger(searchValue(), searchFields());
   };
-  const applyQuickSearch = (query: string, fields: MailQuickSearchField[]) => {
+  const quickSearchHref = (normalizedQuery: string, fields = searchFields()) => {
     const currentUrl = requestUrl();
-    // Decided when the search runs, not per key: a search session adds one history entry, also while its first
-    // search is still on its way when the next key is typed.
-    const replace = currentUrl.searchParams.has("q");
-    const normalizedQuery = query.trim();
     if (!normalizedQuery) {
-      clearSearch();
-      return;
+      setValidationError(false);
+      return buildMailSearchClearHref(currentUrl);
     }
     const search: Record<string, string> = { q: normalizedQuery };
     if (!isDefaultQuickSearch(fields)) search[MAIL_QUICK_SEARCH_FIELDS_PARAMETER] = fields.join(",");
@@ -231,9 +227,17 @@ export function createMailboxSearch(props: {
       href.length > MAX_MAIL_WORKSPACE_HREF_LENGTH
     ) {
       setValidationError(true);
-      return;
+      return null;
     }
     setValidationError(false);
+    return href;
+  };
+  const applyQuickSearch = (query: string, fields: MailQuickSearchField[]) => {
+    const currentUrl = requestUrl();
+    const replace = currentUrl.searchParams.has("q");
+    if (!query.trim()) return clearSearch();
+    const href = quickSearchHref(query.trim(), fields);
+    if (!href) return;
     // Back to the shown query while a newer search is on its way: ask for it again, so that search cannot answer into a
     // field that no longer holds its text.
     if (href === `${currentUrl.pathname}${currentUrl.search}` && !quickSearchPending) return;
@@ -264,6 +268,7 @@ export function createMailboxSearch(props: {
         requestedRoute = null;
         quickSearchPending = false;
         if (!own) {
+          setValidationError(false);
           // Another route, such as Back, a link or the search builder, wins over what the field still holds.
           quickSearch.cancel();
           setSearchValue(props.query);
@@ -355,6 +360,7 @@ export function createMailboxSearch(props: {
     updateScope,
     searchValue,
     validationError,
+    quickSearchHref,
     searchFields,
     quickSearchFieldOptions,
     structuredSummary,

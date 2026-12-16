@@ -19,6 +19,7 @@ export type MailV2NavOpen = {
   folders: readonly MailFolderView[];
   canWrite: boolean;
   scheduledCount: number;
+  sendProblems: { label: string; count: number; active: boolean };
   /** The mailbox's start, a folder, or its outbox is open; on another page of the mailbox (its Code) none is. */
   current: { root: boolean; folderId: string | null; scheduled: boolean };
   /**
@@ -81,6 +82,17 @@ export const mailV2NavItems = (input: {
         },
       ]
     : [];
+  const problems = open.sendProblems;
+  if (problems.count > 0 || problems.active)
+    outbox.push({
+      label: problems.label,
+      icon: "alert-circle",
+      href: `/app/mail/${open.id}?view=send_problems`,
+      onNavigate: input.openView,
+      nested: true,
+      current: problems.active,
+      count: problems.count > 0 ? formatCount(problems.count) : undefined,
+    });
   const secondary = tree.filter((folder) => SECONDARY_ROLES.has(folder.role)).map(folderItem);
   const own = tree.filter((folder) => !SECONDARY_ROLES.has(folder.role) && !(PRIMARY_ROLES as readonly string[]).includes(folder.role));
   // Archive, bin and spam fold under "Mehr", as in v1's sidebar; the fold opens by itself while one of them is open.
@@ -144,24 +156,22 @@ export const mailV2NavFoot = (input: {
   rowMenu: (id: string, name: string) => MenuEntry[];
 }): NavItem[] | undefined => {
   const { preferences } = input;
-  const hiddenCount = input.mailboxes.filter((mailbox) => preferences.isHidden(mailbox.id)).length;
+  const hiddenMailboxes = input.mailboxes.filter((mailbox) => mailbox.id !== input.open.id && preferences.isHidden(mailbox.id));
   const hidden: NavItem[] =
-    hiddenCount === 0
+    hiddenMailboxes.length === 0
       ? []
       : [
           {
-            label: input.hiddenLabel(hiddenCount),
-            items: orderMailboxes([...input.mailboxes], preferences.pinnedMailboxIds())
-              .filter((mailbox) => mailbox.id !== input.open.id && preferences.isHidden(mailbox.id))
-              .map(
-                (mailbox): NavItem => ({
-                  label: mailbox.name,
-                  icon: "mail",
-                  href: `/app/mail/${mailbox.id}`,
-                  onNavigate: input.openMailbox,
-                  menu: input.rowMenu(mailbox.id, mailbox.name),
-                }),
-              ),
+            label: input.hiddenLabel(hiddenMailboxes.length),
+            items: orderMailboxes(hiddenMailboxes, preferences.pinnedMailboxIds()).map(
+              (mailbox): NavItem => ({
+                label: mailbox.name,
+                icon: "mail",
+                href: `/app/mail/${mailbox.id}`,
+                onNavigate: input.openMailbox,
+                menu: input.rowMenu(mailbox.id, mailbox.name),
+              }),
+            ),
           },
         ];
   return hidden.length > 0 ? hidden : undefined;

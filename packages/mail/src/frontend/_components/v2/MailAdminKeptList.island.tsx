@@ -180,7 +180,7 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
               all: t().selectAll,
               row: (row) => t().selectRow({ subject: row.subject }),
             }}
-            open={(row) => ({ href: row.href })}
+            open={(row) => ({ href: keptListHref({ q: props.query, cursor: props.cursor }, row.href) })}
             empty={
               props.query
                 ? {

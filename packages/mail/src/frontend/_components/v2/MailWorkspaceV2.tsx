@@ -13,6 +13,7 @@ import {
   Nav,
   type NavGroup,
   type NavItem,
+  Notice,
   type OnNavigate,
   Pane,
   phoneQuery,
@@ -34,12 +35,13 @@ import { useMailCloudId } from "../mail-cloud-id";
 import { mailCodeEntry } from "../mail-code-entry";
 import { useMailContactDirectory } from "../mail-contact-directory-context";
 import { mailConversationRowMenuItems } from "../mail-conversation-menu";
+import { MAX_MAIL_CONVERSATION_SELECTION } from "../mail-conversation-selection";
 import { buildVisibleMailFolderTree, flattenMailFolderTree } from "../mail-folder-tree";
 import { mailListRowKey } from "../mail-list-projection";
 import { createMailboxManagement } from "../mail-mailbox-management";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
-import { buildMailListHref, buildMailSearchClearHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
+import { buildMailSearchClearHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
 import { ListHero, SearchHead } from "./MailboxPort";
 import { type MailDraftReaderData, MailDraftReaderV2 } from "./MailDraftReaderV2";
 import MailDraftsListV2 from "./MailDraftsListV2";
@@ -246,7 +248,26 @@ export default function MailWorkspaceV2(props: {
     const filtering: MenuEntry[] = phone()
       ? [{ label: filter.label(), icon: "adjustments-horizontal", items: mailV2MenuEntries(filter.items()) }, "separator"]
       : [];
-    return [...filtering, ...log, ...mailV2MenuEntries([...own, ...c().mailboxMenu.sections()])];
+    const display: MenuEntry[] = mailList()
+      ? [
+          {
+            label: text().display,
+            icon: "list",
+            items: [
+              {
+                title: c().listText().chooseListView,
+                choice: c().data.listMode,
+                onChoose: (value) => c().updateListMode(value === "messages" ? "messages" : "conversations"),
+                items: [
+                  { value: "conversations", label: c().listText().conversationView },
+                  { value: "messages", label: c().listText().messageView },
+                ],
+              },
+            ],
+          },
+        ]
+      : [];
+    return [...filtering, ...display, ...log, ...mailV2MenuEntries([...own, ...c().mailboxMenu.sections()])];
   };
   // The filter menu at the search field, v1's (F9): what narrows the list, all in the URL.
   const filter = createMailSearchFilterMenu({
@@ -282,7 +303,8 @@ export default function MailWorkspaceV2(props: {
     if (event.key !== "Enter" || isComposingKey(event)) return;
     event.preventDefault();
     const query = search().trim();
-    const href = query ? buildMailSearchHref(requestUrl(), { q: query }) : buildMailListHref(requestUrl(), true);
+    const href = c().searchControls.quickSearchHref(query);
+    if (!href) return;
     const request = { route: routeKey(href) };
     sent = request;
     void c()
@@ -333,6 +355,11 @@ export default function MailWorkspaceV2(props: {
           .map((entry) => entry.folder),
         canWrite: c().canWrite(),
         scheduledCount: data.scheduledCount,
+        sendProblems: {
+          label: c().sidebarText().sendProblems,
+          count: data.viewCounts.send_problems,
+          active: data.activeView === "send_problems",
+        },
         current: {
           // a search runs through the whole mailbox, which stays marked while it shows its hits (V6)
           root: !data.folderId && !data.scheduledMode && !data.activeView,
@@ -458,7 +485,7 @@ export default function MailWorkspaceV2(props: {
   const emptyList = (): MailListEmpty => {
     const data = c().data;
     // a list of conversations says its hits and clears the search in its head row (V6); the empty place adds no second way
-    if (data.query || data.search.expression) return { kind: "search", query: data.query, reset: !conversations() };
+    if (data.query || data.search.expression) return { kind: "search", query: data.query, reset: !mailList() };
     if (data.activeView || data.savedViewId) return { kind: "view" };
     const role = data.folderId
       ? (c()
@@ -475,9 +502,7 @@ export default function MailWorkspaceV2(props: {
       done: { today: counts.doneToday, automated: counts.doneByAutomation },
     };
   };
-  /** A list of conversations (not Drafts, the Outbox or Events). */
-  const conversations = () =>
-    c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode;
+  const mailList = () => !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode;
   // The empty inbox (or all mail) says it once, in its own place (V7): no figure above it.
   const emptyStart = () => {
     if (items().length > 0 || c().data.listError) return false;
@@ -594,7 +619,9 @@ export default function MailWorkspaceV2(props: {
             // The mockup's figure above a list of conversations: who needs the person today, who waits, and quietly at
             // its end how many were done today. It is the list's one head row (cloud-dev/mail-v3-study v3, V2).
             head={
-              conversations() && searching() ? (
+              c().searchControls.validationError() ? (
+                <Notice tone="bad">{c().listText().searchTooLong}</Notice>
+              ) : c().data.listError ? undefined : mailList() && searching() ? (
                 <Canvas label={text().resetSearch}>
                   <SearchHead
                     hits={text().searchHits({ count: formatCount(items().length), more: Boolean(c().data.nextListCursor) })}
@@ -606,7 +633,7 @@ export default function MailWorkspaceV2(props: {
                     }}
                   />
                 </Canvas>
-              ) : conversations() && !emptyStart() ? (
+              ) : mailList() && !c().data.folderId && !c().data.activeView && !c().data.savedViewId && !emptyStart() ? (
                 <Canvas label={text().needYouToday}>
                   <ListHero
                     figure={c().data.viewCountsPending ? "–" : formatCount(c().data.viewCounts.needs_action)}
@@ -632,7 +659,7 @@ export default function MailWorkspaceV2(props: {
             // Conversations have a status row only while a selection is under way: its box chooses all, its deeds act
             // on the chosen ones (V2). Drafts, the Outbox and Events keep theirs, which names them.
             status={
-              <Show when={!conversations() || selecting()}>
+              <Show when={!mailList() || selecting()}>
                 <StatusRow
                   select={
                     c().canWrite() &&
@@ -642,7 +669,7 @@ export default function MailWorkspaceV2(props: {
                     items().some((item) => item.conversationId)
                       ? {
                           label: c().t().selectAllConversations,
-                          checked: selectionCount() === 0 ? false : selectionCount() >= items().length ? true : "mixed",
+                          checked: selectionCount() === 0 ? false : c().allConversationsSelected() ? true : "mixed",
                           onChange: () => c().toggleAllConversations(),
                         }
                       : undefined
@@ -676,7 +703,10 @@ export default function MailWorkspaceV2(props: {
                   selection={
                     selecting()
                       ? {
-                          count: text().selected({ count: formatCount(selectionCount()) }),
+                          count:
+                            selectionCount() >= MAX_MAIL_CONVERSATION_SELECTION
+                              ? text().limitReached({ count: formatCount(selectionCount()) })
+                              : text().selected({ count: formatCount(selectionCount()) }),
                           actions: selectionActions(),
                           clear: { label: text().clearSelection, onClick: () => c().exitHeadSelection() },
                         }

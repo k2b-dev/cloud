@@ -91,6 +91,19 @@ describe("Mail v2 Drafts and Outbox", () => {
     expect(drafts).toEqual(outbox);
   }, 60_000);
 
+  test("the phone outbox offers cancellation right on the row", async () => {
+    const { page } = await open("?scheduled=1");
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await rows(page)
+        .first()
+        .getByRole("button", { name: /Aktionen für/ })
+        .click();
+      await page.getByRole("menuitem", { name: "Zustellung abbrechen" }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 30000);
   test("Drafts lists each draft by its recipients: a new message opens as a window over the list, a reply in its conversation", async () => {
     const { page, errors } = await open("?folder=Drafts1");
     try {
@@ -102,6 +115,7 @@ describe("Mail v2 Drafts and Outbox", () => {
       // a draft is no conversation: nothing to select
       expect(await page.locator('[data-k2-part="StatusRow"] input[type="checkbox"]').count()).toBe(0);
       const fresh = rows(page).filter({ hasText: "Architekturbüro Winter" });
+      expect(await fresh.getByRole("link", { name: /Architekturbüro Winter.*Angebot Treppe Haus am Hang/ }).count()).toBe(1);
       // the folder says "Entwürfe": its rows carry no draft mark
       expect(await fresh.textContent()).not.toContain("Entwurf");
       expect(await fresh.locator("a[href]").first().getAttribute("href")).toBe(`${MAIL_V2_PATH}?folder=Drafts1&draft=DemoDrf1`);

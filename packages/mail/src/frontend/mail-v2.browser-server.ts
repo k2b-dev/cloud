@@ -208,6 +208,7 @@ throw error;
         // as Mail's API: the year of mail only when the request asks for it
         return Response.json({
           ...data(target),
+          listMode: url.searchParams.get("listMode") === "messages" ? "messages" : "conversations",
           receivedPerDay: url.searchParams.get("receivedPerDay") === "load" ? data(target).receivedPerDay : null,
         });
       }
