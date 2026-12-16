@@ -703,9 +703,9 @@ export type PaneProps = {
    * 1080 px, such as a list of 432 px that gives an open record more room at 340; `{ fixed }`: one width, no grip. Only
    * inside `Pane.Split`.
    */
+  width?: PaneWidth;
   /** Let three-line list rows read as a table from 768 px of desktop column width. Reports changes for the column's controls. */
   onTabularChange?: (tabular: boolean) => void;
-  width?: PaneWidth;
   /** Stable cookie slot (0–63) inside a persistent split. Omit to keep this pane transient; never reuse a slot. */
   persistIndex?: number;
   /** The name of the column and of its grip, such as "List". */
