@@ -1730,6 +1730,8 @@ for (const display of ["network", "neighborhood", "timeline"]) {
           }),
         );
         for (const value of overflow) expect(value).toBeLessThanOrEqual(0);
+        await page.getByRole("searchbox", { name: "Find a note in the graph" }).focus();
+        await settled(page);
         expect(
           await page.getByRole("searchbox", { name: "Find a note in the graph" }).evaluate((input) => input.clientWidth),
         ).toBeGreaterThanOrEqual(128);

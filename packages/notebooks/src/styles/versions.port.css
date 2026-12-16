@@ -179,31 +179,6 @@
   font: var(--k2-t-meta);
   color: var(--k2-n600);
 }
-.nb-vhead .nb-ometa > .nb-narrow {
-  display: none;
-}
-.nb-vhead .nb-facts {
-  display: flex;
-  flex: none;
-  gap: 32px;
-  margin: 0 0 0 auto;
-}
-/* the quiet words on the tint take the quiet tone that keeps 4.5:1 there (the mockup's n500 does not) */
-.nb-vhead .nb-facts dt {
-  font: var(--k2-t-meta);
-  color: var(--k2-muted);
-}
-.nb-vhead .nb-facts dd {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 2px 0 0;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 20px;
-  color: var(--k2-n950);
-}
 .nb-vhead .nb-otabs {
   display: flex;
   align-items: flex-end;
@@ -257,12 +232,7 @@
     font-size: 17px;
     line-height: 22px;
   }
-  .nb-vhead .nb-ometa > .nb-wide,
-  .nb-vhead .nb-facts,
   .nb-vhead .nb-otabs {
-    display: none;
-  }
-  .nb-vhead .nb-ometa > .nb-narrow {
-    display: inline;
+    margin-top: 8px;
   }
 }

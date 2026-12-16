@@ -93,6 +93,12 @@ for the shared event contract.
   your own named data instead of a fixed metadata schema.
 - See how notes link in **Links**. A notebook with more than 500 notes shows
   the notes around the open note there, and says so above the graph.
+  **Clear search** keeps your area and link filters.
+- Open **Version history**, select a saved version and choose **Changes**
+  to compare it with the current note or another saved version. Closing
+  **Links** returns you to the version and comparison you selected.
+  Changes run from the older version to the newer one, even when neither
+  appears in the first page of history.
 
 Use a separate notebook when content needs its own access rules, settings, or
 export boundary.
