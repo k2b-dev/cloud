@@ -35,6 +35,10 @@ re-rendering follow:
 - server and client must render the same markup from the same props, or the
   page shifts when the island mounts.
 
+If the browser still marks a server-rendered link as active when the island
+loads, the island waits for the press to end before replacing the link.
+The browser handles the click, so releasing outside the link cancels it.
+
 Text a person typed into a text field (`<textarea>`, or `<input>` of type
 text, search, email, url, or tel) before the island mounted moves to the same
 field of the new markup. The field is found by tag, type, `name`,

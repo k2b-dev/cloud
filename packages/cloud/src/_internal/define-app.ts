@@ -175,6 +175,8 @@ type ResolvedPageOptions = PageOptions & {
   appAccent?: string;
   /** `Layout ui="v2"`: the body carries the app's v2 inks beside its accent. */
   appUi?: "v2";
+  /** The admin sidebar must accept another click as soon as the document appears. */
+  adminLayout?: boolean;
   /**
    * `MinimalLayout ui="v2"`: the page links Core's `v2.css` in place of `global.css` (see `pageStylesheetLinks`). The
    * layout sets it only where the registered Core serves that sheet (`servedStylesheets`); the document trusts it.
@@ -603,6 +605,7 @@ export const defineApp = <
       pwa,
       appAccent,
       appUi,
+      adminLayout,
       stylesheets,
       appPrimary,
       installable: pageInstallable,
@@ -634,6 +637,9 @@ export const defineApp = <
       // status bar. No status-bar style: `black-translucent` lays a blur band
       // over the top edge on iOS 26.
       const canvas = resolved ? PWA_CANVAS_COLORS[resolved] : undefined;
+      // During a document cross-fade the browser sends clicks to <html> instead of the next tab or sidebar link.
+      // Override global.css after the shared sheet, before the first paint.
+      const instantNavigation = "<style data-cloud-app-navigation>@view-transition{navigation:none}</style>";
       const head = pageInstallable
         ? installableHead(pageInstallable, resolved)
         : pwa
@@ -651,18 +657,14 @@ export const defineApp = <
     <link rel="manifest" href="${PWA_MANIFEST_PATH}">
     <link rel="apple-touch-icon" href="/branding/apple-touch-icon.png">
     <meta name="apple-mobile-web-app-title" content="${escapeHtml(pwa.name)}">`,
-              // The web cross-fades between pages; an app page swaps at once. The browser ignores taps while a
-              // cross-document transition runs, so a tab tap right after the last one would be lost. After
-              // global.css, whose `navigation: auto` it overrides.
-              styles: `
-    <style data-cloud-app-navigation>@view-transition{navigation:none}</style>`,
+              styles: instantNavigation,
             }
           : {
               html: "",
               viewport: "width=device-width, initial-scale=1.0",
               app: `<meta name="theme-color" content="#09090b">
     <meta name="mobile-web-app-capable" content="yes">`,
-              styles: "",
+              styles: adminLayout ? instantNavigation : "",
             };
       // The inline layer statement fixes the cascade order before any
       // stylesheet declares a layer. Tailwind's `properties` layer resets

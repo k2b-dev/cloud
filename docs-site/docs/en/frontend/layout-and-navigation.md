@@ -5,7 +5,7 @@ section: Frontend
 order: 820
 description: Place application pages in the shared Cloud layout and navigation.
 tags: [layout, navigation, breadcrumbs, page trail, back link]
-updated: 2026-12-08
+updated: 2026-12-15
 ---
 
 # Layout and navigation
@@ -1003,7 +1003,9 @@ managed shortcuts add at most 16 KiB to the page's personal rail snapshot.
 
 `AdminLayout.title` names the page. Admin is the root of its area, so every
 admin page is one level deep and shows no way up, whichever app owns it; the
-admin sidebar leads between the pages. The page renders its own heading.
+admin sidebar leads between the pages. Admin pages skip the document
+cross-fade so the sidebar accepts the next click as soon as the page appears.
+The page renders its own heading.
 The admin shell stays within the viewport, with independent sidebar and content
 scrolling. For a bounded child such as `SettingsPage`, pass `scroll={false}` to
 `AdminLayout`: the child then owns content scrolling and its fixed save footer.

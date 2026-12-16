@@ -98,6 +98,18 @@ const mountElement = <Props extends object>(
 ): void => {
   const { mounted } = registry();
   if (mounted.has(element)) return;
+  // Replacing the pressed link before pointerup loses the native click. Wait only for this link,
+  // even when the press ends without a click (drag or release elsewhere).
+  const pressed = element.matches(":active") && element.querySelector("a[href]:active");
+  if (pressed) {
+    const resume = () => {
+      if (!element.isConnected) return;
+      if (pressed.matches(":active")) requestAnimationFrame(resume);
+      else mountElement(element, Component, Fallback);
+    };
+    requestAnimationFrame(resume);
+    return;
+  }
   // An unfinished input method character in the server markup finishes first; rendering now would cancel it.
   if (composingIn(element)) {
     document.addEventListener("compositionend", () => mountElement(element, Component, Fallback), { once: true });

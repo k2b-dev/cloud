@@ -147,3 +147,38 @@ test("on the phone the sidebar leaves the page and the page keeps the layout rul
     await page.close();
   }
 });
+
+test("the next sidebar link receives the pointer as soon as the admin page appears", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" });
+  try {
+    const origin = "https://admin.test";
+    await page.route(`${origin}/**`, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/public/global.css") return route.fulfill({ contentType: "text/css", body: css + v2css });
+      if (url.pathname.endsWith(".css")) return route.fulfill({ contentType: "text/css", body: "" });
+      if (url.pathname !== "/admin/storage") return route.fulfill({ status: 204 });
+      const response = await server.request(url.href, { headers: { "accept-language": "de" } });
+      await route.fulfill({ contentType: "text/html", body: await response.text() });
+    });
+    // Playwright's click waits for overlays to disappear. Record what a real click hits on the first frame instead.
+    await page.addInitScript(() => {
+      window.addEventListener("pagereveal", async (event) => {
+        await event.viewTransition?.ready;
+        // WebKit can reveal a document before it has parsed the sidebar.
+        if (document.readyState === "loading")
+          await new Promise((resolve) => document.addEventListener("DOMContentLoaded", resolve, { once: true }));
+        const link = document.querySelector('.k2-nav a[data-level="2"][href="/admin/storage"]')!;
+        const box = link.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        document.documentElement.dataset.sidebarHit = link.contains(hit) ? "link" : (hit?.tagName ?? "none");
+      });
+    });
+    await page.goto(`${origin}/admin/storage`);
+    await page.locator('.k2-nav a[href="/admin/storage?bucket=archive"]').click();
+    await page.waitForURL(`${origin}/admin/storage?bucket=archive`);
+    await page.waitForSelector("html[data-sidebar-hit]");
+    expect(await page.locator("html").getAttribute("data-sidebar-hit")).toBe("link");
+  } finally {
+    await page.close();
+  }
+}, 30_000);
