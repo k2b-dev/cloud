@@ -134,6 +134,7 @@ describe("Mail on the v2", () => {
       });
       const action = page.getByRole("button", { name: "Nachrichten aktualisieren", exact: true });
       const arrows = action.locator('[data-name="refresh"]');
+      await settled(page);
       const before = await arrows.boundingBox();
       await action.focus();
       await action.press("Enter");
