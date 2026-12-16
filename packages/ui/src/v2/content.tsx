@@ -295,6 +295,8 @@ export type Fact = {
 export type FactsProps = {
   /** The labels with their values, in their order. */
   items: readonly Fact[];
+  /** A 3:2 picture or map beside the facts. Moves above them when either column would be narrower than 320 px. Not with inline. */
+  media?: JSX.Element;
   /** All facts on one line, labels quiet before their values. */
   inline?: boolean;
   /**
@@ -392,11 +394,24 @@ export const Facts = (props: FactsProps) => {
     </dl>
   );
   const end = resolveChildren(() => props.end);
+  const media = resolveChildren(() => !props.inline && props.media);
   return (
-    <Show when={props.inline && end() !== undefined} fallback={list("Facts")}>
-      <div class="k2-facts-line" data-k2-part="Facts">
-        {list()}
-        <div class="k2-facts-end">{end()}</div>
+    <Show
+      when={media()}
+      fallback={
+        <Show when={props.inline && end() !== undefined} fallback={list("Facts")}>
+          <div class="k2-facts-line" data-k2-part="Facts">
+            {list()}
+            <div class="k2-facts-end">{end()}</div>
+          </div>
+        </Show>
+      }
+    >
+      <div class="k2-facts-media" data-k2-part="Facts">
+        <div class="k2-facts-columns">
+          <div class="k2-facts-picture">{media()}</div>
+          {list()}
+        </div>
       </div>
     </Show>
   );
