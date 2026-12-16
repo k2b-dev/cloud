@@ -1,9 +1,8 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
-import { dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import type { NavigationController } from "@k2b/ui";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, Input, Menu, Pane, Row, Section, Tabs, Text, VirtualList, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, Input, Menu, Pane, Tabs, Text, Workspace } from "@k2b/ui/v2";
 import { type JSX, Match, Show, Switch } from "solid-js";
 import type { NoteGraph } from "../../../../service/links";
 import { notebookWorkspaceMessages } from "../../messages";
@@ -11,7 +10,6 @@ import GraphDisplays from "./GraphDisplays";
 import GraphTable from "./GraphTable";
 import { type GraphProps, useGraphView } from "./graph-controller";
 import { GRAPH_DISPLAY_REGISTRY } from "./graph-displays";
-import { matchesQuery } from "./model";
 
 /** What frames the graph: the sidebar of its shell (the notebook's or Book's) and the phone menu. */
 export type GraphShell = {
@@ -73,45 +71,21 @@ export default function GraphFrame(props: GraphFrameProps) {
 function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph }) {
   const g = useGraphView(props, { root: workspace, empty: EMPTY });
   const t = g.t;
-  const locale = useLocale();
   const linkOptions = () => [
     { value: "all" as const, label: t().graphLinksAll, icon: "circles" },
     { value: "linked" as const, label: t().graphLinksLinked, icon: "affiliate" },
     { value: "unlinked" as const, label: t().graphLinksUnlinked, icon: "circle-dashed" },
   ];
-  /**
-   * Focuses the link of a row in a list that draws only the rows in view: the list scrolls to the row first where it is
-   * not drawn. Without `href` it is the list's first row.
-   */
-  const focusRow = (index: number, href?: string) => {
-    const links = () =>
-      [
-        ...(workspace()?.querySelectorAll<HTMLAnchorElement>('[data-k2-part="Pane"] :is(tbody tr, [data-k2-part="Row"]) a[href]') ?? []),
-      ].filter((link) => link.getClientRects().length > 0);
-    const link = () => (href ? links().find((item) => item.getAttribute("href") === href) : links()[0]);
-    const row = links()[0]?.closest<HTMLElement>('tr, [data-k2-part="Row"]');
-    let port = row?.parentElement;
-    while (port && !(port.scrollHeight > port.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(port).overflowY)))
-      port = port.parentElement;
-    const drawn = link();
-    if (!row || !port || (drawn && (href || port.scrollTop === 0))) return drawn?.focus();
-    const list = row.closest<HTMLElement>('[data-k2-part="VirtualList"]');
-    const top = list ? list.getBoundingClientRect().top - port.getBoundingClientRect().top + port.scrollTop : 0;
-    port.scrollTop = href ? top + index * row.getBoundingClientRect().height - port.clientHeight / 2 : 0;
-    requestAnimationFrame(() => requestAnimationFrame(() => link()?.focus()));
-  };
-  // Enter jumps to the first match: in the list to its row, without links to the note, else into the display.
+  // The table filters its rows as we type. Its first result may not be drawn until the virtual window returns to the top.
   const jump = () => {
-    const first = g.hits()[0];
-    if (!first && (g.state().list || !g.hasLinks)) return;
-    if (g.state().list) focusRow(0);
-    else if (!g.hasLinks)
-      focusRow(
-        g.model.notes.findIndex((note) => note.id === first!.id),
-        g.noteHref(first!.id),
-      );
-    else if (g.display() === "timeline") g.focusNote();
-    else g.focusNote(first?.id);
+    if (!g.state().list) return g.focusNote(g.display() === "timeline" ? undefined : g.hits()[0]?.id);
+    if (!g.hits().length) return;
+    const table = workspace()?.querySelector<HTMLElement>('[data-k2-part="Pane"] [data-k2-part="Table"]');
+    if (!table) return;
+    table.scrollTop = 0;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => table.querySelector<HTMLAnchorElement>('tbody tr a[href], [data-k2-part="Row"] a[href]')?.focus()),
+    );
   };
   // A large notebook's graph holds the pages around one page: its count says of how many. The list counts its rows
   // only; each row names its links.
@@ -152,14 +126,12 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
           <Bar
             start={
               <>
-                <Show when={g.hasLinks && !g.state().list}>
+                <Show when={!g.state().list}>
                   <Tabs
                     label={t().graphDisplay}
                     items={GRAPH_DISPLAY_REGISTRY.map((entry) => ({
                       label: entry.label(t()),
                       icon: entry.icon.replace(/^ti ti-/, ""),
-                      // k2b-ui gap: #4389 (Z2, Tabs `defaultOn`) – until it lands, no tab is current before the browser knows
-                      // the width; then Netz takes defaultOn "wide" and Umgebung "phone". The display is the same on both sides.
                       current: g.display() === entry.id,
                       onClick: () => g.update({ display: entry.id }),
                     }))}
@@ -167,7 +139,7 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                 </Show>
                 {/* How many notes and links the notebook's graph holds, as the mockup puts it in the head; only where the
                     displays keep their names beside it (app.css), so nothing moves when it goes. */}
-                <Show when={g.hasLinks && !g.state().list}>
+                <Show when={!g.state().list}>
                   <span data-notebook-graph-count="">
                     <Text type="meta">{t().graphNoteCount({ notes: g.model.notes.length, links: g.model.edges.length })}</Text>
                   </span>
@@ -220,53 +192,50 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                     ]}
                   />
                 </Show>
-                {/* Without links there is nothing to filter or zoom. */}
-                <Show when={g.hasLinks}>
-                  {/* a symbol, so the phone keeps it in the head; the menu says which notes, depth and areas show */}
-                  <Menu
-                    icon="filter"
-                    label={t().graphWhichNotes}
-                    items={[
-                      {
-                        title: t().graphWhichNotes,
-                        choice: g.state().links,
-                        onChoose: (links) => g.update({ links: linkOptions().find((option) => option.value === links)?.value ?? "all" }),
-                        items: linkOptions().map((option) => ({ label: option.label, icon: option.icon, value: option.value })),
-                      },
-                      // Umgebung's depth: one step or two around the centre
-                      ...(!g.state().list && g.display() === "neighborhood"
-                        ? [
-                            {
-                              title: t().graphDepth,
-                              choice: g.state().depth === 1 ? "1" : "2",
-                              onChoose: (depth: string) => g.update({ depth: depth === "1" ? 1 : 2 }),
-                              items: [
-                                { label: t().graphDepthOne, value: "1" },
-                                { label: t().graphDepthTwo, value: "2" },
-                              ],
-                            },
-                          ]
-                        : []),
-                      // k2b-ui gap: a menu entry takes no data colour, so an area shows no dot here; the graph keeps the colours.
-                      {
-                        title: t().graphAreas,
-                        items: g.model.areas
-                          .filter((area) => area.count > 0)
-                          .map((area) => ({
-                            label: g.areaName(area),
-                            meta: String(area.count),
-                            checked: !g.state().hide.includes(area.key),
-                            onClick: () => g.toggleArea(area.key),
-                          })),
-                      },
-                    ]}
-                  />
-                  {/* zoom has nothing to do in the list; on the phone the fingers zoom, so these give way there */}
-                  <Show when={!g.state().list}>
-                    <Button icon="minus" label={t().zoomOut} disabled={!g.showsGraph()} onClick={() => g.controls()?.zoom(1 / 1.25)} />
-                    <Button icon="plus" label={t().zoomIn} disabled={!g.showsGraph()} onClick={() => g.controls()?.zoom(1.25)} />
-                    <Button icon="focus-centered" label={t().fitGraph} disabled={!g.showsGraph()} onClick={() => g.controls()?.fit()} />
-                  </Show>
+                {/* a symbol, so the phone keeps it in the head; the menu says which notes, depth and areas show */}
+                <Menu
+                  icon="filter"
+                  label={t().graphWhichNotes}
+                  items={[
+                    {
+                      title: t().graphWhichNotes,
+                      choice: g.state().links,
+                      onChoose: (links) => g.update({ links: linkOptions().find((option) => option.value === links)?.value ?? "all" }),
+                      items: linkOptions().map((option) => ({ label: option.label, icon: option.icon, value: option.value })),
+                    },
+                    // Umgebung's depth: one step or two around the centre
+                    ...(!g.state().list && g.display() === "neighborhood"
+                      ? [
+                          {
+                            title: t().graphDepth,
+                            choice: g.state().depth === 1 ? "1" : "2",
+                            onChoose: (depth: string) => g.update({ depth: depth === "1" ? 1 : 2 }),
+                            items: [
+                              { label: t().graphDepthOne, value: "1" },
+                              { label: t().graphDepthTwo, value: "2" },
+                            ],
+                          },
+                        ]
+                      : []),
+                    // k2b-ui gap: a menu entry takes no data colour, so an area shows no dot here; the graph keeps the colours.
+                    {
+                      title: t().graphAreas,
+                      items: g.model.areas
+                        .filter((area) => area.count > 0)
+                        .map((area) => ({
+                          label: g.areaName(area),
+                          meta: String(area.count),
+                          checked: !g.state().hide.includes(area.key),
+                          onClick: () => g.toggleArea(area.key),
+                        })),
+                    },
+                  ]}
+                />
+                {/* zoom has nothing to do in the list; on the phone the fingers zoom, so these give way there */}
+                <Show when={!g.state().list}>
+                  <Button icon="minus" label={t().zoomOut} disabled={!g.showsGraph()} onClick={() => g.controls()?.zoom(1 / 1.25)} />
+                  <Button icon="plus" label={t().zoomIn} disabled={!g.showsGraph()} onClick={() => g.controls()?.zoom(1.25)} />
+                  <Button icon="focus-centered" label={t().fitGraph} disabled={!g.showsGraph()} onClick={() => g.controls()?.fit()} />
                 </Show>
                 <Show when={g.model.notes.length > 0}>
                   <Button
@@ -277,7 +246,7 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                     onClick={() => g.update({ list: !g.state().list })}
                   />
                 </Show>
-                <Button icon="x" label={t().closeGraph} href={g.closeHref()} keep />
+                <Button icon="x" label={t().closeGraph} href={g.closeHref()} closes />
               </>
             }
           />
@@ -290,31 +259,6 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
         <Switch>
           <Match when={g.model.notes.length === 0}>
             <Empty icon="affiliate" text={t().graphNoNotes} action={{ label: t().closeGraph, icon: "x", href: g.closeHref() }} />
-          </Match>
-          {/* Without links the notes stand under one section head: how many and that none is linked, and how to link one.
-              The way back is the head's ×, once. The list draws the rows in view. */}
-          <Match when={!g.hasLinks && !g.state().list}>
-            <Section title={t().graphUnlinkedNotes({ count: g.model.notes.length })} summary={t().graphLinkHint} />
-            <VirtualList
-              label={t().graphUnlinkedNotes({ count: g.model.notes.length })}
-              items={g.model.notes}
-              rowKey={(note) => note.id}
-              restoreKey={g.listKey("unlinked")}
-              marked
-            >
-              {(note) => (
-                <Row
-                  // the note in its area's colour, as the graph draws it; the area's name only where there are several
-                  mark={{ icon: "file-text", color: `var(--notebook-graph-area-${note.area.slot})` }}
-                  lines={[note.title || t().untitled]}
-                  meta={g.model.areas.filter((area) => area.count > 0).length > 1 ? g.areaName(note.area) : undefined}
-                  // when it changed, so a row says what matters on the phone too
-                  time={dates.formatDateTimeRelative(note.updatedAt, { base: props.now, locale: locale() })}
-                  strong={!!g.query().trim() && matchesQuery(note, g.query())}
-                  href={g.noteHref(note.id)}
-                />
-              )}
-            </VirtualList>
           </Match>
           <Match when={g.notes().length === 0}>
             <Empty

@@ -4,10 +4,7 @@ import {
   GRAPH_QUERY_MAX,
   type GraphViewState,
   normalizeGraphViewState,
-  PHONE_GRAPH_DISPLAY,
-  PHONE_GRAPH_QUERY,
   parseGraphViewState,
-  resolveGraphDisplay,
   writeGraphViewState,
 } from "./view-state";
 
@@ -145,16 +142,10 @@ test("normalizing applies the URL limits, so a reload restores exactly what rend
 
 test("display absence round trips while explicit choices always survive every device", () => {
   expect(DEFAULT_GRAPH_DISPLAY).toBe("network");
-  expect(PHONE_GRAPH_DISPLAY).toBe("neighborhood");
-  expect(PHONE_GRAPH_QUERY).toBe("(max-width: 63.999rem)");
-  expect(resolveGraphDisplay(null, null)).toBeNull();
-  expect(resolveGraphDisplay(null, true)).toBe(PHONE_GRAPH_DISPLAY);
-  expect(resolveGraphDisplay(null, false)).toBe(DEFAULT_GRAPH_DISPLAY);
   for (const display of ["network", "circle", "neighborhood", "timeline"] as const) {
     const next = writeGraphViewState(new URL("https://cloud.example/?display=invalid"), { ...defaults, display });
     expect(next.searchParams.get("display")).toBe(display);
     expect(parseGraphViewState(next.searchParams).display).toBe(display);
-    for (const phone of [null, true, false]) expect(resolveGraphDisplay(display, phone)).toBe(display);
   }
   expect(parse("").display).toBeNull();
   expect(parse("display=bad").display).toBeNull();

@@ -1,6 +1,5 @@
 import { useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
-import { dates } from "@k2b/stdlib";
 import { type AppWorkspaceNavTreeMove, createNavigation, type DropdownItem, type NavigationItem, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -170,10 +169,17 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
   };
   const toggleTag = (tag: string) => setFilter(tagFilter() === tag ? {} : { view: "tag", tag });
   const listHref = (note: SidebarNote) => withSidebarFilter(buildNoteUrl(notebook().id, note.id, props.ctx.presentationMode), filter());
+  const listDate = new Intl.DateTimeFormat(props.ctx.dateConfig.locale ?? locale(), {
+    timeZone: props.ctx.dateConfig.timeZone ?? "UTC",
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
   /** Date and the first two tags under a listed note's title. */
   const listMeta = (note: SidebarListNote) =>
     [
-      dates.formatDateTimeRelative(note.updatedAt, props.ctx.dateConfig),
+      listDate.format(new Date(note.updatedAt)),
       note.tags
         .slice(0, 2)
         .map((tag) => `#${tag}`)
@@ -379,7 +385,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
       filter().view
         ? {
             id: "filtered",
-            label: `${filterLabel()} · ${t().noteCount({ count: list.total() })}`,
+            label: filterLabel(),
             section: true,
             children: [
               { id: "filter:clear", label: t().clearFilter, icon: "ti ti-x", action: "filter:clear", keepOpen: true },
@@ -518,7 +524,6 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     attachmentsHref,
     notesHref,
     /** The person's favorites in this notebook, with a change they just made. */
-    favoriteCount: () => favorites.favoriteNoteIds().size,
     graphHref,
     currentNoteId,
     presentationMode: props.ctx.presentationMode,

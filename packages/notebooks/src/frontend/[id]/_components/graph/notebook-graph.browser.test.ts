@@ -594,34 +594,21 @@ test(`${browserName}: a touch tap selects a note and Open opens it`, async () =>
 test(`${browserName}: notebooks without links and filters that leave nothing show their way out`, async () => {
   const page = await open(graphPath("free01"));
   try {
-    // one section says it all once: how many and that none is linked, and how to link one; the head's × is the way back
-    const section = page.locator('[data-k2-part="Section"]', { hasText: "6 notes, not linked yet" });
-    expect(await section.getByText("Insert a link to another note in the editor with /note.").isVisible()).toBe(true);
+    await page.waitForFunction(() => document.querySelectorAll("[data-node]").length === 6);
     expect(await page.locator('[data-k2-part="Empty"]').count()).toBe(0);
-    expect(await page.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]').count()).toBe(6);
-    expect(await head(page).getByRole("link", { name: "Close graph" }).isVisible()).toBe(true);
-    // no gap between the hint and the notes: the first row follows the section's head
-    const gap = await section.evaluate((element) => {
-      const head = element.querySelector(".k2-sec-summary")!.getBoundingClientRect();
-      const row = document.querySelector('[data-k2-part="VirtualList"] [data-k2-part="Row"]')!.getBoundingClientRect();
-      return row.top - head.bottom;
-    });
-    expect(gap).toBeLessThanOrEqual(24);
-    // without links there is nothing to filter or zoom
-    expect(await whichNotes(page).count()).toBe(0);
-    expect(await page.getByRole("button", { name: "Zoom in" }).count()).toBe(0);
+    expect(await whichNotes(page).count()).toBeGreaterThan(0);
+    expect(await page.getByRole("button", { name: "Zoom in" }).isEnabled()).toBe(true);
+    await page.getByRole("searchbox", { name: "Find a note in the graph" }).fill("Kosten");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.includes("Kosten"));
   } finally {
     await close(page);
   }
-  // Each URL state opens in its own page; an in-place goto on the loaded no-links page stalled before load in WebKit CI (#1367).
-  // The search still finds a note there: Enter focuses the first matching note link.
-  // A filter saved in the address while there were links does not hide notes here.
   const linked = await open(graphPath("free01", "&links=linked"));
   try {
-    expect(await linked.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]').count()).toBe(6);
-    await linked.getByRole("searchbox", { name: "Find a note in the graph" }).fill("Kosten");
-    await linked.keyboard.press("Enter");
-    expect(await linked.evaluate(() => document.activeElement?.closest('[data-k2-part="Row"]')?.textContent ?? "")).toContain("Kosten");
+    await linked.getByRole("button", { name: "Reset filters" }).click();
+    await linked.waitForFunction(() => document.querySelectorAll("[data-node]").length === 6);
+    expect(search(linked).get("links")).toBeNull();
   } finally {
     await close(linked);
   }
@@ -639,19 +626,16 @@ test(`${browserName}: notebooks without links and filters that leave nothing sho
   }
 }, 30_000);
 
-test(`${browserName}: a no-links state taller than the canvas scrolls to its last note, and the head keeps the way back`, async () => {
+test(`${browserName}: a short phone shows all isolated nodes and keeps the way back`, async () => {
   const page = await open(graphPath("free01"), { width: 390, height: 300 });
   try {
-    // the pane scrolls the empty state and its notes
-    const empty = page.locator('[data-k2-part="Pane"] .k2-scroll');
-    expect(await empty.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
-    const last = page.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]').last();
-    await last.scrollIntoViewIfNeeded();
-    const box = (await last.boundingBox())!;
-    const area = (await empty.boundingBox())!;
-    expect(box.y + box.height).toBeLessThanOrEqual(area.y + area.height);
+    await page.waitForFunction(() => document.querySelectorAll("[data-node]").length === 6);
+    expect(await page.locator(".notebook-graph__svg").getAttribute("data-display")).toBe("network");
     // the way back stays in the head, on the phone too
-    expect(await head(page).getByRole("link", { name: "Close graph" }).isVisible()).toBe(true);
+    const back = head(page).getByRole("link", { name: "Close graph", exact: true });
+    await back.waitFor();
+    await back.click();
+    await page.waitForURL(/mode=book/);
   } finally {
     await close(page);
   }
@@ -690,9 +674,8 @@ test(`${browserName}: the server render and mounted defaults share controls and 
         expect((await frame(page)).boxes).toEqual(before.boxes);
         const initial = await page.evaluate(() => window.notebookGraphFixture!);
         expect(initial.clientFrame.boxes).toEqual(initial.serverFrame.boxes);
-        // k2b-ui gap: #4389 (Z2) – the device default's tab (and Umgebung's depth) show once the browser knows the width
         const mounted = await frame(page);
-        expect(mounted.checked?.trim()).toBe(query ? undefined : viewport.width < 1024 ? "Neighborhood" : "Network");
+        expect(mounted.checked?.trim()).toBe(query ? undefined : "Network");
       } finally {
         await close(page);
       }
@@ -866,14 +849,12 @@ for (const viewport of [
   test(`${browserName}: device default and an explicit Network tab at ${viewport.width}`, async () => {
     const page = await open(graphPath("hand01"), viewport);
     try {
-      const expected = viewport.width < 1024 ? "neighborhood" : "network";
+      const expected = "network";
       expect(await page.locator(".notebook-graph__svg").getAttribute("data-display")).toBe(expected);
       // the displays are the head's tabs
       const tabs = filters(page).locator('[data-k2-part="Tabs"][aria-label="Display"]');
       expect(await tabs.count()).toBe(1);
-      expect(await tabs.locator('[aria-current="page"]').first().textContent()).toContain(
-        expected === "network" ? "Network" : "Neighborhood",
-      );
+      expect(await tabs.locator('[aria-current="page"]').first().textContent()).toContain("Network");
       await chooseDisplay(page, "Circle");
       expect(search(page).get("display")).toBe("circle");
       expect(await page.locator(".notebook-graph__svg").getAttribute("data-display")).toBe("circle");
@@ -1926,13 +1907,30 @@ test(`${browserName}: Timeline scroll range shrinks with the rows when a filter 
 test(`${browserName}: Timeline in a notebook without links keeps the unlinked notes and their search`, async () => {
   const page = await open(graphPath("free01", "&display=timeline"));
   try {
-    expect(await page.locator(".notebook-graph__timeline").count()).toBe(0);
+    expect(await timelineRows(page).count()).toBe(6);
     const find = page.getByRole("searchbox", { name: "Find a note in the graph" });
     await find.fill("Kost");
     await find.press("Enter");
     // the focus is on the note's row link
-    expect(await page.evaluate(() => document.activeElement?.closest('[data-k2-part="Row"]')?.textContent ?? "")).toContain("Kosten");
+    expect(await page.evaluate(() => document.activeElement?.closest("[data-row]")?.textContent ?? "")).toContain("Kosten");
   } finally {
     await close(page);
   }
 }, 30_000);
+
+for (const width of [390, 1440])
+  test(`${browserName}: the exhibition notebook opens all four topics and both isolated pages at ${width}`, async () => {
+    const page = await open(graphPath("expo01"), { width, height: 844 });
+    try {
+      expect(await nodes(page).count()).toBe(26);
+      expect(await page.locator(".notebook-graph__edge").count()).toBe(38);
+      expect(await page.locator("[data-node][data-orphan]").count()).toBe(2);
+      const search = page.getByRole("searchbox", { name: "Find a note in the graph" });
+      await search.fill("Fundbüro");
+      await search.press("Enter");
+      await page.waitForFunction(() => document.activeElement?.matches("[data-node][data-orphan][data-match]"));
+      expect(await nodes(page).count()).toBe(26);
+    } finally {
+      await close(page);
+    }
+  }, 30_000);

@@ -52,8 +52,8 @@ describe("Notebook workspace container head", () => {
     );
 
   test.each([
-    ["en", ["All notes", "Favorites", "Recent", "Tags", "Links", "Attachments"], "Settings"],
-    ["de", ["Alle Notizen", "Favoriten", "Zuletzt", "Tags", "Verknüpfungen", "Anhänge"], "Einstellungen"],
+    ["en", ["All notes", "Tags", "Links", "Attachments"], "Settings"],
+    ["de", ["Alle Notizen", "Tags", "Verknüpfungen", "Anhänge"], "Einstellungen"],
   ] as const)("the views lead the nav as labelled rows, and Settings stands alone at the foot (%s)", async (locale, views, settings) => {
     for (const presentationMode of [undefined, "write", "readonly"] as const) {
       const html = renderSidebar({ ...ctx(), presentationMode }, undefined, locale);
@@ -66,8 +66,12 @@ describe("Notebook workspace container head", () => {
         `/app/notebooks/Book01?mode=graph${presentationMode ? `&amp;from=${presentationMode}` : ""}`,
         `/app/notebooks/Book01/attachments${presentationMode ? `?mode=${presentationMode}` : ""}`,
       ]);
-      expect(await selectHtml(html, ".notebook-sidebar-views button.k2b-app-workspace__sidebar-item")).toHaveLength(3);
-      expect(await selectHtml(html, ".notebook-sidebar-views .k2b-app-workspace__sidebar-item-icon i")).toHaveLength(6);
+      expect(await selectHtml(html, ".notebook-sidebar-views button.k2b-app-workspace__sidebar-item")).toHaveLength(1);
+      expect(await selectHtml(html, ".notebook-sidebar-views .k2b-app-workspace__sidebar-item-icon i")).toHaveLength(4);
+      const toggles = await selectHtml(html, ".notebook-sidebar-frame button[aria-pressed]");
+      expect(toggles.map((toggle) => toggle.attributes["aria-label"])).toEqual(
+        locale === "de" ? ["Zuletzt", "Favoriten"] : ["Recent", "Favorites"],
+      );
       const foot = await selectHtml(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
       expect(foot.map((row) => row.text.trim())).toEqual([settings]);
       expect(await selectHtml(html, ".notebook-sidebar-foot button")).toHaveLength(1);
@@ -99,7 +103,7 @@ describe("Notebook workspace container head", () => {
     },
   );
 
-  test.each([0, 7, 1234])("All notes, Favorites and Attachments show positive counts only, as metadata (%s)", async (count) => {
+  test.each([0, 7, 1234])("All notes and Attachments show positive counts only, as metadata (%s)", async (count) => {
     const html = renderSidebar({
       ...ctx(),
       sidebarTree: { ...ctx().sidebarTree, total: count },
@@ -109,7 +113,7 @@ describe("Notebook workspace container head", () => {
     const meta = await selectHtml(html, ".notebook-sidebar-views .k2b-app-workspace__sidebar-item-meta");
     const counts = meta.map((item) => item.text.trim());
     const shown = new Intl.NumberFormat("en").format(count);
-    expect(counts).toEqual(count > 0 ? [shown, shown, shown] : []);
+    expect(counts).toEqual(count > 0 ? [shown, shown] : []);
   });
 
   test.each([
