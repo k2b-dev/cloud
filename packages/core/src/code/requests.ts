@@ -17,6 +17,7 @@ import { CodeDataError } from "./access";
 import { codeAdmissionLock, codeAllowsTrigger } from "./admission";
 import type { CodeOwner } from "./contracts";
 import { type CodeFileTransfer, CodeFileTransferSchema, closeCodeFile } from "./file-channel";
+import { offerPageUpload } from "./page-upload";
 import { settleCodeRequestRun } from "./request-settlement";
 import { codeSettings } from "./settings";
 import { type CodeRow, codeRowOwner, findCode, insertCodeRun } from "./store";
@@ -112,6 +113,7 @@ export async function requestCodeRoute(input: {
   versionId: string;
   entrypoint: string;
   request: CodeRouteRequest;
+  uploadBody?: ReadableStream<Uint8Array> | null;
   signal: AbortSignal;
   /** Only the initial answer uses the interactive deadline; a file keeps its full run deadline. */
   headerSignal?: AbortSignal;
@@ -129,43 +131,48 @@ export async function requestCodeRoute(input: {
     ...(input.headerSignal ? [input.headerSignal] : []),
     AbortSignal.timeout(Math.min(timeoutMs, CODE_REQUEST_LIMITS.timeoutMs)),
   ]);
-  const runId = await sql.begin(async (db) => {
-    signal.throwIfAborted();
-    await codeAdmissionLock(db);
-    await db`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
-    await db`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
-    const code = await findCode(input.codeId, db);
-    if (!code || !codeAllowsTrigger(code, "path") || code.activeVersionId !== input.versionId)
-      throw new CodeRequestError("code_route_changed", 409);
-    if (code.owner.kind !== "person" && !code.serviceAccountId) throw new CodeRequestError("code_route_account_required", 409);
-    await requireCodeVersionApproval(code, input.versionId, db);
-    const [counts] = await db<{ own: number; owner: number; requests: number }[]>`SELECT
+  if (request.upload && (!input.uploadBody || !request.user || request.method !== "POST" || request.upload.size > fileBytes))
+    throw new CodeRequestError("code_request_size_limit", 413);
+  let stopUpload: (() => void) | undefined;
+  let runId: string | undefined;
+  let streaming = false;
+  try {
+    runId = await sql.begin(async (db) => {
+      signal.throwIfAborted();
+      await codeAdmissionLock(db);
+      await db`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
+      await db`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
+      const code = await findCode(input.codeId, db);
+      if (!code || !codeAllowsTrigger(code, "path") || code.activeVersionId !== input.versionId)
+        throw new CodeRequestError("code_route_changed", 409);
+      if (code.owner.kind !== "person" && !code.serviceAccountId) throw new CodeRequestError("code_route_account_required", 409);
+      await requireCodeVersionApproval(code, input.versionId, db);
+      const [counts] = await db<{ own: number; owner: number; requests: number }[]>`SELECT
       count(*) FILTER(WHERE r.code_id=c.id)::int AS own,
       count(*) FILTER(WHERE ROW(o.owner_kind,o.owner_user_id,o.owner_type,o.owner_id,o.owner_app_id)
         IS NOT DISTINCT FROM ROW(c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id))::int AS owner,
       count(*) FILTER(WHERE r.trigger='path')::int AS requests
       FROM code.codes c CROSS JOIN code.runs r JOIN code.codes o ON o.id=r.code_id
       WHERE c.id=${code.id} AND r.state IN('queued','running')`;
-    if (counts && (counts.own >= perCode || counts.owner >= perOwner || counts.requests >= total))
-      throw new CodeRequestError("code_request_busy", 503);
-    signal.throwIfAborted();
-    let id: string;
-    try {
-      id = await insertCodeRun(
-        { codeId: code.id, versionId: input.versionId, trigger: "path", entrypoint: input.entrypoint, input: request },
-        db,
-      );
-    } catch (error) {
-      if (error instanceof CodeDataError && error.code === "BAD_INPUT") throw new CodeRequestError("code_request_size_limit", 413);
-      throw error;
-    }
-    signal.throwIfAborted();
-    await db`UPDATE code.runs SET deadline_at=to_timestamp(${(started + timeoutMs) / 1000}) WHERE id=${id}::uuid`;
-    signal.throwIfAborted();
-    return id;
-  });
-  let streaming = false;
-  try {
+      if (counts && (counts.own >= perCode || counts.owner >= perOwner || counts.requests >= total))
+        throw new CodeRequestError("code_request_busy", 503);
+      signal.throwIfAborted();
+      let id: string;
+      try {
+        id = await insertCodeRun(
+          { codeId: code.id, versionId: input.versionId, trigger: "path", entrypoint: input.entrypoint, input: request },
+          db,
+        );
+      } catch (error) {
+        if (error instanceof CodeDataError && error.code === "BAD_INPUT") throw new CodeRequestError("code_request_size_limit", 413);
+        throw error;
+      }
+      signal.throwIfAborted();
+      await db`UPDATE code.runs SET deadline_at=to_timestamp(${(started + timeoutMs) / 1000}) WHERE id=${id}::uuid`;
+      signal.throwIfAborted();
+      if (request.upload && input.uploadBody) stopUpload = offerPageUpload(id, request.upload, input.uploadBody, signal);
+      return id;
+    });
     while (!signal.aborted) {
       if (Date.now() - started >= CODE_REQUEST_LIMITS.timeoutMs) throw new CodeRequestError("code_request_timeout", 504);
       // Include reads from completed error responses too (G1), without a separate statement.
@@ -200,7 +207,8 @@ export async function requestCodeRoute(input: {
     }
     throw new CodeRequestError("code_request_timeout", 504);
   } finally {
-    if (!streaming) await finishCodeRequest(runId, input.signal.aborted ? "cancelled" : "timeout");
+    stopUpload?.();
+    if (runId && !streaming) await finishCodeRequest(runId, input.signal.aborted ? "cancelled" : "timeout");
   }
 }
 

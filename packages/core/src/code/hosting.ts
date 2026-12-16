@@ -256,13 +256,14 @@ export function createCodeHostingRoutes(
         const actor = c.get("actor");
         const subject = c.get("accessSubject");
         const contentType = c.req.header("Content-Type")?.split(";", 1)[0]?.trim() ?? "text/plain";
-        if (!["text/plain", "application/json", "application/x-www-form-urlencoded"].includes(contentType))
+        const binary = contentType === "application/octet-stream";
+        if (binary && (isPublic || !admission.member || !selected.route.scripts || c.req.method !== "POST" || !c.req.raw.body))
           return c.json({ code: "code_request_content_type" }, 415);
-        let body = await readCodeRequestBody(
-          c.req.raw,
-          isPublic ? CODE_REQUEST_LIMITS.publicBodyBytes : CODE_REQUEST_LIMITS.bodyBytes,
-          signal,
-        );
+        if (!binary && !["text/plain", "application/json", "application/x-www-form-urlencoded"].includes(contentType))
+          return c.json({ code: "code_request_content_type" }, 415);
+        let body = binary
+          ? ""
+          : await readCodeRequestBody(c.req.raw, isPublic ? CODE_REQUEST_LIMITS.publicBodyBytes : CODE_REQUEST_LIMITS.bodyBytes, signal);
         // Public Code has no visitor authority: never bind it to a browser session or an anonymous cookie.
         const binding = !isPublic && c.get("credentialKind") === "session" ? c.get("sessionToken") : undefined;
         const mutating = !["GET", "HEAD", "OPTIONS"].includes(c.req.method);
@@ -276,6 +277,15 @@ export function createCodeHostingRoutes(
         if (Buffer.byteLength(body) > (isPublic ? CODE_REQUEST_LIMITS.publicBodyBytes : CODE_REQUEST_LIMITS.bodyBytes))
           return c.json({ code: "code_request_size_limit" }, 413);
         if (!isPublic && mutating && !checkCodeCsrf(binding, codeId, received)) return c.json({ code: "code_csrf_required" }, 403);
+        const size = Number(c.req.header("X-Code-Upload-Bytes") ?? c.req.header("Content-Length"));
+        if (
+          binary &&
+          (!Number.isSafeInteger(size) ||
+            size <= 0 ||
+            size > CODE_REQUEST_LIMITS.uploadBytes ||
+            (c.req.header("Content-Length") !== undefined && Number(c.req.header("Content-Length")) !== size))
+        )
+          return c.json({ code: "code_request_size_limit" }, 413);
         const csrf = binding ? codeCsrf(binding, codeId) : null;
         if (csrf !== null) c.header("X-Code-CSRF", csrf);
         const effectiveGroups =
@@ -298,12 +308,14 @@ export function createCodeHostingRoutes(
             entrypoint: selected.entrypoint,
             signal: c.req.raw.signal,
             headerSignal: signal,
+            uploadBody: binary ? c.req.raw.body : null,
             request: CodeRouteRequestSchema.parse({
               codeId,
               method: c.req.method,
               path: requestPath,
               query: new URL(c.req.url).search,
-              contentType: contentType,
+              contentType,
+              ...(binary ? { upload: { uploadId: crypto.randomUUID(), size } } : {}),
               body,
               params: matchCodeRoute(selected.route, c.req.method, path)!,
               user,

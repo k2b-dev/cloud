@@ -1981,3 +1981,53 @@ test("event titles are checked plain literals for both owner and explicit places
     diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_static_title" })]),
   });
 });
+
+test("the documented photo upload forwards its handle and streams the result in bounded parts", async () => {
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-files-and-pages.md")).text();
+  const source = docs.split("<!-- code-photo-upload -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
+  const result = await check(source, { sdk: generateCodeSdk([], { mode: "personal" }) });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.manifest.internet).toEqual(["https://photos.example"]);
+  expect(result.manifest.entrypoints.find((entry) => entry.route?.path === "/jobs")?.route).toMatchObject({
+    method: "POST",
+    scripts: true,
+    public: false,
+  });
+  const input = {
+    method: "POST",
+    path: "/jobs",
+    query: "",
+    params: {},
+    contentType: "application/octet-stream",
+    body: "",
+    user: { id: "alice", groupIds: [], groupNames: [] },
+  };
+  const upload = { uploadId: "56565656-5656-4656-8656-565656565656", size: 101 };
+  const bytes = Buffer.alloc(65537, 255);
+  bytes[65536] = 123;
+  const http = {
+    call: async (operation: string, request: { url: string; headers: Record<string, string>; upload?: unknown }) => {
+      expect(operation).toBe("http.fetch");
+      const { pathname, searchParams } = new URL(request.url);
+      const reply = (status: number, body: Buffer | string) => ({ status, headers: {}, body: Buffer.from(body).toString("base64") });
+      if (request.headers["x-viewer"] !== "alice") return reply(404, "");
+      if (pathname === "/jobs") {
+        expect(request.upload).toEqual(upload);
+        return reply(202, "photo_1");
+      }
+      expect(pathname).toBe("/jobs/photo_1");
+      if (!searchParams.has("offset")) return reply(200, String(bytes.length));
+      const offset = Number(searchParams.get("offset"));
+      return reply(200, bytes.subarray(offset, offset + 65536));
+    },
+  };
+  const run = () => importGenerated(directory, "photo", result.bundle);
+  const accepted = await (await run())["route:POST:/jobs"]({ ...input, upload }, http);
+  expect(accepted).toMatchObject({ status: 202, body: "photo_1" });
+  const query = { ...input, method: "GET", path: "/result", query: "?id=photo_1" };
+  const other = await (await run())["route:GET:/result"]({ ...query, user: { ...input.user, id: "bob" } }, http);
+  expect(other.status).toBe(404);
+  const file = await (await run())["route:GET:/result"](query, http);
+  expect(file).toMatchObject({ kind: "file", name: "result.png", type: "image/png" });
+  expect(Buffer.from(await new Response(file.body).arrayBuffer()).equals(bytes)).toBe(true);
+});

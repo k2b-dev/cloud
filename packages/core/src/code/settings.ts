@@ -217,13 +217,13 @@ export const CODE_SETTINGS = {
     min: 1,
     max: Number.MAX_SAFE_INTEGER,
     default: 300 * 1024 * 1024,
-    label: "File download bytes per run",
-    description: "Maximum generated file bytes. Default budget: 1 MiB/s for the default five-minute wall clock.",
+    label: "File size limit (bytes)",
+    description: "Maximum bytes for a generated file or page upload. Uploads also have an 8 MiB limit.",
     presentation: {
       translations: {
         de: {
-          label: "Dateidownload je Lauf (Bytes)",
-          description: "Maximale Dateigröße. Standardbudget: 1 MiB/s für fünf Minuten Laufzeit.",
+          label: "Maximale Dateigröße (Bytes)",
+          description: "Maximale Größe für erzeugte Dateien und Seiten-Uploads. Für Uploads gelten höchstens 8 MiB.",
         },
       },
     },

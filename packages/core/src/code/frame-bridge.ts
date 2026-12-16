@@ -11,6 +11,7 @@ export const CODE_FRAME_LIMITS = Object.freeze({
   urlBytes: 2048 + 256,
   /** A request body, as hosting bounds it (`bodyBytes`). */
   requestBytes: 8 * 1024,
+  uploadBytes: 8 * 1024 * 1024,
   /** A frame answer carries the page's HTML (`responseBytes`), Cloud's head and JSON escaping. */
   answerBytes: 4 * 128 * 1024,
   /** Requests at once, and in a minute; hosting's own per-visitor limit still applies behind it. */
@@ -40,6 +41,14 @@ export const CodeFrameMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("height"), px: z.number().finite().min(0).max(CODE_FRAME_LIMITS.heightPx) }),
   /** The page's `fetch`: its answer goes back to the page as it is, a page's HTML included. */
   z.strictObject({ type: z.literal("fetch"), id, ...request }),
+  z.strictObject({
+    type: z.literal("upload"),
+    id,
+    url: request.url,
+    method: z.literal("POST"),
+    contentType: z.literal("application/octet-stream"),
+    body: z.instanceof(Blob).refine((body) => body.size > 0 && body.size <= CODE_FRAME_LIMITS.uploadBytes),
+  }),
   z.strictObject({ type: z.literal("abort"), id }),
   /** A link, a form or `form.submit()`: the answer becomes the frame's next page, or a file to save. */
   z.strictObject({ type: z.literal("navigate"), ...request }),

@@ -127,6 +127,16 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
         return new Response(file, { headers: { "Access-Control-Allow-Origin": "*", "Content-Type": file.type } });
       }
       const path = url.pathname.slice(`/code/${codeId}`.length) || "/";
+      if (path === "/upload") {
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        return Response.json({
+          size: bytes.length,
+          first: bytes[0],
+          last: bytes.at(-1),
+          csrf: request.headers.get("X-Code-CSRF") === csrf,
+          type: request.headers.get("content-type"),
+        });
+      }
       state.seen.push({
         method: request.method,
         path: path + url.search,
@@ -888,3 +898,27 @@ test("the built HTML kit styles native buttons and upgrades fields only with a s
     }
   }
 }, 30000);
+
+test("a page sends one selected file through its own fetch proxy without converting binary to text", async () => {
+  const { page, frame } = await open(`<title>Upload</title><p id="out"></p><script type="module">
+ const bytes = new Uint8Array(70000);
+ bytes[0]=255; bytes[69999]=128;
+ const file=new File([bytes],"image.png",{type:"image/png"});
+ const form=new FormData();form.append("file",file);
+ const result=[];
+ for(const body of [file,form]){
+ const res=await fetch("./upload",{method:"POST",body});
+ result.push(await res.json());
+ }
+ form.append("extra","do not silently discard");
+ result.push(await fetch("./upload",{method:"POST",body:form}).then(()=>"sent",e=>e.name));
+ document.getElementById("out").textContent=JSON.stringify(result);
+ </script>`);
+  try {
+    await frame().waitForFunction(() => document.getElementById("out")?.textContent !== "");
+    const expected = { size: 70000, first: 255, last: 128, csrf: true, type: "application/octet-stream" };
+    expect(JSON.parse((await frame().textContent("#out"))!)).toEqual([expected, expected, "TypeError"]);
+  } finally {
+    await page.close();
+  }
+}, 20000);
