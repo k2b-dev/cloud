@@ -374,6 +374,9 @@ const germanText: Record<string, string> = {
   Duration: "Dauer",
   Result: "Ergebnis",
   "Reindex queued — running in the background…": "Neue Indizierung vorgemerkt – sie läuft im Hintergrund…",
+  "Reload status": "Status erneut laden",
+  "Indexing has not been confirmed.": "Die Indizierung wurde noch nicht bestätigt.",
+  "Press Tab to accept.": "Mit Tab übernehmen.",
   "Index state unavailable.": "Der Indexstatus ist nicht verfügbar.",
   "Not indexed yet — the next background run will pick this chat up.":
     "Noch nicht indiziert – der nächste Hintergrundlauf verarbeitet diesen Chat.",

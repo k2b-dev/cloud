@@ -106,18 +106,19 @@ const mount = (start: {
     ),
     dom.root,
   );
-  delegateEvents(["click", "input"]);
+  delegateEvents(["click", "input", "change"]);
   cleanups.push(async () => {
     dispose();
     globalThis.fetch = originalFetch;
     await dom.settlePopupTimers();
     dom.cleanup();
   });
-  return { ...dom, requests, setTab, skillId, text: () => dom.document.body.textContent ?? "" };
+  return { ...dom, requests, tab, setTab, skillId, text: () => dom.document.body.textContent ?? "" };
 };
 
 test("saving one personalization switch does not record a choice for learning", async () => {
-  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const listMemories = spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  cleanups.push(() => listMemories.mockRestore());
   const updatePrefs = spyOn(assistantApi, "updatePrefs").mockImplementation(async ({ about, ...input }) => ({
     ...prefs,
     ...input,
@@ -129,9 +130,9 @@ test("saving one personalization switch does not record a choice for learning", 
     saved.mockRestore();
   });
   const h = mount({ tab: "personalization" });
-  const switches = () => [...h.root.querySelectorAll<HTMLButtonElement>('button[role="switch"]')];
+  const switches = () => [...h.root.querySelectorAll<HTMLInputElement>('input[role="switch"]')];
   await waitFor(() => switches().length === 2);
-  expect(switches().map((element) => element.getAttribute("aria-checked"))).toEqual(["true", "true"]);
+  expect(switches().map((element) => element.checked)).toEqual([true, true]);
   const save = () =>
     [...h.root.querySelectorAll<HTMLButtonElement>('[data-k2-part="UnsavedBar"] button')].find(
       (button) => button.textContent?.trim() === "Save",
@@ -151,6 +152,31 @@ test("saving one personalization switch does not record a choice for learning", 
   expect(updatePrefs.mock.calls[1]).toEqual([{ memoryLearningEnabled: false }]);
 });
 
+test("a full memory page is not a total and the next page remains reachable", async () => {
+  let fail = true;
+  const list = spyOn(assistantApi, "listMemories").mockImplementation(async (input) => {
+    if (!input?.offset) return Array.from({ length: 50 }, (_, i) => memory(String(i), "Fact " + i));
+    if (fail) throw new Error("offline");
+    return [memory("last", "Last memory")];
+  });
+  cleanups.push(() => list.mockRestore());
+  const h = mount({ tab: "personalization" });
+  const more = () => [...h.root.querySelectorAll("button")].find((button) => button.textContent?.includes("Show more"));
+  await waitFor(() => Boolean(more()));
+  expect(h.root.querySelector(".gp-facts")?.textContent).not.toContain("50");
+  expect(h.root.querySelector(".gp-tabs em")).toBeNull();
+  more()!.click();
+  const retry = () => h.root.querySelector<HTMLButtonElement>('[role="alert"] button');
+  await waitFor(() => Boolean(retry()));
+  expect(h.root.querySelectorAll(".gs-memories > .gs-r")).toHaveLength(50);
+  fail = false;
+  retry()!.click();
+  await waitFor(() => h.text().includes("Last memory"));
+  expect(list.mock.calls.map(([input]) => input?.offset)).toEqual([0, 50, 50]);
+  expect(h.root.querySelectorAll(".gs-memories > .gs-r")).toHaveLength(51);
+  expect(more()).toBeUndefined();
+});
+
 test("searching personalization keeps the field, its focus and the previous results while the next results load", async () => {
   const pending = new Map<string, (items: AiMemory[]) => void>();
   const listMemories = spyOn(assistantApi, "listMemories").mockImplementation(
@@ -160,7 +186,7 @@ test("searching personalization keeps the field, its focus and the previous resu
   const h = mount({ tab: "personalization" });
   const rows = () => [...h.root.querySelectorAll(".gs-memories > .gs-r")].map((row) => row.textContent ?? "");
   await waitFor(() => pending.has(""));
-  expect(h.text()).toContain("Loading personalization");
+  expect(h.root.querySelector('[data-k2-part="Loading"]')).not.toBeNull();
   // More than ten memories give the list its search.
   pending.get("")!(Array.from({ length: 11 }, (_, index) => memory(`m${index}`, index === 3 ? "Prefer short answers" : `Answer ${index}`)));
   await waitFor(() => rows().length === 11);
@@ -217,31 +243,31 @@ test("the Chat tab turns the suggested next message off at once and turns it bac
   spyOn(assistantApi, "listMemories").mockResolvedValue([]);
   cleanups.push(() => updatePrefs.mockRestore());
   const h = mount({ tab: "chat" });
-  const toggle = () => h.root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Suggest next message"]')!;
-  await waitFor(() => h.root.querySelector('button[role="switch"]') !== null);
-  expect(h.root.querySelectorAll('button[role="switch"]')).toHaveLength(1);
-  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  const toggle = () => h.root.querySelector<HTMLInputElement>('section[aria-labelledby="gs-composer"] input[role="switch"]')!;
+  await waitFor(() => h.root.querySelector('input[role="switch"]') !== null);
+  expect(h.root.querySelectorAll('input[role="switch"]')).toHaveLength(1);
+  expect(toggle().checked).toBe(true);
 
   // No Save button: the switch applies at once.
   toggle().click();
   await waitFor(() => updatePrefs.mock.calls.length === 1);
   expect(updatePrefs.mock.calls[0]).toEqual([{ suggestNextMessage: false }]);
   await waitFor(() => !toggle().disabled);
-  expect(toggle().getAttribute("aria-checked")).toBe("false");
+  expect(toggle().checked).toBe(false);
 
   // Leaving the tab and coming back shows the saved choice, not the one the page opened with.
   h.setTab("personalization");
-  await waitFor(() => h.root.querySelector('button[aria-label="Suggest next message"]') === null);
+  await waitFor(() => h.root.querySelector('section[aria-labelledby="gs-composer"] input[role="switch"]') === null);
   h.setTab("chat");
-  await waitFor(() => h.root.querySelector('button[aria-label="Suggest next message"]') !== null);
-  expect(toggle().getAttribute("aria-checked")).toBe("false");
+  await waitFor(() => h.root.querySelector('section[aria-labelledby="gs-composer"] input[role="switch"]') !== null);
+  expect(toggle().checked).toBe(false);
 
   fail = true;
   toggle().click();
   await waitFor(() => updatePrefs.mock.calls.length === 2);
   expect(updatePrefs.mock.calls[1]).toEqual([{ suggestNextMessage: true }]);
   await waitFor(() => !toggle().disabled);
-  expect(toggle().getAttribute("aria-checked")).toBe("false");
+  expect(toggle().checked).toBe(false);
   await waitFor(() => h.text().includes("Failed to save AI preferences"));
 });
 
@@ -280,7 +306,9 @@ test("API access shows only while the operator offers the OpenAI-compatible API"
   expect(shown.root.querySelector('a[href="/me/security"]')).not.toBeNull();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 
-  const hidden = mount({ tab: "personalization", access: null });
+  const hidden = mount({ tab: "api-access", access: null });
+  await waitFor(() => hidden.tab() === "personalization");
+  expect(hidden.root.querySelector("#gs-about")).not.toBeNull();
   await waitFor(() => hidden.root.querySelector(".gp-tabs a") !== null);
   expect([...hidden.root.querySelectorAll(".gp-tabs a")].map((link) => link.textContent?.trim())).not.toContain("API access");
 });
@@ -293,7 +321,7 @@ test("the server's settings stand on the first render: no read of them and no lo
   // Right after the first render and a while later: the page and its tab, never the loader in their place.
   expect(h.root.querySelector("h1")).not.toBeNull();
   expect(h.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
-  expect(h.root.querySelector('button[aria-label="Suggest next message"]')).not.toBeNull();
+  expect(h.root.querySelector('section[aria-labelledby="gs-composer"] input[role="switch"]')).not.toBeNull();
   await Bun.sleep(50);
   expect(h.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
   expect(getPrefs).not.toHaveBeenCalled();
@@ -439,7 +467,7 @@ test("the Skills tab lists each Skill with where it comes from and its state, an
 
 test("a Skill deed that went through is never offered again: a failed read after it says so in place", async () => {
   spyOn(assistantApi, "listMemories").mockResolvedValue([]);
-  // The page's head counts the Skills too; only the read right after the delete fails.
+  // Only the read right after the delete fails.
   let deleted = false;
   let failNext = false;
   let readsAfter = 0;
@@ -509,8 +537,7 @@ test("the Skills tab shows the server's list on its first render: no read and no
   expect(h.text()).not.toContain("Loading skills");
   await Bun.sleep(50);
   expect(h.text()).toContain("release-notes");
-  // Only the head's count of the person's own Skills reads; the tab itself does not.
-  expect(listSkills.mock.calls.length).toBeLessThanOrEqual(1);
+  expect(listSkills).not.toHaveBeenCalled();
   expect(h.root.querySelector('[role="alert"]')).toBeNull();
 });
 

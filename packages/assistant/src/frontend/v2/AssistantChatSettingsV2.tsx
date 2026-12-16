@@ -56,23 +56,35 @@ function SearchIndex(props: { conversationId: string }) {
     if (timer) clearInterval(timer);
     timer = undefined;
   };
-  onCleanup(stop);
   let read = 0;
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    read++;
+    stop();
+  });
+  const [unconfirmed, setUnconfirmed] = createSignal(false);
+  const [reading, setReading] = createSignal(false);
   const load = async () => {
+    if (reading()) return;
     const mine = ++read;
+    setReading(true);
     try {
       const result = await assistantApi.getEnrichment(props.conversationId);
       if (mine !== read) return;
       setStatus(result.status);
       setRuns(result.runs);
       setState("ready");
+      setUnconfirmed(false);
       const queued = queuedAt();
       if (queued && result.runs.some((run) => Date.parse(run.createdAt) >= queued)) {
         setQueuedAt(null);
         stop();
       }
     } catch {
-      if (mine === read && state() === "loading") setState("failed");
+      if (mine === read) setState("failed");
+    } finally {
+      if (mine === read) setReading(false);
     }
   };
   const reindex = async () => {
@@ -81,11 +93,13 @@ function SearchIndex(props: { conversationId: string }) {
     setReindexFailed(false);
     try {
       await assistantApi.reindexConversation(props.conversationId);
+      if (disposed) return;
       setQueuedAt(Date.now() - 1_000);
       stop();
       timer = setInterval(() => {
         const queued = queuedAt();
         if (!queued || Date.now() - queued > 180_000) {
+          setUnconfirmed(true);
           setQueuedAt(null);
           return stop();
         }
@@ -100,7 +114,7 @@ function SearchIndex(props: { conversationId: string }) {
   };
   onMount(() => void load());
   const statusLine = () => {
-    if (queuedAt()) return text("Reindex queued — running in the background…");
+    if (queuedAt() && state() !== "failed") return text("Reindex queued — running in the background…");
     const current = status();
     if (!current) return text("Index state unavailable.");
     if (!current.enrichedAt) return text("Not indexed yet — the next background run will pick this chat up.");
@@ -121,17 +135,22 @@ function SearchIndex(props: { conversationId: string }) {
     <Section
       level={3}
       title={text("Search index")}
-      summary={state() === "failed" ? text("Index state unavailable.") : statusLine()}
+      summary={status() || state() === "ready" ? statusLine() : undefined}
       actions={[
         {
           label: text(queuedAt() ? "Queued" : "Reindex"),
           icon: "refresh",
           busy: reindexing(),
-          disabled: Boolean(queuedAt()),
+          disabled: Boolean(queuedAt()) || state() !== "ready" || reading(),
           onClick: () => void reindex(),
         },
       ]}
     >
+      <Show when={state() === "failed" || unconfirmed()}>
+        <Notice tone="bad" actions={[{ label: text("Reload status"), busy: reading(), onClick: () => void load() }]}>
+          {unconfirmed() ? text("Indexing has not been confirmed.") : text("Index state unavailable.")}
+        </Notice>
+      </Show>
       <Show when={reindexFailed()}>
         <Notice tone="bad">{text("The chat could not be indexed again. Try again.")}</Notice>
       </Show>
@@ -140,7 +159,7 @@ function SearchIndex(props: { conversationId: string }) {
           <For each={status()?.keywords ?? []}>{(keyword) => <Chip>{keyword}</Chip>}</For>
         </Inline>
       </Show>
-      <Show when={state() !== "failed"}>
+      <Show when={state() !== "failed" || runs().length > 0}>
         {/* A list, not a table: the runs are few, and a table here would load the table's code with the chat. */}
         <Show when={state() !== "loading"} fallback={<Loading rows={3} lines={2} />}>
           <Show when={runs().length > 0} fallback={<Empty icon="list-search" text={text("No index runs yet.")} />}>

@@ -1,8 +1,9 @@
 import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
 import { files as browserFiles } from "@k2b/stdlib/browser";
+import { query as solidQuery } from "@k2b/stdlib/solid";
 import { LocaleProvider, useLocale } from "@k2b/ui";
-import { Button, confirm, Dialog, Facts, Field, Input, Menu, overlayParent, Select, useToast } from "@k2b/ui/v2";
+import { Button, Check, confirm, Dialog, Facts, Field, Input, Menu, overlayParent, Select, Setting, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createResource, createSignal, For, type JSX, on, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
@@ -38,7 +39,8 @@ export type AssistantSkillEditorRequest = { skillId?: string; imported?: AiSkill
 /** The tab shows where to connect; keys stay in the profile, so there is one place to review and revoke them. */
 export const loadOpenAiApiAccess = async (): Promise<OpenAiApiAccess | null> => {
   const status = await assistantApi.getAiStatus();
-  if (!status?.openaiApi.enabled) return null;
+  if (!status) throw new Error("API access unavailable");
+  if (!status.openaiApi.enabled) return null;
   return { baseUrl: `${globalThis.location.origin}/api/ai/openai/v1`, models: status.options };
 };
 
@@ -90,30 +92,19 @@ export function ChatTab(props: { suggest: boolean; onSuggestChange: (next: boole
       setSaving(false);
     }
   };
-  const hint = () =>
-    text(
-      "After an answer, the empty field shows what you might write next. Tab takes it over; nothing is sent. It costs hardly any budget.",
-    );
   return (
     <div class="gs" data-port="">
-      <Section id="gs-composer" title={text("Composer")} description={text("How the composer helps you write your next message.")} wide>
-        <ul class="gs-rows">
-          <li class="gs-r">
-            <span class="gs-main">
-              <span class="gs-nm gs-inline">{text("Suggest next message")}</span>
-              <span class="gs-meta">{hint()}</span>
-            </span>
-            <button
-              type="button"
-              role="switch"
-              class="gs-toggle"
-              aria-checked={props.suggest}
-              aria-label={text("Suggest next message")}
-              disabled={saving()}
-              onClick={() => void change(!props.suggest)}
-            />
-          </li>
-        </ul>
+      <Section id="gs-composer" title={text("Composer")} wide>
+        <Setting label={text("Suggest next message")} hint={text("Press Tab to accept.")}>
+          <Check
+            switch
+            labelHidden
+            label={text("Suggest next message")}
+            checked={props.suggest}
+            disabled={saving()}
+            onChange={(checked) => void change(checked)}
+          />
+        </Setting>
       </Section>
     </div>
   );
@@ -412,24 +403,17 @@ export function SkillsTab(props: {
             {text("Skills")}
             <Show when={list()?.length}>{(count) => <em>{count()}</em>}</Show>
           </h2>
-          <p class="gs-desc">
-            {text(
-              "Each Skill combines reusable instructions with optional extra information. Shared Skills start enabled for you; turn off any you don't want Gustav to use.",
-            )}
-          </p>
         </div>
         <div class="gs-fields gs-wide">
           <Show when={(list()?.length ?? 0) > SKILL_SEARCH_FROM || query().trim()}>
-            <label class="gs-search">
-              <i class="ti ti-search" aria-hidden="true" />
-              <input
-                type="search"
-                aria-label={text("Search skills")}
-                placeholder={text("Search skills")}
-                value={query()}
-                onInput={(event) => setQuery(event.currentTarget.value)}
-              />
-            </label>
+            <Input
+              type="search"
+              icon="search"
+              label={text("Search skills")}
+              placeholder={text("Search skills")}
+              value={query()}
+              onInput={setQuery}
+            />
           </Show>
           <Show
             when={list()}
@@ -620,7 +604,18 @@ export const createPersonalization = () => {
   const locale = useLocale();
   const toast = useToast();
   const [query, setQuery] = createSignal("");
-  const [memories, { refetch }] = createResource(query, (q) => assistantApi.listMemories({ q: q.trim() || undefined, limit: 50 }));
+  const limit = 50;
+  let paging = false;
+  const memories = solidQuery.createInfinite<string, { rows: AiMemory[]; next?: number }, number>({
+    source: () => query().trim(),
+    loadPage: async (q, { cursor = 0, abortSignal, cause }) => {
+      paging = cause.type === "load-more";
+      const rows = await assistantApi.listMemories({ q: q || undefined, limit, offset: cursor, signal: abortSignal });
+      return { rows, next: rows.length === limit ? cursor + limit : undefined };
+    },
+    getNextCursor: (page) => page.next,
+  });
+  const refetch = memories.refresh;
   const [busyId, setBusyId] = createSignal<string | null>(null);
   const busy = () => Boolean(busyId());
   /**
@@ -640,8 +635,12 @@ export const createPersonalization = () => {
     await Promise.resolve(refetch()).catch(() => undefined);
     setBusyId(null);
   };
-  /** The list as read, or nothing while it loads or after a failed read (a resource in error throws when read). */
-  const items = () => (memories.error ? undefined : memories());
+  // Keep the previous rows while the next search is in flight, then replace them together.
+  const items = createMemo<AiMemory[] | undefined>((previous) => {
+    const pages = memories.pages();
+    if (!pages.length) return memories.error() ? undefined : previous;
+    return [...new Map(pages.flatMap((page) => page.rows).map((row) => [row.id, row])).values()];
+  });
   const addMemory = async () => {
     if (busyId()) return;
     const value = await openMemoryDialog(locale());
@@ -685,5 +684,6 @@ export const createPersonalization = () => {
       text("Failed to delete personalization"),
     );
   };
-  return { query, setQuery, memories, items, refetch, busyId, busy, addMemory, editMemory, togglePinned, removeMemory };
+  const retry = () => (paging ? memories.loadMore() : refetch());
+  return { query, setQuery, memories, items, refetch, retry, busyId, busy, addMemory, editMemory, togglePinned, removeMemory };
 };
