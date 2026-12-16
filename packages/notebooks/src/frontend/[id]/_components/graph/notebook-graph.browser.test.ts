@@ -632,7 +632,10 @@ test(`${browserName}: a short phone shows all isolated nodes and keeps the way b
     await page.waitForFunction(() => document.querySelectorAll("[data-node]").length === 6);
     expect(await page.locator(".notebook-graph__svg").getAttribute("data-display")).toBe("network");
     // the way back stays in the head, on the phone too
-    expect(await head(page).getByRole("link", { name: "Close graph" }).isVisible()).toBe(true);
+    const back = head(page).getByRole("link", { name: "Close graph", exact: true });
+    await back.waitFor();
+    await back.click();
+    await page.waitForURL(/mode=book/);
   } finally {
     await close(page);
   }

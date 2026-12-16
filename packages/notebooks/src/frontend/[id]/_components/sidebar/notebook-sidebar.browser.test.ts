@@ -454,6 +454,14 @@ describe("One notebook sidebar with its views", () => {
         const before = await frame(page);
         const favorites = page.getByRole("button", { name: "Favorites" });
         await settled(page);
+        const controls = page.locator(".notebook-sidebar-frame .k2b-app-workspace__sidebar-section-action");
+        const ready = await controls.evaluateAll((items) =>
+          items.map((item) => {
+            const style = getComputedStyle(item);
+            return style.opacity === "1" && style.pointerEvents !== "none";
+          }),
+        );
+        expect(ready).toEqual([true, true, true]);
         const idle = await favorites.evaluate((element) => getComputedStyle(element).backgroundColor);
         await favorites.click();
         expect(await chosen(favorites)).toBe(true);

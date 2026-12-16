@@ -282,7 +282,7 @@ describe("the notes list on v2", () => {
           height: Math.round(row.getBoundingClientRect().height),
         })),
       );
-      expect(views.map((row) => row.label)).toEqual(["Alle Notizen", "Favoriten", "Zuletzt", "Tags", "Verknüpfungen", "Anhänge"]);
+      expect(views.map((row) => row.label)).toEqual(["Alle Notizen", "Tags", "Verknüpfungen", "Anhänge"]);
       expect(views.filter((row) => row.current).map((row) => row.label)).toEqual(["Alle Notizen"]);
       expect(new Set(views.map((row) => row.height)).size).toBe(1);
       // one even step from row to row: the tag menu beside its row takes no place among them
@@ -318,7 +318,7 @@ describe("the notes list on v2", () => {
           }),
         );
       const before = await fixed();
-      expect(before).toHaveLength(6);
+      expect(before).toHaveLength(4);
       await tab.locator(".k2-ws-side .notebook-sidebar-views").getByRole("button", { name: "Tags" }).click();
       await tab.getByRole("menuitemradio", { name: /sehr-langer-tag-name-ohne-ende/ }).click();
       await tab

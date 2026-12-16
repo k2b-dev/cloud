@@ -243,9 +243,10 @@ test("notes without links keep their place through reload, opening a note and Ba
     const links = page.locator(`${list} a[href*="/notes/"]`);
     const inView = await links.evaluateAll((elements, css) => {
       const port = document.querySelector(css)!.getBoundingClientRect();
+      // Pick a link in the middle third. The sticky header covers the first otherwise visible row.
       return elements.findIndex((element) => {
         const box = element.getBoundingClientRect();
-        return box.height > 0 && box.top >= port.top && box.bottom <= port.bottom;
+        return box.height > 0 && box.top >= port.top + port.height / 3 && box.bottom <= port.bottom - port.height / 3;
       });
     }, pane);
     expect(inView).toBeGreaterThanOrEqual(0);

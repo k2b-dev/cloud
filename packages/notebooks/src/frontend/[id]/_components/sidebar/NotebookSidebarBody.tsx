@@ -157,44 +157,50 @@ export default function NotebookSidebarBody(props: {
           class="min-h-0 flex-1"
           actions={
             <>
-              <IconButton
-                size="xs"
-                label={t().recent}
-                tooltip={t().recentlyChanged}
-                aria-pressed={filter().view === "recents"}
-                onClick={() => toggleFilter("recents")}
-              >
-                <i class="ti ti-clock" aria-hidden="true" />
-              </IconButton>
-              <IconButton
-                size="xs"
-                label={t().favorites}
-                tooltip={t().favorites}
-                aria-pressed={filter().view === "favorites"}
-                onClick={() => toggleFilter("favorites")}
-              >
-                <i class="ti ti-star" aria-hidden="true" />
-              </IconButton>
-              <Show
-                when={filter().view}
-                fallback={
-                  <Tooltip.Anchor content={t().sortNotes}>
-                    <SelectChip
-                      aria-label={t().sortNotes}
-                      value={treeSort()}
-                      onValueChange={changeTreeSort}
-                      icon="ti ti-arrows-sort"
-                      iconOnly
-                      size="xs"
-                      options={treeSortOptions()}
-                    />
-                  </Tooltip.Anchor>
-                }
-              >
-                <IconButton size="xs" label={t().clearFilter} tooltip={t().clearFilter} onClick={() => setFilter({})}>
-                  <i class="ti ti-x" aria-hidden="true" />
+              <AppWorkspace.SidebarSectionAction visibility="always">
+                <IconButton
+                  size="xs"
+                  label={t().recent}
+                  tooltip={t().recentlyChanged}
+                  aria-pressed={filter().view === "recents"}
+                  onClick={() => toggleFilter("recents")}
+                >
+                  <i class="ti ti-clock" aria-hidden="true" />
                 </IconButton>
-              </Show>
+              </AppWorkspace.SidebarSectionAction>
+              <AppWorkspace.SidebarSectionAction visibility="always">
+                <IconButton
+                  size="xs"
+                  label={t().favorites}
+                  tooltip={t().favorites}
+                  aria-pressed={filter().view === "favorites"}
+                  onClick={() => toggleFilter("favorites")}
+                >
+                  <i class="ti ti-star" aria-hidden="true" />
+                </IconButton>
+              </AppWorkspace.SidebarSectionAction>
+              <AppWorkspace.SidebarSectionAction visibility="always">
+                <Show
+                  when={filter().view}
+                  fallback={
+                    <Tooltip.Anchor content={t().sortNotes}>
+                      <SelectChip
+                        aria-label={t().sortNotes}
+                        value={treeSort()}
+                        onValueChange={changeTreeSort}
+                        icon="ti ti-arrows-sort"
+                        iconOnly
+                        size="xs"
+                        options={treeSortOptions()}
+                      />
+                    </Tooltip.Anchor>
+                  }
+                >
+                  <IconButton size="xs" label={t().clearFilter} tooltip={t().clearFilter} onClick={() => setFilter({})}>
+                    <i class="ti ti-x" aria-hidden="true" />
+                  </IconButton>
+                </Show>
+              </AppWorkspace.SidebarSectionAction>
             </>
           }
         >
