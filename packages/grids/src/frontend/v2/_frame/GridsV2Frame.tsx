@@ -112,7 +112,13 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
           {
             label: t().pages,
             items: [
-              ...props.base.code.pages.map((page) => ({ label: page.title, icon: "code", color: CODE_COLOR, href: page.href })),
+              ...props.base.code.pages.map((page) => ({
+                label: page.title,
+                icon: "code",
+                color: CODE_COLOR,
+                href: v2Paths.codePage(props.base.id, page.href),
+                current: props.current === page.href,
+              })),
               {
                 label: code().automations,
                 ...(props.base.code.attention

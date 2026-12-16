@@ -49,8 +49,8 @@ describe("Grids v2 › Automationen on the server", () => {
       createComponent(Automations, { base: WERKSTATT_BASE, bases: SWITCHER, code: werkstattCode(), nav: werkstattBaseCode() }),
     );
     expect(html).toContain("Seiten");
-    expect(html).toContain('href="/code/c_w7f3a9/rechnung"');
-    expect(html).toContain('href="/code/c_w7f3a9/mahnliste"');
+    expect(html).toContain(`href="${v2Paths.codePage(WERKSTATT_BASE.id, "/code/c_w7f3a9/rechnung")}"`);
+    expect(html).toContain(`href="${v2Paths.codePage(WERKSTATT_BASE.id, "/code/c_w7f3a9/mahnliste")}"`);
     expect(html).toMatch(new RegExp(`href="${PAGE}"[^>]*aria-current="page"|aria-current="page"[^>]*href="${PAGE}"`));
     expect(html).toContain("Code von Werkstatt");
     expect(html).not.toContain("keinen Zugriff");
@@ -137,6 +137,7 @@ describe("Grids v2 › Automationen on the server", () => {
     expect(html).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
     expect(html).toContain("Wer Werkstatt verwaltet, kann das Recht „Bearbeiten“ erteilen.");
     expect(html).toContain("Verfügbare Seiten");
+    expect(html).not.toContain('href="/code/c_w7f3a9/');
     expect(html).toContain("/rechnung");
     expect(html).toContain("/mahnliste");
     expect(html).not.toContain('class="cp-tabs"');

@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { text as streamText } from "node:stream/consumers";
+import type { CodeFrameKit } from "@k2b/cloud/code";
 import { type CodeCheckedVersionManifest, UserSchema } from "@k2b/cloud/contracts";
 import { defaultRailPreferences } from "@k2b/cloud/contracts/rail-preferences";
 import * as server from "@k2b/cloud/server";
@@ -12,6 +14,7 @@ import { stubConnections } from "../../../../scripts/fixtures/platform";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { plexPreloads } from "../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { deliveryKit } from "./delivery-kit.test-fixture";
 
 // Where a Code page stands, in Chromium, as hosting sends it: a public route in the Empfang frame of the visitor pages
 // for every viewer (a signed-in member too), a `layout: "plain"` route alone, a members' route in the workspace. The
@@ -98,7 +101,7 @@ const hello = '<title>Hallo</title><main class="page"><h1>Hallo</h1><a id="to-la
 const sign = '<title>Schild</title><main class="page"><h1>Schild</h1><a id="to-public" href="./">Umfrage</a></main>';
 const signed = '<title>Eingetragen</title><main class="page"><h1 id="done">Eingetragen</h1></main>';
 
-const route = (method: "GET" | "POST", path: string, options: { public: boolean; layout?: "plain" }) => ({
+const route = (method: "GET" | "POST", path: string, options: { public: boolean; layout?: "plain"; scripts?: true }) => ({
   kind: "route" as const,
   entrypoint: `route:${method}:${path}`,
   route: { method, path, ...options },
@@ -110,6 +113,11 @@ const manifest: CodeCheckedVersionManifest = {
   version: 1,
   entry: "code.ts",
   entrypoints: [
+    route("GET", "/simple", { public: false }),
+    route("GET", "/lieferung", { public: false, scripts: true }),
+    route("POST", "/beleg", { public: false, scripts: true }),
+    route("POST", "/annahme", { public: false }),
+    route("GET", "/quittung", { public: false }),
     route("GET", "/", { public: true }),
     route("POST", "/", { public: true }),
     route("GET", "/tafel", { public: true, layout: "plain" }),
@@ -121,10 +129,12 @@ const manifest: CodeCheckedVersionManifest = {
   ],
   permissions: [],
   ai: false,
-  policyRows: ["public_routes"],
+  policyRows: ["public_routes", "page_scripts"],
   hashes: { source: "a".repeat(64), sdk: "b".repeat(64), bundle: "c".repeat(64) },
 };
 const pages: Record<string, string> = {
+  "GET /simple":
+    '<main class="k2-page"><form action="./annahme" method="post"><label class="k2-field">Lager<input class="k2-input" name="site" value="N"></label><button class="k2-btn">Prüfen</button></form></main>',
   "GET /": survey,
   "POST /": thanks,
   "GET /tafel": board,
@@ -148,13 +158,18 @@ const runtime = {
         { label: "Nutzungsbedingungen", href: "/nutzungsbedingungen" },
       ],
     },
+    { id: "grids", name: "Grids", icon: "ti ti-table", routes: ["/app/grids"], nav: { href: "/app/grids", section: "primary" } },
     { id: "lager-probe", name: "Lager probe", icon: "ti ti-box", routes: ["/app/lager"], nav: { href: "/app/lager", section: "primary" } },
   ],
 };
 /** Who opens the page; the cookie of the test's tab names it. */
 let signedIn = false;
 let origin = "";
-let kit: { origin: string; css: string };
+let kit: CodeFrameKit;
+let delivery: Awaited<ReturnType<typeof deliveryKit>>;
+let nextVersion = false;
+const { deliveryBase } = await import(new URL("../../../grids/src/frontend/v2/code/base-page.test-fixture.ts", import.meta.url).href);
+const grids = deliveryBase();
 const hosting = () =>
   new Hono<server.AuthContext>()
     .use("*", async (c, next) => {
@@ -169,19 +184,24 @@ const hosting = () =>
       }
       await next();
     })
+    .route("/", grids.routes)
     .route(
       "/",
       createCodeHostingRoutes({
         kit: async () => kit,
         origin: async () => origin,
         version: async () => ({
-          versionId: "v_fixture",
-          manifest,
+          versionId: nextVersion ? "v_next" : "v_fixture",
+          manifest: nextVersion
+            ? { ...manifest, entrypoints: [...manifest.entrypoints, route("GET", "/hinweis", { public: false, scripts: true })] }
+            : manifest,
           // An invented organisation's app owns the page: visitors and members read its name.
           owner: { kind: "app" as const, appId: "kulturhaus-orga" },
         }),
-        request: async ({ request }) => {
+        request: async ({ request, entrypoint, uploadBody }) => {
           calls.push(`${request.method} ${request.path}`);
+          if (["/lieferung", "/annahme", "/beleg", "/quittung", "/hinweis"].includes(request.path))
+            return delivery.run(entrypoint, request, uploadBody);
           if (request.method === "POST" && request.path === "/weiter") return { kind: "redirect", status: 303, location: "/", reads: [] };
           return { kind: "html", status: 200, body: pages[`${request.method} ${request.path}`] ?? "<p>?</p>", reads: [] };
         },
@@ -190,14 +210,15 @@ const hosting = () =>
 
 let browser: Browser;
 let httpServer: ReturnType<typeof Bun.serve>;
-const css = { app: "", global: "" };
+const css = { app: "", global: "", grids: "" };
 let bridge = "";
 /** The Plex faces of the page the test opens now, preloaded as Cloud's head does (one value serves one page). */
 let plex: ReturnType<typeof plexPreloads> | undefined;
 const spies: Array<{ mockRestore(): void }> = [];
 beforeAll(async () => {
   // Hosting derives each page's opaque version value from the installation secret.
-  spies.push(stubConnections());
+  delivery = await deliveryKit(root);
+  spies.push(grids, delivery, stubConnections());
   spies.push(
     spyOn(server, "ratelimit").mockImplementation(({ id }) => ({
       id,
@@ -211,12 +232,16 @@ beforeAll(async () => {
     spyOn(panelConsent, "preloadPanelConsent").mockResolvedValue(undefined),
     spyOn(adminStatus, "preloadAdminCodeApprovals").mockResolvedValue(undefined),
   );
-  const styles = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+  const styles = [
+    resolve(import.meta.dir, "../styles/app.css"),
+    resolve(import.meta.dir, "../../../../styles.css"),
+    resolve(import.meta.dir, "../../../grids/src/styles/app.css"),
+  ];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
-  const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
-  if (appCss === undefined || globalCss === undefined) throw new Error("Missing compiled stylesheet");
-  Object.assign(css, { app: appCss, global: globalCss });
+  const [appCss, globalCss, gridsCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
+  if (appCss === undefined || globalCss === undefined || gridsCss === undefined) throw new Error("Missing compiled stylesheet");
+  Object.assign(css, { app: appCss, global: globalCss, grids: gridsCss });
   // The bridge island over its server markup, with the props the server wrote, as the island runtime mounts it.
   const ui = resolve(import.meta.dir, "../../../ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", `${ui}/`));
@@ -269,6 +294,7 @@ render(() => createComponent(Bridge, props), island);`;
       const path = new URL(request.url).pathname;
       if (path === "/client.js") return new Response(bridge, { headers: { "Content-Type": "text/javascript" } });
       if (path === "/public/global.css") return new Response(css.global, { headers: { "Content-Type": "text/css" } });
+      if (path === "/public/grids/app.css") return new Response(css.grids, { headers: { "Content-Type": "text/css" } });
       if (path === "/public/core/app.css") return new Response(css.app, { headers: { "Content-Type": "text/css" } });
       // Core's own default logo, as `/branding/logo` serves it without an uploaded one
       if (path === "/branding/logo") return new Response(Bun.file(resolve(import.meta.dir, "../../../cloud/public/logo.svg")));
@@ -286,6 +312,13 @@ render(() => createComponent(Bridge, props), island);`;
           return new Response((await file.text()).replace(/font-display:\s*optional/g, "font-display:block"), { headers });
         return new Response(file, { headers });
       }
+      if (path.startsWith("/app/grids/")) {
+        const response = await app.fetch(request);
+        return new Response((await response.text()).replace("</head>", '<link rel="stylesheet" href="/public/grids/app.css"></head>'), {
+          status: response.status,
+          headers: { "Content-Type": "text/html" },
+        });
+      }
       if (!path.startsWith("/code/")) return new Response("", { status: 404 });
       const response = await app.fetch(request);
       if (!response.headers.get("Content-Type")?.includes("text/html")) return response;
@@ -300,7 +333,8 @@ render(() => createComponent(Bridge, props), island);`;
     },
   });
   origin = `http://127.0.0.1:${httpServer.port}`;
-  kit = { origin, css: `${origin}/public/code-kit/${files.css}` };
+  const url = (file: string) => `${origin}/public/code-kit/${file}`;
+  kit = { origin, css: url(files.css), html: url(files.html), elements: url(files.elements), script: url(files.script) };
   if (shots) mkdirSync(shots, { recursive: true });
   browser = await launchBrowser();
 }, 120_000);
@@ -718,3 +752,257 @@ describe("where a Code page stands", () => {
     30_000,
   );
 });
+
+test(
+  "the base admits only its own published page and Core serves a single workspace",
+  () =>
+    withCoreStylesheet(async () => {
+      signedIn = true;
+      const tab = await browser.newPage();
+      tab.setDefaultTimeout(5000);
+      try {
+        expect((await tab.goto(origin + grids.denied))?.status()).toBe(403);
+        expect((await tab.goto(origin + grids.missing))?.status()).toBe(404);
+        expect(await tab.locator('iframe[src*="/code/"]').count()).toBe(0);
+        expect((await tab.goto(origin + grids.address))?.status()).toBe(200);
+        const owner = tab.frameLocator('iframe[src*="/code/"]');
+        await owner.locator("[data-code-provenance]").waitFor();
+        expect(await owner.locator("[data-layout-authenticated]").count()).toBe(0);
+        expect(await tab.locator("[data-layout-authenticated]").count()).toBe(1);
+        await shoot(tab, "delivery-grids");
+      } finally {
+        await tab.close();
+      }
+    }),
+  30000,
+);
+
+// Observe registration in the shipped bundle so adding a tag requires adding an interaction here.
+const exercised = [
+  "k2-select",
+  "k2-combobox",
+  "k2-date-input",
+  "k2-date-time-input",
+  "k2-money",
+  "k2-file-drop",
+  "k2-markdown-editor",
+  "k2-dialog",
+  "k2-copy",
+  "k2-table",
+  "k2-chart",
+  "k2-disclosure",
+  "k2-tabs",
+  "k2-menu",
+].sort();
+
+for (const embedded of [false, true])
+  for (const width of [1440, 728, 390]) {
+    const theme = (width === 390) === embedded ? "dark" : "light";
+    const name = `delivery-${embedded ? "grids" : "code"}-${theme}-${width}`;
+    test(
+      `delivery kit ${name}`,
+      () =>
+        withCoreStylesheet(async () => {
+          signedIn = true;
+          delivery.submissions.length = delivery.uploads.length = 0;
+          const tab = await browser.newPage({
+            viewport: { width, height: 900 },
+            locale: "de-DE",
+            colorScheme: theme,
+            hasTouch: width === 390,
+          });
+          tab.setDefaultTimeout(5000);
+          await tab.context().addCookies([{ url: origin, name: "theme", value: theme }]);
+          await tab.addInitScript((today) => {
+            // Pin the date fields without replacing animation frames or timers in the nested documents.
+            globalThis.Date = new Proxy(Date, {
+              construct: (target, args) => Reflect.construct(target, args.length ? args : [today]),
+              apply: (target) => new target(today).toString(),
+              get: (target, key) => (key === "now" ? () => today : Reflect.get(target, key)),
+            });
+            const define = customElements.define.bind(customElements);
+            const registered: string[] = [];
+            customElements.define = (name, ctor, options) => {
+              if (name.startsWith("k2-")) registered.push(name);
+              define(name, ctor, options);
+            };
+            Object.assign(window, { registered });
+          }, Date.parse("2026-12-16T12:00:00Z"));
+          try {
+            await tab.goto(origin + (embedded ? grids.address : "/code/c_kultur/lieferung"));
+            const host = embedded ? tab.frameLocator('iframe[src*="/code/"]') : tab;
+            const frame = host.frameLocator("iframe[data-code-page-frame]").frameLocator("iframe");
+            const at = (sel: string) => frame.locator(sel);
+            const text = (value: string) => frame.getByText(value, { exact: true }).first();
+            await at("k2-copy button").waitFor();
+            await shoot(tab, name);
+            expect(await at("html").evaluate(() => Reflect.get(window, "registered").sort())).toEqual(exercised);
+            expect(await at("html").evaluate(() => Object.keys(Reflect.get(window, "ui")).sort())).toEqual([
+              "confirm",
+              "dismiss",
+              "prompt",
+              "toast",
+            ]);
+            expect(await at("html").getAttribute("data-theme")).toBe(theme);
+            expect(
+              await at("html").evaluate(
+                (root) => getComputedStyle(root).backgroundColor === getComputedStyle(document.body).backgroundColor,
+              ),
+            ).toBe(true);
+            expect(await at("body").evaluate((el) => getComputedStyle(el).fontFamily)).toContain("Onest");
+            expect(
+              await at("k2-copy i")
+                .first()
+                .evaluate((el) => getComputedStyle(el, "::before").content),
+            ).not.toBe("none");
+            expect(await at("html").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
+            await text("Aktionen").click();
+            await text("Über die Lieferung").click({ trial: true });
+            await shoot(tab, name + "-menu");
+            await text("Über die Lieferung").click();
+            await text("Beispiel ohne Speicherung.").waitFor();
+            await tab.keyboard.press("Escape");
+            // Escape returns focus before the exiting dialog and its menu leave the document.
+            await at('[role="dialog"], [role="menu"]').first().waitFor({ state: "detached" });
+            expect(
+              await at("k2-menu button")
+                .first()
+                .evaluate((button) => button === document.activeElement),
+            ).toBe(true);
+            await text("Aktionen").click();
+            await text("Referenz ergänzen").click();
+            await at('[role="dialog"] input').fill("WE-1042");
+            await tab.keyboard.press("Enter");
+            await at(".k2-toast-text").filter({ hasText: "Referenz übernommen" }).waitFor();
+            const editor = at("k2-markdown-editor textarea");
+            expect(await editor.inputValue()).toBe("WE-1042");
+            await at('[type="reset"]').click();
+            await at(".k2-toast-text").filter({ hasText: "Referenz übernommen" }).waitFor({ state: "hidden" });
+            expect(await editor.inputValue()).toBe("");
+            await at("form > .row [type=submit]").click();
+            await text("Bitte ein Lager auswählen.").waitFor();
+            expect(delivery.submissions).toEqual([]);
+
+            if (width === 390) await text("Bestand").tap();
+            else await text("Bestand").click();
+            await at("k2-table th button").last().click();
+            expect(await at("tbody tr:first-child td:first-child").innerText()).toBe("Teller");
+            await at("k2-table input").fill("Tasse");
+            expect(await at("tbody tr:visible td:first-child").allTextContents()).toEqual(["Tasse"]);
+            await text("Vorwoche").click();
+            await at("k2-chart svg").first().waitFor();
+            expect(await at("k2-chart").evaluate((el) => Reflect.get(el, "data")[0].value)).toBe(7);
+            await at("k2-disclosure button").click();
+            await text("Jeweils zum Wochenschluss.").waitFor();
+            await shoot(tab, name + "-stock");
+
+            await text("Beleg").click();
+            await at("#upload").click();
+            await text("Bitte eine Datei wählen.").waitFor();
+            await at("k2-file-drop input[type=file]").setInputFiles({
+              name: "receipt.txt",
+              mimeType: "text/plain",
+              buffer: Buffer.from("Ware"),
+            });
+            await at("#upload").click();
+            await text("Bestätigen").click();
+            await at("#result a").waitFor();
+            const pending = tab.waitForEvent("download");
+            await at("#result a").click();
+            const download = await pending;
+            expect(download.suggestedFilename()).toBe("WE-1042.txt");
+            const stream = await download.createReadStream();
+            expect(await streamText(stream)).toBe("WE-1042 · 4 Bytes");
+            expect(delivery.uploads).toEqual(["Ware"]);
+
+            await text("Erfassung").click();
+            await at("k2-select[name=site] button").first().click();
+            await text("Nord").click();
+            await at("k2-select[multiple] button").first().click();
+            await text("Teller").click();
+            await tab.keyboard.press("Escape");
+            await at("k2-combobox input").first().fill("Firma");
+            await at("k2-money input").fill("12,34");
+            await at("k2-date-input input").first().fill("16.12.2026");
+            await at("k2-date-time-input input").first().fill("17.12.2026");
+            await at("k2-date-time-input input").last().fill("13:30");
+            await editor.fill("Eiche");
+            await editor.selectText();
+            await at(".k2b-markdown-editor__tool").first().click();
+            await at("k2-money").evaluate((el) => el.setAttribute("disabled", ""));
+            expect(await at("form").evaluate((el) => el instanceof HTMLFormElement && new FormData(el).has("amount"))).toBe(false);
+            await at("k2-money").evaluate((el) => el.removeAttribute("disabled"));
+            await at("form > .row [type=submit]").click();
+            await text("Lieferung geprüft").waitFor();
+            expect(delivery.submissions).toHaveLength(1);
+            expect([...new URLSearchParams(delivery.submissions[0])]).toEqual([
+              ["supplier", "Firma"],
+              ["site", "N"],
+              ["items", "Tasse"],
+              ["items", "Teller"],
+              ["amount", "12.34"],
+              ["day", "2026-12-16"],
+              ["start", "2026-12-17T13:30"],
+              ["note", "**Eiche**"],
+            ]);
+            await tab.reload();
+            await at("k2-copy button").waitFor();
+            expect(delivery.submissions).toHaveLength(1);
+            await at("k2-copy button").hover();
+            await at("k2-copy").evaluate((el) => {
+              for (const type of ["copy", "copy-error"])
+                el.addEventListener(type, (event) => {
+                  if (event instanceof CustomEvent) el.setAttribute("data-copied", event.detail);
+                });
+            });
+            await at("k2-copy button").focus();
+            await tab.keyboard.press("Enter");
+            await at('k2-copy[data-copied="WE-1042"]').waitFor();
+            if (embedded && width === 1440) {
+              const orders = tab
+                .getByRole("navigation")
+                .getByRole("link", { name: /Aufträge/ })
+                .first();
+              await tab.route(origin + grids.table, (route) => route.fulfill({ contentType: "text/html", body: "<main>Orders</main>" }));
+              await orders.click();
+              await tab.waitForURL(origin + grids.table);
+              expect(await tab.getByRole("main").innerText()).toBe("Orders");
+              expect(delivery.submissions).toHaveLength(1);
+            }
+          } catch (error) {
+            await shoot(tab, name + "-error");
+            throw error;
+          } finally {
+            await tab.close();
+          }
+        }),
+      90000,
+    );
+  }
+
+test(
+  "delivery version adds a dynamic component on reload while the script-free control keeps its styles and form",
+  () =>
+    withCoreStylesheet(async () => {
+      signedIn = true;
+      const tab = await browser.newPage();
+      tab.setDefaultTimeout(5000);
+      try {
+        expect((await tab.goto(origin + "/code/c_kultur/hinweis"))?.status()).toBe(404);
+        nextVersion = true;
+        await tab.reload();
+        const frame = tab.frameLocator("iframe[data-code-page-frame]").frameLocator("iframe");
+        expect(await frame.locator("k2-copy button").innerText()).toContain("WE-1042");
+        await tab.goto(origin + "/code/c_kultur/simple");
+        await frame.locator(".k2-btn").waitFor();
+        expect(await frame.locator(".k2-btn").evaluate((el) => getComputedStyle(el).height)).toBe("36px");
+        expect(await frame.locator("body").evaluate(() => !!customElements.get("k2-copy"))).toBe(false);
+        await frame.locator("button").click();
+        await frame.getByText("Lieferung geprüft").waitFor();
+      } finally {
+        nextVersion = false;
+        await tab.close();
+      }
+    }),
+  30000,
+);

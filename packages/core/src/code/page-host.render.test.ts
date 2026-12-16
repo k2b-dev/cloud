@@ -401,6 +401,31 @@ describe("Code pages in the Cloud layout", () => {
     expect(html).not.toContain("/public/v2.css");
   };
 
+  test("an iframe keeps the member page and its label, omits a second workspace and still checks admission", () =>
+    withRateLimit(async () => {
+      const url = "https://cloud.test/code/c_page/";
+      const embedded = { headers: { Accept: "text/html", "Sec-Fetch-Dest": "iframe" } };
+      const page = await host(true, undefined, { isPublic: false }).request(url, embedded);
+      expect(page.headers.get("Vary")).toContain("Sec-Fetch-Dest");
+      const html = await page.text();
+      expect(html).toContain('data-frame="workspace"');
+      expect(html).toContain("data-code-page-frame");
+      expect(html).toContain("data-code-provenance");
+      expect(html).not.toContain("data-layout-authenticated");
+      expect(shellData(html)).toBeUndefined();
+      expectReception(await (await host(true).request(url, embedded)).text());
+      const guest = UserSchema.parse({ ...person, profile: "guest" });
+      const closed = await host(true, undefined, { viewer: guest, isPublic: false }).request(url, embedded);
+      const missing = await host(true).request(url + "gone", embedded);
+      for (const response of [closed, missing]) {
+        expect(response.status).toBe(404);
+        const message = await response.text();
+        expect(message).toContain("This page is not available right now");
+        expect(message).not.toContain("data-layout-authenticated");
+        expect(message).not.toContain("data-code-page-frame");
+      }
+    }));
+
   test("a public route stands in the Empfang frame for every viewer: a member sees exactly what a visitor sees", () =>
     withRateLimit(async () => {
       const visitor = await (await host(false).request("https://cloud.test/code/c_page/?week=45")).text();

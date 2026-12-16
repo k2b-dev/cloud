@@ -485,6 +485,14 @@ subscribe to the [Grids events](/en/docs/reference/grids-events), for example
 needs explicit access as described above. See
 [Code](/en/docs/platform/code-sdk) for the SDK.
 
+Open a page under **Pages** to keep the base and its tables in view.
+Bookmark the Grids address to return to the same page. **Open separately**
+opens the original Code address in a new tab. Grids checks base access and
+matches the address against the pages Core lists for you. Core serves the
+active version and checks each request. Try the
+[delivery form](/en/docs/platform/code-files-and-pages#try-the-delivery-form)
+in a test base.
+
 ## Settings and deployment
 
 Platform administrators change the Grids settings in the Cloud administration

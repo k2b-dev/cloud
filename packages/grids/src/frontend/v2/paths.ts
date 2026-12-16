@@ -43,6 +43,7 @@ export const v2Paths = {
    * a table's address is its name, so a table "automationen" keeps its own.
    */
   automations: (base: string) => `${GRIDS_BASE}/${base}/-/automationen`,
+  codePage: (base: string, href: string) => `${GRIDS_BASE}/${base}/-/seiten?${new URLSearchParams({ page: href })}`,
   /** A base's SQL console; `saved` opens one of the person's saved queries. */
   sql: (base: string, saved?: string) => `${GRIDS_BASE}/${base}/-/sql${saved ? `?q=${saved}` : ""}`,
 };

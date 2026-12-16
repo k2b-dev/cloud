@@ -47,6 +47,12 @@ test("plain HTML fields contribute their real values exactly once, including res
       expect(await page.evaluate(() => document.forms[0]!.checkValidity())).toBe(false);
       await page.locator("k2-select[name=place] button").first().click();
       await page.getByText("Nord", { exact: true }).first().click();
+      await settled(page);
+      for (const tag of ["k2-money", "k2-markdown-editor"]) {
+        expect(await page.locator(tag + " .k2-element-field > .k2b-ui").evaluate((scope) => getComputedStyle(scope).backgroundColor)).toBe(
+          "rgba(0, 0, 0, 0)",
+        );
+      }
       await page.locator("k2-money input").fill("12,34");
       await page.locator("k2-combobox input").first().fill("Firma");
       await page

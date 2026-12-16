@@ -3381,6 +3381,8 @@ describe("Assistant on v2", () => {
             await settled(page);
             if (screen.name === "apps" && state === "worst" && view === wide) {
               const links = pane.locator("td.cp-pages a").first();
+              expect(await links.evaluate((link) => getComputedStyle(link).textDecorationLine)).toBe("underline");
+              expect(await links.locator(".ti-external-link").count()).toBe(1);
               await links.focus();
               await settled(page);
               expect(

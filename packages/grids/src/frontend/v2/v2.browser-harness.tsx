@@ -26,6 +26,7 @@ import BaseSettings from "./bases/BaseSettings";
 import { newBaseAsked } from "./bases/CreateBaseDialog";
 import FirstStart from "./bases/FirstStart";
 import Automations from "./code/Automations";
+import BasePage from "./code/BasePage";
 import ConfigPending from "./config/ConfigPending";
 import FieldsScreen from "./config/FieldsScreen";
 import { apiFieldsStore } from "./config/fields-store";
@@ -57,6 +58,8 @@ const found = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
 const stored = found && params.has("viele") ? crowded(found) : found;
 const base = stored && params.get("as") === "read" ? { ...stored, permission: "read" as const } : stored;
 const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) => tab === (area ?? "allgemein")) : undefined;
+const nav = werkstattBaseCode();
+const selected = nav.pages.find((item) => item.href === query.page);
 const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefined;
 // the console's data, read once as the server would send it
 const sqlData = params.has("jenseits")
@@ -102,6 +105,8 @@ const dispose = render(
           now={FIXTURE_NOW}
           timeZone={FIXTURE_TIME_ZONE}
         />
+      ) : base && tableId === "-" && area === "seiten" && selected ? (
+        <BasePage base={base} bases={SWITCHER} nav={nav} page={selected} />
       ) : base && tableId === "-" && area === "automationen" ? (
         // `?s=leer` a base without Code, `?s=verweigert` its newest run refused at the base, `?s=ohnezugriff` a member who
         // may not see it, `?as=read` a reader, `?dot` a Code that needs someone (a refused run needs someone too); `?tab=` opens a tab

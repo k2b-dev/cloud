@@ -162,6 +162,11 @@
   padding: 0;
   min-inline-size: 0;
 }
+/* The number and Markdown controls share the page surface with the other fields. */
+.k2-ui .k2-element-field > .k2b-ui {
+  --k2b-font-sans: var(--k2-font);
+  background: transparent;
+}
 html.k2-ui body,
 body.k2-ui {
   background: var(--k2-surface);
