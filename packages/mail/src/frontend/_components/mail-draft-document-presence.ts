@@ -6,11 +6,11 @@ import { z } from "zod";
 
 // These identities have already been assigned by Mail's trusted awareness transport.
 const peerSchema = z.object({
-  user: z.object({ name: z.string().min(1), color: z.string().regex(/^#[0-9a-f]{6}$/i) }),
+  user: z.object({ userId: z.string().min(1), name: z.string().min(1), color: z.string().regex(/^#[0-9a-f]{6}$/i) }),
   cursor: z.object({ head: z.object({}).passthrough(), anchor: z.object({}).passthrough() }),
 });
 export const mailDraftPeers = (text: Y.Text, awareness: Awareness) => {
-  const peers: { name: string; color: string; position: number }[] = [];
+  const peers: { userId: string; name: string; color: string; position: number }[] = [];
   if (!text.doc) return peers;
   for (const [clientId, value] of awareness.getStates()) {
     if (clientId === text.doc.clientID) continue;
@@ -25,6 +25,11 @@ export const mailDraftPeers = (text: Y.Text, awareness: Awareness) => {
   }
   return peers;
 };
+
+/** The room signs each session with a user ID. One person can have several cursors or share a name with another. */
+export const otherDraftWriters = (peers: ReturnType<typeof mailDraftPeers>, self: string) => [
+  ...new Map(peers.filter((peer) => peer.userId !== self).map(({ userId, name, color }) => [userId, { name, color }])).values(),
+];
 
 /** Decorate the existing table grid without touching its editable text or rebuilding widgets. */
 export const mailDraftTablePresence = (text: Y.Text, awareness: Awareness) => [

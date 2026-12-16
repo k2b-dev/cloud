@@ -139,7 +139,6 @@ const server = Bun.serve({
   hostname: "127.0.0.1",
   async fetch(request) {
     const { pathname } = new URL(request.url);
-    if (pathname === "/harness.js") return new Response(harness, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
     if (pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     const match = /^\/api\/mail\/mailboxes\/Box001\/conversations\/([^/]+)\/preview$/u.exec(pathname);
     if (match?.[1]) {
@@ -206,6 +205,8 @@ const load = async (
     // Chromium reports net::ERR_ABORTED, WebKit "Load request cancelled", Firefox NS_BINDING_ABORTED.
     if (entry && /aborted|cancel/iu.test(request.failure()?.errorText ?? "")) entry.aborted = true;
   });
+  // Resolve the compiled test harness locally, including on browser network changes.
+  await page.route("**/harness.js", (route) => route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness }));
   await page.clock.install({ time: NOW });
   await page.goto(server.url.href);
   if (options.theme === "dark") await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));

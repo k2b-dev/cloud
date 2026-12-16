@@ -33,7 +33,7 @@ import {
   useLocale,
 } from "@k2b/ui";
 import type { TextEditorController } from "@k2b/ui/text-editor";
-import type { MenuChoiceItem, MenuEntry, MenuItem } from "@k2b/ui/v2";
+import type { MenuChoiceItem, MenuItem } from "@k2b/ui/v2";
 import {
   type Accessor,
   createEffect,
@@ -101,7 +101,7 @@ import { useMailContactDirectory } from "./mail-contact-directory-context";
 import { type MailDelivery, showDeliveryToast } from "./mail-delivery-toast";
 import { copySharedDraft } from "./mail-draft-document-actions";
 import { confirmSharedDraftRecipients } from "./mail-draft-document-confirmation";
-import { mailDraftPeers } from "./mail-draft-document-presence";
+import { mailDraftPeers, otherDraftWriters } from "./mail-draft-document-presence";
 import { mailDraftJournalKey, serializeMailDraftContent } from "./mail-draft-journal";
 import { removeMailDraftSeed } from "./mail-draft-seed-store";
 import { createMailDraftSession } from "./mail-draft-session";
@@ -112,6 +112,7 @@ import { mailReplyBoxMessages } from "./mail-reply-box-messages";
 import { frameMenuEntries, type MailReplyFrame, type MailReplyFrameChoice, type MailReplyFrameParts } from "./mail-reply-frame";
 import { writeMailSenderPreference } from "./mail-sender-preference";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
+import { DraftFormatting, DraftWriters } from "./v2/MailDraftToolsV2";
 
 class ComposeSafetyCancelled extends Error {}
 class ComposeSafetyAttachmentRequested extends Error {}
@@ -2094,7 +2095,7 @@ export default function MailComposer(props: {
     if (!client) return setSharedPeers([]);
     const changed = () => {
       const peers = mailDraftPeers(client.doc.getText("codemirror"), client.awareness);
-      setSharedPeers([...new Map(peers.map((peer) => [peer.name, { name: peer.name, color: peer.color }])).values()]);
+      setSharedPeers(otherDraftWriters(peers, props.currentActor.id));
     };
     client.awareness.on("change", changed);
     onCleanup(() => client.awareness.off("change", changed));
@@ -2215,6 +2216,7 @@ export default function MailComposer(props: {
     const quoteCard = () => (
       <Show when={!inlinePreview() && showQuoteCard()}>
         <MailQuoteCard
+          compact={Boolean(host.box?.frame || host.frame)}
           state={quoteState()!}
           quoting={Boolean(quoteSource())}
           disabled={!editable()}
@@ -2418,7 +2420,7 @@ export default function MailComposer(props: {
         { label: r().sendLaterCustom, icon: "clock", disabled: sendHeld(), onClick: () => void schedule() },
       ];
     };
-    const sendLaterEntries = (): MenuEntry[] => [{ title: t().sendLater, items: sendLaterChoices() }];
+
     /** The sender as a v2 frame's choice: another sender brings its default signature; the choice is remembered. */
     const senderChoice = (options: () => MenuChoiceItem[]): MailReplyFrameChoice | null => {
       if (verifiedIdentities().length === 0) return null;
@@ -2457,15 +2459,15 @@ export default function MailComposer(props: {
       };
     };
     /** Formatting in a v2 frame's bar, for Markdown text only. */
-    const formattingTool = () =>
-      format() === "markdown"
-        ? {
-            label: t().formatting,
-            pressed: inlineFormatting(),
-            disabled: !editable() || inlinePreview(),
-            toggle: () => setInlineFormatting((value) => !value),
-          }
-        : null;
+    const formattingTool = () => (
+      <Show when={format() === "markdown"}>
+        <DraftFormatting
+          text={t()}
+          disabled={!readyEditor() || !editable() || inlinePreview()}
+          run={(command) => editorActions?.format(command)}
+        />
+      </Show>
+    );
     if (host.box) {
       const box = host.box;
       // The box is as high as its content; only the person's own input measures it again (Höhenmodell A). A frame
@@ -2521,7 +2523,7 @@ export default function MailComposer(props: {
           composerTransition.release(reservation);
         }
       };
-      const [subjectOpen, setSubjectOpen] = createSignal(false);
+      const [subjectOpen, setSubjectOpen] = createSignal(Boolean(box.frame));
       const [emojiAnchor, setEmojiAnchor] = createSignal<HTMLElement | null>(null);
       let emojiButton: HTMLButtonElement | undefined;
       const changedHere = () => serializeMailDraftContent(content()) !== initialSerializedContent;
@@ -2658,7 +2660,7 @@ export default function MailComposer(props: {
                   },
                 ]
               : []),
-            ...(props.calendarIntegrationAvailable
+            ...(!box.frame && props.calendarIntegrationAvailable
               ? [
                   {
                     label: r().calendar,
@@ -2779,18 +2781,7 @@ export default function MailComposer(props: {
                   ),
                 };
               },
-              peers: (
-                <Show when={sharedPeers().length > 0}>
-                  <span class="mail-inline-draft-peers" data-mail-draft-peers role="status">
-                    {t().writingAlong({
-                      names: sharedPeers()
-                        .map((peer) => peer.name)
-                        .join(", "),
-                      count: sharedPeers().length,
-                    })}
-                  </span>
-                </Show>
-              ),
+              peers: <DraftWriters peers={sharedPeers()} text={t()} />,
               ccShown: showCc,
               showCc: () => setShowCc(true),
               top: (
@@ -2940,9 +2931,7 @@ export default function MailComposer(props: {
                 },
                 more: {
                   label: () => r().moreTools,
-                  // Send later, then v1's tools: on a frame every tool beyond the mockup's four waits here.
                   items: () => [
-                    ...sendLaterEntries(),
                     ...frameMenuEntries([
                       {
                         items: [
@@ -2994,6 +2983,7 @@ export default function MailComposer(props: {
                 disabled: () => !editable() || uploadsInProgress(),
                 run: () => void detachDraft(true),
               },
+              sendLater: { label: () => t().sendLater, items: sendLaterChoices, disabled: sendHeld },
               send: {
                 label: () => t().send,
                 // Disabled while Send waits; sendOrSayWhy still answers a held Send instead of ending silently.
@@ -3585,18 +3575,7 @@ export default function MailComposer(props: {
               readOnly={paused()}
             />
           ),
-          peers: (
-            <Show when={sharedPeers().length > 0}>
-              <span class="mail-inline-draft-peers" data-mail-draft-peers role="status">
-                {t().writingAlong({
-                  names: sharedPeers()
-                    .map((peer) => peer.name)
-                    .join(", "),
-                  count: sharedPeers().length,
-                })}
-              </span>
-            </Show>
-          ),
+          peers: <DraftWriters peers={sharedPeers()} text={t()} />,
           top: (
             <div class="mail-compose-head mail-compose-frame-top">
               <Show when={suggestionUntouched()}>
@@ -3667,14 +3646,6 @@ export default function MailComposer(props: {
             formatting: formattingTool,
             attach: { label: () => t().attachFiles, disabled: () => !editable(), run: () => void chooseAttachments() },
             signature: signatureChoice,
-            calendar: () =>
-              props.calendarIntegrationAvailable
-                ? {
-                    label: r().calendar,
-                    disabled: !editable(),
-                    run: () => void addCalendarInvitation().catch((error: unknown) => prompts.error(String(error))),
-                  }
-                : null,
             more: {
               label: () => r().moreTools,
               // v1's window tools beyond the mockup's bar wait here: the assistant, the preview, the message options.

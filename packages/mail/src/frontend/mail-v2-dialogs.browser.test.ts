@@ -52,7 +52,9 @@ const open = async (query = "", before?: (page: Page) => Promise<void>) => {
     const body = (request.method() === "GET" ? {} : (request.postDataJSON() ?? {})) as Record<string, unknown>;
     sent.push({ method: request.method(), path: url.pathname, body });
     if (url.pathname.endsWith("/summary"))
-      return route.fulfill({ json: summaryState({ summary: String(body.summary), summaryRevision: 2, source: "person" }) });
+      return route.fulfill({
+        json: summaryState({ summary: body.summary === null ? null : String(body.summary), summaryRevision: 2, source: "person" }),
+      });
     if (url.pathname.endsWith("/spaces/items"))
       return route.fulfill({
         json: [
@@ -76,13 +78,9 @@ const open = async (query = "", before?: (page: Page) => Promise<void>) => {
 /** The open v2 dialog (never v1's, which has no `data-k2-part`). */
 const dialog = (page: Page) => page.locator('[data-k2-part="Dialog"]');
 const reader = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail]');
-/** "Kurz gesagt" keeps its deeds behind "…" (cloud-dev/mail-v3-study v3, V5): its trigger, and Bearbeiten from it. */
-const summaryMore = (page: Page) =>
-  reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Weitere Aktionen" });
-const editSummary = async (page: Page) => {
-  await summaryMore(page).click();
-  await page.getByRole("menuitem", { name: "Bearbeiten" }).click();
-};
+const summaryEdit = (page: Page) =>
+  reader(page).locator('[role="note"][aria-label="Zusammenfassung"]').getByRole("button", { name: "Bearbeiten" });
+const editSummary = (page: Page) => summaryEdit(page).click();
 /** Waits until the fixture got `count` calls of `method`. */
 const calls = async (sent: Sent[], method: string, count: number) => {
   for (let tries = 0; sent.filter((call) => call.method === method).length < count && tries < 100; tries += 1) await Bun.sleep(50);
@@ -376,7 +374,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
         }),
       );
       await box.locator("textarea").fill("Bitte zurückrufen");
-      await box.locator("[data-mail-note-save]").click();
+      await box.getByRole("button", { name: "Notiz speichern", exact: true }).click();
       const saved = reader(page).locator(".note").filter({ hasText: "Bitte zurückrufen" });
       await saved.waitFor();
       await notice.waitFor();
@@ -434,20 +432,51 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
     }
   }, 60_000);
 
-  // Review of #4213: the summary's "…" keeps its element while the dialog is open, so the dialog gives the focus back
-  // to it on Abbrechen and on Escape; the keyboard alone opens the dialog again from there.
-  test("closing the summary dialog gives the focus back to the summary's …", async () => {
+  test("deleting the current summary requires confirmation and the revision that was shown", async () => {
+    const { page, errors, sent } = await open();
+    try {
+      const current = reader(page).locator('[role="note"][aria-label="Zusammenfassung"]');
+      const remove = current.getByRole("button", { name: "Löschen", exact: true });
+      await remove.click();
+      await dialog(page).getByRole("button", { name: "Abbrechen" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      expect(sent).toEqual([]);
+      await remove.click();
+      await dialog(page).getByRole("button", { name: "Zusammenfassung löschen" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      const [put] = await calls(sent, "PUT", 1);
+      expect(put?.body).toEqual({ summary: null, expectedSummaryRevision: 1 });
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a conflicting summary deletion keeps the visible text and the reason until cancelled", async () => {
     const { page, errors } = await open();
     try {
-      const focusedEdit = () => summaryMore(page).evaluate((more) => more === document.activeElement);
-      const chooseEdit = async () => {
-        await page.keyboard.press("Enter");
-        await page.getByRole("menuitem", { name: "Bearbeiten" }).waitFor();
-        while (!(await page.evaluate(() => document.activeElement?.textContent?.trim() === "Bearbeiten")))
-          await page.keyboard.press("ArrowDown");
-        await page.keyboard.press("Enter");
-      };
-      await summaryMore(page).focus();
+      await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary", (route) =>
+        route.fulfill({ status: 409, json: { message: "Die Zusammenfassung wurde inzwischen geändert." } }),
+      );
+      const current = reader(page).locator('[role="note"][aria-label="Zusammenfassung"]');
+      await current.getByRole("button", { name: "Löschen", exact: true }).click();
+      await dialog(page).getByRole("button", { name: "Zusammenfassung löschen" }).click();
+      await dialog(page).getByText("Die Zusammenfassung wurde inzwischen geändert.").waitFor();
+      await dialog(page).getByRole("button", { name: "Abbrechen" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      expect(await current.innerText()).toContain("Eichenplatten");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("closing the summary dialog gives the focus back to its edit button", async () => {
+    const { page, errors } = await open();
+    try {
+      const focusedEdit = () => summaryEdit(page).evaluate((edit) => edit === document.activeElement);
+      const chooseEdit = () => page.keyboard.press("Enter");
+      await summaryEdit(page).focus();
       await chooseEdit();
       await dialog(page).waitFor();
       await dialog(page).getByRole("button", { name: "Abbrechen" }).click();
@@ -508,7 +537,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
     }
   }, 60_000);
 
-  // Review of #4213: the dialog's code loads on its way; chosen from the summary's "…" while it is still cold, the dialog
+  // Review of #4213: the dialog's code loads on its way; chosen on the summary while it is still cold, the dialog
   // opens once its code has come, and choosing it again meanwhile opens nothing twice. The browser's idle time is held,
   // so the code loads only on the choice.
   test("chosen while the summary dialog's code loads, Bearbeiten opens one dialog once the code has come", async () => {

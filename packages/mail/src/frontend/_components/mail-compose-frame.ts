@@ -43,11 +43,9 @@ export type MailComposeFrameParts = {
   hint: JSX.Element;
   tools: {
     /** Formatting is offered for Markdown text only. */
-    formatting: () => { pressed: boolean; disabled: boolean; toggle: () => void; label: string } | null;
+    formatting: Accessor<JSX.Element>;
     attach: { label: () => string; disabled: () => boolean; run: () => void };
     signature: () => MailReplyFrameChoice | null;
-    /** Only where the calendar integration is available. */
-    calendar: () => { label: string; disabled: boolean; run: () => void } | null;
     /** The assistant, link, emoji, preview, delivery and message options, plain text, recovery and a shared draft's deeds. */
     more: MailReplyFrameMenu;
   };

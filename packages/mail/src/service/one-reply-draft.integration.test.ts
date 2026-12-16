@@ -139,7 +139,7 @@ suite("one reply draft per conversation", () => {
     await sql`DROP INDEX IF EXISTS mail.drafts_one_open_reply_idx`.simple();
     await sql`DELETE FROM mail.schema_migrations WHERE version = 4`;
     // 0.74 had no rule retirement either: no marker 5 and none of its admission fences.
-    await sql`DELETE FROM mail.schema_migrations WHERE version = 5 AND name = 'rules_retired'`;
+    await sql`DELETE FROM mail.schema_migrations WHERE (version, name) IN ((5, 'rules_retired'), (6, 'summary_entries'))`;
     await sql`DROP TRIGGER IF EXISTS mail_rules_retired_event ON workflows.event`;
     await sql`DROP TRIGGER IF EXISTS mail_rules_retired_run ON workflows.run`;
     await sql`DROP TRIGGER IF EXISTS mail_rules_retired_replay ON workflows.run`;

@@ -9,10 +9,20 @@ import type { Accessor, JSX } from "solid-js";
  * places them; it never sends, saves or decides on its own. Without a frame the box draws v1, unchanged.
  */
 export type MailReplyFrame = {
+  /** Capture the conversation and revision when entering note mode, before someone else edits it. */
+  summaryWriter?: () => ((body: string) => Promise<void>) | undefined;
+  noteActions?: (actions: { disabled: Accessor<boolean>; busy: Accessor<boolean>; save: () => void; summarize: () => void }) => JSX.Element;
   render: (parts: MailReplyFrameParts) => JSX.Element;
-  /** The words in the empty text, the same as the resting composer's, so opening changes nothing but the caret. */
+  modes?: (state: {
+    mailLabel: Accessor<string>;
+    mailIcon: Accessor<string>;
+    note: Accessor<boolean>;
+    write: () => void;
+    annotate: () => void;
+  }) => JSX.Element;
+  /** The words in the empty editor. */
   placeholder: () => string;
-  /** Stands in the box's place while its draft loads: the resting composer, so the thread below never moves. */
+  /** Reserves the editor's place during hydration and loading. */
   pending?: () => JSX.Element;
   /** Stands in the box's place when no verified sender can send: why, and who can change it. */
   blocked?: () => JSX.Element;
@@ -82,7 +92,7 @@ export type MailReplyFrameParts = {
   hint: JSX.Element;
   tools: {
     /** Formatting is offered for Markdown text only. */
-    formatting: () => { pressed: boolean; disabled: boolean; toggle: () => void; label: string } | null;
+    formatting: Accessor<JSX.Element>;
     attach: { label: () => string; disabled: () => boolean; run: () => void };
     signature: () => MailReplyFrameChoice | null;
     assistant: { label: () => string; disabled: () => boolean; run: () => void };
@@ -97,6 +107,7 @@ export type MailReplyFrameParts = {
   /** What happens to the text right now (saving, saved, offline, uploading), at its fixed place; a phone shows the symbol. */
   status: JSX.Element;
   discard: { label: () => string; disabled: () => boolean; run: () => void };
+  sendLater: MailReplyFrameMenu;
   send: {
     label: () => string;
     /** The same Send as v1's, with every review and guard; after a failure it repeats the failed delivery. */

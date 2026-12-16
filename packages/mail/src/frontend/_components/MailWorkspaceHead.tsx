@@ -40,6 +40,9 @@ export function MailboxViewTabs(props: {
 
 /** Everything the filter button changes lives in the URL, so old links, reload, and Back keep working. */
 type MailSearchFilterProps = {
+  /** A persistent search field can be scoped before the first word. */
+  chooseFieldsBeforeTyping?: boolean;
+  draftsMode?: boolean;
   requestUrl: string;
   search: ResolvedMailSearchRoute;
   folders: MailFolderView[];
@@ -126,15 +129,16 @@ export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
     const quickCount = value
       ? [value.unread, value.flagged, value.attachment, value.dates.length > 0, Boolean(value.tagId)].filter(Boolean).length
       : 0;
-    const searchCount = searching()
-      ? [!isDefaultQuickSearch(props.quickSearch.searchFields()), Boolean(props.quickSearch.scopeFolderId())].filter(Boolean).length
-      : 0;
+    const searchCount =
+      searching() || props.chooseFieldsBeforeTyping
+        ? [!isDefaultQuickSearch(props.quickSearch.searchFields()), Boolean(props.quickSearch.scopeFolderId())].filter(Boolean).length
+        : 0;
     return quickCount + searchCount + (structured() ? 1 : 0) + (allView() === "kept" ? 1 : 0);
   };
   const items = (): DropdownItem[] => {
     const value = knownQuick();
     const sections: DropdownItem[] = [];
-    if (folderFilters() && value) {
+    if (!props.draftsMode && folderFilters() && value) {
       sections.push({
         // A direct link may filter another folder than the one the route shows; the section names it then.
         sectionLabel: props.folderId !== folder()?.id ? messages().inFolder({ name: folderName()(folder()!) }) : listText().showOnly,
@@ -219,7 +223,7 @@ export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
         })),
       });
     }
-    if (props.localTags.length > 0 && !searching()) {
+    if (!props.draftsMode && props.localTags.length > 0 && !searching()) {
       const tagId = value?.tagId ?? null;
       sections.push({
         sectionLabel: messages().tag,
@@ -232,7 +236,7 @@ export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
         })),
       });
     }
-    if (searching()) {
+    if (searching() || props.chooseFieldsBeforeTyping) {
       sections.push({
         sectionLabel: listText().searchIn,
         items: props.quickSearch.quickSearchFieldOptions().map((option) => ({
@@ -243,12 +247,16 @@ export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
           closeOnSelect: false,
           action: () => {
             const fields: string[] = [...props.quickSearch.searchFields()];
+            // "Everything" includes all the narrower fields, so it is exclusive.
+            const selected = fields.filter((field) => field !== "any" && field !== option.value);
             props.quickSearch.updateSearchFields(
-              fields.includes(option.value) ? fields.filter((field) => field !== option.value) : [...fields, option.value],
+              option.value === "any" ? ["any"] : fields.includes(option.value) ? selected : [...selected, option.value],
             );
           },
         })),
       });
+      // Status, tags and the advanced builder apply to messages only.
+      if (props.draftsMode) return sections;
       sections.push({
         sectionLabel: listText().place,
         items: placeOptions().map((option) => ({
@@ -275,10 +283,10 @@ export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
   };
   /** Reset clears what narrows the list: while searching the search options, otherwise the filters in the URL. */
   const reset = () => {
-    if (searching()) {
+    if (searching() || props.chooseFieldsBeforeTyping) {
       props.quickSearch.updateSearchFields([...DEFAULT_MAIL_QUICK_SEARCH_FIELDS]);
       props.quickSearch.updateScope(null);
-      return;
+      if (searching()) return;
     }
     if (allView() === "kept") {
       props.onOpenHref(allViewHref(null));
@@ -287,7 +295,35 @@ export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
     props.onOpenHref(buildMailSearchClearHref(url()));
   };
   const label = () => (activeCount() > 0 ? listText().filtersActive({ count: activeCount() }) : listText().filters);
-  return { items, activeCount, label };
+  const chips = () => {
+    const result: { label: string; remove: () => void }[] = [];
+    const value = knownQuick();
+    if (value?.unread) result.push({ label: messages().unread, remove: () => update({ unread: false }) });
+    if (value?.flagged) result.push({ label: messages().flagged, remove: () => update({ flagged: false }) });
+    if (value?.attachment) result.push({ label: messages().withAttachment, remove: () => update({ attachment: false }) });
+    if (value?.dates.length)
+      result.push({
+        label: dayCount() === 7 ? messages().lastSevenDays : dayCount() === 30 ? messages().lastThirtyDays : messages().dateRange,
+        remove: () => update({ dates: [] }),
+      });
+    const tag = value?.tagId && props.localTags.find((entry) => entry.id === value.tagId);
+    if (tag) result.push({ label: tag.name, remove: () => setTag(null) });
+    if (allView() === "kept") result.push({ label: messages().kept, remove: () => props.onOpenHref(allViewHref(null)) });
+    const fields = props.quickSearch.searchFields();
+    for (const option of props.quickSearch.quickSearchFieldOptions()) {
+      if (option.value === "any" || !fields.includes(option.value)) continue;
+      result.push({
+        label: option.label,
+        remove: () => props.quickSearch.updateSearchFields(fields.filter((field) => field !== option.value)),
+      });
+    }
+    const scope = props.quickSearch.scopeFolderId();
+    if (scope) result.push({ label: placeLabel(scope), remove: () => props.quickSearch.updateScope(null) });
+    const description = structured();
+    if (description) result.push({ label: description, remove: () => props.onOpenHref(buildMailSearchClearHref(url())) });
+    return result;
+  };
+  return { items, activeCount, label, chips };
 }
 
 /**

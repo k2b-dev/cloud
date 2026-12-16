@@ -59,6 +59,7 @@ export default ssr<AuthContext>(async (c) => {
         mailboxId,
         ...request,
         listMode: workspacePreferences.listMode,
+        includeSummaries: true,
         locale,
       }),
       getSpacesMailIntegrationAvailability(appAccessAuthority(c)),

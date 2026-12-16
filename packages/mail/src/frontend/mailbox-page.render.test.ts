@@ -373,7 +373,7 @@ test("mailbox scope uses the public ID and Mail's page without a mailbox has no 
   // server's HTML and the page's current view is marked there (v2 never marks the mailbox row itself; its folder or
   // view is current).
   expect(await selectHtml(html, "main.k2-ui [data-k2-workspace]")).toHaveLength(1);
-  expect(await selectHtml(html, `a[data-k2-part="Nav.Item"][href="/app/mail/${mailboxShortId}"]`)).toHaveLength(1);
+  expect(await selectHtml(html, `.mailbox-switch a[href="/app/mail/${mailboxShortId}?inbox=1"]`)).toHaveLength(1);
   expect(await selectHtml(html, `a[aria-current="page"][href^="/app/mail/${mailboxShortId}"]`)).not.toHaveLength(0);
   spies.push(
     spyOn(mailboxes, "listMailboxes").mockResolvedValue({ ok: true, data: [] }),

@@ -44,6 +44,7 @@ import {
   updateDraft,
 } from "./drafts";
 import { localizeMailError } from "./error-messages";
+import { mailLive } from "./live";
 import { createMailbox, getMailbox, updateMailbox } from "./mailboxes";
 import { storeReadableBlob } from "./message-blobs";
 import { cancelScheduledSend } from "./scheduled-sends";
@@ -232,6 +233,65 @@ suite("Mail document lifecycle boundaries", () => {
         local.destroy();
       }
     } finally {
+      supported.mockRestore();
+      value(await updateMailbox({ context, mailboxId, draftEditMode: "lock" }));
+    }
+  });
+
+  test("an empty compose wakes Drafts and both writers edit the same document before it has recipients or a thread", async () => {
+    const supported = spyOn(documentService, "sharedDraftsSupported").mockResolvedValue(true);
+    const editors = [new Y.Doc(), new Y.Doc()];
+    try {
+      value(await updateMailbox({ context, mailboxId, draftEditMode: "shared" }));
+      const input = {
+        ...draftContentInputSchema.parse({ senderIdentityId: senderShortId, intent: "new", to: [], subject: "", body: "" }),
+        senderIdentityId: senderId,
+      };
+      const seed = value(await prepareDraftSeed({ context, mailboxId, origin: { kind: "compose", input } }));
+      const request = { context, mailboxId, input: { idempotencyKey: seed.id, origin: seed.origin, draft: seed.content } };
+      const wake = spyOn(mailLive, "wake");
+      const create = async () => {
+        try {
+          const created = value(await materializeDraftSeed(request));
+          expect(wake).toHaveBeenCalled();
+          return created;
+        } finally {
+          wake.mockRestore();
+        }
+      };
+      const created = await create();
+      expect(created).toMatchObject({ editMode: "shared", conversationId: null, subject: "", to: [] });
+      expect(value(await materializeDraftSeed(request)).id).toBe(created.id);
+      const visible = value(await listDraftFolder({ context: otherWriter, mailboxId }));
+      expect(visible.items.filter((item) => item.id === created.id)).toHaveLength(1);
+      const targets = [context, otherWriter].map((writer) => ({ context: writer, mailboxId, draftId: created.id }));
+      const bases = await Promise.all(targets.map(async (target) => value(await readDraftDocument(target))));
+      expect(bases[0]!.generation).toBe(bases[1]!.generation);
+      for (const [index, editor] of editors.entries()) {
+        editor.clientID = 100 + index;
+        Y.applyUpdate(editor, bases[index]!.durable.state);
+        editor.getText("codemirror").insert(0, index === 0 ? "A" : "B");
+      }
+      await Promise.all(
+        targets.map(async (target, index) => {
+          const base = bases[index]!;
+          expect(
+            value(
+              await acceptDraftDocumentUpdate({
+                ...target,
+                generation: base.generation,
+                baseCursor: base.durable.cursor,
+                update: Y.encodeStateAsUpdate(editors[index]!),
+              }),
+            ).status,
+          ).toBe("accepted");
+        }),
+      );
+      for (const target of targets) {
+        expect(value(await readDraftDocument(target)).durable.content.body).toBe("AB");
+      }
+    } finally {
+      for (const editor of editors) editor.destroy();
       supported.mockRestore();
       value(await updateMailbox({ context, mailboxId, draftEditMode: "lock" }));
     }

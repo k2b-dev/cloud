@@ -1815,7 +1815,7 @@
 }
 /* A minimized window lies over the bottom of the list: the list scrolls its last row above the bars. */
 .k2b-ui .mail-windows-docked .mail-columns-area {
-  padding-bottom: calc(2.625rem + 1.5rem);
+  padding-bottom: calc(3.125rem + 1.5rem);
 }
 
 /* An upload fills a thin bar on its chip's lower edge; the chip keeps its size. */
@@ -2389,15 +2389,6 @@
      its edge on hover and focus has room (its padding and its edge) and the name does not move when the reply opens. */
   margin-inline-start: calc(-0.5rem - var(--k2b-edge-width));
 }
-/* The chips read as the resting row: the head's type, the whole name while there is room (the field scrolls, it never
-   cuts a single name short). */
-.k2b-ui .mail-reply-frame-to :is(.mail-recipient-pill-shell, .mail-recipient-input input) {
-  max-width: none;
-  font: inherit;
-}
-.k2b-ui .mail-reply-frame-to .mail-recipient-control {
-  font: inherit;
-}
 /* The text and its placeholder take the composer's own type and quiet colour, so the empty reply reads as at rest;
    only written lines take the text colour. */
 .k2b-ui
@@ -2426,7 +2417,7 @@
 .k2b-ui .mail-reply-frame-body .cm-line:has(.cm-placeholder) {
   color: inherit;
 }
-/* In the band the text starts on the band's own edge and as high as the resting composer's words, with room for six
+/* In the band the text starts on the band's own edge and as high as the resting composer's words, with room for three
    lines above the signature. The band grows with its text: the reader scrolls, never the text inside it, and the
    band's foot stays at the bottom of the view. */
 .k2b-ui .mail-reply-frame .mail-compose-body.mail-reply-frame-body {
@@ -2438,7 +2429,7 @@
 }
 .k2b-ui .mail-reply-frame-body .mail-inline-draft-text,
 .k2b-ui .mail-reply-frame-body .mail-inline-text-editor .k2b-ste-host {
-  min-height: calc(6 * 26px);
+  min-height: calc(3 * 26px);
 }
 .k2b-ui .mail-reply-frame-body > .mail-inline-draft-space {
   min-height: 0;

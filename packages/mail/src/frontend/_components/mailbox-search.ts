@@ -3,6 +3,7 @@ import { timed } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import type { MailSearchState } from "../../contracts";
+import { mailInbox } from "../../folder-display-rules";
 import {
   DEFAULT_MAIL_QUICK_SEARCH_FIELDS,
   encodedParameterLength,
@@ -33,6 +34,7 @@ export const isDefaultQuickSearch = (fields: MailQuickSearchField[]): boolean =>
 
 /** Mailbox-owned search intent. Rendering it in the head does not change the route/abort owner. */
 export function createMailboxSearch(props: {
+  draftsMode?: boolean;
   mailboxId: string;
   requestUrl: string;
   query: string;
@@ -191,6 +193,7 @@ export function createMailboxSearch(props: {
   const originFolder = createMemo(() => {
     const origin = mailRouteUrl(buildMailSearchClearHref(requestUrl()));
     if (origin.searchParams.has("view") || origin.searchParams.has("savedView")) return null;
+    if (!origin.searchParams.has("folder") && origin.searchParams.get("inbox") === "1") return mailInbox(props.folders) ?? null;
     return props.folders.find((folder) => folder.id === origin.searchParams.get("folder")) ?? null;
   });
   const routeScope = () => {
@@ -222,6 +225,9 @@ export function createMailboxSearch(props: {
     const search: Record<string, string> = { q: normalizedQuery };
     if (!isDefaultQuickSearch(fields)) search[MAIL_QUICK_SEARCH_FIELDS_PARAMETER] = fields.join(",");
     const folderId = scopeFolderId();
+    // A draft is not an indexed message. Keep its folder on every refinement.
+    const draftFolder = props.draftsMode && currentUrl.searchParams.get("folder");
+    if (draftFolder) search.folder = draftFolder;
     const text = simpleMailSearchExpression(normalizedQuery, fields);
     if (folderId && text)
       search.search = JSON.stringify({ expression: { type: "and", expressions: [{ type: "folder_id", folderId }, text] }, sort: "newest" });
@@ -290,7 +296,14 @@ export function createMailboxSearch(props: {
     quickSearch.debouncedFn(next, searchFields());
   };
 
-  const submitSearch = (event: SubmitEvent) => {
+  // A persistent search field can wait for Enter while sharing route ownership,
+  // validation, field selection and stale response handling with live search.
+  const stageSearch = (value: string) => {
+    quickSearch.cancel();
+    setValidationError(false);
+    setSearchValue(value);
+  };
+  const submitSearch = (event: SubmitEvent | KeyboardEvent) => {
     event.preventDefault();
     quickSearch.trigger(searchValue(), searchFields());
   };
@@ -361,6 +374,7 @@ export function createMailboxSearch(props: {
     searchActive,
     clearSearch,
     updateSearchValue,
+    stageSearch,
     submitSearch,
     updateSearchFields,
     searchFieldsLabel,

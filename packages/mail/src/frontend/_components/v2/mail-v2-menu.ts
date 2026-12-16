@@ -65,12 +65,12 @@ export const mailV2SectionEntries = (items: readonly DropdownItem[], icons: Read
  * part of its own without a heading: a menu in columns lays them as one short row along its foot, the phone's sheet as
  * entries that open a level of their own. Every deed stays; only the frequent parts stand open.
  */
-export const mailV2RareAsSubmenus = (entries: readonly MenuEntry[], rare: readonly string[]): MenuEntry[] => {
+export const mailV2RareAsSubmenus = (entries: readonly MenuEntry[], rare: readonly string[], submenuBelow = false): MenuEntry[] => {
   const isRare = (entry: MenuEntry): entry is MenuGroupSection =>
     entry !== "separator" && "title" in entry && entry.choice === undefined && rare.includes(entry.title);
   const opens = (section: MenuGroupSection): MenuSection => ({
     title: "",
-    items: [{ label: section.title, ...(section.icon ? { icon: section.icon } : {}), items: section.items }],
+    items: [{ label: section.title, submenuBelow, ...(section.icon ? { icon: section.icon } : {}), items: section.items }],
   });
   return [...entries.filter((entry) => !isRare(entry)), ...entries.filter(isRare).map(opens)];
 };

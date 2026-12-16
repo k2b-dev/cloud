@@ -14,7 +14,7 @@ const recipients = (item: DraftFolderItem): string[] =>
   [...item.to, ...item.cc, ...item.bcc].map((recipient) => recipient.name || recipient.address);
 
 /**
- * The Drafts folder on UI v2: one row of three lines per draft, its recipients where a conversation shows its sender.
+ * Drafts puts recipients in the sender column and uses one line per draft when the list is wide.
  * A new message opens as a window over the list, a reply in its conversation; members who may write delete a draft
  * from the row's menu (on the phone a long press), after the question the composer asks too.
  */
@@ -26,6 +26,7 @@ export default function MailDraftsListV2(props: {
   openDraftId: string | null;
   /** The list's route, which a reply's composer returns to. */
   requestPath: string;
+  query: string;
   page: DraftFolderPage;
   error: string | null;
   dateConfig: DateContext;
@@ -95,7 +96,17 @@ export default function MailDraftsListV2(props: {
       <Show when={!props.error} fallback={<Failed text={`${t().draftsUnavailable}. ${props.error}`} onRetry={props.onRetry} />}>
         <Show
           when={items().length > 0}
-          fallback={<Empty illustration={<Illustration name="folder" />} title={t().noDrafts} text={t().noDraftsDescription} />}
+          fallback={
+            props.query ? (
+              <Empty
+                illustration={<Illustration name="folder" />}
+                title={props.text.noResultsFor({ query: props.query })}
+                text={props.text.noResultsQuery}
+              />
+            ) : (
+              <Empty illustration={<Illustration name="folder" />} title={t().noDrafts} text={t().noDraftsDescription} />
+            )
+          }
         >
           <List label={props.label}>
             <For each={items()}>

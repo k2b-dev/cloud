@@ -1,6 +1,7 @@
 import type { ConversationView, ConversationWorkStatus, FolderDisplay, MailSearchExpression } from "./contracts";
 import { buildMailFolderTree, type MailFolderTreeEntry, type MailFolderTreeNode } from "./folder-tree";
 import { guaranteedMailSearchFolderIds } from "./search-folder-scope";
+import type { MailFolderView } from "./service/messages";
 
 /**
  * The folder display rules that the server's queries and the browser's folder views share. Each display hides
@@ -189,3 +190,9 @@ export const withOpenWork = (expression: MailSearchExpression): MailSearchExpres
   type: "and",
   expressions: [...(expression.type === "and" ? expression.expressions : [expression]), ...OPEN_WORK_EXPRESSION_TERMS],
 });
+
+/** Resolve a mailbox link against the folders the reader can already see. */
+export const mailInbox = (folders: readonly MailFolderView[]) =>
+  folders.find(
+    (folder) => folder.role === "inbox" && folder.selectable && folder.discoveryState === "active" && folder.effectiveDisplay !== "hidden",
+  );

@@ -414,8 +414,8 @@ export default function MailboxSettings(props: {
       closeLabel={messages().closeSettings}
     >
       <SettingsModal.Group title={messages().personal}>
-        <SettingsModal.Tab id="reading" title={messages().reading} icon="ti ti-mail-opened" description={messages().readingDescription}>
-          <SettingsGroup title={messages().messageDisplay} description={messages().messageDisplayDescription}>
+        <SettingsModal.Tab id="reading" title={messages().reading} icon="ti ti-mail-opened">
+          <SettingsGroup title={messages().messageDisplay}>
             <SettingsField
               label={messages().defaultMessageFormat}
               description={messages().browserOnlyPreference}
@@ -457,7 +457,7 @@ export default function MailboxSettings(props: {
       <Show when={canWrite() && props.context.compose}>
         {(compose) => (
           <SettingsModal.Group title={messages().compose}>
-            <SettingsModal.Tab id="writing" title={messages().writing} icon="ti ti-pencil" description={messages().writingDescription}>
+            <SettingsModal.Tab id="writing" title={messages().writing} icon="ti ti-pencil">
               <div class="flex flex-col gap-8">
                 <SettingsGroup title={messages().myWritingDefaults} description={messages().browserOnlyDefaults}>
                   <SettingsField
@@ -532,16 +532,8 @@ export default function MailboxSettings(props: {
 
       <SettingsModal.Group title={messages().mailbox}>
         <Show when={canAdmin() && props.context.admin}>
-          <SettingsModal.Tab id="mailbox" title={messages().general} icon="ti ti-id" description={messages().mailboxGeneralDescription}>
-            <SettingsGroup title={messages().codeSection} description={codeRowText()}>
-              <SettingsGroup.Action>
-                <ButtonLink variant="secondary" size="sm" href={`/app/mail/${props.context.mailbox.id}/code`}>
-                  <i class="ti ti-code" aria-hidden="true" />
-                  {messages().codeOpen}
-                </ButtonLink>
-              </SettingsGroup.Action>
-            </SettingsGroup>
-            <SettingsGroup title={messages().identity} description={messages().identityDescription}>
+          <SettingsModal.Tab id="mailbox" title={messages().general} icon="ti ti-id" description={props.context.mailbox.name}>
+            <SettingsGroup title={messages().identity}>
               <SettingsField
                 label={messages().name}
                 description={messages().mailboxNameDescription}
@@ -617,6 +609,14 @@ export default function MailboxSettings(props: {
                 )}
               </SettingsField>
             </SettingsGroup>
+            <SettingsGroup title={messages().codeSection} description={codeRowText()}>
+              <SettingsGroup.Action>
+                <ButtonLink variant="secondary" size="sm" href={`/app/mail/${props.context.mailbox.id}/code`}>
+                  <i class="ti ti-code" aria-hidden="true" />
+                  {messages().codeOpen}
+                </ButtonLink>
+              </SettingsGroup.Action>
+            </SettingsGroup>
             <SettingsModal.Footer>
               <SettingsPanelFooter
                 changeCount={mailboxChangeCount}
@@ -634,12 +634,7 @@ export default function MailboxSettings(props: {
           </SettingsModal.Tab>
         </Show>
 
-        <SettingsModal.Tab
-          id="organization"
-          title={messages().organization}
-          icon="ti ti-tags"
-          description={messages().organizationDescription}
-        >
+        <SettingsModal.Tab id="organization" title={messages().organization} icon="ti ti-tags" description={props.context.mailbox.name}>
           <MailOrganizationSettings
             mailboxId={props.context.mailbox.id}
             permission={props.context.permission}
@@ -656,7 +651,7 @@ export default function MailboxSettings(props: {
             id="delivery"
             title={messages().accountsAndIdentities}
             icon="ti ti-send"
-            description={messages().accountsAndIdentitiesDescription}
+            description={props.context.mailbox.name}
           >
             <div class="flex flex-col gap-8">
               <Show when={healthPresentation()}>
@@ -712,7 +707,7 @@ export default function MailboxSettings(props: {
         </SettingsModal.Group>
 
         <SettingsModal.Group title={messages().sharing}>
-          <SettingsModal.Tab id="access" title={messages().access} icon="ti ti-shield" description={messages().accessDescription}>
+          <SettingsModal.Tab id="access" title={messages().access} icon="ti ti-shield" description={props.context.mailbox.name}>
             <SettingsGroup title={messages().peopleAndIntegrations} description={messages().peopleAndIntegrationsDescription}>
               <SettingsGroup.Action>
                 <Button size="sm" variant="secondary" type="button" onClick={editAccess}>

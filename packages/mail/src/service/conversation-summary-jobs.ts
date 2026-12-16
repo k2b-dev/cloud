@@ -7,6 +7,7 @@ import { consumeAiDailyBudget, releaseAiDailyBudget, reserveAiDailyBudget } from
 import { durableCredentialSnapshot, type MailRequestContext, userBackedActor } from "./auth";
 import { insertActivity, requireConversationCollaborationPermission } from "./collaboration";
 import {
+  appendSummaryEntry,
   type ConversationContentSummary,
   type ConversationSummaryFailureCode,
   getConversationSummary,
@@ -465,9 +466,7 @@ export const executeConversationSummary = async (
           truncated: output.truncated,
           nextStep: output.nextStep,
         };
-        await db`UPDATE mail.conversations SET summary = ${output.summary}, summary_revision = summary_revision + 1,
-          revision = revision + 1, summary_metadata = ${metadata}::jsonb
-          WHERE id = ${scope.conversationId}::uuid AND mailbox_id = ${scope.mailboxId}::uuid`;
+        await appendSummaryEntry(db, scope, output.summary, metadata);
       }
       await db`UPDATE mail.conversation_summary_requests SET status = 'idle', failure = NULL, limit_info = NULL,
         claim_id = NULL, claimed_at = NULL, updated_at = now() WHERE conversation_id = ${scope.conversationId}::uuid`;

@@ -38,6 +38,13 @@ caller's activity identity. An unchanged automated summary does not advance
 its revisions. Unloaded or failed message bodies do not count as covered; Mail
 keeps them visible as messages not covered by this summary.
 
+Each changed text creates an internal entry. The current text remains available
+through the summary API and CLI. Previous texts stay in the conversation timeline.
+Clearing a summary removes its current text and leaves older entries in place.
+Merging conversations keeps the destination summary current and moves the source
+entries into its history. Splitting messages leaves conversation-wide entries
+with the original conversation.
+
 An idempotency key is required. Reuse the same key only for the same prepared
 request. After a conflict, reread the conversation and prepare a new request.
 Cloud's capability replay window does not replace Mail's revision fences.

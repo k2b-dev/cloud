@@ -111,8 +111,10 @@ export type MenuItem = {
   checked?: boolean;
   /** The entry leads to the page that is open (`aria-current`): it keeps its link and carries the app's tint. */
   page?: boolean;
-  /** A submenu, opened to the side. */
+  /** A submenu, opened to the side by default. */
   items?: readonly MenuEntry[];
+  /** Open below an entry on the last row of a menu when space permits. */
+  submenuBelow?: boolean;
   /**
    * In place of `items`: a panel, such as a `DatePicker`, opened as the next step: it takes the place of the menu the
    * entry stands in (on the phone a sheet of its own) under a head that leads back, and Escape leads back too. Made with
@@ -136,6 +138,7 @@ export type MenuChoiceItem = Omit<MenuItem, "onClick" | "href" | "onNavigate" | 
   checked?: never;
   page?: never;
   items?: never;
+  submenuBelow?: never;
   panel?: never;
 };
 
@@ -724,7 +727,8 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
     const sub = props.level.useSubmenu();
     let trigger: HTMLElement | undefined;
     // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
-    const side = () => (trigger?.closest(".k2-menu")?.getAttribute("data-side") === "left" ? "left" : undefined);
+    const side = () =>
+      props.item.submenuBelow ? "bottom" : trigger?.closest(".k2-menu")?.getAttribute("data-side") === "left" ? "left" : undefined;
     return (
       <>
         <sub.Trigger
@@ -733,9 +737,16 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
             trigger = element;
           }}
         >
-          <EntryFace item={props.item} lead={props.lead} end={<Icon name="chevron-right" />} />
+          <EntryFace item={props.item} lead={props.lead} end={<Icon name={props.item.submenuBelow ? "chevron-down" : "chevron-right"} />} />
         </sub.Trigger>
-        <sub.Popup class="k2-menu" data-k2-part="Menu" side={side()} sideOffset={4} collisionPadding={edgeRoom}>
+        <sub.Popup
+          class="k2-menu"
+          data-k2-part="Menu"
+          data-submenu-below={props.item.submenuBelow ? "" : undefined}
+          side={side()}
+          sideOffset={props.item.submenuBelow ? 10 : 4}
+          collisionPadding={edgeRoom}
+        >
           <Entries level={sub} entries={props.item.items ?? []} />
         </sub.Popup>
       </>

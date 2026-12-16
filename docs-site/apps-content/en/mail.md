@@ -43,25 +43,30 @@ a [rule that tags incoming invoices](/en/code/shared-inbox#see-it).
 ## Find a mailbox or conversation
 
 On a phone, tap the mailbox title. On a larger screen, use the sidebar.
-Pinned mailboxes come first. Expand **More** for Archive, Trash and Junk.
+Choose a mailbox name to open its Inbox. If no visible Inbox is available,
+Mail opens the combined list. The open mailbox stays above the folders as you scroll. Use the arrow
+beside a folder to show its subfolders. Expand **More** for Archive, Trash
+and Junk. Pinned mailboxes come first among the other mailboxes.
 
 | Task | Where to go |
 | --- | --- |
-| Pick up work | **Needs action**, **Assigned to me**, **Waiting for reply** or **Unassigned**. **More** includes saved views. |
+| Pick up work | **Open**, **Waiting** and **Done** show the status of conversations. **More** includes **Assigned to me**, **Unassigned** and saved views. |
 | Find a conversation | Press `/` or choose the magnifier. **Place** limits search to the starting folder. **Tag** filters by a local tag. |
 | Change a filter | Open **Search** to edit the query or **Assigned to a specific person** to change the person. Clearing text keeps search open. **Reset**, **Cancel** or Escape restores the previous view. |
 | Change the list | **… → Choose list view** switches between conversations and messages. **Select conversations** enables bulk actions. |
-| Continue a draft | **Drafts** shows recipients, a preview, edit time and author. Writers can resume editing. |
+| Continue a draft | **Drafts** lists the most recently edited drafts first. Writers can resume editing. Search matches literal text in the sender, recipients (including Cc and Bcc), subject, body or attachment names. Choose fields under **Filter** before typing. Escape clears the search and returns to **Drafts**. |
 | Cancel delivery | **Outbox** lists scheduled and queued sends after the undo window and grace period. Cancel before processing starts. Counts follow your access and update live. |
 | Add a mailbox | Choose **New mailbox** while signed in. Delivery settings open first when available. |
 
+Drag the divider beside a conversation to change the width of the list. A wide list shows one line per conversation and keeps search above it. A narrow list moves search into the header.
+
 ### Read and reply
 
-- **Done**, **Archive**, **Delete**, **Later** and **Assign** appear above the conversation. Open **…** for hidden actions, **Link**, **Show activity**, **Copy reference** and the newest message’s `.eml`.
-- Click a status, tag or linked item to change it. **+n** reveals the remaining chips. **Later** can also set a private reminder.
-- Use **… → Reply box → Bottom** for oldest first. The default puts the reply above the newest message. Expand **n older messages** beyond the first three. Focus the box or drop a file to expand it.
+- **Done** and **Later** appear above the conversation. Open **…** for **Archive** and **Link**. **Conversation** holds the activity and the newest message’s `.eml`. **Copy** offers a direct link, the newest message as text and the conversation reference when available.
+- Mark work done or reopen it. Mail tracks whose reply is due. Click a tag or linked item to change it. **+n** reveals the remaining chips. **Later** can also set a private reminder.
+- The reply editor sits above the newest message on phones and desktops. Reading a conversation alone creates no draft. Edit recipients and subject, format the text or attach a file. Expand a quote to read it. Use **×** to leave it out of the reply. The signature shows the HTML that will be sent. Choose the arrow next to **Send** to schedule delivery.
 - Click an address to edit it or **×** to remove it. Correct invalid addresses in place.
-- Expand the summary above the timeline. Yellow **internal** notes appear between messages, including notes from automations.
+- The current summary appears directly below the reply with its author and time when available. Edit it with the pencil or use the trash button to delete just that summary. Choose **Internal note** to write a private Markdown note for your team. Use the arrow beside **Save note** to save a summary instead. Earlier summaries stay visible between messages. Neither action sends mail.
 - Open an attachment to browse the conversation’s files. **Download all** creates a ZIP for two or more attachments.
 - Choose a sender for contact details, up to five earlier conversations and sender actions. Open the message’s **… → Technical details** for headers and source.
 
@@ -1169,16 +1174,23 @@ If the sending content changes after your check, Mail stops and queues no messag
 
 ## Reader notes, sender history, and workspace preferences
 
-The initial workspace data and `GET /api/mail/mailboxes/{mailboxId}/workspace-detail/{conversationId}`
-include `comments` and `commentsCursor`. These are the existing internal notes:
-plain text, author name and avatar, creation and edit times, deletion markers,
-and `canEdit`/`canDelete`. Only the author can edit or delete within ten minutes.
-Deleted notes have `body: null`. Saving a note never creates a draft or sends mail.
-The newest 100 notes arrive in creation order. Fetch older notes through
-`GET /api/mail/mailboxes/{mailboxId}/conversations/{conversationId}/comments`
-with `order=newest`, `limit`, and `cursor=commentsCursor`. Each page is in creation
-order; prepend it to the timeline. Note changes invalidate the open reader through
-Mail's existing live channel, including for assigned-only readers.
+The reader loads the newest 100 internal entries in creation order. The
+`comments` array includes Markdown notes, authors, timestamps, deletion markers
+and edit permissions. Only the author can edit or delete a note within ten
+minutes. Deleted notes have `body: null`.
+
+The `workspace-route`, `workspace-detail/{conversationId}` and
+`conversations/{conversationId}/comments` reads under
+`/api/mail/mailboxes/{mailboxId}/` return notes by default. Pass
+`includeSummaries=true` to include earlier summaries in the same page. Each
+has a `summary` object with `source`, `ai` and `generatedAt`. An unknown author
+has `kind: "unknown"` and `id: null`. These entries are read-only.
+The current summary appears once, in `conversationSummary`.
+
+Fetch older entries from the comments route with `order=newest`, `limit`,
+`cursor=commentsCursor` and the same `includeSummaries` setting. Prepend each
+page in creation order. The open reader receives live updates, including for
+people with access only to assigned conversations.
 
 For earlier conversations from one sender, use
 `GET /api/mail/mailboxes/{mailboxId}/sender-conversations?email=ada%40example.test`.

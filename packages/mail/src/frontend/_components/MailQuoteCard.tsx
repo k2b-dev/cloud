@@ -46,6 +46,7 @@ export const hasQuotableText = (text: string) => text.trim().length > 0;
  * again. Loading keeps the collapsed card's height, so nothing moves when the message arrives.
  */
 export function MailQuoteCard(props: {
+  compact?: boolean;
   state: MailQuoteOriginalState;
   quoting: boolean;
   disabled: boolean;
@@ -60,6 +61,7 @@ export function MailQuoteCard(props: {
   /** × and "add" swap places; the focus follows to the control that takes the place, never to the page. */
   let focusNext: "add" | "remove" | null = null;
   const remove = () => {
+    if (props.compact) setOpen(false);
     focusNext = "add";
     props.onRemove();
   };
@@ -113,14 +115,34 @@ export function MailQuoteCard(props: {
           {(original) => (
             <section
               class="mail-quote-card"
+              data-compact={props.compact ? "" : undefined}
               data-open={open() ? "" : undefined}
               aria-label={t().quoteCard({ name: original().name })}
               data-mail-quote-card
             >
               <header class="mail-quote-card-head">
-                <Avatar name={original().name} size="xs" />
-                <span class="mail-quote-card-name">{original().name}</span>
-                <span class="mail-quote-card-date">{original().date}</span>
+                <Show
+                  when={props.compact}
+                  fallback={
+                    <>
+                      <Avatar name={original().name} size="xs" />
+                      <span class="mail-quote-card-name">{original().name}</span>
+                      <span class="mail-quote-card-date">{original().date}</span>
+                    </>
+                  }
+                >
+                  <button
+                    type="button"
+                    class="mail-quote-toggle"
+                    aria-expanded={open()}
+                    aria-controls={textId}
+                    onClick={() => setOpen((value) => !value)}
+                  >
+                    <i aria-hidden="true" class={open() ? "ti ti-chevron-down" : "ti ti-chevron-right"} />
+                    <i aria-hidden="true" class="ti ti-quote" />
+                    <span>{t().quoteCard({ name: original().name })}</span>
+                  </button>
+                </Show>
                 <IconButton
                   size="sm"
                   variant="ghost"
@@ -134,12 +156,12 @@ export function MailQuoteCard(props: {
                   <i class="ti ti-x" aria-hidden="true" />
                 </IconButton>
               </header>
-              <div class="mail-quote-card-text" id={textId}>
+              <div class="mail-quote-card-text" id={textId} hidden={props.compact && !open()}>
                 {(open() ? paragraphs(original().text) : firstLines(original().text)).map((line) => (
                   <p>{line}</p>
                 ))}
               </div>
-              <Show when={hidesText(original().text)}>
+              <Show when={!props.compact && hidesText(original().text)}>
                 <button
                   type="button"
                   class="mail-quote-card-more"

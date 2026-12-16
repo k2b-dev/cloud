@@ -289,7 +289,7 @@ const commentMatch = (
   SELECT 1
   FROM mail.conversation_comments comment
   WHERE comment.conversation_id = ${conversationId}
-    AND comment.deleted_at IS NULL
+    AND comment.summary_metadata IS NULL AND comment.deleted_at IS NULL
     AND ${textMatch(sql`comment.body_markdown`, query, match)}
 )`;
 
@@ -711,7 +711,7 @@ const compileAnyWordsSeed = (seed: AnyWordsSeed, mailboxId: string, access: Mail
     JOIN mail.conversation_comments seed_comment ON seed_comment.conversation_id = seed_conversation.id
     WHERE seed_conversation.mailbox_id = ${mailboxId}::uuid
       AND ${conversationVisibleTo(access, sql`seed_conversation.id`)}
-      AND seed_comment.deleted_at IS NULL
+      AND seed_comment.summary_metadata IS NULL AND seed_comment.deleted_at IS NULL
       AND ${textMatch(sql`seed_comment.body_markdown`, query, "words")}
 
     UNION
