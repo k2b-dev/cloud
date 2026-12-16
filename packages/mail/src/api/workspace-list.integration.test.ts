@@ -110,6 +110,7 @@ suite("Mail workspace list pages", () => {
   const visibleIds = new Set<string>();
   const scopes = (): Scope[] => [
     { name: "folder", params: { folder: folderShortId } },
+    { name: "inbox link", params: { inbox: "1" } },
     { name: "needs_action", params: { view: "needs_action" } },
     { name: "saved view", params: { savedView: savedViewShortId } },
     { name: "search", params: { search: JSON.stringify({ expression: { type: "folder_id", folderId: folderShortId }, sort: "newest" }) } },
@@ -307,6 +308,12 @@ suite("Mail workspace list pages", () => {
     tokenSpy?.mockRestore();
     if (mailboxId) await sql`DELETE FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
     for (const user of users) await sql`DELETE FROM auth.users WHERE id = ${user.id}::uuid`;
+  });
+
+  test("clicking a mailbox resolves its inbox in the same list load", async () => {
+    const inbox = await snapshot(switchHref({ name: "inbox", params: { inbox: "1" } }), "reader");
+    expect(inbox.folderId).toBe(folderShortId);
+    expect(inbox.listItems.length).toBeGreaterThan(0);
   });
 
   test("Drafts search respects fields, the entire visible set and the current folder", async () => {

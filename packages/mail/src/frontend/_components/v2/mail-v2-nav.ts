@@ -1,7 +1,9 @@
-import type { MenuEntry, NavItem, OnNavigate } from "@k2b/ui/v2";
+import { type MenuEntry, type NavGroup, type NavItem, type NavTreeNode, navTree, type OnNavigate } from "@k2b/ui/v2";
 import { mailFolderNames } from "../../../folder-names";
+import type { MailFolderTreeNode } from "../../../folder-tree";
 import type { MailFolderView } from "../../../service/messages";
 import type { MailSidebarMailbox } from "../../mail-sidebar-types";
+import { buildVisibleMailFolderTree, excludeMailFolderTreeRoles, flattenMailFolderTree } from "../mail-folder-tree";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { orderMailboxes } from "../mail-mailbox-preferences";
 
@@ -15,7 +17,7 @@ const folderIcon = (role: string): string =>
 export type MailV2NavOpen = {
   id: string;
   name: string;
-  /** Visible folders in the sidebar's order (`buildVisibleMailFolderTree` + `flattenMailFolderTree`). */
+  /** Folders of the open mailbox, including their parent links. */
   folders: readonly MailFolderView[];
   canWrite: boolean;
   scheduledCount: number;
@@ -33,7 +35,8 @@ export type MailV2NavOpen = {
  * drafts, the outbox, sent, archive, bin and spam under "Mehr", then the own folders). The mailbox page and the
  * mailbox's Code page draw the same sidebar from it, so both show the same places.
  */
-export const mailV2NavItems = (input: {
+export const mailV2NavGroups = (input: {
+  heading: Pick<NavGroup, "label" | "action">;
   locale: string;
   open: MailV2NavOpen;
   mailboxes: readonly MailSidebarMailbox[];
@@ -45,7 +48,7 @@ export const mailV2NavItems = (input: {
   openMailbox?: OnNavigate;
   /** The "…" of a mailbox's row. */
   rowMenu: (id: string, name: string) => MenuEntry[];
-}): NavItem[] => {
+}): NavGroup[] => {
   const { open, preferences } = input;
   const formatCount = (count: number) => count.toLocaleString(input.locale);
   // A pinned mailbox wears its flag, as in the mockup.
@@ -66,7 +69,8 @@ export const mailV2NavItems = (input: {
           ? formatCount(folder.unread)
           : undefined,
   });
-  const tree = open.folders;
+  const roots = buildVisibleMailFolderTree(open.folders);
+  const tree = flattenMailFolderTree(roots).map(({ folder }) => folder);
   const primary = PRIMARY_ROLES.flatMap((role) => tree.filter((folder) => folder.role === role)).map(folderItem);
   const outbox: NavItem[] = open.canWrite
     ? [
@@ -82,7 +86,11 @@ export const mailV2NavItems = (input: {
       ]
     : [];
   const secondary = tree.filter((folder) => SECONDARY_ROLES.has(folder.role)).map(folderItem);
-  const own = tree.filter((folder) => !SECONDARY_ROLES.has(folder.role) && !(PRIMARY_ROLES as readonly string[]).includes(folder.role));
+  const own = excludeMailFolderTreeRoles(roots, new Set([...PRIMARY_ROLES, ...SECONDARY_ROLES]));
+  const place = ({ folder, children }: MailFolderTreeNode<MailFolderView>): NavTreeNode => {
+    const { label, icon, href, count } = folderItem(folder);
+    return { key: folder.id, label, icon, href, count, onNavigate: input.openView, children: children.map(place) };
+  };
   // Archive, bin and spam fold under "Mehr", as in v1's sidebar; the fold opens by itself while one of them is open.
   const more: NavItem[] = secondary.length > 0 ? [{ label: input.labels.more, nested: true, items: secondary }] : [];
   const automations: NavItem[] = open.code
@@ -101,7 +109,7 @@ export const mailV2NavItems = (input: {
     {
       label: open.name,
       icon: mailboxIcon(open.id),
-      href: `/app/mail/${open.id}`,
+      href: `/app/mail/${open.id}?inbox=1`,
       onNavigate: input.openMailbox,
       current: open.current.root,
       menu: input.rowMenu(open.id, open.name),
@@ -110,25 +118,24 @@ export const mailV2NavItems = (input: {
     ...outbox,
     ...primary.slice(2),
     ...more,
-    ...own.map(folderItem),
-    ...automations,
   ];
   const ordered = orderMailboxes([...input.mailboxes], preferences.pinnedMailboxIds());
-  const visible = ordered.filter((mailbox) => mailbox.id === open.id || !preferences.isHidden(mailbox.id));
-  if (!visible.some((mailbox) => mailbox.id === open.id)) return opened;
-  return visible.flatMap((mailbox) =>
-    mailbox.id === open.id
-      ? opened
-      : [
-          {
-            label: mailbox.name,
-            icon: mailboxIcon(mailbox.id),
-            href: `/app/mail/${mailbox.id}`,
-            onNavigate: input.openMailbox,
-            menu: input.rowMenu(mailbox.id, mailbox.name),
-          } satisfies NavItem,
-        ],
-  );
+  const others = ordered
+    .filter((mailbox) => mailbox.id !== open.id && !preferences.isHidden(mailbox.id))
+    .map(
+      (mailbox): NavItem => ({
+        label: mailbox.name,
+        icon: mailboxIcon(mailbox.id),
+        href: `/app/mail/${mailbox.id}?inbox=1`,
+        onNavigate: input.openMailbox,
+        menu: input.rowMenu(mailbox.id, mailbox.name),
+      }),
+    );
+  const groups: NavGroup[] = [{ ...input.heading, items: opened }];
+  if (own.length > 0)
+    groups.push({ tree: navTree({ label: open.name, items: own.map(place), current: open.current.folderId ?? undefined }) });
+  if (automations.length || others.length) groups.push({ items: [...automations, ...others] });
+  return groups;
 };
 
 /**
@@ -157,7 +164,7 @@ export const mailV2NavFoot = (input: {
                 (mailbox): NavItem => ({
                   label: mailbox.name,
                   icon: "mail",
-                  href: `/app/mail/${mailbox.id}`,
+                  href: `/app/mail/${mailbox.id}?inbox=1`,
                   onNavigate: input.openMailbox,
                   menu: input.rowMenu(mailbox.id, mailbox.name),
                 }),

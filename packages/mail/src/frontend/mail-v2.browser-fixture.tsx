@@ -554,7 +554,11 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     // The shared fixture's saved views are English; the German page names them in German.
     savedViews: german ? data.savedViews.map((view) => ({ ...view, name: savedViewNames[view.name] ?? view.name })) : data.savedViews,
     folders: data.folders
-      .filter((folder) => ["Inbox1", "Drafts1", "Sent1", "Archive1", "Trash1", "Junk1", "Filed1", "Long01"].includes(folder.id))
+      .filter(
+        (folder) =>
+          ["Inbox1", "Drafts1", "Sent1", "Archive1", "Trash1", "Junk1", "Filed1", "Long01"].includes(folder.id) ||
+          (folder.id === "Child1" && url.searchParams.has("nested")),
+      )
       .map((folder) => ({
         ...folder,
         name: folder.id === "Filed1" ? "Lieferanten" : folder.id === "Long01" ? "Reklamationen" : folder.name,

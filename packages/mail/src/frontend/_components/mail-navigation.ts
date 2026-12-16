@@ -11,7 +11,7 @@ import type { MailListItem } from "../../service/workspace";
 export type { MailListItem } from "../../service/workspace";
 
 export const MAIL_SEARCH_FROM_PARAMETER = "searchFrom";
-const mailViewParameters = ["view", "folder", "savedView", "scheduled", MAIL_SEARCH_PARAMETER, "conversation", "message"];
+const mailViewParameters = ["view", "folder", "inbox", "savedView", "scheduled", MAIL_SEARCH_PARAMETER, "conversation", "message"];
 
 const pickMailViewParameters = (parameters: URLSearchParams): URLSearchParams => {
   const result = new URLSearchParams();

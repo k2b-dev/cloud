@@ -15,7 +15,7 @@ import {
   type ScheduledSendPage,
   type SenderIdentity,
 } from "../contracts";
-import { isAggregatedListing, mailListingExcludesTrashAndJunk, withOpenWork } from "../folder-display-rules";
+import { isAggregatedListing, mailInbox, mailListingExcludesTrashAndJunk, withOpenWork } from "../folder-display-rules";
 import { mailFolderNames } from "../folder-names";
 import { isMailEventsRoute, type MailEventsFilter, mailEventsKinds, readMailEventsFilter } from "../mail-events-route";
 import type { MailDoneTodayCounts, MailViewPreference } from "../mail-view-preference";
@@ -1011,11 +1011,15 @@ const buildMailboxListView = async (
   const parsedView = conversationViewSchema.safeParse(params.requestUrl.searchParams.get("view") ?? undefined);
   const activeView = parsedView.success ? parsedView.data : null;
   const savedViewId = activeView || eventsMode ? null : optionalUuidSearchParam(params.requestUrl, "savedView");
-  const folderId = activeView || savedViewId || eventsMode ? null : optionalUuidSearchParam(params.requestUrl, "folder");
   const resolvedSearch = params.search;
   const { query, expression: searchExpression, sort: searchSort } = resolvedSearch;
   const listCursor = params.requestUrl.searchParams.get("cursor");
   const folders = folderResult.ok ? folderResult.data : [];
+  const folderId =
+    activeView || savedViewId || eventsMode
+      ? null
+      : (optionalUuidSearchParam(params.requestUrl, "folder") ??
+        (params.requestUrl.searchParams.get("inbox") === "1" ? (mailInbox(folders)?.id ?? null) : null));
   const activeSavedView = savedViewResult.ok ? (savedViewResult.data.find((view) => view.id === savedViewId) ?? null) : null;
   const listMode = params.listMode ?? "conversations";
   const activeFolder = folders.find((folder) => folder.id === folderId);

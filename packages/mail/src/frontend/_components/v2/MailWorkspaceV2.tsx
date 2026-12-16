@@ -14,7 +14,6 @@ import {
   type MenuEntry,
   Nav,
   type NavGroup,
-  type NavItem,
   Notice,
   type OnNavigate,
   Pane,
@@ -38,7 +37,6 @@ import { mailCodeEntry } from "../mail-code-entry";
 import { useMailContactDirectory } from "../mail-contact-directory-context";
 import { mailConversationListMessages } from "../mail-conversation-list-messages";
 import { mailConversationRowMenuItems } from "../mail-conversation-menu";
-import { buildVisibleMailFolderTree, flattenMailFolderTree } from "../mail-folder-tree";
 import { mailListRowKey } from "../mail-list-projection";
 import { createMailboxManagement } from "../mail-mailbox-management";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
@@ -55,7 +53,7 @@ import MailScheduledListV2 from "./MailScheduledListV2";
 import { copyMailAsText, loadConversationMessages } from "./mail-copy-text-action";
 import { mailV2MenuEntries, mailV2RareAsSubmenus, mailV2SectionEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
-import { mailV2NavFoot, mailV2NavItems } from "./mail-v2-nav";
+import { mailV2NavFoot, mailV2NavGroups } from "./mail-v2-nav";
 
 /** The head shows these views as tabs; the others wait under "More". */
 const HEAD_TABS = new Set(["all", "needs_action", "mine", "waiting"]);
@@ -299,16 +297,38 @@ export default function MailWorkspaceV2(props: {
     },
     contactDirectory,
   });
-  const navItems = createMemo((): NavItem[] => {
+  const navGroups = createMemo((): NavGroup[] => {
     const data = c().data;
-    return mailV2NavItems({
+    return mailV2NavGroups({
+      heading: {
+        label: text().mailboxes,
+        action: {
+          label: text().manageMailboxes,
+          items: [
+            ...(canCreate()
+              ? [
+                  {
+                    label: c().sidebarText().newMailbox,
+                    icon: "mail-plus",
+                    disabled: management.creating(),
+                    onClick: () => void management.createMailbox(),
+                  },
+                ]
+              : []),
+            {
+              label: overviewText().deletedMailboxes,
+              icon: "trash",
+              disabled: management.restoring(),
+              onClick: () => void management.openDeletedMailboxes(),
+            },
+          ],
+        },
+      },
       locale: locale(),
       open: {
         id: data.mailbox.id,
         name: data.mailbox.name,
-        folders: flattenMailFolderTree(buildVisibleMailFolderTree(c().listCounts().folders))
-          .filter((entry) => !entry.hiddenByParent)
-          .map((entry) => entry.folder),
+        folders: c().listCounts().folders,
         canWrite: c().canWrite(),
         scheduledCount: data.scheduledCount,
         current: {
@@ -332,34 +352,6 @@ export default function MailWorkspaceV2(props: {
       rowMenu,
     });
   });
-  // The sidebar's entries, also in the shell's phone menu ("Mail ⌄"), where the sidebar gives way.
-  const navGroups = createMemo((): NavGroup[] => [
-    {
-      label: text().mailboxes,
-      action: {
-        label: text().manageMailboxes,
-        items: [
-          ...(canCreate()
-            ? [
-                {
-                  label: c().sidebarText().newMailbox,
-                  icon: "mail-plus",
-                  disabled: management.creating(),
-                  onClick: () => void management.createMailbox(),
-                },
-              ]
-            : []),
-          {
-            label: overviewText().deletedMailboxes,
-            icon: "trash",
-            disabled: management.restoring(),
-            onClick: () => void management.openDeletedMailboxes(),
-          },
-        ],
-      },
-      items: navItems(),
-    },
-  ]);
   // The hidden mailboxes.
   const navFoot = createMemo(() =>
     mailV2NavFoot({
@@ -575,7 +567,7 @@ export default function MailWorkspaceV2(props: {
           <Bar
             // Only lists of conversations have work status tabs.
             start={
-              <Show when={conversations()}>
+              <Show when={conversations() && !c().data.folders.some((folder) => folder.id === c().data.folderId && folder.role === "sent")}>
                 <Tabs label={text().views} items={tabs()} />
               </Show>
             }

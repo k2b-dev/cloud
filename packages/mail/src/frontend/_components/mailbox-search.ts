@@ -3,6 +3,7 @@ import { timed } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import type { MailSearchState } from "../../contracts";
+import { mailInbox } from "../../folder-display-rules";
 import {
   DEFAULT_MAIL_QUICK_SEARCH_FIELDS,
   encodedParameterLength,
@@ -192,6 +193,7 @@ export function createMailboxSearch(props: {
   const originFolder = createMemo(() => {
     const origin = mailRouteUrl(buildMailSearchClearHref(requestUrl()));
     if (origin.searchParams.has("view") || origin.searchParams.has("savedView")) return null;
+    if (!origin.searchParams.has("folder") && origin.searchParams.get("inbox") === "1") return mailInbox(props.folders) ?? null;
     return props.folders.find((folder) => folder.id === origin.searchParams.get("folder")) ?? null;
   });
   const routeScope = () => {

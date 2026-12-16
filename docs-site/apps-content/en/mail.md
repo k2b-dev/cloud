@@ -43,7 +43,10 @@ a [rule that tags incoming invoices](/en/code/shared-inbox#see-it).
 ## Find a mailbox or conversation
 
 On a phone, tap the mailbox title. On a larger screen, use the sidebar.
-Pinned mailboxes come first. Expand **More** for Archive, Trash and Junk.
+Choose a mailbox name to open its Inbox. If no visible Inbox is available,
+Mail opens the combined list. The open mailbox comes first. Use the arrow
+beside a folder to show its subfolders. Expand **More** for Archive, Trash
+and Junk. Pinned mailboxes come first among the other mailboxes.
 
 | Task | Where to go |
 | --- | --- |

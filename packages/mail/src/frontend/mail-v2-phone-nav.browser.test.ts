@@ -120,7 +120,7 @@ test("390 px: the shell's menu lists the mailboxes and folders, and a folder cho
         .some((item) => item.label === "Lieferanten" && item.active),
     );
     expect(lists.some((href) => href.includes("folder=Filed1"))).toBe(true);
-    expect(await page.locator('[data-k2-part="Nav.Item"][aria-current="page"]').textContent()).toContain("Lieferanten");
+    expect(await page.locator('[data-k2-part="Nav.Tree"] [aria-current="page"]').textContent()).toContain("Lieferanten");
     await page.locator('[data-k2-part="List"] > [data-k2-part="Row"]').first().waitFor();
     expect(await page.evaluate(() => document.documentElement.hasAttribute("data-same-page"))).toBe(true);
     expect(errors).toEqual([]);

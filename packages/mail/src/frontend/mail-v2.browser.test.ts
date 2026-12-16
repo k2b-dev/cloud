@@ -380,8 +380,8 @@ describe("Mail on the v2", () => {
         expect(await position(), "the list really scrolls").toBe(y);
       };
       await scrollTo(96);
-      await page.locator('[data-k2-part="Nav.Item"][href="/app/mail/Box002"]').click();
-      await page.waitForURL(/\/app\/mail\/Box002$/);
+      await page.locator('[data-k2-part="Nav.Item"][href="/app/mail/Box002?inbox=1"]').click();
+      await page.waitForURL(/\/app\/mail\/Box002\?inbox=1$/);
       await settled(page);
       expect(await position(), "another mailbox starts at its list's top").toBe(0);
       await scrollTo(60);
@@ -390,7 +390,7 @@ describe("Mail on the v2", () => {
       await settled(page);
       expect(await position(), "Back restores the first mailbox's place").toBe(96);
       await page.goForward();
-      await page.waitForURL(/\/app\/mail\/Box002$/);
+      await page.waitForURL(/\/app\/mail\/Box002\?inbox=1$/);
       await settled(page);
       expect(await position(), "Forward restores the second mailbox's place").toBe(60);
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
@@ -1721,6 +1721,30 @@ describe("Mail on the v2", () => {
       await page.close();
     }
   }, 60_000);
+
+  test("a mailbox opens its inbox, Sent omits status tabs and nested folders have their own links", async () => {
+    const page = await open(`${MAIL_V2_PATH}?nested=1`);
+    try {
+      const nav = page.locator('[data-k2-part="Nav"]');
+      const parent = nav.getByRole("treeitem", { name: "Lieferanten", exact: true });
+      await parent.focus({ timeout: 5000 });
+      await page.keyboard.press("ArrowRight");
+      await nav.locator('a[href$="folder=Child1"]').click({ timeout: 5000 });
+      await page.waitForURL(/folder=Child1/, { timeout: 5000 });
+      await nav.locator('a[href$="folder=Sent1"]').click({ timeout: 5000 });
+      await page.waitForURL(/folder=Sent1/, { timeout: 5000 });
+      expect(await page.locator('[data-k2-part="Tabs"]').count()).toBe(0);
+      await nav.getByRole("link", { name: "Kontakt", exact: true }).click({ timeout: 5000 });
+      await page.waitForURL(/inbox=1/, { timeout: 5000 });
+      await nav.locator('a[href$="folder=Inbox1"][aria-current="page"]').waitFor({ timeout: 5000 });
+      await page.reload();
+      await waitForMailV2(page);
+      expect(await nav.locator('[aria-current="page"]').getAttribute("href")).toBe(`${MAIL_V2_PATH}?folder=Inbox1`);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
 
   // As v1's sidebar: the hidden mailboxes fold into one quiet entry, which opens them below itself.
   test("the sidebar's Hidden entry opens the hidden mailboxes below itself", async () => {
