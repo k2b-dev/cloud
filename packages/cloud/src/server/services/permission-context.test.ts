@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { err, unwrap } from "@k2b/stdlib";
 import { person } from "../../_internal/define-app.test-fixture";
+import * as server from "../index";
 import {
   type Authorized,
   authorizedId,
@@ -12,7 +13,6 @@ import {
   type PermissionRule,
   type RequestAuthority,
 } from "../index";
-import * as server from "../index";
 import * as access from "./access";
 
 // @ts-expect-error The public snapshot type was removed alongside its runtime exports.

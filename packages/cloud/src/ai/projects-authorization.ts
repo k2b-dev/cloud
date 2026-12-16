@@ -1,8 +1,52 @@
-import type { AccessSubject, RequestActor } from "../server";
+import type { SQL } from "bun";
+import type { AccessSubject, RequestActor, RequestAuthority } from "../server";
+import { actorCredentialScopeCeiling } from "../server/credential-scope";
 import { hasPermission, type PermissionLevel } from "../server/services/access";
+import { createPermissionContext, freezeSnapshot, type PermissionContext } from "../server/services/permission-context";
 
 /** Resource operations retain the actor's credential alongside the grant subject. */
-export type AiResourceContext = { actor: RequestActor; accessSubject: AccessSubject };
+const entry = Symbol("AI resource entry");
+export type AiResourceContext = {
+  actor: RequestActor;
+  accessSubject: AccessSubject;
+  [entry]?: { permissions: PermissionContext; signal?: AbortSignal };
+};
+
+/** Direct callers can supply the original actor and subject without HTTP metadata. */
+export const authorityFor = (subject: AiResourceContext): RequestAuthority => {
+  const { actor, accessSubject } = subject;
+  if (isAuthority(subject)) {
+    const { credentialKind, scopes, credentialProof } = subject;
+    return { actor, accessSubject, credentialKind, scopes, ...(credentialProof ? { credentialProof } : {}) };
+  }
+  return {
+    actor,
+    accessSubject,
+    credentialKind: actor.delegation
+      ? "invocation"
+      : actor.kind === "user"
+        ? actor.oauthScopes
+          ? "oauth"
+          : "session"
+        : actor.credentialId
+          ? "api_key"
+          : "oauth",
+    scopes: actor.kind === "user" ? [...(actor.oauthScopes ?? [])] : actor.scopes,
+  };
+};
+const isAuthority = (subject: AiResourceContext | RequestAuthority): subject is RequestAuthority =>
+  "credentialKind" in subject && "scopes" in subject;
+
+/** Keep decisions on this entry only. Copying an identity for a new subject must never copy the cache. */
+export function aiResourceEntry(subject: AiResourceContext, signal?: AbortSignal): RequestAuthority {
+  const authority = authorityFor(subject);
+  const snapshot = structuredClone(authority);
+  Object.defineProperty(snapshot, entry, { value: { permissions: createPermissionContext(authority, { signal }), signal } });
+  return freezeSnapshot(snapshot);
+}
+
+export const aiPermissions = (subject: AiResourceContext, db?: SQL) =>
+  (!db && subject[entry]?.permissions) || createPermissionContext(authorityFor(subject), { db, signal: subject[entry]?.signal });
 
 export const aiResourceAccessSubject = (subject: AiResourceContext | null): AccessSubject | null => subject?.accessSubject ?? null;
 
@@ -11,14 +55,16 @@ export const aiResourcePermissionCap = (subject: AiResourceContext | null): Perm
   if (!subject?.actor || !subject.accessSubject) return "none";
   const { actor, accessSubject } = subject;
   if (actor.kind === "user") {
-    return accessSubject.type === "user" && accessSubject.userId === actor.user.id ? "admin" : "none";
+    return accessSubject.type === "user" && accessSubject.userId === actor.user.id
+      ? actorCredentialScopeCeiling(authorityFor(subject), null)
+      : "none";
   }
   if (actor.serviceAccount.kind === "resource_bound") return "none";
   if (actor.delegatedUser) {
     return actor.serviceAccount.kind === "user_delegated" &&
       accessSubject.type === "user" &&
       accessSubject.userId === actor.delegatedUser.id
-      ? "admin"
+      ? actorCredentialScopeCeiling(authorityFor(subject), null)
       : "none";
   }
   if (
@@ -27,13 +73,7 @@ export const aiResourcePermissionCap = (subject: AiResourceContext | null): Perm
     accessSubject.serviceAccountId !== actor.serviceAccount.id
   )
     return "none";
-  return actor.scopes.includes("admin")
-    ? "admin"
-    : actor.scopes.includes("write")
-      ? "write"
-      : actor.scopes.includes("read")
-        ? "read"
-        : "none";
+  return actorCredentialScopeCeiling(authorityFor(subject), null);
 };
 
 export const capAiResourcePermission = (granted: PermissionLevel, subject: AiResourceContext | null): PermissionLevel => {

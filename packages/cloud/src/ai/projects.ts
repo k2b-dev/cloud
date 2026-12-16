@@ -7,13 +7,13 @@ import {
   createAccess,
   deleteAccess,
   ensureManagerRemains,
-  hasPermission,
   lockAccessMutationAuthority,
   type PermissionLevel,
   type Principal,
   updateAccess,
 } from "../server/services/access";
 import { resolveDisplayNames } from "../server/services/access-display";
+import { type Authorized, authorizedId, grantRule } from "../server/services/permission-context";
 import { audit } from "../services/audit";
 import { stripImageMetadata } from "../services/image-metadata";
 import { toPgUuidArray } from "../services/postgres";
@@ -24,7 +24,9 @@ import { mountAiProjectFilePath } from "./file-mount";
 import { pickStoredAiFilePath } from "./files-store";
 import {
   type AiResourceContext,
+  aiPermissions,
   aiResourceAccessSubject,
+  aiResourceEntry,
   aiResourcePermissionCap,
   capAiResourcePermission,
   requireAiResourceCreation,
@@ -195,7 +197,7 @@ const principalForSubject = (input: AiResourceContext): Principal => {
     : { type: "service_account", serviceAccountId: subject.serviceAccountId };
 };
 
-const accessMatch = (input: AiResourceContext | null): SQLQuery => {
+export const projectAccessMatch = (input: AiResourceContext | null): SQLQuery => {
   const subject = aiResourceAccessSubject(input);
   return subject === null || aiResourcePermissionCap(input) === "none"
     ? sql`FALSE`
@@ -210,21 +212,29 @@ const accessMatch = (input: AiResourceContext | null): SQLQuery => {
       });
 };
 
-const permissionFor = async (row: ProjectRow, subject: AiResourceContext | null, db: SQL = sql): Promise<AiProjectPermission | "none"> => {
-  const match = accessMatch(subject);
-  const rows = await db<{ permission: AiProjectPermission }[]>`
-    SELECT access.permission
-    FROM ai.project_access project_access
-    JOIN auth.access access ON access.id = project_access.access_id
-    WHERE project_access.project_id = ${row.id}::uuid AND ${match}
-    ORDER BY CASE access.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END DESC
-    LIMIT 1
-  `;
-  return capAiResourcePermission(rows[0]?.permission ?? "none", subject);
+const projectRule = grantRule({
+  name: "ai.project",
+  pre: (authority) => (aiResourcePermissionCap(authority) === "none" ? { deny: true } : undefined),
+  accessIds: (id) => sql`SELECT access_id FROM ai.project_access WHERE project_id=${id}::uuid`,
+});
+
+type ProjectProof<L extends AiProjectPermission> = Authorized<typeof projectRule, L>;
+export const projectIdFor = <L extends AiProjectPermission>(proof: ProjectProof<L>, minimum: L) =>
+  authorizedId(proof, projectRule, minimum);
+
+export const authorizeProject = async <L extends AiProjectPermission>(
+  id: string,
+  subject: AiResourceContext | null,
+  minimum: L,
+  db?: SQL,
+) => {
+  if (!subject || aiResourcePermissionCap(subject) === "none") return null;
+  const ctx = aiPermissions(subject, db);
+  const result = await ctx.require(projectRule, id, minimum);
+  return result.ok ? { proof: result.data, ctx } : null;
 };
 
-const toProject = async (row: ProjectRow, subject: AiResourceContext | null, db: SQL = sql): Promise<AiProject | null> => {
-  const permission = await permissionFor(row, subject, db);
+const toProject = (row: ProjectRow, permission: PermissionLevel): AiProject | null => {
   if (permission === "none") return null;
   return {
     id: row.id,
@@ -383,27 +393,27 @@ const revokeProjectAccess = async (projectId: string, accessId: string, db: SQL)
   return true;
 };
 
-const requireProject = async (
-  projectId: string,
-  subject: AiResourceContext | null,
-  permission: AiProjectPermission = "read",
-  db: SQL = sql,
-): Promise<AiProject | null> => {
-  const row = await getRow(projectId, db);
-  if (!row) return null;
-  const project = await toProject(row, subject, db);
-  return project && hasPermission(project.permission, permission) ? project : null;
+const readProject = async (target: ProjectProof<"read">, db: SQL) => getRow(projectIdFor(target, "read"), db);
+
+const loadProject = async (id: string, subject: AiResourceContext | null, minimum: AiProjectPermission = "read", db: SQL = sql) => {
+  const access = await authorizeProject(id, subject, minimum, db === sql ? undefined : db);
+  if (!access) return null;
+  const row = await readProject(access.proof, db);
+  return row ? toProject(row, await access.ctx.level(projectRule, row.id)) : null;
 };
 
-const requireProjectByShortId = async (
-  shortId: string,
-  subject: AiResourceContext | null,
-  permission: AiProjectPermission = "read",
-): Promise<AiProject | null> => {
+const loadProjectByShortId = async (shortId: string, subject: AiResourceContext | null, minimum: AiProjectPermission = "read") => {
   const row = await getRowByShortId(shortId);
   if (!row) return null;
-  const project = await toProject(row, subject);
-  return project && hasPermission(project.permission, permission) ? project : null;
+  const access = await authorizeProject(row.id, subject, minimum);
+  return access ? toProject(row, await access.ctx.level(projectRule, projectIdFor(access.proof, minimum))) : null;
+};
+
+/** Recheck after the lock, including when a request already read the same project. */
+export const lockProject = async <L extends AiProjectPermission>(tx: SQL, id: string, subject: AiResourceContext | null, minimum: L) => {
+  const [row] = await tx<{ id: string }[]>`SELECT id FROM ai.projects WHERE id=${id}::uuid FOR UPDATE`;
+  if (!row) return null;
+  return authorizeProject(row.id, subject, minimum, tx);
 };
 
 const touchProject = async (db: SQL, projectId: string): Promise<void> => {
@@ -457,27 +467,30 @@ export const aiProjects = {
         VALUES (${rows[0]!.id}::uuid, ${created.data.id}::uuid, ${shortId})
       `,
       );
-      return (await toProject(rows[0]!, input.subject, tx))!;
+      return toProject(rows[0]!, capAiResourcePermission("admin", input.subject))!;
     });
   },
 
   async list(subject: AiResourceContext | null): Promise<AiProject[]> {
-    const match = accessMatch(subject);
-    const rows = await sql<ProjectRow[]>`
-      SELECT DISTINCT project.*, lower(project.name) AS sort_name
+    const match = projectAccessMatch(subject);
+    const rows = await sql<(ProjectRow & { permission: PermissionLevel })[]>`
+      SELECT project.*, max(access.permission) AS permission
       FROM ai.projects project
       JOIN ai.project_access project_access ON project_access.project_id = project.id
       JOIN auth.access access ON access.id = project_access.access_id
       WHERE access.permission <> 'none' AND ${match}
+      GROUP BY project.id
       ORDER BY lower(project.name), project.id
     `;
-    return (await Promise.all(rows.map((row) => toProject(row, subject)))).filter((project): project is AiProject => Boolean(project));
+    return rows
+      .map((row) => toProject(row, capAiResourcePermission(row.permission, subject)))
+      .filter((project): project is AiProject => project !== null);
   },
 
   async resolveShortIds(projectIds: readonly string[], subject: AiResourceContext | null): Promise<Map<string, string>> {
     const ids = [...new Set(projectIds)];
     if (!ids.length) return new Map();
-    const match = accessMatch(subject);
+    const match = projectAccessMatch(subject);
     const rows = await sql<{ id: string; short_id: string }[]>`
       SELECT DISTINCT project.id, project.short_id
       FROM ai.projects project
@@ -497,8 +510,9 @@ export const aiProjects = {
       .join("|");
   },
 
-  get: requireProject,
-  getByShortId: requireProjectByShortId,
+  context: aiResourceEntry,
+  get: loadProject,
+  getByShortId: loadProjectByShortId,
 
   async update(
     projectId: string,
@@ -507,9 +521,10 @@ export const aiProjects = {
   ): Promise<AiProject | null> {
     const changesTrustedInstructions = Object.hasOwn(input, "instructions") || Object.hasOwn(input, "defaultModel");
     return sql.begin(async (tx) => {
-      const [project] = await tx<ProjectRow[]>`SELECT * FROM ai.projects WHERE id = ${projectId}::uuid FOR UPDATE`;
-      if (!project || !hasPermission(await permissionFor(project, subject, tx), changesTrustedInstructions ? "admin" : "write"))
-        return null;
+      const minimum = changesTrustedInstructions ? "admin" : "write";
+      const access = await lockProject(tx, projectId, subject, minimum);
+      if (!access) return null;
+      const target = projectIdFor(access.proof, minimum);
       const rows = await tx<ProjectRow[]>`
         UPDATE ai.projects
         SET name = COALESCE(${input.name?.trim() ?? null}, name),
@@ -522,23 +537,22 @@ export const aiProjects = {
             END,
             revision = revision + 1,
             updated_at = now()
-        WHERE id = ${projectId}::uuid
+        WHERE id = ${target}::uuid
         RETURNING *
       `;
-      return rows[0] ? toProject(rows[0], subject, tx) : null;
+      return rows[0] ? toProject(rows[0], await access.ctx.level(projectRule, target)) : null;
     });
   },
 
   async delete(projectId: string, subject: AiResourceContext | null): Promise<boolean> {
     return sql.begin(async (tx) => {
-      const [project] = await tx<ProjectRow[]>`
-        SELECT * FROM ai.projects WHERE id = ${projectId}::uuid FOR UPDATE
-      `;
-      if (!project || !hasPermission(await permissionFor(project, subject, tx), "admin")) return false;
-      const accessIds = (
-        await tx<{ access_id: string }[]>`SELECT access_id FROM ai.project_access WHERE project_id = ${projectId}::uuid`
-      ).map((row) => row.access_id);
-      await tx`DELETE FROM ai.projects WHERE id = ${projectId}::uuid`;
+      const access = await lockProject(tx, projectId, subject, "admin");
+      if (!access) return false;
+      const target = projectIdFor(access.proof, "admin");
+      const accessIds = (await tx<{ access_id: string }[]>`SELECT access_id FROM ai.project_access WHERE project_id = ${target}::uuid`).map(
+        (row) => row.access_id,
+      );
+      await tx`DELETE FROM ai.projects WHERE id = ${target}::uuid`;
       if (accessIds.length) await tx`DELETE FROM auth.access WHERE id = ANY(${toPgUuidArray(accessIds)}::uuid[])`;
       return true;
     });
@@ -547,15 +561,18 @@ export const aiProjects = {
   async snapshot(projectId: string, subject: AiResourceContext | null): Promise<AiProjectPromptSnapshot | null> {
     return sql.begin(async (tx) => {
       const [row] = await tx<ProjectRow[]>`SELECT * FROM ai.projects WHERE id = ${projectId}::uuid FOR SHARE`;
-      if (!row || !hasPermission(await permissionFor(row, subject, tx), "read")) return null;
-      const project = await toProject(row, subject, tx);
+      if (!row) return null;
+      const access = await authorizeProject(row.id, subject, "read", tx);
+      if (!access) return null;
+      const target = projectIdFor(access.proof, "read");
+      const project = toProject(row, await access.ctx.level(projectRule, target));
       if (!project) return null;
       const [knowledgeRows, fileRows, referenceRows] = await Promise.all([
-        tx<KnowledgeRow[]>`SELECT * FROM ai.project_knowledge WHERE project_id = ${projectId}::uuid ORDER BY updated_at DESC, id LIMIT 100`,
+        tx<KnowledgeRow[]>`SELECT * FROM ai.project_knowledge WHERE project_id = ${target}::uuid ORDER BY updated_at DESC, id LIMIT 100`,
         tx<
           FileRow[]
-        >`SELECT id, short_id, project_id, path, media_type, octet_length(bytes)::int AS size, updated_at FROM ai.project_files WHERE project_id = ${projectId}::uuid ORDER BY updated_at DESC, id`,
-        tx<ReferenceRow[]>`SELECT * FROM ai.project_resource_refs WHERE project_id = ${projectId}::uuid ORDER BY created_at, id LIMIT 500`,
+        >`SELECT id, short_id, project_id, path, media_type, octet_length(bytes)::int AS size, updated_at FROM ai.project_files WHERE project_id = ${target}::uuid ORDER BY updated_at DESC, id`,
+        tx<ReferenceRow[]>`SELECT * FROM ai.project_resource_refs WHERE project_id = ${target}::uuid ORDER BY created_at, id LIMIT 500`,
       ]);
       const knowledge = knowledgeRows.map(toKnowledge);
       const files = fileRows.map(toFile);
@@ -588,8 +605,9 @@ export const aiProjects = {
   },
 
   async listAccess(projectId: string, subject: AiResourceContext | null, locale?: string): Promise<AiProjectAccess[] | null> {
-    if (!(await requireProject(projectId, subject, "admin"))) return null;
-    return resolveDisplayNames(await listProjectAccess(projectId), { canManageTarget: true, locale });
+    const access = await authorizeProject(projectId, subject, "admin");
+    if (!access) return null;
+    return resolveDisplayNames(await listProjectAccess(projectIdFor(access.proof, "admin")), { canManageTarget: true, locale });
   },
 
   async grantAccess(
@@ -600,11 +618,10 @@ export const aiProjects = {
   ): Promise<AiProjectAccess | null> {
     const entry = await sql.begin(async (tx) => {
       if (!subject || !(await lockAccessMutationAuthority({ subject: subject.accessSubject, principal: input.principal }, tx))) return null;
-      const [row] = await tx<ProjectRow[]>`
-        SELECT * FROM ai.projects WHERE id = ${projectId}::uuid FOR UPDATE
-      `;
-      if (!row || !hasPermission(await permissionFor(row, subject, tx), "admin")) return null;
-      return createProjectAccess(projectId, input, tx);
+      const access = await lockProject(tx, projectId, subject, "admin");
+      if (!access) return null;
+      const target = projectIdFor(access.proof, "admin");
+      return createProjectAccess(target, input, tx);
     });
     return entry ? (await resolveDisplayNames([entry], { canManageTarget: true, locale }))[0]! : null;
   },
@@ -627,11 +644,10 @@ export const aiProjects = {
         ))
       )
         return false;
-      const [project] = await tx<ProjectRow[]>`
-        SELECT * FROM ai.projects WHERE id = ${projectId}::uuid FOR UPDATE
-      `;
-      if (!project || !hasPermission(await permissionFor(project, subject, tx), "admin")) return false;
-      return updateProjectAccess(projectId, accessId, permission, tx);
+      const access = await lockProject(tx, projectId, subject, "admin");
+      if (!access) return false;
+      const target = projectIdFor(access.proof, "admin");
+      return updateProjectAccess(target, accessId, permission, tx);
     });
   },
 
@@ -648,11 +664,10 @@ export const aiProjects = {
         ))
       )
         return false;
-      const [project] = await tx<ProjectRow[]>`
-        SELECT * FROM ai.projects WHERE id = ${projectId}::uuid FOR UPDATE
-      `;
-      if (!project || !hasPermission(await permissionFor(project, subject, tx), "admin")) return false;
-      return revokeProjectAccess(projectId, accessId, tx);
+      const access = await lockProject(tx, projectId, subject, "admin");
+      if (!access) return false;
+      const target = projectIdFor(access.proof, "admin");
+      return revokeProjectAccess(target, accessId, tx);
     });
   },
 
@@ -814,12 +829,14 @@ export const aiProjects = {
   },
 
   async listKnowledge(projectId: string, subject: AiResourceContext | null, query?: string): Promise<AiProjectKnowledge[]> {
-    if (!(await requireProject(projectId, subject, "read"))) return [];
+    const access = await authorizeProject(projectId, subject, "read");
+    if (!access) return [];
+    const target = projectIdFor(access.proof, "read");
     const q = query?.trim() || null;
     const pattern = q ? `%${q.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`)}%` : null;
     const rows = await sql<KnowledgeRow[]>`
       SELECT * FROM ai.project_knowledge
-      WHERE project_id = ${projectId}::uuid
+      WHERE project_id = ${target}::uuid
         AND (${q}::text IS NULL OR lower(title) LIKE ${pattern} ESCAPE '\\' OR lower(content) LIKE ${pattern} ESCAPE '\\'
           OR search_document @@ websearch_to_tsquery('simple', ${q ?? ""}))
       ORDER BY updated_at DESC, id
@@ -829,10 +846,12 @@ export const aiProjects = {
   },
 
   async getKnowledgeByShortId(projectId: string, shortId: string, subject: AiResourceContext | null): Promise<AiProjectKnowledge | null> {
-    if (!(await requireProject(projectId, subject, "read"))) return null;
+    const access = await authorizeProject(projectId, subject, "read");
+    if (!access) return null;
+    const target = projectIdFor(access.proof, "read");
     const rows = await sql<KnowledgeRow[]>`
       SELECT * FROM ai.project_knowledge
-      WHERE project_id = ${projectId}::uuid AND short_id = ${shortId}
+      WHERE project_id = ${target}::uuid AND short_id = ${shortId}
       LIMIT 1
     `;
     return rows[0] ? toKnowledge(rows[0]) : null;
@@ -844,18 +863,19 @@ export const aiProjects = {
     input: { title: string; content: string },
   ): Promise<AiProjectKnowledge | null> {
     return sql.begin(async (tx) => {
-      const [project] = await tx<ProjectRow[]>`SELECT * FROM ai.projects WHERE id = ${projectId}::uuid FOR UPDATE`;
-      if (!project || !hasPermission(await permissionFor(project, subject, tx), "write")) return null;
+      const access = await lockProject(tx, projectId, subject, "write");
+      if (!access) return null;
+      const target = projectIdFor(access.proof, "write");
       const rows = await withAiShortIdForDb(
         tx,
         "idx_ai_project_knowledge_short_id",
         (attempt, shortId) => attempt<KnowledgeRow[]>`
         INSERT INTO ai.project_knowledge (short_id, project_id, title, content, created_by_user_id)
-        VALUES (${shortId}, ${projectId}::uuid, ${input.title.trim()}, ${input.content.trim()}, ${actorUserId(subject)}::uuid)
+        VALUES (${shortId}, ${target}::uuid, ${input.title.trim()}, ${input.content.trim()}, ${actorUserId(subject)}::uuid)
         RETURNING *
       `,
       );
-      await touchProject(tx, projectId);
+      await touchProject(tx, target);
       return toKnowledge(rows[0]!);
     });
   },
@@ -867,27 +887,29 @@ export const aiProjects = {
     input: { title?: string; content?: string },
   ): Promise<AiProjectKnowledge | null> {
     return sql.begin(async (tx) => {
-      const [project] = await tx<ProjectRow[]>`SELECT * FROM ai.projects WHERE id = ${projectId}::uuid FOR UPDATE`;
-      if (!project || !hasPermission(await permissionFor(project, subject, tx), "write")) return null;
+      const access = await lockProject(tx, projectId, subject, "write");
+      if (!access) return null;
+      const target = projectIdFor(access.proof, "write");
       const rows = await tx<KnowledgeRow[]>`
         UPDATE ai.project_knowledge
         SET title = COALESCE(${input.title?.trim() ?? null}, title), content = COALESCE(${input.content?.trim() ?? null}, content), updated_at = now()
-        WHERE short_id = ${knowledgeId} AND project_id = ${projectId}::uuid
+        WHERE short_id = ${knowledgeId} AND project_id = ${target}::uuid
         RETURNING *
       `;
-      if (rows[0]) await touchProject(tx, projectId);
+      if (rows[0]) await touchProject(tx, target);
       return rows[0] ? toKnowledge(rows[0]) : null;
     });
   },
 
   async deleteKnowledge(projectId: string, knowledgeId: string, subject: AiResourceContext | null): Promise<boolean> {
     return sql.begin(async (tx) => {
-      const [project] = await tx<ProjectRow[]>`SELECT * FROM ai.projects WHERE id = ${projectId}::uuid FOR UPDATE`;
-      if (!project || !hasPermission(await permissionFor(project, subject, tx), "write")) return false;
+      const access = await lockProject(tx, projectId, subject, "write");
+      if (!access) return false;
+      const target = projectIdFor(access.proof, "write");
       const rows = await tx<{ id: string }[]>`
-        DELETE FROM ai.project_knowledge WHERE short_id = ${knowledgeId} AND project_id = ${projectId}::uuid RETURNING id
+        DELETE FROM ai.project_knowledge WHERE short_id = ${knowledgeId} AND project_id = ${target}::uuid RETURNING id
       `;
-      if (rows[0]) await touchProject(tx, projectId);
+      if (rows[0]) await touchProject(tx, target);
       return Boolean(rows[0]);
     });
   },
@@ -897,12 +919,14 @@ export const aiProjects = {
     subject: AiResourceContext | null,
     page?: { after?: string; limit: number },
   ): Promise<AiProjectFile[]> {
-    if (!(await requireProject(projectId, subject, "read"))) return [];
+    const access = await authorizeProject(projectId, subject, "read");
+    if (!access) return [];
+    const target = projectIdFor(access.proof, "read");
     if (page && (!Number.isInteger(page.limit) || page.limit < 1 || page.limit > 1000)) throw new Error("Invalid file page limit");
     return (
       await sql<
         FileRow[]
-      >`SELECT id, short_id, project_id, path, media_type, size, updated_at FROM ai.project_files WHERE project_id = ${projectId}::uuid AND path > ${page?.after ?? ""} ORDER BY path LIMIT ${page?.limit ?? 500}`
+      >`SELECT id, short_id, project_id, path, media_type, size, updated_at FROM ai.project_files WHERE project_id = ${target}::uuid AND path > ${page?.after ?? ""} ORDER BY path LIMIT ${page?.limit ?? 500}`
     ).map(toFile);
   },
 
@@ -911,20 +935,20 @@ export const aiProjects = {
     subject: AiResourceContext | null,
     input: { path: string; mediaType: string; bytes: Uint8Array; expectedVersion?: string | null },
   ): Promise<AiProjectFile | null> {
-    if (!(await requireProject(projectId, subject, "write"))) return null;
+    if (!(await authorizeProject(projectId, subject, "write"))) return null;
     if (input.bytes.byteLength > AI_PROJECT_FILE_MAX_BYTES)
       throw new AiFileWriteError("STORAGE_FULL", "Project file exceeds the size limit; nothing was written.");
     const mimeType = input.mediaType.trim() || "application/octet-stream";
     const bytes = isAiImage(input.path, mimeType) ? stripImageMetadata(input.bytes) : input.bytes;
     const path = normalizeProjectPath(input.path);
     return sql.begin(async (tx) => {
-      const [row] = await tx<ProjectRow[]>`SELECT * FROM ai.projects WHERE id=${projectId}::uuid FOR UPDATE`;
-      const project = row ? await toProject(row, subject, tx) : null;
-      if (!project || !hasPermission(project.permission, "write")) return null;
+      const access = await lockProject(tx, projectId, subject, "write");
+      if (!access) return null;
+      const target = projectIdFor(access.proof, "write");
       if (input.expectedVersion !== undefined) {
         const [existing] = await tx<
           (FileRow & { bytes: Uint8Array })[]
-        >`SELECT id,short_id,project_id,path,media_type,size,updated_at,bytes FROM ai.project_files WHERE project_id=${projectId}::uuid AND path=${path}`;
+        >`SELECT id,short_id,project_id,path,media_type,size,updated_at,bytes FROM ai.project_files WHERE project_id=${target}::uuid AND path=${path}`;
         const version = existing ? aiFileContentVersion({ ...toFile(existing), bytes: existing.bytes }) : null;
         if (version !== input.expectedVersion) throw new AiFileVersionConflict();
       }
@@ -933,13 +957,13 @@ export const aiProjects = {
         "idx_ai_project_files_short_id",
         (attempt, shortId) => attempt<FileRow[]>`
         INSERT INTO ai.project_files (short_id, project_id, path, media_type, bytes, size, created_by_user_id)
-        VALUES (${shortId}, ${projectId}::uuid, ${path}, ${mimeType}, ${bytes}, ${bytes.byteLength}, ${actorUserId(subject)}::uuid)
+        VALUES (${shortId}, ${target}::uuid, ${path}, ${mimeType}, ${bytes}, ${bytes.byteLength}, ${actorUserId(subject)}::uuid)
         ON CONFLICT (project_id, path) DO UPDATE SET
           media_type = EXCLUDED.media_type, bytes = EXCLUDED.bytes, size = EXCLUDED.size, updated_at = now()
         RETURNING id, short_id, project_id, path, media_type, size, updated_at
       `,
       );
-      await touchProject(tx, projectId);
+      await touchProject(tx, target);
       return toFile(rows[0]!);
     });
   },
@@ -949,10 +973,12 @@ export const aiProjects = {
     fileId: string,
     subject: AiResourceContext | null,
   ): Promise<(AiProjectFile & { bytes: Uint8Array }) | null> {
-    if (!(await requireProject(projectId, subject, "read"))) return null;
+    const access = await authorizeProject(projectId, subject, "read");
+    if (!access) return null;
+    const target = projectIdFor(access.proof, "read");
     const rows = await sql<(FileRow & { bytes: Uint8Array })[]>`
       SELECT id, short_id, project_id, path, media_type, size, updated_at, bytes FROM ai.project_files
-      WHERE short_id = ${fileId} AND project_id = ${projectId}::uuid
+      WHERE short_id = ${fileId} AND project_id = ${target}::uuid
     `;
     return rows[0] ? { ...toFile(rows[0]), bytes: rows[0].bytes } : null;
   },
@@ -962,41 +988,43 @@ export const aiProjects = {
     path: string,
     subject: AiResourceContext | null,
   ): Promise<(AiProjectFile & { bytes: Uint8Array }) | null> {
-    if (!(await requireProject(projectId, subject, "read"))) return null;
+    const access = await authorizeProject(projectId, subject, "read");
+    if (!access) return null;
+    const target = projectIdFor(access.proof, "read");
     const normalized = normalizeProjectPath(path);
     const candidates = await sql<{ path: string }[]>`
       SELECT path FROM ai.project_files
-      WHERE project_id = ${projectId}::uuid AND (path = ${normalized} OR normalize(path, NFC) = ${normalized})
+      WHERE project_id = ${target}::uuid AND (path = ${normalized} OR normalize(path, NFC) = ${normalized})
       ORDER BY path = ${normalized} DESC LIMIT 3
     `;
     const stored = pickStoredAiFilePath(candidates, normalized);
     const rows = await sql<(FileRow & { bytes: Uint8Array })[]>`
       SELECT id, short_id, project_id, path, media_type, size, updated_at, bytes FROM ai.project_files
-      WHERE path = ${stored} AND project_id = ${projectId}::uuid
+      WHERE path = ${stored} AND project_id = ${target}::uuid
     `;
     return rows[0] ? { ...toFile(rows[0]), bytes: rows[0].bytes } : null;
   },
 
   async deleteFile(projectId: string, fileId: string, subject: AiResourceContext | null): Promise<boolean> {
-    if (!(await requireProject(projectId, subject, "write"))) return false;
+    if (!(await authorizeProject(projectId, subject, "write"))) return false;
     return sql.begin(async (tx) => {
-      const [row] = await tx<ProjectRow[]>`SELECT * FROM ai.projects WHERE id=${projectId}::uuid FOR UPDATE`;
-      const project = row ? await toProject(row, subject, tx) : null;
-      if (!project || !hasPermission(project.permission, "write")) return false;
+      const access = await lockProject(tx, projectId, subject, "write");
+      if (!access) return false;
+      const target = projectIdFor(access.proof, "write");
       const rows = await tx<{ id: string }[]>`
-        DELETE FROM ai.project_files WHERE short_id = ${fileId} AND project_id = ${projectId}::uuid RETURNING id
+        DELETE FROM ai.project_files WHERE short_id = ${fileId} AND project_id = ${target}::uuid RETURNING id
       `;
-      if (rows[0]) await touchProject(tx, projectId);
+      if (rows[0]) await touchProject(tx, target);
       return Boolean(rows[0]);
     });
   },
 
   async listReferences(projectId: string, subject: AiResourceContext | null): Promise<AiProjectReference[]> {
-    if (!(await requireProject(projectId, subject, "read"))) return [];
+    const access = await authorizeProject(projectId, subject, "read");
+    if (!access) return [];
+    const target = projectIdFor(access.proof, "read");
     return (
-      await sql<
-        ReferenceRow[]
-      >`SELECT * FROM ai.project_resource_refs WHERE project_id = ${projectId}::uuid ORDER BY created_at, id LIMIT 500`
+      await sql<ReferenceRow[]>`SELECT * FROM ai.project_resource_refs WHERE project_id = ${target}::uuid ORDER BY created_at, id LIMIT 500`
     ).map(toReference);
   },
 
@@ -1006,30 +1034,32 @@ export const aiProjects = {
     input: { ref: CloudResourceRef; label?: string },
   ): Promise<AiProjectReference | null> {
     return sql.begin(async (tx) => {
-      const [project] = await tx<ProjectRow[]>`SELECT * FROM ai.projects WHERE id = ${projectId}::uuid FOR UPDATE`;
-      if (!project || !hasPermission(await permissionFor(project, subject, tx), "write")) return null;
+      const access = await lockProject(tx, projectId, subject, "write");
+      if (!access) return null;
+      const target = projectIdFor(access.proof, "write");
       const rows = await withAiShortIdForDb(
         tx,
         "idx_ai_project_resource_refs_short_id",
         (attempt, shortId) => attempt<ReferenceRow[]>`
         INSERT INTO ai.project_resource_refs (short_id, project_id, resource_type, resource_id, label)
-        VALUES (${shortId}, ${projectId}::uuid, ${input.ref.type}, ${input.ref.id}, ${input.label?.trim() ?? ""})
+        VALUES (${shortId}, ${target}::uuid, ${input.ref.type}, ${input.ref.id}, ${input.label?.trim() ?? ""})
         RETURNING *
       `,
       );
-      await touchProject(tx, projectId);
+      await touchProject(tx, target);
       return toReference(rows[0]!);
     });
   },
 
   async deleteReference(projectId: string, referenceId: string, subject: AiResourceContext | null): Promise<boolean> {
     return sql.begin(async (tx) => {
-      const [project] = await tx<ProjectRow[]>`SELECT * FROM ai.projects WHERE id = ${projectId}::uuid FOR UPDATE`;
-      if (!project || !hasPermission(await permissionFor(project, subject, tx), "write")) return false;
+      const access = await lockProject(tx, projectId, subject, "write");
+      if (!access) return false;
+      const target = projectIdFor(access.proof, "write");
       const rows = await tx<{ id: string }[]>`
-        DELETE FROM ai.project_resource_refs WHERE short_id = ${referenceId} AND project_id = ${projectId}::uuid RETURNING id
+        DELETE FROM ai.project_resource_refs WHERE short_id = ${referenceId} AND project_id = ${target}::uuid RETURNING id
       `;
-      if (rows[0]) await touchProject(tx, projectId);
+      if (rows[0]) await touchProject(tx, target);
       return Boolean(rows[0]);
     });
   },

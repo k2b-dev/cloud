@@ -5,7 +5,7 @@ section: AI
 order: 1050
 description: Give AI controlled access to chat files, shared Project context and Skills, and durable personal preferences.
 tags: [ai, files, projects, skills, memory]
-updated: 2026-12-08
+updated: 2026-12-16
 ---
 
 # Files, Projects, Skills, and personalization
@@ -199,6 +199,18 @@ add a new grant directly. A platform administrator can find Projects without a
 remaining admin and restore their access under **Admin > AI > Projects**. This
 recovery surface can also permanently delete obsolete Projects, but it does
 not expose Project contents or private chats.
+
+For a server-side Project overview, create one `aiProjects.context(authority, signal)`
+after authentication. Pass it to the Project lookup, knowledge, files, references
+and `aiSkills.projectSkills`. Pass the original request authority in the Skill
+options so installed apps can check their own audience. Credential scopes can
+limit a grant, including a delegated user's grant. Project administrators alone
+can change trusted instructions, the default model, sharing and Skill links.
+Linking also requires administration of the Skill.
+
+Each transaction checks current access on its own connection. Discard the
+context after a grant change or when resuming work. See
+[permission contexts](/en/docs/identity/permission-context).
 
 Project chats remain private to their creator. Sharing a Project does not share
 chat history. A chat has at most one current Project. Its owner may choose,

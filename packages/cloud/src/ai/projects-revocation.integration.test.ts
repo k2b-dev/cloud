@@ -173,9 +173,10 @@ databaseSuite()("Project mutations queued behind revocation", () => {
       test(`${kind}: ${mutation.name} is rejected without persistence after revocation commits`, async () => {
         const f = await fixture(kind);
         try {
-          expect((await aiProjects.get(f.projectId, f.caller))?.permission).toBe("admin");
+          const caller = aiProjects.context(f.caller);
+          expect((await aiProjects.get(f.projectId, caller))?.permission).toBe("admin");
           const before = await state(f);
-          expect(await afterRevocation(f, () => mutation.run(f))).toBe(mutation.denied);
+          expect(await afterRevocation(f, () => mutation.run({ ...f, caller }))).toBe(mutation.denied);
           expect(await aiProjects.get(f.projectId, f.caller)).toBeNull();
           // The response alone misses an UPDATE that persists and only then discovers the revoked grant.
           expect(await state(f)).toEqual(before);

@@ -108,15 +108,18 @@ export default ssr<AuthContext>(async (c) => {
   // settings page, its models and access. It depends only on the address, so it loads beside everything else.
   const projectSettingsRequested = !embedded && url.searchParams.get("settings") === "1";
   const loadProject = async () => {
-    const record = requestedProjectId ? await aiProjects.getByShortId(requestedProjectId, identity) : null;
+    if (!requestedProjectId) return null;
+    const authority = auth.getAuthority(c);
+    const entry = aiProjects.context(authority, c.req.raw.signal);
+    const record = await aiProjects.getByShortId(requestedProjectId, entry);
     if (!record) return null;
     const view = { ...record, id: record.shortId };
     const settingsOpen = projectSettingsRequested && view.permission === "admin";
     const [chats, context, settingsSeed] = await Promise.all([
       aiConversations.listConversationsPage({ ownerUserId: user.id, projectId: record.id, page: 1, perPage: 20 }),
-      loadAssistantProjectContextSnapshot(auth.getAuthority(c), view.id),
+      loadAssistantProjectContextSnapshot(authority, { entry, record }),
       settingsOpen
-        ? Promise.all([peopleAiModels(c.get("accessSubject")), aiProjects.listAccess(record.id, identity, locale)])
+        ? Promise.all([peopleAiModels(c.get("accessSubject")), aiProjects.listAccess(record.id, entry, locale)])
             .then(([models, access]) => (access ? { models, access } : null))
             .catch(() => null)
         : null,

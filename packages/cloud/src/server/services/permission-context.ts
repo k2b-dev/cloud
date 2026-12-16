@@ -195,7 +195,7 @@ function contextCeiling(authority: RequestAuthority, app?: string): PermissionLe
   return actorCredentialScopeCeiling(authority, app ?? null);
 }
 
-function freezeSnapshot<T>(value: T): T {
+export function freezeSnapshot<T>(value: T): T {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
     Object.freeze(value);
     for (const child of Object.values(value)) freezeSnapshot(child);
