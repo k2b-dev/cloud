@@ -31,10 +31,8 @@ export type AuditScreenProps = {
 };
 
 /**
- * The audit log on v2, the kind "Protokoll" of the activity page: the kinds as the head's tabs, the search as the
- * head's symbol, the time range and the other filters as statements under them, one line per event, read as a
- * sentence. Every change shows the log again from the server, which filters it; automatic app entries stay hidden
- * until shown.
+ * Search and filters appear together under the activity tabs. The server filters the log on each
+ * change. Each event reads as a sentence. Automatic app entries stay hidden until requested.
  */
 export default function AuditScreen(props: AuditScreenProps) {
   const locale = useLocale();

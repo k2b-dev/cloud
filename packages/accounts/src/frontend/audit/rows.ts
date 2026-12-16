@@ -49,39 +49,39 @@ export const auditRows = (
           : (target.label ?? target.id ?? "–");
   const targetKind = (type: string | null) =>
     type === "user" ? t.userTarget : type === "group" ? t.groupTarget : type === "ai_approval" ? t.approvalTarget : (type ?? t.targetType);
-  // the calendar day of an instant in the reader's zone, to group the events by day
-  const dayKey = (instant: Date) =>
-    new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(instant);
-  const todayKey = dayKey(context.now);
-  const yesterdayKey = dayKey(new Date(context.now.getTime() - 24 * 60 * 60 * 1000));
-  const dayLabel = (iso: string) => {
-    const key = dayKey(new Date(iso));
-    return key === todayKey ? context.today : key === yesterdayKey ? context.yesterday : dates.formatDate(iso, { locale, timeZone });
-  };
-  return events.map((event) => ({
-    id: String(event.id),
-    day: dayLabel(event.createdAt),
-    time: dates.formatTime(event.createdAt, { locale, timeZone }),
-    actor: {
-      label: actorLabel(event.actor),
-      userId: event.actor.userId,
-      provider: event.actor.provider === "ipa" ? "FreeIPA" : event.actor.provider === "local" ? t.local : event.actor.provider,
-    },
-    action: { label: actionLabel(event.action, t), code: event.action },
-    target: {
-      label: targetLabel(event.target),
-      kind: targetKind(event.target.type),
-      type: event.target.type,
-      href:
-        event.target.type === "user" && event.target.id
-          ? `/app/accounts/users/${event.target.id}`
-          : event.target.type === "group" && event.target.id
-            ? `/app/accounts/groups/${event.target.id}`
-            : null,
-    },
-    outcome: event.outcome,
-    reason: event.reason ?? event.errorMessage,
-  }));
+  // Reuse the two formatters for the page. A calendar day can be 23 or 25 hours in the reader's zone.
+  const day = new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "short", day: "numeric" });
+  const clock = new Intl.DateTimeFormat("en-GB", { timeZone, hourCycle: "h23", hour: "2-digit", minute: "2-digit" });
+  const today = day.format(context.now);
+  const yesterday = day.format(dates.addDays(context.now, -1, { timeZone }));
+  return events.map((event) => {
+    const instant = new Date(event.createdAt);
+    const date = day.format(instant);
+    return {
+      id: String(event.id),
+      day: date === today ? context.today : date === yesterday ? context.yesterday : date,
+      time: clock.format(instant),
+      actor: {
+        label: actorLabel(event.actor),
+        userId: event.actor.userId,
+        provider: event.actor.provider === "ipa" ? "FreeIPA" : event.actor.provider === "local" ? t.local : event.actor.provider,
+      },
+      action: { label: actionLabel(event.action, t), code: event.action },
+      target: {
+        label: targetLabel(event.target),
+        kind: targetKind(event.target.type),
+        type: event.target.type,
+        href:
+          event.target.type === "user" && event.target.id
+            ? `/app/accounts/users/${event.target.id}`
+            : event.target.type === "group" && event.target.id
+              ? `/app/accounts/groups/${event.target.id}`
+              : null,
+      },
+      outcome: event.outcome,
+      reason: event.reason ?? event.errorMessage,
+    };
+  });
 };
 
 /** The mark of what an event was done to, in the colour of its kind: a person, a group, an agent, an approval. */
