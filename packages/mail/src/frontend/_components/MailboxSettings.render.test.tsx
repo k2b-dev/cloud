@@ -44,7 +44,7 @@ describe("Mailbox settings composition", () => {
   test("groups administrator categories and renders one panel footer", () => {
     const html = renderSettings("admin");
 
-    for (const group of ["Personal", "Mailbox", "Management", "Account", "Delete mailbox"]) expect(html).toContain(group);
+    for (const group of ["Personal", "Mailbox", "Management"]) expect(html).toContain(group);
     expect(html).toContain(">Support</p>");
     const code = html.indexOf("/app/mail/" + mailboxId + "/code");
     expect(code).toBeGreaterThan(html.indexOf('name="mailbox-name"'));
@@ -65,7 +65,7 @@ describe("Mailbox settings composition", () => {
     expect(html).toContain("Organization");
     expect(html).not.toContain('name="mailbox-name"');
     expect(html).not.toContain(">Account<");
-    expect(html).not.toContain("Delete mailbox");
+    expect(html).not.toContain(">Delete</button>");
   });
 
   test("tells mailbox managers which values of the saved email design email ignores", () => {
@@ -181,7 +181,7 @@ describe("Mailbox settings composition", () => {
     expect(html).toContain("This preference applies only to this browser.");
     expect(html).not.toContain("Compose");
     expect(html).not.toContain(">Account<");
-    expect(html).not.toContain("Delete mailbox");
+    expect(html).not.toContain(">Delete</button>");
   });
 
   test("shows the folders as one tree with each folder's display, inherited displays, and provider groups", () => {

@@ -18931,7 +18931,7 @@
   background: var(--k2-canvas);
   margin-inline-start: 8px;
   border-radius: 10px;
-  padding: 20px 10px;
+  padding: 21px 4px 16px 12px;
 }
 .k2-ui .k2-settings-rail,
 .k2-ui .k2-settings-panel:not([data-inline]),
@@ -18942,7 +18942,7 @@
 }
 .k2-ui .k2-settings-rail > span {
   display: block;
-  padding: 16px 10px 6px;
+  padding: 24px 10px 6px;
   color: var(--k2-muted);
   font: var(--k2-t-meta);
   font-weight: 500;
@@ -18960,6 +18960,20 @@
   border-radius: 8px;
   font: var(--k2-t-row);
   cursor: pointer;
+}
+.k2-ui .k2-settings-rail > button > .k2-icon {
+  font-size: 18px;
+}
+.k2-ui .k2-settings-rail > button[aria-selected="false"] > .k2-icon {
+  color: var(--k2-muted);
+}
+@media (min-width: 1024px) {
+  .k2-ui .k2-settings-rail > button {
+    padding-inline: 10px 3px;
+  }
+  .k2-ui .k2-settings-rail > button + button {
+    margin-top: 2px;
+  }
 }
 .k2-ui .k2-settings-rail > button[aria-selected="true"] {
   color: var(--k2-app-text);

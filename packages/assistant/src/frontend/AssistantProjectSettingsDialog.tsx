@@ -196,7 +196,7 @@ function ProjectSettings(props: { project: AiProject; close: () => void }) {
         {
           id: "general",
           label: t().settingsGeneral,
-          icon: "id",
+          icon: "folder",
           content: () => (
             <>
               <Field

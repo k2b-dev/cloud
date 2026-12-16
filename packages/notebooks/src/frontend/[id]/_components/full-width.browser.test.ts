@@ -413,10 +413,16 @@ for (const width of [390, 1440]) {
         await settle(page);
         await page.screenshot({ path: process.env.CLOUD_NOTEBOOK_SETTINGS_SHOTS + "/notebook-" + width + ".png" });
       }
+      const description = dialog.locator('textarea[name="description"]');
+      const line = await description.evaluate((el) => el.getBoundingClientRect().height);
+      expect(line).toBeLessThanOrEqual(24);
+      await description.fill("Messeplanung\nPressearbeit");
+      await settled(page);
+      expect(await description.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(line);
       await variables.waitFor({ state: "visible" });
       await variables.click();
       await dialog.getByText(/parent\.path/).waitFor({ state: "visible" });
-      await dialog.getByRole("tab", { name: "Ansicht und Verhalten" }).click();
+      await dialog.getByRole("tab", { name: "Ansicht", exact: true }).click();
       expect(await widthOption.isChecked()).toBe(!stored);
       await dialog.getByRole("button", { name: "Verwerfen", exact: true }).click();
       expect(await widthOption.isChecked()).toBe(stored);

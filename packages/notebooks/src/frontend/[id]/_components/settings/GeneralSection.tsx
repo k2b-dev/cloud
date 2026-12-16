@@ -153,7 +153,7 @@ export function GeneralSection(props: {
           value={description()}
           onInput={setDescription}
           multiline
-          rows={2}
+          rows={1}
           placeholder={t().descriptionPlaceholder}
           disabled={!props.canWrite}
         />
@@ -167,7 +167,7 @@ export function GeneralSection(props: {
           disabled={!props.canWrite}
         />
       </Setting>
-      <Section title={t().newNotes}>
+      <Section title={t().notes}>
         <Setting name="homepage" label={t().homepage} hint={t().homepageDescription}>
           <Combobox
             label={t().homepage}
@@ -203,7 +203,7 @@ export function GeneralSection(props: {
         >
           <Input
             multiline
-            rows={2}
+            rows={1}
             value={defaultNoteTitleTemplate()}
             onInput={setDefaultNoteTitleTemplate}
             disabled={!props.canWrite}

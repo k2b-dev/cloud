@@ -553,6 +553,18 @@ for (const viewport of [desktop, phone, { ...phone, viewport: { width: 320, heig
       await layoutSettled(page);
       if ((viewport.viewport?.width ?? 0) >= 1024 && (viewport.viewport?.height ?? 0) >= 800) {
         const tabs = dialog.getByRole("tablist");
+        expect(await tabs.getByRole("tab").allTextContents()).toEqual([
+          "Reading",
+          "Writing",
+          "General",
+          "Sender",
+          "Account",
+          "Folders",
+          "Organization",
+          "Calendar invitations",
+          "Access",
+          "Delete",
+        ]);
         expect(await tabs.evaluate((rail) => rail.scrollHeight - rail.clientHeight)).toBe(0);
       }
       const change = async () => {
