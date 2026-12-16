@@ -122,10 +122,12 @@ test("when requested, Escape submits an empty search once and respects compositi
     await input.press("Escape");
     await tab.waitForFunction(() => window.__searched?.length === 1);
     expect(await input.inputValue()).toBe("");
+    expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+    // With no words left, the head's normal Escape action releases focus.
     await input.press("Escape");
     expect(await tab.evaluate(() => window.__searched)).toEqual([""]);
     expect(loaded).toHaveLength(1);
-    expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+    expect(await input.evaluate((element) => element === document.activeElement)).toBe(false);
   });
 });
 
