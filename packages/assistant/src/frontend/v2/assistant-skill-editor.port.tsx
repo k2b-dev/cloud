@@ -462,21 +462,17 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
             <span class="gs-nm gs-strong" title={name()}>
               {name() || text("New Skill")}
             </span>
-            <span class="gs-meta">{meta()}</span>
+            <span class="gs-meta" title={meta()}>
+              {meta()}
+            </span>
           </span>
           <Show when={skill()}>
             {(s) => (
               <>
-                {/* A Skill the person only reads exports from its menu (approved mockup, screen 2). */}
-                <Show when={!e.readOnly()}>
-                  <Button icon="download" onClick={() => void exportZip()}>
-                    {text("Export")}
-                  </Button>
-                </Show>
                 <Menu
                   label={`${text("Actions for")} ${s().name}`}
                   items={[
-                    ...(e.readOnly() ? [{ label: text("Export ZIP"), icon: "download", onClick: () => void exportZip() }] : []),
+                    { label: text("Export ZIP"), icon: "download", onClick: () => void exportZip() },
                     ...(s().referenceCount === 0
                       ? [{ label: text("Download SKILL.md"), icon: "file-type-md", onClick: () => void downloadAiSkillMarkdown(s()) }]
                       : []),

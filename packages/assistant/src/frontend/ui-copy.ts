@@ -206,7 +206,7 @@ const germanText: Record<string, string> = {
   "Suggest next message": "Nächste Nachricht vorschlagen",
   "After an answer, the empty field shows what you might write next. Tab takes it over; nothing is sent. It costs hardly any budget.":
     "Nach einer Antwort steht im leeren Feld, was du als Nächstes schreiben könntest. Tab übernimmt; gesendet wird nichts. Das kostet kaum Budget.",
-  "How the composer helps you write your next message.": "Wie das Eingabefeld dir bei der nächsten Nachricht hilft.",
+  "Changes to suggestions take effect immediately.": "Änderungen an den Vorschlägen gelten sofort.",
   "Failed to load Project access": "Projektzugriff konnte nicht geladen werden",
   "Failed to load skill": "Skill konnte nicht geladen werden",
   "Failed to load skill access": "Skill-Zugriff konnte nicht geladen werden",
@@ -610,13 +610,13 @@ const germanText: Record<string, string> = {
     "Nutze die Modelle von Gustav in anderen Apps über eine OpenAI-kompatible API.",
   Connection: "Verbindung",
   "Apps with an OpenAI-compatible provider, such as a dictation app, need this address, an API key, and a model ID. They get the models only: no chats, files, or personalization.":
-    "Apps mit einem OpenAI-kompatiblen Anbieter, etwa eine Diktier-App, brauchen diese Adresse, einen API Key und eine Modell-ID. Sie bekommen nur die Modelle: keine Chats, keine Dateien und keine Personalisierung.",
+    "Apps mit einem OpenAI-kompatiblen Anbieter, etwa eine Diktier-App, brauchen diese Adresse, einen API-Schlüssel und eine Modell-ID. Sie bekommen nur die Modelle: keine Chats, keine Dateien und keine Personalisierung.",
   "Base URL": "Base-URL",
   "Copy base URL": "Base-URL kopieren",
-  "API key": "API Key",
+  "API key": "API-Schlüssel",
   "In your profile, create a key with the access “AI models only”.":
     "Erstelle in deinem Profil einen Schlüssel mit dem Zugriff „Nur KI-Modelle“.",
-  "Create API key": "API Key erstellen",
+  "Create API key": "API-Schlüssel erstellen",
   Models: "Modelle",
   "Use one of these model IDs. Requests count toward your Gustav usage limits.":
     "Nutze eine dieser Modell-IDs. Anfragen zählen zu deinen Nutzungslimits bei Gustav.",

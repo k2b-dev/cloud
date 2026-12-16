@@ -804,7 +804,12 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
                 })),
       });
     if (url.pathname === "/api/ai/prefs/system-prompt" && method === "GET")
-      return route.fulfill({ json: { prompt: "Du bist Gustav, der Assistent von Mira.", renderedAt: FIXTURE_NOW } });
+      return route.fulfill({
+        json: {
+          prompt: "Du bist Gustav, der Assistent von Mira.\n" + "Lies die Anweisungen.\n".repeat(90) + "Ende.",
+          renderedAt: FIXTURE_NOW,
+        },
+      });
     if (url.pathname === "/api/ai/approval-preferences" && method === "GET") return route.fulfill({ json: { approvals: [] } });
     if (url.pathname === "/api/ai/skills" && method === "GET")
       return route.fulfill({ json: { skills: scene.state === "empty" ? [] : FIXTURE_SKILLS } });
@@ -1676,6 +1681,13 @@ describe("Assistant on v2", () => {
           [...document.querySelectorAll<HTMLInputElement>("input")].some((field) => field.value === "angebote-pruefen"),
         );
         await settled(page);
+        // The name and its metadata need at most one line each, even beside Back and the icon picker.
+        const header = await page.locator(".gs-skill-line").evaluate((line) => ({
+          height: line.getBoundingClientRect().height,
+          overflow: line.scrollWidth - line.clientWidth,
+        }));
+        expect(header.height).toBeLessThanOrEqual(88);
+        expect(header.overflow).toBeLessThanOrEqual(1);
         await shoot(page, `${view.name}-skill-editor`);
         const symbol = page.getByRole("button", { name: "Skill-Symbol" });
         await symbol.click();
@@ -3971,6 +3983,19 @@ describe("Assistant on v2", () => {
           await pane.getByRole("link", { name: tab }).click();
           await settled(page);
           await shoot(page, `${view.name}-prefs-${tab.toLowerCase()}`);
+          if (tab === "System-Prompt") {
+            const prompt = pane.locator(".gs-pre");
+            await prompt.waitFor();
+            const sizes = await prompt.evaluate((element) => {
+              const area = element.closest(".gp-body--settings")!;
+              return {
+                fullText: element.scrollHeight <= element.clientHeight + 1,
+                reachesBottom: element.getBoundingClientRect().bottom >= area.getBoundingClientRect().bottom,
+                scrolls: area.scrollHeight > area.clientHeight,
+              };
+            });
+            expect(sizes).toEqual({ fullText: true, reachesBottom: true, scrolls: true });
+          }
           expect(await pane.textContent()).not.toContain("[object Object]");
         }
         await pane.getByRole("link", { name: "Chat" }).click();

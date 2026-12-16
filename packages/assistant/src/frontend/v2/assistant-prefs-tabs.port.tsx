@@ -2,7 +2,7 @@ import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
 import { files as browserFiles } from "@k2b/stdlib/browser";
 import { LocaleProvider, useLocale } from "@k2b/ui";
-import { Button, confirm, Dialog, Facts, Field, Input, Menu, overlayParent, Select, useToast } from "@k2b/ui/v2";
+import { Button, confirm, Dialog, Facts, Field, Input, Menu, overlayParent, Select, Text, useToast } from "@k2b/ui/v2";
 import { createResource, createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
@@ -96,7 +96,7 @@ export function ChatTab(props: { suggest: boolean; onSuggestChange: (next: boole
     );
   return (
     <div class="gs" data-port="">
-      <Section id="gs-composer" title={text("Composer")} description={text("How the composer helps you write your next message.")} wide>
+      <Section id="gs-composer" title={text("Composer")} description={text("Changes to suggestions take effect immediately.")} wide>
         <ul class="gs-rows">
           <li class="gs-r">
             <span class="gs-main">
@@ -254,7 +254,7 @@ export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
             { label: text("Base URL"), value: props.access.baseUrl, mono: true, copy: props.access.baseUrl },
             {
               label: text("API key"),
-              value: <a href="/me/security">{text("Create API key")}</a>,
+              value: <Text href="/me/security">{text("Create API key")}</Text>,
               hint: text("In your profile, create a key with the access “AI models only”."),
             },
           ]}
