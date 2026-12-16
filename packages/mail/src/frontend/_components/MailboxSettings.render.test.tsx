@@ -81,7 +81,10 @@ describe("Mailbox settings composition", () => {
     const html = renderSettings("admin");
 
     for (const group of ["Personal", "Mailbox", "Delivery", "Sharing", "Lifecycle"]) expect(html).toContain(group);
-    expect(html).toContain("Mailbox name, description, and sending safeguards.");
+    expect(html).toContain("<p>Support</p>");
+    const code = html.indexOf("/app/mail/" + mailboxId + "/code");
+    expect(code).toBeGreaterThan(html.indexOf('aria-label="Name"'));
+    expect(code).toBeGreaterThan(0);
     expect(html).toContain('class="k2b-settings-group"');
     expect(html).toContain('<footer class="k2b-settings__footer">');
     expect(html.match(/<footer class="k2b-settings__footer">/g)).toHaveLength(1);
@@ -96,7 +99,7 @@ describe("Mailbox settings composition", () => {
     expect(html).toContain("Signatures and snippets");
     expect(html).toContain('class="flex flex-col gap-8"');
     expect(html).toContain("Organization");
-    expect(html).not.toContain("Mailbox name, description, and sending safeguards.");
+    expect(html).not.toContain('aria-label="Name"');
     expect(html).not.toContain("Accounts &amp; identities");
     expect(html).not.toContain("Danger zone");
   });
@@ -127,7 +130,7 @@ describe("Mailbox settings composition", () => {
   });
 
   test("keeps stable deep links and separates Calendar from the General footer", () => {
-    expect(renderSettings("admin", "general")).toContain("Set the name and context collaborators see.");
+    expect(renderSettings("admin", "general")).toContain('aria-label="Name"');
     expect(renderSettings("admin", "connections")).toContain("Connected account");
 
     const calendar = renderSettings("admin", "calendar", { spacesCalendar: true });
