@@ -72,19 +72,12 @@ const useRunWords = () => {
   };
 };
 
-function RunDetails(props: { run: AiMemoryLearningRun; close: () => void }) {
+function RunDetails(props: { run: AiMemoryLearningRun }) {
   const words = useRunWords();
   const { text } = words;
   const locale = useLocale();
   return (
-    <Dialog
-      title={text("Learning run details")}
-      meta={formatTime(props.run.createdAt, locale())}
-      wide
-      open
-      onOpenChange={(open) => !open && props.close()}
-      foot={<Button onClick={() => props.close()}>{text("Close")}</Button>}
-    >
+    <>
       <Show when={props.run.error}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
       <Facts
         items={[
@@ -123,7 +116,7 @@ function RunDetails(props: { run: AiMemoryLearningRun; close: () => void }) {
           </For>
         </List>
       </Show>
-    </Dialog>
+    </>
   );
 }
 
@@ -149,74 +142,94 @@ function LearningActivity(props: { close: () => void }) {
     return loaded && page() === 1 ? loaded.total : previous;
   }, 0);
   const pages = createMemo(() => (runs()?.nextCursor ? Math.max(page() + 1, Math.ceil(total() / PAGE_SIZE)) : page()));
+  const [detail, setDetail] = createSignal<AiMemoryLearningRun>();
+  const paged = () => page() > 1 || !!runs()?.nextCursor;
+  const back = () => setDetail(undefined);
   return (
     <Dialog
-      title={text("Personalization learning activity")}
-      meta={text("See when Gustav learned from completed private-chat turns, consolidated workflows, and exactly what changed.")}
+      title={detail() ? text("Learning run details") : text("Personalization learning activity")}
+      meta={
+        detail()
+          ? formatTime(detail()!.createdAt, locale())
+          : text("See when Gustav learned from completed private-chat turns, consolidated workflows, and exactly what changed.")
+      }
       wide
       open
-      onOpenChange={(open) => !open && props.close()}
+      onOpenChange={(open) => !open && (detail() ? back() : props.close())}
       foot={
-        <>
-          <Button disabled={page() <= 1 || activity.loading} onClick={() => setCursors((list) => list.slice(0, -1))}>
-            {text("Previous")}
+        detail() ? (
+          <Button icon="chevron-left" onClick={back}>
+            {text("Back")}
           </Button>
-          <Button
-            disabled={!runs()?.nextCursor || activity.loading}
-            onClick={() => {
-              const next = runs()?.nextCursor;
-              if (next) setCursors((list) => [...list, next]);
-            }}
-          >
-            {text("Next")}
-          </Button>
-        </>
+        ) : paged() ? (
+          <>
+            <Button disabled={page() <= 1 || activity.loading} onClick={() => setCursors((list) => list.slice(0, -1))}>
+              {text("Previous")}
+            </Button>
+            <Button
+              disabled={!runs()?.nextCursor || activity.loading}
+              onClick={() => {
+                const next = runs()?.nextCursor;
+                if (next) setCursors((list) => [...list, next]);
+              }}
+            >
+              {text("Next")}
+            </Button>
+          </>
+        ) : undefined
       }
     >
       <Show
-        when={runs()}
+        when={detail()}
         fallback={
-          <Show when={activity.error} fallback={<Loading rows={4} lines={2} />}>
-            <Failed text={text("Could not load learning activity")} onRetry={() => void refetch()} />
+          <Show
+            when={runs()}
+            fallback={
+              <Show when={activity.error} fallback={<Loading rows={4} lines={2} />}>
+                <Failed text={text("Could not load learning activity")} onRetry={() => void refetch()} />
+              </Show>
+            }
+          >
+            {(loaded) => (
+              <Show
+                when={loaded().runs.length > 0}
+                fallback={
+                  <Empty
+                    icon="history"
+                    text={text("No learning runs yet. Activity appears after Gustav checks a completed private-chat turn.")}
+                  />
+                }
+              >
+                <List label={text("Personalization learning runs")}>
+                  <For each={loaded().runs}>
+                    {(run) => (
+                      <Row
+                        // Its state in words, all four: the dot alone would tell learned from failed only by colour.
+                        lines={[run.conversationTitle, words.line(run)]}
+                        time={formatTime(run.createdAt, locale())}
+                        state={words.state(run) ? { status: words.state(run)!, label: words.status(run) } : undefined}
+                        href={
+                          run.conversationId
+                            ? assistantConversationHref(globalThis.location?.href ?? "/app/assistant", run.conversationId)
+                            : undefined
+                        }
+                        action={{ label: text("Details"), onClick: () => setDetail(run) }}
+                      />
+                    )}
+                  </For>
+                </List>
+                <Show when={paged()}>
+                  <Text muted>{copy().learningRunsPage({ count: total(), page: page(), pages: pages() })}</Text>
+                </Show>
+              </Show>
+            )}
           </Show>
         }
       >
-        {(loaded) => (
-          <Show
-            when={loaded().runs.length > 0}
-            fallback={
-              <Empty
-                icon="history"
-                text={text("No learning runs yet. Activity appears after Gustav checks a completed private-chat turn.")}
-              />
-            }
-          >
-            <List label={text("Personalization learning runs")}>
-              <For each={loaded().runs}>
-                {(run) => (
-                  <Row
-                    // Its state in words, all four: the dot alone would tell learned from failed only by colour.
-                    lines={[run.conversationTitle, words.line(run)]}
-                    time={formatTime(run.createdAt, locale())}
-                    state={words.state(run) ? { status: words.state(run)!, label: words.status(run) } : undefined}
-                    href={
-                      run.conversationId
-                        ? assistantConversationHref(globalThis.location?.href ?? "/app/assistant", run.conversationId)
-                        : undefined
-                    }
-                    action={{ label: text("Details"), onClick: () => void openRunDetails(run, locale()) }}
-                  />
-                )}
-              </For>
-            </List>
-            <Text muted>{copy().learningRunsPage({ count: total(), page: page(), pages: pages() })}</Text>
-          </Show>
-        )}
+        {(run) => <RunDetails run={run()} />}
       </Show>
     </Dialog>
   );
 }
-
-const openRunDetails = (run: AiMemoryLearningRun, locale: string) => mount(locale, (close) => <RunDetails run={run} close={close} />);
 
 export const openLearningActivityV2 = (locale: string) => mount(locale, (close) => <LearningActivity close={close} />);

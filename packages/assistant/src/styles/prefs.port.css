@@ -24,10 +24,15 @@
 }
 .gs .gs-main--line .gs-nm {
   min-width: 0;
+  flex: none;
+  max-width: 100%;
 }
 .gs .gs-main--line .gs-meta {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ── the switch (taste.css .toggle; on: Gustav's tone) ── */
@@ -164,11 +169,9 @@
   white-space: pre-wrap;
 }
 
-/* ── the system prompt: the whole text, to read and select, scrolling inside its box ── */
+/* ── the system prompt: the whole text, to read and select, scrolling with the settings page ── */
 .gs .gs-pre {
-  max-height: 60vh;
   margin: 0;
-  overflow: auto;
   padding: 12px;
   border-radius: var(--k2-r-control);
   background: var(--k2-n50);
@@ -188,9 +191,20 @@
 }
 
 @container gp (max-width: 600px) {
+  .gs .gs-main--line .gs-meta { max-width: 100%; }
   .gs .gs-main--line {
     flex-direction: column;
     align-items: flex-start;
     gap: 0;
   }
+}
+
+.gp .gp-body--settings:not([data-dirty]) {
+  padding-bottom: 0;
+}
+.gs .gs-rows > .gs-r:is(:hover, :focus-within) {
+  background: var(--k2-n50);
+}
+.gs .gs-skill-line + .gs-sec {
+  border-top: 0;
 }

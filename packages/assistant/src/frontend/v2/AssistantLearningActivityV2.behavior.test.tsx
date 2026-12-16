@@ -72,6 +72,8 @@ test("the activity lists each run and opens its details; a failed read says so a
   [...dom.document.querySelectorAll<HTMLButtonElement>('[data-k2-part="Failed"] button')].at(-1)!.click();
   await waitFor(() => text().includes("Angebot Küche"));
   expect(text()).toContain("1 added");
+  expect(text()).not.toContain("Previous");
+  expect(text()).not.toContain("Next");
   // Each run says its state in words, not only by a dot's colour; a running run is not shown as finished.
   const row = (title: string) =>
     [...dom.document.querySelectorAll<HTMLElement>('[data-k2-part="Row"]')].find((element) => element.textContent?.includes(title))
@@ -86,6 +88,9 @@ test("the activity lists each run and opens its details; a failed read says so a
   await waitFor(() => text().includes("Learning run details"));
   expect(text()).toContain("Prefers short answers");
   expect(text()).toContain("flash");
+  expect(dom.document.querySelectorAll('[data-k2-part="Dialog"]')).toHaveLength(1);
+  [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Back")!.click();
+  await waitFor(() => text().includes("Angebot Küche") && !text().includes("Learning run details"));
   expect(list).toHaveBeenCalledTimes(2);
   for (const dialog of [...dom.document.querySelectorAll<HTMLButtonElement>("button")].filter(
     (button) => button.textContent?.trim() === "Close",
