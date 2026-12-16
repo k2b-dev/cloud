@@ -326,6 +326,11 @@ export default function MailComposer(props: {
     if (requestReadReceipt()) options.push(t().readReceipt);
     return options;
   });
+  const copyFocus: Partial<Record<"cc" | "bcc", () => void>> = {};
+  const revealCopy = (field: "cc" | "bcc") => {
+    setShowCc(true);
+    queueMicrotask(() => copyFocus[field]?.());
+  };
   const [showCc, setShowCc] = createSignal(Boolean(initialContent.cc.length || initialContent.bcc.length));
   // The page trims the stored arrangement to what it shows. A draft in a window keeps it whole: written large, it shows
   // the preview also for plain text, beside the draft as stored, not as a tab added to the draft.
@@ -2792,7 +2797,7 @@ export default function MailComposer(props: {
                 </Show>
               ),
               ccShown: showCc,
-              showCc: () => setShowCc(true),
+              showCc: revealCopy,
               top: (
                 <div class="mail-compose-head mail-reply-frame-top" ref={setComposeHead}>
                   <Show when={suggestionUntouched()}>
@@ -2819,6 +2824,9 @@ export default function MailComposer(props: {
                       <MailRecipientInput
                         register={registerRecipientField}
                         mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
+                        focusRef={(focus) => {
+                          copyFocus.cc = focus;
+                        }}
                         placeholder={t().ccRecipients}
                         value={cc}
                         onChange={setCc}
@@ -2829,6 +2837,9 @@ export default function MailComposer(props: {
                       <MailRecipientInput
                         register={registerRecipientField}
                         mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
+                        focusRef={(focus) => {
+                          copyFocus.bcc = focus;
+                        }}
                         placeholder={t().bccRecipients}
                         value={bcc}
                         onChange={setBcc}
@@ -2899,7 +2910,11 @@ export default function MailComposer(props: {
                       onDroppedImages={(files) => {
                         if (editable()) void attachments.addFiles(files);
                       }}
-                      inline={{ preview: inlinePreview, formatting: inlineFormatting, placeholder: frame.placeholder }}
+                      inline={{
+                        preview: inlinePreview,
+                        formatting: inlineFormatting,
+                        placeholder: () => frame.placeholder(draft()?.sourceMessageId ?? initial.sourceMessageId),
+                      }}
                     />
                     <MailComposerAttachments
                       attachments={() => draft()?.attachments ?? props.initialSeed?.attachments ?? []}
@@ -3514,6 +3529,7 @@ export default function MailComposer(props: {
     );
     /** A recipient field of a v2 frame's row: the chips stand on the row's own line, with no box of their own. */
     const frameRecipients = (field: {
+      copy?: "cc" | "bcc";
       value: Accessor<string[]>;
       onChange: (value: string[]) => void;
       placeholder: string;
@@ -3523,6 +3539,9 @@ export default function MailComposer(props: {
         <MailRecipientInput
           register={registerRecipientField}
           mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
+          focusRef={(focus) => {
+            if (field.copy) copyFocus[field.copy] = focus;
+          }}
           required={field.required}
           placeholder={field.placeholder}
           value={field.value}
@@ -3537,7 +3556,13 @@ export default function MailComposer(props: {
       run: () => void sendOrSayWhy(sendFailure() ? currentDelivery : {}),
       busy: () => send.loading(),
       disabled: () => sendHeld() || send.loading(),
-      blocked: () => null,
+      blocked: () => {
+        const reasons = mailReplyBoxMessages.resolve([locale()]).t;
+        if (uploads().length || attaching()) return reasons.uploadReason;
+        if (!online() && props.host?.window) return reasons.offlineReason;
+        if (tableNeedsCheck()) return reasons.tableReason;
+        return sharedCanSend() ? null : reasons.sharedReason;
+      },
       inBar: () => !windowSlots?.sheet(),
     };
     const frameBlock = (frame: MailComposeFrame) => (
@@ -3570,10 +3595,10 @@ export default function MailComposer(props: {
             };
           },
           to: frameRecipients({ value: to, onChange: setTo, placeholder: t().recipients, required: true }),
-          cc: frameRecipients({ value: cc, onChange: setCc, placeholder: t().ccRecipients }),
-          bcc: frameRecipients({ value: bcc, onChange: setBcc, placeholder: t().bccRecipients }),
+          cc: frameRecipients({ copy: "cc", value: cc, onChange: setCc, placeholder: t().ccRecipients }),
+          bcc: frameRecipients({ copy: "bcc", value: bcc, onChange: setBcc, placeholder: t().bccRecipients }),
           ccShown: showCc,
-          showCc: () => setShowCc(true),
+          showCc: revealCopy,
           subject: (
             <TextInput
               class="mail-inline-draft-subject mail-compose-frame-subject"

@@ -10,8 +10,7 @@ import type { MailV2Text } from "./mail-v2-messages";
  * Send. Every deed is the composer's own (`MailComposer`): the frame places it and decides nothing.
  *
  * k2b-ui gaps, until v2 has them: no recipient field (Mail's chips stand in the head), no split button (Send later
- * waits under "More"), no pressed or pending state of a button (Formatting and a running Send show only through the
- * text they change and the status).
+ * waits under "More").
  */
 export function MailReplyFrameV2(props: { parts: MailReplyFrameParts; text: MailV2Text }) {
   const parts = () => props.parts;
@@ -79,10 +78,10 @@ export function MailReplyFrameV2(props: { parts: MailReplyFrameParts; text: Mail
             )}
           </Show>
           <Show when={!parts().ccShown()}>
-            <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc()}>
+            <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc("cc")}>
               Cc
             </Button>
-            <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc()}>
+            <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc("bcc")}>
               Bcc
             </Button>
           </Show>
@@ -106,6 +105,7 @@ export function MailReplyFrameV2(props: { parts: MailReplyFrameParts; text: Mail
                 variant="ghost"
                 icon="typography"
                 label={formatting().label}
+                pressed={formatting().pressed}
                 disabled={formatting().disabled}
                 onClick={() => formatting().toggle()}
               />
@@ -131,11 +131,13 @@ export function MailReplyFrameV2(props: { parts: MailReplyFrameParts; text: Mail
           </Show>
           <Button
             variant="ghost"
-            icon="sparkles"
+            title={parts().tools.assistant.label()}
             label={parts().tools.assistant.label()}
             disabled={parts().tools.assistant.disabled()}
             onClick={() => parts().tools.assistant.run()}
-          />
+          >
+            <Icon name="sparkles" tone="ai" />
+          </Button>
           <Menu
             variant="ghost"
             icon="dots"
@@ -158,7 +160,8 @@ export function MailReplyFrameV2(props: { parts: MailReplyFrameParts; text: Mail
             variant="primary"
             icon="send"
             disabled={parts().send.disabled()}
-            title={parts().send.blocked() ?? undefined}
+            busy={parts().send.busy()}
+            reason={parts().send.blocked() ?? undefined}
             onClick={() => parts().send.run()}
           >
             {parts().send.label()}

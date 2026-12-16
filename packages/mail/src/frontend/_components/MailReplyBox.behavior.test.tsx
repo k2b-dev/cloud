@@ -194,7 +194,13 @@ describe("MailReplyBox", () => {
   });
 
   const mount = async (
-    options: { drafts?: () => ConversationDraftSummary[]; messages?: () => MessageDetail[]; onReconcile?: () => Promise<void> } = {},
+    options: {
+      onRegister?: (api: MailReplyBoxApi) => void;
+      canReplyAll?: boolean;
+      drafts?: () => ConversationDraftSummary[];
+      messages?: () => MessageDetail[];
+      onReconcile?: () => Promise<void>;
+    } = {},
   ) => {
     const [{ default: MailReplyBox }, { LocaleProvider }] = await Promise.all([import("./MailReplyBox"), import("@k2b/ui")]);
     let api: MailReplyBoxApi | undefined;
@@ -209,7 +215,7 @@ describe("MailReplyBox", () => {
             messages={options.messages?.() ?? [message]}
             conversationDrafts={options.drafts?.() ?? []}
             identities={[identity]}
-            canReplyAll={true}
+            canReplyAll={options.canReplyAll ?? true}
             customerName="Mara Lindqvist"
             currentUserId="Usr001"
             currentUserEmail={null}
@@ -235,6 +241,7 @@ describe("MailReplyBox", () => {
             onExplainSenderUnavailable={() => undefined}
             register={(next) => {
               api = next;
+              options.onRegister?.(next);
             }}
           />
         </LocaleProvider>
@@ -284,6 +291,17 @@ describe("MailReplyBox", () => {
     expect(noDraftWrites()).toEqual([]);
   });
 
+  test("reply all uses the picked message, and a typed reply cannot silently change its source", async () => {
+    const { api } = await mount({ canReplyAll: false });
+    api().open("reply_all", { message: { ...message, id: "Msg002", cc: [{ name: null, address: "copy@example.test" }] } });
+    await waitFor(() => mounts.length === 2);
+    expect(posts("/draft-seeds")[1]!.body).toMatchObject({ origin: { input: { intent: "reply_all", sourceMessageId: "Msg002" } } });
+    typed = "Keep these words";
+    api().open("reply", { message: { ...message, id: "Msg003" } });
+    await Bun.sleep(20);
+    expect(posts("/draft-seeds")).toHaveLength(2);
+    expect(mounts[1]!.controls.text()).toBe(typed);
+  });
   test("a reply quotes the message it answers by default; a quoted selection goes in the text instead, never both", async () => {
     const { api } = await mount();
     await waitFor(() => posts("/draft-seeds").length === 1);
@@ -296,6 +314,15 @@ describe("MailReplyBox", () => {
     await waitFor(() => mounts.length === 2 && (mounts[1]!.controls.quoteText as Mock<(text: string) => void>).mock.calls.length === 1);
     expect(mounts[1]!.controls.quoteText).toHaveBeenCalledWith("> The van only fits twelve chairs.");
     expect(mounts[1]!.controls.appendText).not.toHaveBeenCalled();
+  });
+
+  test("an arrow used before the draft loads compares the actual source first", async () => {
+    const { api } = await mount({ drafts: () => [summary({ intent: "reply" })], onRegister: (box) => box.open("reply", { message }) });
+    expect(mounts[0]!.initialDraft?.id).toBe("Draft1");
+    expect(dom.root.querySelector("[data-mail-reply-switch-failed]")).toBeNull();
+    api().open("reply", { message: { ...message, id: "Msg002" } });
+    expect(dom.root.querySelector("[data-mail-reply-switch-failed]")?.textContent).toContain("original message");
+    expect(posts("/draft-seeds")).toHaveLength(0);
   });
 
   test("an existing reply draft opens in its mode; switching keeps its text through the mode API", async () => {

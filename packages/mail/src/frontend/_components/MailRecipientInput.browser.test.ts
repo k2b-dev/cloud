@@ -352,7 +352,7 @@ for (const [label, context] of [
       await page.getByRole("listbox").waitFor();
       const options = await page.getByRole("option").allTextContents();
       expect(options).toEqual([
-        "Ada Lovelaceada.lovelace@example.testAnalytical Engines Ltd · Mathematician",
+        "Ada Lovelaceada.lovelace@example.test · Analytical Engines Ltd",
         "Aus diesem PostfachAdam Ordersadam.orders@example.test",
         "Aus diesem Postfachadmissions@example.test",
       ]);
