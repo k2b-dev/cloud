@@ -45,7 +45,7 @@ export function NotebookSettingsBody(props: NotebookSettingsProps & { close: () 
   };
 
   return (
-    <div class="dialog-fixed-frame flex min-h-0 flex-col overflow-hidden">
+    <div class="k2-ui dialog-fixed-frame flex min-h-0 flex-col overflow-hidden">
       <SettingsModal
         title={t().settings}
         activeTab={activeTab()}

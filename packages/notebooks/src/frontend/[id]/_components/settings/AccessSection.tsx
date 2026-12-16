@@ -165,7 +165,7 @@ export function PermissionsSection(props: { notebook: Notebook }) {
     if (wrote) await reconcile();
   };
   const run = () => {
-    if (running) return;
+    if (running || accessEntries.refreshing()) return;
     running = true;
     edit()
       .catch((error: Error) => prompts.error(error.message))
@@ -177,8 +177,14 @@ export function PermissionsSection(props: { notebook: Notebook }) {
   return (
     <SettingsGroup title={t().peopleGroups} description={t().peopleGroupsDescription}>
       <SettingsGroup.Action>
-        <Button size="sm" variant="secondary" disabled={!accessEntries.data()} onClick={run}>
-          <i class="ti ti-lock-access" aria-hidden="true" />
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!accessEntries.data()}
+          aria-disabled={accessEntries.refreshing() || undefined}
+          onClick={run}
+        >
+          <i class={accessEntries.refreshing() ? "ti ti-loader-2 animate-spin" : "ti ti-lock-access"} aria-hidden="true" />
           {t().editAccess}
         </Button>
       </SettingsGroup.Action>
@@ -245,7 +251,7 @@ export function NoteDeleteAndLockSection(props: { notebook: Notebook; onNotebook
           disabled={mutation.loading()}
         />
       </SettingsField>
-      <SaveStatus loading={mutation.loading()} saved={!mutation.error()} error={mutation.error()?.message ?? null} />
+      <SaveStatus loading={mutation.loading()} error={mutation.error()?.message} retry={() => void mutation.retry()} />
     </SettingsGroup>
   );
 }

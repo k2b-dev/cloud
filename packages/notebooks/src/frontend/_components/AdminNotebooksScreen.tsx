@@ -351,13 +351,12 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                     </span>
                     <div class="nb-ad-ptitle">
                       <h2>{detail().name}</h2>
-                      <p>{detail().description ?? t().createdOn({ date: dates.formatDate(detail().createdAt, props.dateConfig) })}</p>
+                      <Show when={detail().description}>{(description) => <p>{description()}</p>}</Show>
                     </div>
                     <span class="nb-ad-pacts">
                       <Menu
                         label={t().actionsFor({ name: detail().name })}
                         items={[
-                          { label: t().permissions, icon: "shield", onClick: () => editAccess(detail()) },
                           {
                             label: t().delete,
                             icon: "trash",

@@ -188,7 +188,10 @@ describe("Notebook access settings", () => {
       await section.dialog()!.props.updateAccess(lea.id, "write");
       section.dialog()!.close(true);
       await waitFor(() => !section.dialog(), "the dialog to close");
-      section.button("Edit access")!.click();
+      const trigger = section.button("Edit access")!;
+      await waitFor(() => trigger.getAttribute("aria-disabled") === "true", "a pending access refresh");
+      expect(trigger.disabled).toBe(false);
+      trigger.click();
       await Bun.sleep(50);
       expect(section.dialog()).toBeUndefined();
       section.reads.held = null;

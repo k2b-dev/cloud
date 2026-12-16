@@ -269,8 +269,7 @@ test("a network that fails says so in fixed words, for the access and for deleti
   try {
     await page.route("**/api/notebooks/**", (route) => route.abort("internetdisconnected"));
     const menu = page.getByRole("button", { name: "Aktionen für Handbuch Lager" });
-    await menu.click();
-    await page.getByRole("menuitem", { name: "Berechtigungen" }).click();
+    await page.getByRole("button", { name: "Berechtigungen", exact: true }).click();
     await page.locator('[data-k2-part="Toast"]').getByText("Zugriff nicht geladen").waitFor();
     await menu.click();
     await page.getByRole("menuitem", { name: "Löschen" }).click();
@@ -291,15 +290,13 @@ test("more notebooks than one page holds go on with Weiter", async () => {
   }
 }, 60_000);
 
-test("Berechtigungen loads the notebook's access, closes the menu and opens the access dialog", async () => {
+test("Berechtigungen in the access section opens the access dialog", async () => {
   const page = await open("/admin/notebooks?open=nb0000");
   try {
     const menu = page.getByRole("button", { name: "Aktionen für Handbuch Lager" });
-    await menu.click();
-    await page.getByRole("menuitem", { name: "Berechtigungen" }).click();
+    await page.getByRole("button", { name: "Berechtigungen", exact: true }).click();
     await page.getByRole("dialog").filter({ hasText: "Handbuch Lager" }).waitFor();
     expect(accessLoads).toEqual(["nb0000"]);
-    // the menu closed once the access had loaded; it does not wait busy behind the dialog
     expect(await page.getByRole("menu").filter({ visible: true }).count()).toBe(0);
     expect(await menu.getAttribute("aria-busy")).not.toBe("true");
   } finally {
@@ -326,7 +323,7 @@ const arrowTo = async (page: Page, name: string) => {
   throw new Error(`${name} not reached with the arrow key`);
 };
 
-// The row menu of earlier versions held Berechtigungen and Löschen; both stay one menu away in the open notebook.
+// The access section and the delete menu are both keyboard reachable.
 for (const width of [1440, 390]) {
   test(`${width}: every deed of a notebook is reachable by keyboard alone: open it, then its menu`, async () => {
     const page = await open("/admin/notebooks", width);
@@ -335,14 +332,8 @@ for (const width of [1440, 390]) {
       await page.keyboard.press("Enter");
       await page.waitForURL((url) => url.searchParams.get("open") === "nb0000");
       await page.locator('[data-k2-part="Pane"][data-detail]').waitFor();
-      await tabTo(page, page.getByRole("button", { name: "Aktionen für Handbuch Lager" }).filter({ visible: true }));
-      await page.keyboard.press("Enter");
       const menu = page.getByRole("menu").filter({ visible: true });
-      await menu.waitFor();
-      expect(await menu.getByRole("menuitem").allTextContents()).toEqual(["Berechtigungen", "Löschen"]);
-      // Berechtigungen by keys: the access dialog opens
-
-      await arrowTo(page, "Berechtigungen");
+      await tabTo(page, page.getByRole("button", { name: "Berechtigungen", exact: true }));
       await page.keyboard.press("Enter");
       await page.getByRole("dialog").filter({ hasText: "Handbuch Lager" }).waitFor();
       await page.keyboard.press("Escape");
