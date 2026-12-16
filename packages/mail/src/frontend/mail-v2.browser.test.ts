@@ -2988,6 +2988,35 @@ describe("Mail on the v2", () => {
         expect(new Set(Object.values(written).map((each) => each.line))).toEqual(new Set([seen.words.subject.line]));
         expect(new Set(Object.values(seen.words).map((each) => each.weight)).size).toBe(1);
         expect(placeholder.color).not.toBe(written.typed.color);
+        const cc = draftWindow.locator(".mail-recipient-control").nth(1);
+        const field = cc.locator("input");
+        await field.fill("a@b.de, c@d.de");
+        await field.press("Enter");
+        const pills = cc.locator(".mail-recipient-pill");
+        await pills.nth(1).waitFor({ timeout: 5000 });
+        const measure = () =>
+          cc.evaluate((control) => {
+            const last = control.querySelector(".mail-recipient-pill-shell:last-of-type")!.getBoundingClientRect();
+            const row = control.getBoundingClientRect();
+            return [row.height, last.left, last.top - row.top, last.width];
+          });
+        await settled(page);
+        const before = await measure();
+        expect(
+          await cc
+            .locator(".mail-recipient-pill-shell")
+            .first()
+            .evaluate((el) => getComputedStyle(el).backgroundColor),
+        ).not.toBe("rgba(0, 0, 0, 0)");
+        await pills.first().click();
+        await cc.locator(".mail-recipient-edit").waitFor({ timeout: 5000 });
+        await settled(page);
+        expect(await measure()).toEqual(before);
+        expect(await field.inputValue()).toBe("a@b.de");
+        await field.fill("invalid@");
+        await field.press("Tab");
+        await cc.locator('input[aria-invalid="true"]').waitFor({ timeout: 5000 });
+        expect(await cc.locator("input").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
         expect(errors).toEqual([]);
       } finally {
         await page.close();
@@ -3087,9 +3116,9 @@ describe("Mail on the v2", () => {
           await editor.click();
           await page.keyboard.type("Guten Tag Herr Brandt,");
         } else {
-          // at rest the band already holds the room it writes in
+          // At rest the one-line action opens the editor and its signature.
           if (shots) {
-            await page.locator('[data-k2-part="Composer"] .k2-composer-signature').waitFor();
+            await page.locator('[data-k2-part="Composer"] .k2-composer-start').waitFor();
             await settled(page);
             await page.screenshot({ path: `${shots}/band-rest-light-${width}.png` });
           }

@@ -85,6 +85,7 @@ export default function MailRecipientInput(props: {
   const missingId = `${fieldId}-recipient-missing`;
   const [editingIndex, setEditingIndex] = createSignal<number | null>(null);
   let editingAddress: string | null = null;
+  let editWidth: number | undefined;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let controller: AbortController | null = null;
   let disposed = false;
@@ -209,6 +210,8 @@ export default function MailRecipientInput(props: {
   const edit = (index: number) => {
     const recipient = props.value()[index];
     if (recipient === undefined || props.disabled) return;
+    // Keep the address's place when its button and remove action give way to a text field.
+    editWidth = pillButtons[index]?.parentElement?.getBoundingClientRect().width;
     editingAddress = parseMailRecipient(recipient)?.address ?? null;
     setEditingIndex(index);
     setQuery(recipient);
@@ -406,6 +409,7 @@ export default function MailRecipientInput(props: {
             >
               <input
                 ref={input}
+                style={{ "--mail-edit-width": editWidth ? `${editWidth}px` : undefined }}
                 class="mail-recipient-edit h-7 min-w-40 max-w-72 rounded-[var(--ui-radius-control)] px-2 outline-none"
                 value={query()}
                 disabled={props.disabled}
