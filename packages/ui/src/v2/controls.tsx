@@ -644,18 +644,12 @@ export const Input = (incoming: InputProps) => {
             onInput={(event) => props.onInput?.(event.currentTarget.value)}
             onKeyDown={(event) => {
               props.onKeyDown?.(event);
-              if (
-                event.key === "Escape" &&
-                !event.defaultPrevented &&
-                !event.isComposing &&
-                event.currentTarget.value &&
-                send()?.clearOnEscape
-              ) {
+              const input = event.currentTarget;
+              if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && input.value && send()?.clearOnEscape) {
                 event.preventDefault();
-                const field = event.currentTarget;
-                field.value = "";
+                input.value = "";
                 props.onInput?.("");
-                field.form?.requestSubmit();
+                input.form?.requestSubmit();
                 return;
               }
               if (props.type === "search") foldHeadSearch(event);
