@@ -45,6 +45,15 @@ const render = (overrides: Partial<MapViewProps> = {}, locale = "en") =>
 const geometry = (html: string) => html.slice(html.indexOf('<div class="k2b-map-view__fit"'), html.indexOf("</svg>"));
 const pinPlaces = (html: string) => Array.from(html.matchAll(/class="k2b-map-view__pin"[^>]*?style="([^"]*)"/g), (match) => match[1]);
 describe("MapView server frame", () => {
+  test("the optional footer follows the credits in both static and live maps", () => {
+    const footer = "14 km · 22 min";
+    for (const html of [render({ footer }), renderToString(() => createComponent(MapViewFrame, { ...props, footer }))]) {
+      expect(html).toContain("Local data");
+      expect(html).toContain('class="k2b-map-view__footer"');
+      expect(html.indexOf(footer)).toBeGreaterThan(html.indexOf("Local data"));
+    }
+    expect(render()).not.toContain('class="k2b-map-view__footer"');
+  });
   test("renders fixed geometry, named ordered pin buttons and disabled zoom controls", () => {
     const html = render();
     expect(html).toContain('class="k2b-map-view" style="height:400px" data-state="static"');

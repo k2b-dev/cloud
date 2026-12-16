@@ -66,6 +66,20 @@ Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, witho
 
 Values with their labels; `mono` and `copy` make a key, a token or an ID easy to read and copy.
 
+Use `media` for a photo or map next to the values. The picture keeps a 3:2
+frame up to 460 px wide. When there is less than 660 px inside the record,
+the picture moves above the list. The fields and the media stay mounted as
+the column changes width. A caption link belongs in the map's
+[footer](/en/ui/content/map-view). Use a list of facts for this layout and
+reserve `inline` for a short line of values.
+
+```tsx
+<Facts
+  items={[{ label: "City", value: "Ulm" }]}
+  media={<img src={photo} alt="Entrance on the courtyard side" />}
+/>
+```
+
 <Props of="Facts Fact" />
 
 ### Code

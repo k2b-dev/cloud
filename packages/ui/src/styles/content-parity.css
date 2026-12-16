@@ -8691,6 +8691,20 @@
 .k2b-ui .k2b-map-view__foot { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
 .k2b-ui .k2b-map-view__info { box-sizing: border-box; margin-inline: 10px; max-width: min(22rem, calc(100% - 20px)); border-radius: 12px; pointer-events: auto; }
 .k2b-ui .k2b-map-view__info:not(:empty) { padding: 12px 14px; }
+.k2b-ui .k2b-map-view__footer {
+  align-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--k2b-map-surface) 90%, transparent);
+  color: var(--k2b-text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.k2b-ui .k2b-map-view__footer > :is(a, button):last-child { margin-inline-start: auto; }
 .k2b-ui .k2b-map-view__foot-row { align-self: stretch; display: flex; align-items: flex-end; gap: 10px; }
 .k2b-ui .k2b-map-view__scale { flex: none; margin: 0 0 8px 10px; color: var(--k2b-map-line-muted); font-size: 11px; line-height: 1.2; pointer-events: none; }
 .k2b-ui .k2b-map-view__scale span { white-space: nowrap; }
