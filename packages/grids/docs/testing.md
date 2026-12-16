@@ -38,9 +38,13 @@ temporary database after success or failure; Sync tests use disposable namespace
 Every phase must pass without skipped tests. Every Grids test file runs in
 exactly one phase. The runner finds test files as `bun run test` does. Files that
 need a process of their own (page routes with a real session, file sweeps,
-transfers) are listed by name in `scripts/verification-phases.ts`; every other
-test file runs in `database-and-standard`. The runner and the fast `bun test`
-subset both fail when a file would run in no phase or in more than one.
+transfers and destructive operations) are listed by name in
+`scripts/verification-phases.ts`. CI splits browser tests between the first two
+jobs. The first runs table, record, transfer and trash flows in `browser-data`.
+The second runs the remaining browser tests in `browser-workspace`. The third
+runs the separate file tests and `database-and-standard` for all other files.
+The runner and the fast `bun test` subset both fail when a file would
+run in no phase or in more than one.
 
 Each phase retains JUnit and complete process logs, including module-load errors.
 The printed `grids-verification-*` directory also records the commit, dirty state,
