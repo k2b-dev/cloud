@@ -1,12 +1,14 @@
 import { i18n } from "@k2b/stdlib";
 import { useLocale } from "../intl/locale";
 
-/** The words of DatePicker, DateInput and Heat; month and weekday names come from the locale itself. */
+/** The words of Calendar, DatePicker, DateInput and Heat; month and weekday names come from the locale itself. */
 const dateMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
       calendar: "Calendar",
+      moreEvents: ({ count }: { count: number }) => `+${count} more`,
+      noEvents: "No events",
       previousMonth: "Previous month",
       nextMonth: "Next month",
       previousWeeks: "Six weeks back",
@@ -25,6 +27,8 @@ const dateMessages = i18n.define({
     },
     de: {
       calendar: "Kalender",
+      moreEvents: ({ count }) => `+${count} weitere`,
+      noEvents: "Keine Termine",
       previousMonth: "Vorheriger Monat",
       nextMonth: "Nächster Monat",
       previousWeeks: "Sechs Wochen zurück",

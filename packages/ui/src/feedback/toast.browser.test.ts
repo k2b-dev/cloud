@@ -101,6 +101,7 @@ for (const width of [390, 1440]) {
       }
       const close = page.locator(".k2b-toast__close").first();
       await close.focus();
+      await settled(page);
       expect(await close.evaluate((node) => getComputedStyle(node).opacity)).toBe("1");
       await page.evaluate(() => (window as unknown as ToastWindow).job!.update("Kopiert", { duration: 0 }));
       await settled(page);
@@ -732,22 +733,25 @@ test("on a phone three persistent toasts stay above the bottom inset with access
   }
 }, 30_000);
 
-test("on a phone a modal footer moves existing toasts to the top only while the dialog is open", async () => {
+test("on a phone a modal footer keeps new and existing toasts at the top only while the dialog is open", async () => {
   const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {
+    await page.evaluate(() => document.body.appendChild(document.createElement("dialog")).showModal());
+    await settled(page);
     await page.evaluate(() => {
       (window as unknown as ToastWindow).toast("Saved", { duration: 0 });
-      document.body.appendChild(document.createElement("dialog"));
     });
     await arrived(page);
-    await page.evaluate(() => document.querySelector("dialog")!.showModal());
-    await page.waitForSelector('[data-k2b-toast-container][data-edge="top"]', { timeout: 3000 });
     await settled(page);
     expect((await places(page))[0]!.top).toBe(10);
     await page.evaluate(() => document.querySelector("dialog")!.close());
     await page.waitForSelector('[data-k2b-toast-container][data-edge="bottom"]', { timeout: 3000 });
     await settled(page);
     expect((await places(page))[0]!.bottom).toBe(844 - 10);
+    await page.evaluate(() => document.querySelector("dialog")!.showModal());
+    await page.waitForSelector('[data-k2b-toast-container][data-edge="top"]', { timeout: 3000 });
+    await settled(page);
+    expect((await places(page))[0]!.top).toBe(10);
   } finally {
     await page.context().close();
   }

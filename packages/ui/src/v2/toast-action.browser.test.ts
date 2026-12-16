@@ -449,7 +449,7 @@ for (const width of [1440, 390])
       expect(recent.x + recent.width).toBe(width - (width === 390 ? 10 : 16));
       expect(recent.width).toBeLessThan(prior.width);
       await page.clock.runFor(3000);
-      expect(await compact.isVisible()).toBe(true);
+      await compact.waitFor({ state: "visible" });
       await page.clock.runFor(2500);
       await compact.waitFor({ state: "detached" });
       await page.keyboard.press("Control+z");

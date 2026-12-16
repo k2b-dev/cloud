@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
-import { launchBrowser, launchHookMs } from "../../test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../test/browser";
 import { serverMarkup } from "../../test/v2-behavior/harness";
 
 const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
@@ -20,6 +20,7 @@ for (const width of [390, 1024, 1440])
     const page = await browser.newPage({ viewport: { width, height: 1100 }, hasTouch: true });
     try {
       await page.setContent(`<!doctype html><style>${css}</style>${markup}`);
+      await settled(page);
       const hits = await page.locator('.k2-sh-end .k2-btn, a.k2-text:not([href="#terms"])').evaluateAll((targets) =>
         targets.map((target) => {
           const box = target.getBoundingClientRect();
@@ -30,6 +31,7 @@ for (const width of [390, 1024, 1440])
         }),
       );
       expect(hits).toEqual(Array(8).fill(true));
+      await settled(page);
       const prose = page.locator('[href="#terms"]');
       expect(await prose.evaluate((link) => getComputedStyle(link).display)).toBe("inline");
       expect((await prose.boundingBox())!.height).toBeLessThan(30);
@@ -41,6 +43,7 @@ for (const width of [390, 1024, 1440])
         }),
       );
       expect(Math.max(...centres) - Math.min(...centres)).toBeLessThan(1);
+      await settled(page);
       const copy = page.locator(".k2-fact-main .k2-btn");
       expect(
         await copy.evaluate((button) => {
@@ -58,6 +61,7 @@ test("only the chosen name and note change their line count, including in the se
   try {
     await page.setContent(`<!doctype html><style>${css}</style>${markup}`);
     const titles = page.locator(".k2-record-title");
+    await settled(page);
     const count = await titles.evaluateAll((elements) =>
       elements.map((title) => title.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(title).lineHeight)),
     );

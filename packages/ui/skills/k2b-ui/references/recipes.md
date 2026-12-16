@@ -44,6 +44,16 @@ bare look as the result.
 Each rebuilt recipe carries its screen brief (look.md, "Write the screen
 brief") at the top of its section here.
 
+## calendar.tsx — appointments
+
+![Calendar at 1440 px](../images/calendar-1440.png)
+![Calendar at 390 px](../images/calendar-390.png)
+
+A `Pane` with a controlled `Calendar`. The app places a delivery filter in
+`toolbar` and shows the chosen day or appointment in the head. December 17
+has more appointments than fit in a day. Narrow the pane for the agenda,
+or move to January for an empty month.
+
 ## frame.tsx: the frame of an app
 
 ![frame at 1440 px](../images/frame-1440.png)

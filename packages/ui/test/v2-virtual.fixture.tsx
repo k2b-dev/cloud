@@ -8,6 +8,7 @@ export type VirtualScene = {
   initial: number;
   total: number;
   paging?: boolean;
+  backwards?: boolean;
   lines?: 1 | 2;
   grouped?: boolean;
   groupAction?: boolean;
@@ -122,7 +123,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const [keyPrefix, setKeyPrefix] = createSignal("");
   const [placeKey, setPlaceKey] = createSignal("entries");
   const [pagingVersion, setPagingVersion] = createSignal(0);
-  const [pruned, setPruned] = createSignal(0);
+  const [pruned, setPruned] = createSignal(props.backwards ? -50 : 0);
   const [source, setSource] = createSignal(0);
   const [override, setOverride] = createSignal<readonly Entry[]>();
   const [hidden, setHidden] = createSignal(false);
@@ -272,6 +273,22 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   );
   // A query-owned error (including a cursor-progress failure) must show recovery without a UI retry loop.
   const paging = createMemo(() => {
+    if (props.backwards)
+      return {
+        hasMore: (): boolean => false,
+        loadingMore: (): boolean => false,
+        error: (): null => null,
+        loadMore: async () => {},
+        hasPrevious: () => rows()[0]?.index === 0,
+        loadPrevious: async () => {
+          state.calls++;
+          if (state.fail) {
+            state.fail = false;
+            throw new Error("failed to read the previous page");
+          }
+          setOverride([...range(-50, 0), ...rows()]);
+        },
+      };
     pagingVersion();
     return props.paging
       ? {
@@ -369,6 +386,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             lines={props.lines}
             fullDividers={props.fullDividers}
             marked={props.selectable}
+            initialKey={props.backwards ? "row-60" : undefined}
             paging={paging()}
             group={
               props.mode === "group"
@@ -418,7 +436,11 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           empty={{ icon: "list", text: "No entries" }}
           label="Entries"
           sticky={props.grid}
-          virtual={props.nonVirtual ? undefined : { restoreKey: props.noKey ? undefined : placeKey(), lines: props.lines }}
+          virtual={
+            props.nonVirtual
+              ? undefined
+              : { initialKey: props.backwards ? "row-60" : undefined, restoreKey: props.noKey ? undefined : placeKey(), lines: props.lines }
+          }
           paging={props.pastTree ? undefined : paging()}
           group={
             props.grouped

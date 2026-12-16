@@ -181,6 +181,7 @@ test("the sidebar grip: a drag moves it, the release keeps the width and the foc
     expect(await page.locator("[data-dragging]").count()).toBe(0);
     await page.mouse.move(800, 300);
     const opacity = () => page.locator(grips.side).evaluate((grip) => getComputedStyle(grip).opacity);
+    await settled(page);
     expect(await opacity()).toBe("0");
     await page.keyboard.press("ArrowLeft");
     await widths(page, { side: 280 });
@@ -190,6 +191,7 @@ test("the sidebar grip: a drag moves it, the release keeps the width and the foc
     await page.mouse.up();
     await page.mouse.move(800, 300);
     expect(await page.locator("[data-dragging]").count()).toBe(0);
+    await settled(page);
     expect(await opacity()).toBe("0");
     // a drag stops at the limits
     await drag(page, grips.side, -400);

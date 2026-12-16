@@ -13,6 +13,7 @@ import {
 } from "solid-js";
 import { isServer } from "solid-js/web";
 import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
+import { Failed } from "./failed";
 import { safeProps } from "./safe-props";
 import { useVirtualMessages } from "./virtual-messages";
 
@@ -165,6 +166,8 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     },
     root: () => root,
     restoreKey: () => props.restoreKey,
+    initialKey: () => props.initialKey,
+    paging: () => props.paging,
     more: () => props.paging?.hasMore() ?? false,
     failed: () => paging.failed(),
     loading: () => props.loading === true || paging.waiting() || (props.paging?.loadingMore() ?? false),
@@ -230,6 +233,13 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
   return (
     // its role said: an app's phone layout of blocks (`display: block`) takes a table's own roles from it in WebKit
     <tbody ref={root} role="rowgroup" data-k2-part="VirtualTableBody" onKeyDown={tab}>
+      <Show when={windowed.previousFailed()}>
+        <tr>
+          <td colSpan={props.columns}>
+            <Failed text={t().failed} onRetry={windowed.retryPrevious} />
+          </td>
+        </tr>
+      </Show>
       <For each={shown()}>
         {(key) => {
           // a row that left the data keeps its last place and object until it goes

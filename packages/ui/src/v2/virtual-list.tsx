@@ -210,6 +210,8 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     root: () => root,
     sticky: (index) => "group" in entries()[index]!,
     restoreKey: () => props.restoreKey,
+    initialKey: () => (props.initialKey === undefined ? undefined : `row:${props.initialKey}`),
+    paging: continuation,
     more: () => continuation()?.hasMore() ?? false,
     failed: () => paging.failed(),
     loading: () => paging.waiting() || (continuation()?.loadingMore() ?? false),
@@ -342,6 +344,9 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     >
       {/* By identity, not by place: an entry that moves (rows came before it) keeps its element; only entries that come
           into the window are made. */}
+      <Show when={windowed.previousFailed()}>
+        <Failed text={t().failed} onRetry={windowed.retryPrevious} />
+      </Show>
       <For each={shown()}>
         {(key) => {
           const index = () => places().index.get(key) ?? -1;

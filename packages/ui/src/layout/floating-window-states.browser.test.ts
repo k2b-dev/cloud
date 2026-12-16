@@ -83,6 +83,25 @@ const focusedLabel = (page: Page) =>
   page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? "");
 
 describe("@k2b/ui FloatingWindow states", () => {
+  test("a full-size window covers exactly its host and restores its previous geometry", async () => {
+    const page = await open(1440, 900);
+    try {
+      await page.evaluate(() => window.openWindow("Draft", { fillOnMaximize: true }));
+      await settled(page);
+      const before = await box(page, "", "Draft");
+      const draft = frame(page, "Draft");
+      await draft.getByRole("button", { name: "Maximize" }).click();
+      await pointerAway(page);
+      await settled(page);
+      expect(await box(page, "", "Draft")).toEqual(await box(page, "#area"));
+      await page.keyboard.press("Escape");
+      await settled(page);
+      expect(await box(page, "", "Draft")).toEqual(before);
+    } finally {
+      await page.close();
+    }
+  });
+
   test("minimize keeps the content alive and restores the window to its place; minimized windows line up without overlap", async () => {
     const page = await open(1440, 900);
     try {
@@ -96,7 +115,8 @@ describe("@k2b/ui FloatingWindow states", () => {
       await frame(page, "Workbench order").getByRole("button", { name: "Minimize" }).click();
       await settled(page);
       const bar = await box(page, "", "Workbench order");
-      expect(bar.height).toBe(42);
+      expect(bar.height).toBe(50);
+      expect(bar.width).toBe(304);
       expect(await field.count()).toBe(1);
       expect(await field.isVisible()).toBe(false);
       expect(await focusedLabel(page)).toBe("Restore Workbench order");
@@ -120,7 +140,7 @@ describe("@k2b/ui FloatingWindow states", () => {
       const sorted = [...bars].sort((a, b) => b.x - a.x);
       expect(sorted[0]!.x + sorted[0]!.width).toBe(area.x + area.width - 16);
       for (const bar of bars) {
-        expect(bar.height).toBe(42);
+        expect(bar.height).toBe(50);
         expect(bar.y + bar.height).toBe(area.y + area.height - 12);
       }
       for (let index = 1; index < sorted.length; index += 1)
@@ -192,7 +212,7 @@ describe("@k2b/ui FloatingWindow states", () => {
     }
   });
 
-  test("on a phone the window is a full-screen sheet with only the close control", async () => {
+  test("on a phone the full-screen sheet can be minimized and restored", async () => {
     const page = await open(390, 844);
     try {
       await page.evaluate(() => window.openWindow("New message with a very long subject that does not fit"));
@@ -204,7 +224,15 @@ describe("@k2b/ui FloatingWindow states", () => {
         width: 390,
         height: 844,
       });
-      expect(await sheet.getByRole("button", { name: "Minimize" }).count()).toBe(0);
+      await sheet.getByRole("button", { name: "Minimize" }).click();
+      await settled(page);
+      const area = await box(page, "#area");
+      expect(await box(page, "", "New message with a very long subject that does not fit")).toMatchObject({
+        width: Math.min(304, area.width - 32),
+        height: 50,
+      });
+      await sheet.getByRole("button", { name: "Maximize" }).click();
+      await settled(page);
       expect(await sheet.getByRole("button", { name: "Maximize" }).count()).toBe(0);
       expect(await sheet.getByRole("button", { name: "Close window" }).count()).toBe(1);
       expect(await sheet.getAttribute("aria-modal")).toBe("true");

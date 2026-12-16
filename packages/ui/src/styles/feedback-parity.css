@@ -1188,7 +1188,7 @@
 @media (max-width: 63.999rem), (max-height: 29.999rem) {
   html[data-k2b-mobile-shell-modal] .k2b-ui [data-k2b-toast-container],
   html:not([data-k2b-mobile-shell]) .k2b-ui [data-k2b-toast-container]:has(> [data-custom="true"]),
-  html:not([data-k2b-mobile-shell]):has(dialog:modal) .k2b-ui [data-k2b-toast-container] {
+  html:not([data-k2b-mobile-shell]) .k2b-ui [data-k2b-toast-container][data-modal] {
     --k2b-toast-rail-top: calc(env(safe-area-inset-top, 0px) + var(--k2b-toast-offset-top, 0px));
     --k2b-toast-rail-bottom: auto;
     --k2b-toast-rail-direction: column-reverse;
@@ -1303,7 +1303,6 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
   border-radius: 0.75rem;
   color: #1b1e24;
   background: #fff;
-  box-shadow: 0 1px 3px #1018280c, 0 6px 20px -4px #1018281e, 0 2px 6px -2px #1018280a;
 }
 
 .k2b-ui [data-k2b-toast-container] .k2b-toast:has(> .k2b-toast__end:not([hidden])) {

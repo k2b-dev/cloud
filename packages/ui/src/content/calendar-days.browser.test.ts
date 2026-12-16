@@ -526,8 +526,8 @@ describe(`Calendar day and week views in ${browserName}`, () => {
           expect(hit.x).toBeGreaterThan(0);
           expect(hit.x + hit.width).toBeLessThan(page.viewportSize()!.width);
           expect(await button.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-          expect(await button.locator(".k2b-calendar-days__run").isVisible()).toBe(true);
-          expect(await button.locator(".ti-chevron-down").isVisible()).toBe(true);
+          await button.locator(".k2b-calendar-days__run").waitFor({ state: "visible" });
+          await button.locator(".ti-chevron-down").waitFor({ state: "visible" });
         }
         const first = name === "phone" ? "2026-11-02" : "2026-10-08";
         const button = page.locator(`[data-empty][data-calendar-keys*="${first}"] button`);
@@ -562,7 +562,7 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       const select = head.locator(".k2b-calendar-days__title-button");
       await select.click();
       expect(await select.getAttribute("aria-pressed")).toBe("true");
-      expect(await head.getByText("Selected", { exact: true }).isVisible()).toBe(true);
+      await head.getByText("Selected", { exact: true }).waitFor({ state: "visible" });
       expect(await page.evaluate(() => (window as unknown as Fixture).controller.createTarget().start.toISOString())).toBe(
         "2026-10-16T07:00:00.000Z",
       );
@@ -574,6 +574,7 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       expect(await dayWithEvent.locator("[data-calendar-body]").count()).toBe(1);
       expect(await dayWithEvent.locator('[aria-expanded="true"].k2b-calendar-days__collapse').count()).toBe(0);
       // Scroll until the heading sticks, then let the host reflect the first visible date in the URL.
+      await settled(page);
       await head.evaluate((element) => {
         const scroller = element.closest(".k2b-calendar-days__scroll")!;
         scroller.scrollTop += element.parentElement!.getBoundingClientRect().top - scroller.getBoundingClientRect().top + 290;
@@ -587,6 +588,7 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       expect(await dayWithEvent.locator("[data-calendar-body]").count()).toBe(1);
       expect(await page.locator('[data-calendar-body="2026-10-09"]').count()).toBe(1);
       expect(await page.locator('[data-calendar-body="2026-10-18"]').count()).toBe(0);
+      await settled(page);
       expect(
         await row.evaluate((element) => {
           const bounds = element.closest(".k2b-calendar-days__scroll")!.getBoundingClientRect();
@@ -1554,6 +1556,7 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       expect(await gap.evaluate((element) => getComputedStyle(element).opacity)).toBe("0");
       await page.touchscreen.tap(area.x + area.width / 2, area.y + area.height * 0.72);
       expect(await saturday.getAttribute("data-active")).toBe("true");
+      await settled(page);
       expect(await gap.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
       await page.touchscreen.tap(area.x + area.width / 2, area.y + area.height * 0.72);
       const draft = saturday.locator(".k2b-calendar-draft__open");

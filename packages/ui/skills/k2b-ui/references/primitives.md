@@ -531,6 +531,25 @@ it has no tiles; `foot` (an `Inline`) under the tiles. Stands directly in a
 `Pane`. `BoardSizes` (`label`, `value`, `offered`, `onChange`) is the
 S M L choice alone, for a gallery row; `offered` lists the sizes it shows.
 
+### Calendar
+
+Use `Calendar` from `@k2b/ui/v2` directly in a `Pane` for a month of events
+([recipe](../recipes/calendar.tsx)). For picking a date in a form use `DatePicker`.
+Control `month` (`YYYY-MM`) with `onMonthChange`. Pass `today` (`YYYY-MM-DD`)
+from the server, `timeZone` and the visible weeks' `events`. Language and
+week start are inherited. `weekStart` overrides the latter (Sunday is 0).
+
+- Give each event a unique `id`, `title` and `start` (date key, local wall
+  time or instant). A date key defaults to `allDay`. The optional `end` is
+  exclusive. Use `icon` and a data palette `tone` to distinguish kinds.
+- `onDayActivate(date)` receives a date key. An event opens its `href`
+  or calls `onEventActivate(event)`. `selected` is the open event's ID.
+  `renderEvent(event)` supplies inline title content without controls.
+  App actions belong in `toolbar`, editing in the app.
+- A day shows three events and a button for all of them. Below 800 px
+  in its own container the calendar lists the month's events by day,
+  including today when empty. Use `empty` for an empty today or agenda.
+
 ### Canvas
 
 The only place for own drawing and own CSS (a map, a chart). `label`

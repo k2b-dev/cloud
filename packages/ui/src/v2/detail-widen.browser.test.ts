@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-detail-widen.client";
 
@@ -88,7 +88,8 @@ test("at 1440 px the list takes the reader's empty place and its rows stand on o
     expect(wide.columns).toEqual([1, 1, 1]);
     expect(wide.order).toBe(true);
     const mail = page.locator(".k2-list > .k2-row").nth(2);
-    await mail.hover();
+    await hoverInPlace(mail);
+    await settled(page);
     const geometry = await mail.evaluate((row) => {
       const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
       const center = (selector: string) => {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../test/browser";
+import { launchBrowser, pageErrors, settled } from "../../test/browser";
 
 let browser: Browser;
 beforeAll(async () => {
@@ -14,9 +14,8 @@ afterAll(async () => {
 const dist = (name: string) => resolve(import.meta.dir, "../../dist", name);
 async function exercise(markup: string, check: (page: Page) => Promise<void>) {
   const page = await browser.newPage({ locale: "de-DE", viewport: { width: 390, height: 844 } });
-  const errors: string[] = [];
+  const errors = pageErrors(page);
   page.setDefaultTimeout(7500);
-  page.on("pageerror", (error) => errors.push(error.message));
   try {
     await page.setContent(`<!doctype html><html class="k2-ui dark" lang="de"><body>${markup}</body></html>`);
     await page.addStyleTag({ path: dist("elements.css") });
@@ -79,9 +78,11 @@ test("plain HTML fields contribute their real values exactly once, including res
       const box = page.locator(".k2b-markdown-editor");
       await page.mouse.move(0, 0);
       const background = () => box.evaluate((el) => getComputedStyle(el).backgroundColor);
+      await settled(page);
       const idle = await background();
       await box.hover();
-      await page.waitForTimeout(250);
+      await settled(page);
+      await settled(page);
       expect(await background()).toBe(idle);
     },
   );

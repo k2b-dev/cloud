@@ -2015,6 +2015,10 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
  * says it (Valentin 03.12.).
  */
 const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
+  const meta = createMemo(() => {
+    const value = props.meta;
+    return typeof value === "string" ? value : undefined;
+  });
   // its own copy of the deeds, made once (#5378), which fold as the block's do
   const head = useHeadFold(
     { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-line-name)", end: ":scope > .k2-ohead-line-end" },
@@ -2060,8 +2064,8 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
       </b>
       <span class="k2-ohead-line-facts" aria-hidden="true">
         {/* The summary is aria-hidden. Never repeat a focusable link here. */}
-        <Show when={typeof props.meta === "string" && props.meta}>
-          <span class="k2-ohead-line-fact k2-ohead-line-meta">{props.meta}</span>
+        <Show when={meta()}>
+          <span class="k2-ohead-line-fact k2-ohead-line-meta">{meta()}</span>
         </Show>
         <For each={props.facts?.filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
           {(fact) => (
@@ -2154,9 +2158,7 @@ const RecordHeadBlock = (
           <h1 class="k2-record-title" title={props.clampName ? props.name : undefined}>
             {props.name}
           </h1>
-          <Show when={props.meta}>
-            <span class="k2-ohead-meta">{props.meta}</span>
-          </Show>
+          <Show when={props.meta}>{(value) => <span class="k2-ohead-meta">{value()}</span>}</Show>
         </div>
         <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
         <Show when={props.made.brief()}>

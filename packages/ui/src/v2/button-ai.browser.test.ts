@@ -75,6 +75,7 @@ for (const theme of ["light", "dark"] as const)
         expect((await look(secondary)).contrast).toBeGreaterThanOrEqual(4.5);
         await secondary.hover();
         const hover = theme === "dark" ? "rgb(62, 66, 75)" : "rgb(230, 234, 240)";
+        await settled(page);
         expect(await look(secondary)).toMatchObject({ fill: hover, edge: hover });
         const plain = await look(ai);
         expect(plain).toEqual({ fill: plum, edge: plum, words: white, sign: white, contrast: expect.any(Number) });

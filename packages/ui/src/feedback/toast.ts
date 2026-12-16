@@ -282,6 +282,10 @@ function setHold(holds: Set<HTMLElement>, element: HTMLElement, held: boolean): 
 
 const rails = (doc: Document): HTMLElement[] => Array.from(doc.querySelectorAll<HTMLElement>(`[${CONTAINER_ATTRIBUTE}]`));
 
+/** A dialog can already be open when the first toast arrives, or change while the stack is showing. */
+const syncModal = (rail: HTMLElement): boolean =>
+  rail.toggleAttribute("data-modal", rail.ownerDocument.querySelector("dialog:modal") !== null);
+
 /** The rail that shows at least one open toast or custom slot. */
 const shownRail = (doc: Document): HTMLElement | null =>
   rails(doc).find((rail) => Array.from(rail.children).some((slot) => slot instanceof HTMLElement && slot.dataset.state !== "closing")) ??
@@ -371,7 +375,9 @@ const wireDocument = (doc: Document): void => {
   doc.addEventListener(
     "toggle",
     (event) => {
-      if (event.target instanceof Element && event.target.matches("dialog")) relayout();
+      if (!(event.target instanceof Element && event.target.matches("dialog"))) return;
+      for (const rail of rails(doc)) syncModal(rail);
+      relayout();
     },
     true,
   );
@@ -461,11 +467,12 @@ const handOverHolds = (from: HTMLElement, to: HTMLElement): void => {
 };
 
 const promoteToTopLayer = (container: HTMLElement): HTMLElement => {
+  const modal = syncModal(container);
   if (typeof container.showPopover !== "function" || !container.isConnected) return wireRail(container);
   let active = container;
   let restore: ((rail: HTMLElement) => void) | null = null;
   try {
-    if (container.matches(":popover-open") || document.querySelector("dialog:modal")) {
+    if (container.matches(":popover-open") || modal) {
       restore = captureViewState(container);
       const next = container.cloneNode(false) as HTMLElement;
       while (container.firstChild) next.appendChild(container.firstChild);

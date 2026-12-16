@@ -12982,7 +12982,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 /* The title bar is the one tinted band of the window, as tall as the bar a minimized window becomes. */
 .k2b-ui .k2b-floating-window > header {
   display: flex;
-  height: 2.625rem;
+  height: 3.125rem;
   flex-shrink: 0;
   align-items: center;
   gap: 0.5rem;

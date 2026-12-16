@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../intl/locale";
@@ -52,7 +53,7 @@ export function prompt(title: string, options: PromptOptions = {}): Promise<stri
               value={value()}
               onInput={setValue}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.isComposing) {
+                if (e.key === "Enter" && !isComposingKey(e)) {
                   e.preventDefault();
                   save();
                 }

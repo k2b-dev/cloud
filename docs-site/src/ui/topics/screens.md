@@ -22,6 +22,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="home" height="720" default="Busy" />
 
+## A month of appointments
+
+<Example recipe="calendar" height="840" />
+
 ## A folder of files
 
 <Example recipe="files" height="720" default="List" />

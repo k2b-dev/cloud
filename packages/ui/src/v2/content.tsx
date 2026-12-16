@@ -2337,6 +2337,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     measure: measureDrawn,
     endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(rowHeight(), paging.failed()) : 0),
     root: desktopRoot,
+    initialKey: () => (virtual()?.initialKey === undefined ? undefined : `row:${virtual()?.initialKey}`),
+    paging: continuation,
     enabled: virtualized,
     observe: () => treeConfig() !== undefined && (treeConfig()?.loadMore !== undefined || continuation() !== undefined),
     sticky: (index) => "group" in items()[index]!,
@@ -2392,7 +2394,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const phonePositions = createMemo(() => new Map(phoneItems().map((item, index) => [item, index])));
   const phoneWindow = useVirtualRows({
     count: () => phoneItems().length,
-    key: (index) => phoneItems()[index],
+    key: (index) => {
+      const item = phoneItems()[index];
+      return item && "row" in item ? `row:${key(item.row, item.index)}` : item;
+    },
+    initialKey: () => (virtual()?.initialKey === undefined ? undefined : `row:${virtual()?.initialKey}`),
+    paging: continuation,
     height: (index) => {
       const item = phoneItems()[index]!;
       return "more" in item
@@ -3216,6 +3223,13 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               virtualKey(event);
             }}
           >
+            <Show when={windowed.previousFailed()}>
+              <tr>
+                <td colSpan={span()}>
+                  <Failed text={virtualWords().failed} onRetry={windowed.retryPrevious} />
+                </td>
+              </tr>
+            </Show>
             <Show when={!retainingGroups() && loading()}>
               {(shape) => <For each={Array.from({ length: shape().rows }, (_, index) => index)}>{() => loadingRow()}</For>}
             </Show>
@@ -3498,6 +3512,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             }}
           >
             <Show when={phoneShown()}>
+              <Show when={phoneWindow.previousFailed()}>
+                <Failed text={virtualWords().failed} onRetry={phoneWindow.retryPrevious} />
+              </Show>
               <Show when={retainingGroups()}>
                 <LoadingStatus />
               </Show>

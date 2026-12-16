@@ -4111,7 +4111,7 @@
   /* Match the click passed on by Table's openRow. A control in another cell keeps its own target. */
   .k2-ui .k2-row:not([data-pending]):has(> .k2-row-open:hover),
   .k2-ui .k2-table tr[data-open]:hover:not([data-pending]):not(
-    :has(:is(a, button, input, label, select, textarea, [role="menu"], [popover], .k2-tree-chev[data-branch]):not(.k2-row-open):hover)
+    :has(a:not(.k2-row-open):hover, button:not(.k2-row-open):hover, input:not(.k2-row-open):hover, label:not(.k2-row-open):hover, select:not(.k2-row-open):hover, textarea:not(.k2-row-open):hover, [role="menu"]:not(.k2-row-open):hover, [popover]:not(.k2-row-open):hover, .k2-tree-chev[data-branch]:not(.k2-row-open):hover)
   ) {
     --k2-row-underline: currentColor;
   }
@@ -4889,7 +4889,7 @@
 }
 /* A sized cell clips at the text edge, but a control's ring reaches up to 4 px beyond it. Move the clip out
    without moving the text. A long link clips its own words so its ring ends inside the column too. */
-.k2-ui .k2-table[data-sized] .k2-cell-line:has(> :is(.k2-row-open, .k2-link, .k2-btn):focus-visible) {
+.k2-ui .k2-table[data-sized] .k2-cell-line:has(> .k2-row-open:focus-visible, > .k2-link:focus-visible, > .k2-btn:focus-visible) {
   padding-inline: 4px;
   margin-inline: -4px;
 }
@@ -5510,10 +5510,10 @@
 }
 /* Let the link supply the row height and keep its label and copy action level with it. */
 @media (any-pointer: coarse) {
-  .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a[href]) > dt {
+  .k2-ui .k2-fact-pair:has(.k2-fact-value .k2-held a[href]) > dt {
     align-self: center;
   }
-  .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a[href]) > dd {
+  .k2-ui .k2-fact-pair:has(.k2-fact-value .k2-held a[href]) > dd {
     padding-block: 0;
     align-items: center;
   }
@@ -6219,6 +6219,207 @@
   .k2-ui .k2-ticks > i[data-s="open"] {
     background: Canvas;
     box-shadow: inset 0 0 0 1.5px CanvasText;
+  }
+}
+
+/* Calendar: the month keeps equal weeks, with room for three entries and the overflow button even in a short pane.
+   The agenda takes over by the width of the calendar itself, including in a narrow pane on a wide screen. */
+.k2-ui .k2-calendar {
+  container: k2-calendar / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+  flex: 1 0 auto;
+}
+.k2-ui .k2-calendar-tools,
+.k2-ui .k2-calendar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.k2-ui .k2-calendar-tools {
+  padding: 4px var(--k2-edge);
+  border-bottom: var(--k2-hairline);
+  background: var(--k2-surface);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.k2-ui .k2-calendar-month {
+  font: var(--k2-t-body);
+  font-weight: 600;
+  margin-inline: 4px;
+}
+.k2-ui .k2-calendar-actions {
+  margin-inline-start: auto;
+  min-width: 0;
+}
+.k2-ui .k2-calendar-grid {
+  display: grid;
+  grid-template-rows: auto;
+  grid-auto-rows: minmax(144px, 1fr);
+  flex: 1 0 auto;
+}
+.k2-ui .k2-calendar-head,
+.k2-ui .k2-calendar-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-calendar-head {
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  text-align: center;
+  padding-block: 6px;
+}
+.k2-ui .k2-calendar-cell {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  padding: 32px 6px 6px;
+  gap: 2px;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-calendar-cell:not(:last-child) {
+  border-inline-end: var(--k2-hairline);
+}
+.k2-ui .k2-calendar-cell:is([data-weekend], [data-outside]) {
+  background: var(--k2-canvas);
+}
+.k2-ui :is(.k2-calendar-day, .k2-calendar-more, .k2-calendar-date, .k2-calendar-event) {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--k2-text);
+  font: var(--k2-t-meta);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.k2-ui .k2-calendar-day {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  padding: 6px;
+  align-items: flex-start;
+  font-weight: 600;
+  border-radius: 0;
+  scroll-margin-top: var(--k2-h-head);
+}
+.k2-ui .k2-calendar-day > span {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: var(--k2-r-round);
+}
+.k2-ui .k2-calendar-cell[data-outside] .k2-calendar-day {
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-calendar-day[aria-current] > span {
+  background: var(--k2-primary);
+  color: var(--k2-primary-ink);
+}
+.k2-ui .k2-calendar-day:not([aria-disabled]):hover {
+  background: var(--k2-blue-tint);
+}
+.k2-ui :is(.k2-calendar-day[aria-disabled], .k2-calendar-date:disabled, .k2-calendar-event:not([href], [type])) {
+  cursor: default;
+}
+.k2-ui .k2-calendar-event {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  padding: 3px 4px;
+  border-radius: var(--k2-r-mark);
+  background: color-mix(in srgb, var(--k2-c) 10%, var(--k2-surface));
+  white-space: nowrap;
+}
+.k2-ui .k2-calendar-event[aria-current] {
+  box-shadow: inset 0 0 0 1px var(--k2-c);
+}
+.k2-ui .k2-calendar-event .k2-icon {
+  font-size: 14px;
+  color: var(--k2-c);
+}
+.k2-ui .k2-calendar-time {
+  color: var(--k2-muted);
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-calendar-title {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  padding-bottom: 2px;
+  margin-bottom: -2px;
+  font-weight: 500;
+}
+.k2-ui .k2-calendar-event:is([href], [type]):is(:hover, :focus-visible) .k2-calendar-title,
+.k2-ui .k2-calendar-more {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.k2-ui .k2-calendar-more {
+  position: relative;
+  align-self: flex-start;
+  color: var(--k2-muted);
+  padding: 2px 4px;
+}
+.k2-ui :is(.k2-calendar-event, .k2-calendar-more, .k2-calendar-day, .k2-calendar-date):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.k2-ui .k2-calendar-all {
+  display: grid;
+  gap: 4px;
+  padding-inline: var(--k2-edge);
+}
+.k2-ui :is(.k2-calendar-all, .k2-calendar-agenda) .k2-calendar-event {
+  font: var(--k2-t-row);
+  gap: 6px;
+  padding: 6px 8px;
+}
+.k2-ui .k2-calendar-agenda {
+  display: none;
+}
+.k2-ui .k2-calendar-agenda section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px var(--k2-edge) 12px;
+  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-calendar-date,
+.k2-ui .k2-calendar-agenda .k2-calendar-event {
+  min-height: 44px;
+}
+.k2-ui .k2-calendar-date {
+  font: var(--k2-t-row);
+  font-weight: 600;
+}
+.k2-ui .k2-calendar-date[aria-current] {
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-calendar-empty {
+  padding-block: 8px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-calendar-agenda > .k2-calendar-empty {
+  padding: var(--k2-edge);
+}
+@container k2-calendar (width < 800px) {
+  .k2-ui .k2-calendar-grid {
+    display: none;
+  }
+  .k2-ui .k2-calendar-agenda {
+    display: block;
   }
 }
 
@@ -10132,6 +10333,25 @@
 }
 .k2-ui .k2-notice[data-title] .k2-notice-text {
   grid-column: 2 / -1;
+}
+/* When the sentence itself is a text button, it wraps beside the notice's end actions. */
+.k2-ui .k2-notice-text > .k2-btn[data-variant="text"]:only-child {
+  max-width: 100%;
+  height: auto;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-notice-text > .k2-btn[data-variant="text"] u {
+  text-underline-offset: 3px;
+  text-decoration-color: var(--k2-subtle);
+}
+.k2-ui .k2-notice-text > .k2-btn:is(:hover, :focus-visible) u {
+  text-decoration-color: currentColor;
 }
 /* Notice deeds (approved Notebooks proposal A of 03.12.): up to four deeds on a line of their own under the words, on
    their edge, of one size (a small framed first, quiet text after it on its baseline), wrapping two to a line on a
@@ -14050,7 +14270,7 @@
   background: var(--k2-surface);
   color: var(--k2-text);
   border-radius: 12px;
-  box-shadow: 0 1px 3px #1018280c, 0 6px 20px -4px #1018281e, 0 2px 6px -2px #1018280a;
+  box-shadow: var(--k2-float);
   font: var(--k2-t-row);
   pointer-events: auto;
   outline: none;

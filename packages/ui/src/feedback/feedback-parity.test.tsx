@@ -215,7 +215,7 @@ describe("@k2b/ui Cloud feedback parity", () => {
     const narrow = feedbackCss.match(
       /@media \(max-width: 63\.999rem\), \(max-height: 29\.999rem\) \{\s*html\[data-k2b-mobile-shell-modal\] ([^{]+)\{([^}]*)\}/,
     );
-    expect(narrow?.[1]).toContain(":has(dialog:modal)");
+    expect(narrow?.[1]).toContain("[data-k2b-toast-container][data-modal]");
     expect(narrow?.[1]).toContain(':has(> [data-custom="true"])');
     // A host header can push the top rail down; the newest toast sits at the top edge.
     expect(narrow?.[2]).toContain("--k2b-toast-rail-top: calc(env(safe-area-inset-top, 0px) + var(--k2b-toast-offset-top, 0px));");

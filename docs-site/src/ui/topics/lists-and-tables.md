@@ -196,6 +196,15 @@ The browser gate scrolls 10,000 rows through 2,000 controlled frames at five row
 
 The `virtual-list` jobs in the Nightly workflow run the same scroll over 2,000 real frames per mode and width. Chromium uses 4× CPU throttling; WebKit has no corresponding control. The p95 scroll update including forced layout must fit 16.7 ms, and a miss fails the job. Run it explicitly with `bun test ./packages/ui/test/virtual-list-benchmark.test-fixture.ts` after building UI; choose the engine as for other browser tests. The ordinary gate checks renderer work and memory without a wall-clock performance threshold. These are fixture budgets, not a guarantee for arbitrarily expensive application row renderers.
 
+To open at a row such as today, give its loaded row key as `initialKey` on
+`VirtualList` or `VirtualTableBody`, or in the `virtual` options of `Table`.
+A saved place takes precedence. Give the same paging object two more functions
+for earlier pages. `hasPrevious()` says whether one is available. The list
+calls `loadPrevious()` near the top and keeps the first visible row in place.
+Resolve after prepending the rows with stable keys. Reject on failure so the
+reader can retry. If the first key stays the same, update `hasPrevious()`
+to false to signal that the beginning was reached.
+
 <Props of="VirtualList VirtualOptions VirtualPaging RowsHandle" />
 
 ### VirtualTableBody

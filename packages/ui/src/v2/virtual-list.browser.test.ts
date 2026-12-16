@@ -2277,3 +2277,40 @@ test("list at 1440: where the words fit one line, the failed end keeps the statu
     expect([(await failure(page))?.lines, await endHeight(page)]).toEqual([1, heights.status]);
   });
 }, 30_000);
+
+for (const mode of ["list", "table"] as const) {
+  test(`virtual ${mode} retries a failed previous page only on request`, async () => {
+    await withPage({ mode, initial: 150, total: 150, backwards: true }, async (page) => {
+      await page.getByText("Entry 60", { exact: true }).first().waitFor();
+      await settled(page);
+      await page.evaluate(() => {
+        window.__virtual.fail = true;
+      });
+      await scroll(page, 0, mode === "table");
+      const retry = page.getByRole("button", { name: "Retry" });
+      await retry.waitFor();
+      await settled(page);
+      expect(await page.evaluate(() => window.__virtual.calls)).toBe(1);
+      await retry.click();
+      await retry.waitFor({ state: "hidden" });
+      await settled(page);
+      expect(await page.evaluate(() => window.__virtual.calls)).toBe(2);
+      expect(await scroller(page, mode === "table").evaluate((el) => el.scrollTop)).toBeGreaterThan(600);
+    });
+  });
+  test(`virtual ${mode} opens at a loaded key and holds the top row while older entries load`, async () => {
+    await withPage({ mode, initial: 150, total: 150, backwards: true }, async (page) => {
+      await page.getByText("Entry 60", { exact: true }).first().waitFor();
+      await settled(page);
+      const area = scroller(page, mode === "table");
+      expect(await area.evaluate((el) => el.scrollTop)).toBeGreaterThan(600);
+      expect(await page.evaluate(() => window.__virtual.calls)).toBe(0);
+      await scroll(page, 0, mode === "table");
+      await page.waitForFunction(() => window.__virtual.calls === 1);
+      await settled(page);
+      await page.getByText("Entry 0", { exact: true }).first().waitFor();
+      expect(await area.evaluate((el) => el.scrollTop)).toBeGreaterThan(600);
+      expect(await page.evaluate(() => window.__virtual.calls)).toBe(1);
+    });
+  });
+}
