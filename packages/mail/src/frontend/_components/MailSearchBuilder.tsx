@@ -855,12 +855,14 @@ export const openMailSearchBuilder = (params: {
 }): Promise<MailSearchBuilderResult | undefined> =>
   dialogCore.open<MailSearchBuilderResult>(
     (close) => (
-      <MailSearchBuilderDialog
-        {...params}
-        mode={params.mode ?? "search"}
-        initialSavedView={params.initialSavedView ?? null}
-        close={close}
-      />
+      <div class="k2-ui contents">
+        <MailSearchBuilderDialog
+          {...params}
+          mode={params.mode ?? "search"}
+          initialSavedView={params.initialSavedView ?? null}
+          close={close}
+        />
+      </div>
     ),
     panelDialogFixedOptions,
   );

@@ -36,7 +36,7 @@ export function MailSettingsSelect(props: ChoiceProps) {
   const current = () =>
     props.options?.find((item) => item.id === props.value())?.label ??
     (picked()?.value === props.value() ? picked()?.label : undefined) ??
-    props.selectedLabel?.();
+    (props.clearable && !props.value() ? undefined : props.selectedLabel?.());
   const options = () => [
     ...(props.clearable ? [{ value: "", label: props.placeholder ?? "—" }] : []),
     ...(props.options ?? []).map((item) => ({
@@ -71,9 +71,11 @@ export function MailSettingsSelect(props: ChoiceProps) {
               disabled={props.disabled}
               placeholder={props.placeholder}
               load={async (query, { signal, limit }) => {
+                // Opening a selection offers its alternatives. Only typing starts a filter.
+                const filter = text() === undefined ? "" : query;
                 const entries = props.fetchData
-                  ? await props.fetchData(query, signal)
-                  : (props.options?.filter((item) => item.label.toLocaleLowerCase().includes(query.toLocaleLowerCase())) ?? []);
+                  ? await props.fetchData(filter, signal)
+                  : (props.options?.filter((item) => item.label.toLocaleLowerCase().includes(filter.toLocaleLowerCase())) ?? []);
                 const items = entries.map((item) => ({ value: item.id, label: item.label, meta: item.description }));
                 if (props.clearable) items.unshift({ value: "", label: props.placeholder ?? "—", meta: undefined });
                 return { items: items.slice(0, limit) };

@@ -2006,7 +2006,7 @@ export default function MailComposer(props: {
         mailboxId: props.mailboxId,
         currentUserEmail: props.currentUserEmail ?? null,
         contactDirectory,
-        initialTab: "identity",
+        initialTab: "identities",
       });
       // The page renders its senders on the server; a fixed sender shows after a reload.
       if (result.workspaceChanged && !disposed) window.location.reload();

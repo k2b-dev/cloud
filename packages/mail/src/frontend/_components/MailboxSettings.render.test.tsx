@@ -107,7 +107,7 @@ describe("Mailbox settings composition", () => {
     const html = renderSettings("admin", "delivery");
 
     expect(html).toContain("Connected account");
-    expect(renderSettings("admin", "identity")).toContain("Sending identities");
+    expect(renderSettings("admin", "identities")).toContain("Sending identities");
   });
 
   test("names why each sending identity cannot send and offers the fix", () => {
@@ -155,7 +155,7 @@ describe("Mailbox settings composition", () => {
       createdAt: now,
       updatedAt: now,
     });
-    const html = renderSettings("admin", "identity", undefined, {
+    const html = renderSettings("admin", "identities", undefined, {
       identities: [
         identity("Missing", "unverified", "sent_folder_missing"),
         identity("Refused", "rejected", "provider_rejected"),

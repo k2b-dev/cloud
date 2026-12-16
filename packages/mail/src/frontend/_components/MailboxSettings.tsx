@@ -37,14 +37,13 @@ const normalizeInitialTab = (tab: string | undefined, canWrite: boolean, canAdmi
     compose: "writing",
     general: "mailbox",
     connections: "delivery",
-    identities: "identity",
   };
   const requested = aliases[tab ?? ""] ?? tab;
   const allowed = new Set([
     "reading",
     "organization",
     ...(canWrite ? ["writing"] : []),
-    ...(canAdmin ? ["mailbox", "identity", "delivery", "folders", "access", "danger", ...(hasCalendar ? ["calendar"] : [])] : []),
+    ...(canAdmin ? ["mailbox", "identities", "delivery", "folders", "access", "danger", ...(hasCalendar ? ["calendar"] : [])] : []),
   ]);
   if (requested && allowed.has(requested)) return requested;
   return canAdmin ? "mailbox" : canWrite ? "writing" : "reading";
@@ -425,7 +424,7 @@ export default function MailboxSettings(props: {
       }
       currentUserEmail={props.currentUserEmail}
       reloading={props.reloading}
-      onDirtyChange={(dirty) => setChildDirty("identity", dirty)}
+      onDirtyChange={(dirty) => setChildDirty("identities", dirty)}
       onReload={props.onReload}
       onWorkspaceChange={props.onWorkspaceChange}
     />
@@ -502,7 +501,7 @@ export default function MailboxSettings(props: {
         { id: "organization", icon: "tags", label: messages().organization, content: organization },
         ...(canAdmin() && props.context.admin
           ? [
-              { id: "identity", icon: "user", group: messages().delivery, label: messages().sender, content: identity },
+              { id: "identities", icon: "user", group: messages().delivery, label: messages().sender, content: identity },
               { id: "delivery", icon: "send", group: messages().delivery, label: messages().accountsAndIdentities, content: delivery },
               { id: "folders", icon: "folders", group: messages().delivery, label: messages().folders, content: folders },
               ...(props.context.integrations.spacesCalendar
