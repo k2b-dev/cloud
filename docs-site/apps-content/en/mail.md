@@ -44,13 +44,13 @@ a [rule that tags incoming invoices](/en/code/shared-inbox#see-it).
 
 On a phone, tap the mailbox title. On a larger screen, use the sidebar.
 Choose a mailbox name to open its Inbox. If no visible Inbox is available,
-Mail opens the combined list. The open mailbox comes first. Use the arrow
+Mail opens the combined list. The open mailbox stays above the folders as you scroll. Use the arrow
 beside a folder to show its subfolders. Expand **More** for Archive, Trash
 and Junk. Pinned mailboxes come first among the other mailboxes.
 
 | Task | Where to go |
 | --- | --- |
-| Pick up work | **Needs action**, **Assigned to me**, **Waiting for reply** or **Unassigned**. **More** includes saved views. |
+| Pick up work | **Open**, **Waiting** and **Done** show the status of conversations. **More** includes **Assigned to me**, **Unassigned** and saved views. |
 | Find a conversation | Press `/` or choose the magnifier. **Place** limits search to the starting folder. **Tag** filters by a local tag. |
 | Change a filter | Open **Search** to edit the query or **Assigned to a specific person** to change the person. Clearing text keeps search open. **Reset**, **Cancel** or Escape restores the previous view. |
 | Change the list | **… → Choose list view** switches between conversations and messages. **Select conversations** enables bulk actions. |
@@ -58,13 +58,15 @@ and Junk. Pinned mailboxes come first among the other mailboxes.
 | Cancel delivery | **Outbox** lists scheduled and queued sends after the undo window and grace period. Cancel before processing starts. Counts follow your access and update live. |
 | Add a mailbox | Choose **New mailbox** while signed in. Delivery settings open first when available. |
 
+Drag the divider beside a conversation to change the width of the list. A wide list shows one line per conversation and keeps search above it. A narrow list moves search into the header.
+
 ### Read and reply
 
 - **Done** and **Later** appear above the conversation. Open **…** for **Archive**, **Link**, **Show activity**, **Copy reference** and the newest message’s `.eml`.
-- Click a status, tag or linked item to change it. **+n** reveals the remaining chips. **Later** can also set a private reminder.
-- Use **… → Reply box → Bottom** for oldest first. The default puts the reply above the newest message. Expand **n older messages** beyond the first three. Focus the box or drop a file to expand it.
+- Mark work done or reopen it. Mail tracks whose reply is due. Click a tag or linked item to change it. **+n** reveals the remaining chips. **Later** can also set a private reminder.
+- The newest message comes first. Open the reply above it to edit recipients and subject, format the text or attach a file. The signature shows the HTML that will be sent. Choose the arrow next to **Send** to schedule delivery.
 - Click an address to edit it or **×** to remove it. Correct invalid addresses in place.
-- The current summary appears above the reply. Choose **Internal note** to write a private Markdown note for your team. Use the arrow beside **Save note** to save a summary instead. Earlier summaries stay visible between messages. Neither action sends mail.
+- The current summary appears directly below the reply. Choose **Internal note** to write a private Markdown note for your team. Use the arrow beside **Save note** to save a summary instead. Earlier summaries stay visible between messages. Neither action sends mail.
 - Open an attachment to browse the conversation’s files. **Download all** creates a ZIP for two or more attachments.
 - Choose a sender for contact details, up to five earlier conversations and sender actions. Open the message’s **… → Technical details** for headers and source.
 

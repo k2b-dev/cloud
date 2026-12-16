@@ -24,9 +24,15 @@ export function MailReplyFrameV2(props: { parts: MailReplyFrameParts; text: Mail
     media.addEventListener("change", update);
     onCleanup(() => media.removeEventListener("change", update));
   });
-  const writeLargeEntry = (): MenuEntry[] =>
+  const phoneEntries = (): MenuEntry[] =>
     phone()
       ? [
+          {
+            label: parts().tools.assistant.label(),
+            icon: "sparkles",
+            disabled: parts().tools.assistant.disabled(),
+            onClick: () => parts().tools.assistant.run(),
+          },
           {
             label: parts().writeLarge.label(),
             icon: "arrows-diagonal",
@@ -119,18 +125,20 @@ export function MailReplyFrameV2(props: { parts: MailReplyFrameParts; text: Mail
               />
             )}
           </Show>
-          <Button
-            variant="ghost"
-            icon="sparkles"
-            label={parts().tools.assistant.label()}
-            disabled={parts().tools.assistant.disabled()}
-            onClick={() => parts().tools.assistant.run()}
-          />
+          <Show when={!phone()}>
+            <Button
+              variant="ghost"
+              icon="sparkles"
+              label={parts().tools.assistant.label()}
+              disabled={parts().tools.assistant.disabled()}
+              onClick={() => parts().tools.assistant.run()}
+            />
+          </Show>
           <Menu
             variant="ghost"
             icon="dots"
             label={parts().tools.more.label()}
-            items={[...modeChoice(), ...parts().tools.more.items(), ...writeLargeEntry()]}
+            items={[...modeChoice(), ...parts().tools.more.items(), ...phoneEntries()]}
           />
         </>
       }

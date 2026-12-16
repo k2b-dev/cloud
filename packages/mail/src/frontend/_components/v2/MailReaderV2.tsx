@@ -694,27 +694,9 @@ export default function MailReaderV2(props: {
         />
       }
     >
-      {/* the thread as the mockup draws it: the summary, the reply, then messages and notes, newest first */}
+      {/* the thread as the mockup draws it: the reply, the summary, then messages and notes, newest first */}
       <Canvas label={props.text.messageText} sticky>
         <div class={footShown() ? "mail-rp thread with-foot" : "mail-rp thread"}>
-          {/* the summary in v1's states: its text, being written, failed or limited, with v1's deeds */}
-          <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
-            {(summary) => (
-              <MailSummaryV2
-                state={summary()}
-                title={props.text.shortly}
-                editLabel={props.text.edit}
-                canEdit={c().canWrite()}
-                generating={menus.summaryGenerate.generating()}
-                onEdit={editSummary}
-                onGenerate={menus.summaryGenerate.generate}
-                onRemind={c().canWrite() ? menus.remind : undefined}
-                menu={(items) => <Menu items={items} />}
-              >
-                <Prose compact markdown={summary().summary ?? ""} />
-              </MailSummaryV2>
-            )}
-          </Show>
           <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
           <Show when={reply()?.shown() ? reply() : null}>
             {(open) => (
@@ -733,6 +715,24 @@ export default function MailReaderV2(props: {
                   <div class="open">{open().box()}</div>
                 </Show>
               </div>
+            )}
+          </Show>
+          {/* the summary in v1's states: its text, being written, failed or limited, with v1's deeds */}
+          <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
+            {(summary) => (
+              <MailSummaryV2
+                state={summary()}
+                title={props.text.shortly}
+                editLabel={props.text.edit}
+                canEdit={c().canWrite()}
+                generating={menus.summaryGenerate.generating()}
+                onEdit={editSummary}
+                onGenerate={menus.summaryGenerate.generate}
+                onRemind={c().canWrite() ? menus.remind : undefined}
+                menu={(items) => <Menu items={items} />}
+              >
+                <Prose compact markdown={summary().summary ?? ""} />
+              </MailSummaryV2>
             )}
           </Show>
           <For each={timeline()}>

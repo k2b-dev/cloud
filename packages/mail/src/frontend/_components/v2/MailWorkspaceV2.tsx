@@ -12,8 +12,6 @@ import {
   Input,
   Menu,
   type MenuEntry,
-  Nav,
-  type NavGroup,
   Notice,
   type OnNavigate,
   Pane,
@@ -24,7 +22,7 @@ import {
   usePhone,
   Workspace,
 } from "@k2b/ui/v2";
-import { type Accessor, createComputed, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { type Accessor, createComputed, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { MailListItem } from "../../../service/workspace";
 import { mailOverviewMessages } from "../../mail-overview-messages";
 import type { MailSidebarMailbox } from "../../mail-sidebar-types";
@@ -47,6 +45,7 @@ import { type MailDraftReaderData, MailDraftReaderV2 } from "./MailDraftReaderV2
 import MailDraftsListV2 from "./MailDraftsListV2";
 import MailEventsListV2, { createMailEventsLead, MailEventsFiltersV2 } from "./MailEventsListV2";
 import MailListV2, { type MailListEmpty } from "./MailListV2";
+import { MailNavMailbox } from "./MailNavMailbox";
 import MailReaderV2 from "./MailReaderV2";
 import type { MailV2Session } from "./MailReplyV2";
 import MailScheduledListV2 from "./MailScheduledListV2";
@@ -56,7 +55,7 @@ import { mailV2Messages } from "./mail-v2-messages";
 import { mailV2NavFoot, mailV2NavGroups } from "./mail-v2-nav";
 
 /** The head shows these views as tabs; the others wait under "More". */
-const HEAD_TABS = new Set(["all", "needs_action", "mine", "waiting"]);
+const HEAD_TABS = new Set(["all", "needs_action", "waiting", "done"]);
 
 /**
  * Where the v2 rows stand in the DOM, for the controller's focus and keys. A row opens its conversation through its
@@ -297,7 +296,7 @@ export default function MailWorkspaceV2(props: {
     },
     contactDirectory,
   });
-  const navGroups = createMemo((): NavGroup[] => {
+  const navGroups = createMemo(() => {
     const data = c().data;
     return mailV2NavGroups({
       heading: {
@@ -372,7 +371,13 @@ export default function MailWorkspaceV2(props: {
     const further = all.filter((tab) => !HEAD_TABS.has(tab.id));
     const openFurther = further.find((tab) => tab.id === current);
     return [
-      ...shown.map((tab) => ({ label: tab.label, count: tab.count, href: tab.href, onNavigate: openView, current: tab.id === current })),
+      ...shown.map((tab) => ({
+        label: tab.id === "needs_action" ? text().openView : tab.id === "waiting" ? text().waitingView : tab.label,
+        count: tab.count,
+        href: tab.href,
+        onNavigate: openView,
+        current: tab.id === current,
+      })),
       ...(openFurther
         ? [{ label: openFurther.label, count: openFurther.count, href: openFurther.href, onNavigate: openView, current: true }]
         : []),
@@ -508,6 +513,15 @@ export default function MailWorkspaceV2(props: {
     bulkAction("mark_read"),
   ];
 
+  const showTabs = () => conversations() && !c().data.folders.some((folder) => folder.id === c().data.folderId && folder.role === "sent");
+  // Keep the first render independent of viewport size. A manually moved seam takes precedence over this default.
+  const [listWidth, setListWidth] = createSignal(432);
+  onMount(() => {
+    const size = () => setListWidth(window.innerWidth >= 1700 ? Math.min(1100, Math.max(768, Math.round(window.innerWidth * 0.41))) : 432);
+    size();
+    window.addEventListener("resize", size);
+    onCleanup(() => window.removeEventListener("resize", size));
+  });
   const [tabular, setTabular] = createSignal(false);
   const [refreshing, setRefreshing] = createSignal(false);
   const refresh = async () => {
@@ -538,7 +552,7 @@ export default function MailWorkspaceV2(props: {
   );
   return (
     <>
-      <V2WorkspaceNavigation label={c().data.mailbox.name} groups={navGroups()} foot={navFoot()} />
+      <V2WorkspaceNavigation label={c().data.mailbox.name} groups={navGroups().phone} foot={navFoot()} />
       <Workspace
         sidebarLabel={text().sidebarWidth}
         // The reader opens beside the list: the workspace keeps room for it, open or not, so opening a mail never
@@ -554,42 +568,51 @@ export default function MailWorkspaceV2(props: {
             : undefined
         }
         sidebar={
-          <Nav
-            title="Mail"
-            icon="mail"
+          <MailNavMailbox
+            navigation={navGroups()}
             actions={[{ label: text().refreshList, icon: "refresh", busy: refreshing(), onClick: () => void refresh() }]}
             primary={newMessage()}
-            groups={navGroups()}
             foot={navFoot()}
           />
         }
         head={
-          <Bar
-            // Only lists of conversations have work status tabs.
-            start={
-              <Show when={conversations() && !c().data.folders.some((folder) => folder.id === c().data.folderId && folder.role === "sent")}>
-                <Tabs label={text().views} items={tabs()} />
-              </Show>
+          <Show
+            when={tabular() && !showTabs()}
+            fallback={
+              <Bar
+                start={
+                  <Show when={showTabs()}>
+                    <Tabs label={text().views} items={tabs()} />
+                  </Show>
+                }
+                end={
+                  <>
+                    <Show when={!tabular()}>{searchField()}</Show>
+                    <Menu items={mailboxMenu()} />
+                  </>
+                }
+              />
             }
-            end={
-              <>
-                <Show when={!tabular()}>{searchField()}</Show>
+          >
+            <Canvas label={text().search}>
+              <div class="mail-rp list-search with-menu">
+                {searchField()}
                 <Menu items={mailboxMenu()} />
-              </>
-            }
-          />
+              </div>
+            </Canvas>
+          </Show>
         }
       >
         <Pane.Split>
           <Pane
             label={text().listWidth}
             onTabularChange={setTabular}
-            width={{ min: 320, default: 432 }}
+            width={{ min: 320, default: listWidth() }}
             scrollKey={`mail-list-${c().data.mailbox.id}`}
             head={
-              tabular() || chips().length || search().validationError() || (conversations() && searching()) ? (
+              (tabular() && showTabs()) || chips().length || search().validationError() || (conversations() && searching()) ? (
                 <>
-                  <Show when={tabular()}>
+                  <Show when={tabular() && showTabs()}>
                     <Canvas label={text().search}>
                       <div class="mail-rp list-search">{searchField()}</div>
                     </Canvas>

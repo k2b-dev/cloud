@@ -318,3 +318,38 @@
     min-width: 0;
   }
 }
+
+/* The reply can be much narrower than the viewport in a split view. Keep the two halves
+   of Send together, including when a long save status has to yield its room. */
+.k2-ui .k2-composer[data-variant="band"] {
+  container: k2-composer-band / inline-size;
+}
+.k2-ui .k2-composer-actions > .k2-split-btn {
+  flex: none;
+}
+@container k2-composer-band (max-width: 550px) {
+  .k2-ui .k2-composer[data-variant="band"] .k2-composer-foot {
+    flex-wrap: wrap;
+    min-height: var(--k2-h-head);
+    height: auto;
+    padding-block: 7px;
+  }
+  .k2-ui .k2-composer[data-variant="band"] .k2-composer-tools {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    gap: 2px;
+    min-width: 0;
+  }
+  .k2-ui .k2-composer[data-variant="band"] .k2-composer-foot .k2-btn[data-icon-only]:not(:where(.k2-split-btn > *)) {
+    width: var(--k2-h-control-small);
+    height: var(--k2-h-control-small);
+  }
+  .k2-ui .k2-composer[data-variant="band"] .k2-split-btn > .k2-btn:has(> .k2-icon) > .k2-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}

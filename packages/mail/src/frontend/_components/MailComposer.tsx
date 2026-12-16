@@ -2659,7 +2659,7 @@ export default function MailComposer(props: {
                   },
                 ]
               : []),
-            ...(props.calendarIntegrationAvailable
+            ...(!box.frame && props.calendarIntegrationAvailable
               ? [
                   {
                     label: r().calendar,

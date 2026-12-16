@@ -36,7 +36,7 @@ export type MailV2NavOpen = {
  * mailbox's Code page draw the same sidebar from it, so both show the same places.
  */
 export const mailV2NavGroups = (input: {
-  heading: Pick<NavGroup, "label" | "action">;
+  heading: { label: string; action: { label: string; items: MenuEntry[] } };
   locale: string;
   open: MailV2NavOpen;
   mailboxes: readonly MailSidebarMailbox[];
@@ -48,7 +48,7 @@ export const mailV2NavGroups = (input: {
   openMailbox?: OnNavigate;
   /** The "…" of a mailbox's row. */
   rowMenu: (id: string, name: string) => MenuEntry[];
-}): NavGroup[] => {
+}) => {
   const { open, preferences } = input;
   const formatCount = (count: number) => count.toLocaleString(input.locale);
   // A pinned mailbox wears its flag, as in the mockup.
@@ -105,20 +105,15 @@ export const mailV2NavGroups = (input: {
         },
       ]
     : [];
-  const opened: NavItem[] = [
-    {
-      label: open.name,
-      icon: mailboxIcon(open.id),
-      href: `/app/mail/${open.id}?inbox=1`,
-      onNavigate: input.openMailbox,
-      current: open.current.root,
-      menu: input.rowMenu(open.id, open.name),
-    },
-    ...primary.slice(0, 2),
-    ...outbox,
-    ...primary.slice(2),
-    ...more,
-  ];
+  const mailbox = {
+    label: open.name,
+    icon: mailboxIcon(open.id),
+    href: `/app/mail/${open.id}?inbox=1`,
+    onNavigate: input.openMailbox,
+    current: open.current.root,
+    menu: input.rowMenu(open.id, open.name),
+  };
+  const opened: NavItem[] = [...primary.slice(0, 2), ...outbox, ...primary.slice(2), ...more];
   const ordered = orderMailboxes([...input.mailboxes], preferences.pinnedMailboxIds());
   const others = ordered
     .filter((mailbox) => mailbox.id !== open.id && !preferences.isHidden(mailbox.id))
@@ -131,11 +126,14 @@ export const mailV2NavGroups = (input: {
         menu: input.rowMenu(mailbox.id, mailbox.name),
       }),
     );
-  const groups: NavGroup[] = [{ ...input.heading, items: opened }];
+  const groups: NavGroup[] = [];
   if (own.length > 0)
     groups.push({ tree: navTree({ label: open.name, items: own.map(place), current: open.current.folderId ?? undefined }) });
   if (automations.length || others.length) groups.push({ items: [...automations, ...others] });
-  return groups;
+  // Desktop keeps the mailbox above the scrolling folders. The phone shell owns its own navigation.
+  const sidebar: NavGroup[] = [{ items: opened }, ...groups];
+  const phone: NavGroup[] = [{ ...input.heading, items: [mailbox, ...opened] }, ...groups];
+  return { sidebar, phone, mailbox, management: input.heading.action };
 };
 
 /**

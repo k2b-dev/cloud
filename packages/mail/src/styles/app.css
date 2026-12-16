@@ -2389,60 +2389,6 @@
      its edge on hover and focus has room (its padding and its edge) and the name does not move when the reply opens. */
   margin-inline-start: calc(-0.5rem - var(--k2b-edge-width));
 }
-/* One row height for typed and committed addresses, including the field under edit. */
-.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-control {
-  position: relative;
-  height: auto;
-  min-height: 34px;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-block: 3px;
-  padding-inline-end: 20px;
-  overflow: visible;
-  font: inherit;
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-control > .ti-loader-2 {
-  position: absolute;
-  right: 2px;
-  bottom: 6px;
-}
-.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-pill-shell {
-  max-width: 100%;
-  height: 26px;
-  margin: 0;
-  padding-left: 6px;
-  gap: 2px;
-  border-radius: 6px;
-  background: var(--k2-secondary);
-  color: var(--k2-text-2);
-  font: inherit;
-}
-.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-pill-shell:hover {
-  background: var(--k2-secondary-hover);
-}
-.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-control > input {
-  min-width: 0;
-  max-width: 100%;
-  height: 26px;
-  flex: 1 1 24px;
-  font: inherit;
-  background: transparent;
-}
-.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-control > input.mail-recipient-edit {
-  flex: 0 0 min(var(--mail-edit-width, 100%), 100%);
-  border-color: transparent;
-}
-.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .ti-at + :is(.mail-recipient-pill-shell, .mail-recipient-edit) {
-  margin-left: -6px;
-}
-.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-control > input[aria-invalid="true"] {
-  background: var(--k2-bad-tint);
-  color: var(--k2-bad);
-  border-radius: 6px;
-}
 /* The text and its placeholder take the composer's own type and quiet colour, so the empty reply reads as at rest;
    only written lines take the text colour. */
 .k2b-ui
@@ -2471,7 +2417,7 @@
 .k2b-ui .mail-reply-frame-body .cm-line:has(.cm-placeholder) {
   color: inherit;
 }
-/* In the band the text starts on the band's own edge and as high as the resting composer's words, with room for six
+/* In the band the text starts on the band's own edge and as high as the resting composer's words, with room for three
    lines above the signature. The band grows with its text: the reader scrolls, never the text inside it, and the
    band's foot stays at the bottom of the view. */
 .k2b-ui .mail-reply-frame .mail-compose-body.mail-reply-frame-body {
@@ -2483,7 +2429,7 @@
 }
 .k2b-ui .mail-reply-frame-body .mail-inline-draft-text,
 .k2b-ui .mail-reply-frame-body .mail-inline-text-editor .k2b-ste-host {
-  min-height: calc(6 * 26px);
+  min-height: calc(3 * 26px);
 }
 .k2b-ui .mail-reply-frame-body > .mail-inline-draft-space {
   min-height: 0;

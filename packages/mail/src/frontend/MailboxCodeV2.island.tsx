@@ -1,10 +1,11 @@
+import { MailNavMailbox } from "./_components/v2/MailNavMailbox";
 // Its own entry: the shared islands barrel stays free of the Code page's schemas.
 
 import { type CodePageData, codePageNeedsAttention } from "@k2b/cloud/ssr/code-page";
 import CodeProject, { type CodeProjectMenu, type CodeProjectTab, codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { useLocale } from "@k2b/ui";
-import { Canvas, type MenuEntry, Nav, type NavGroup, Pane, Workspace } from "@k2b/ui/v2";
+import { Canvas, type MenuEntry, Pane, Workspace } from "@k2b/ui/v2";
 import { createMemo } from "solid-js";
 import type { MailContactDirectory } from "../contact-directory-settings";
 import type { RetiredRules } from "../service/retired-rules";
@@ -86,7 +87,7 @@ export default function MailboxCodeV2(props: {
       return props.contactDirectory;
     },
   });
-  const navGroups = createMemo((): NavGroup[] =>
+  const navGroups = createMemo(() =>
     mailV2NavGroups({
       heading: {
         label: nav().mailboxes,
@@ -226,10 +227,10 @@ export default function MailboxCodeV2(props: {
 
   return (
     <MailContactDirectoryProvider value={props.contactDirectory}>
-      <V2WorkspaceNavigation label={open().name} groups={navGroups()} foot={navFoot()} />
+      <V2WorkspaceNavigation label={open().name} groups={navGroups().phone} foot={navFoot()} />
       <Workspace
         sidebarLabel={nav().sidebarWidth}
-        sidebar={<Nav title="Mail" icon="mail" primary={newMessage()} groups={navGroups()} foot={navFoot()} />}
+        sidebar={<MailNavMailbox navigation={navGroups()} primary={newMessage()} foot={navFoot()} />}
       >
         {/* On the phone the sidebar is out of sight: the way back to the mailbox stands above the Code's own head; a run
             opened by its address is a screen of its own, whose way back leads to the runs with their filters. */}

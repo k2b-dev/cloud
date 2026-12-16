@@ -24,13 +24,24 @@
   border-radius: 6px;
 }
 
-/* ── the list's figure: how many need the person today, how many wait (the mockup's .mhero, without its spark) ── */
+.mail-rp.mailbox-switch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Search has the same height above every table, including folders without work views. */
 .mail-rp.list-search {
   display: grid;
   align-items: center;
   height: var(--k2-h-head);
   padding-inline: var(--k2-edge);
   border-bottom: 1px solid var(--k2-line);
+}
+.mail-rp.list-search.with-menu {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
 }
 .mail-rp.mhero {
   display: flex;
@@ -39,40 +50,6 @@
   padding: 14px 20px 12px;
   border-bottom: 1px solid var(--k2-line);
 }
-.mail-rp.mhero .fig {
-  font-size: 30px;
-  font-weight: 600;
-  line-height: 34px;
-  color: var(--k2-app-text);
-}
-.mail-rp.mhero .what {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-.mail-rp.mhero .what b {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--k2-text);
-}
-.mail-rp.mhero .what > span {
-  font-size: 12px;
-  color: var(--k2-n500);
-  white-space: nowrap;
-}
-/* quietly at the row's end: what was done today, its number strong (V2) */
-.mail-rp.mhero .aside {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--k2-n500);
-  white-space: nowrap;
-}
-.mail-rp.mhero .aside b {
-  font-weight: 600;
-  color: var(--k2-text);
-}
-
 /* during a search the row says its hits: their number strong, for what and where quiet, the way back at its end (V6) */
 .mail-rp.msearch {
   gap: 10px;
@@ -293,7 +270,7 @@
   color: var(--k2-warn-ink);
 }
 /* the reply is a band of the reader (cloud-dev/mail-composer-v4 v2): it leaves the thread's edge and takes the whole
-   width, right under the summary's band. Its other states (note, scheduled, in a window) keep their place 12 px above
+   width, right above the summary's band. Its other states (note, scheduled, in a window) keep their place 12 px above
    and below and 8 px inside the thread's edge; the open band takes that room back and stands where the resting one
    stood. */
 .mail-rp .reply {
@@ -480,15 +457,8 @@
 /* ── the phone: one head row (the name, Erledigt, "…"), one row of facts, the thread on the 16 px edge, the text under
    the face, and the reply from the foot ── */
 @media not all and (min-width: 1024px) {
-  .mail-rp.list-search {
-  display: grid;
-  align-items: center;
-  height: var(--k2-h-head);
-  padding-inline: var(--k2-edge);
-  border-bottom: 1px solid var(--k2-line);
-}
-.mail-rp.mhero {
-    padding: 12px 16px 10px;
+  .mail-rp.mhero {
+    padding-inline: 16px;
   }
   .mail-rp.msearch {
     padding-block: 0;
@@ -563,4 +533,60 @@
   .mail-rp.rfoot > :first-child {
     flex: 1;
   }
+}
+
+/* One row height for typed and committed addresses, including the field under edit. */
+.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-control {
+  --mail-edit-width: 100%;
+  position: relative;
+  height: auto;
+  min-height: 34px;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-block: 3px;
+  padding-inline-end: 20px;
+  overflow: visible;
+  font: inherit;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-control > .ti-loader-2 {
+  position: absolute;
+  right: 2px;
+  bottom: 6px;
+}
+.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-pill-shell {
+  max-width: 100%;
+  height: 26px;
+  margin: 0;
+  padding-left: 6px;
+  gap: 2px;
+  border-radius: 6px;
+  background: var(--k2-secondary);
+  color: var(--k2-text-2);
+  font: inherit;
+}
+.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-pill-shell:hover {
+  background: var(--k2-secondary-hover);
+}
+.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-control > input {
+  min-width: 0;
+  max-width: 100%;
+  height: 26px;
+  flex: 1 1 24px;
+  font: inherit;
+  background: transparent;
+}
+.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-control > input.mail-recipient-edit {
+  flex: 0 0 min(var(--mail-edit-width), 100%);
+  border-color: transparent;
+}
+.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .ti-at + :is(.mail-recipient-pill-shell, .mail-recipient-edit) {
+  margin-left: -6px;
+}
+.k2b-ui :is(.mail-reply-frame-to, .mail-reply-frame-top, .mail-compose-frame) .mail-recipient-control > input[aria-invalid="true"] {
+  background: var(--k2-bad-tint);
+  color: var(--k2-bad);
+  border-radius: 6px;
 }

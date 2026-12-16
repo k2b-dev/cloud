@@ -120,7 +120,7 @@ test("the sidebar shows the mailboxes, the open one's folders and its automation
   const after = html.slice(folder);
   const automations = after.search(/<a\b(?=[^>]*href="\/app\/mail\/Mb4kd2\/code")(?=[^>]*aria-current="page")[^>]*>/);
   expect(automations).toBeGreaterThan(-1);
-  expect(automations).toBeLessThan(after.indexOf('href="/app/mail/Mb7rch"'));
+  expect(automations).toBeLessThan(after.indexOf('href="/app/mail/Mb7rch?inbox=1"'));
 });
 
 test("the history shows each line as time, rule, conversation and outcome, and the earlier runs", () => {
