@@ -162,6 +162,17 @@ export type Settings = ReturnType<typeof createSettings>;
 const SettingsContext = createContext<Settings>();
 export const useSettingsDialog = () => useContext(SettingsContext);
 
+/** Compact fields and groups below a linked page's section heading. The page owns scrolling.
+ * A dialog tab already supplies the same layout and the next heading level. */
+export function SettingsContent(props: { children: JSX.Element }) {
+  if (useSettingsDialog()) return <>{props.children}</>;
+  return (
+    <div class="k2-settings-panel" data-inline>
+      <SectionLevel.Provider value={3}>{props.children}</SectionLevel.Provider>
+    </div>
+  );
+}
+
 function SettingsActions(props: { settings: Settings; onClose?: () => void; disabled?: boolean }) {
   const t = useSettingsMessages();
   const ui = useUiMessages();

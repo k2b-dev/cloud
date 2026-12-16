@@ -25,7 +25,25 @@ const settings: SpaceSettingsContext = {
   },
   settings: { view: "list", hideSettings: false },
   permission: "admin",
-  accessEntries: [],
+  accessEntries:
+    document.documentElement.dataset.state === "sharing"
+      ? [
+          {
+            id: "10000000-0000-4000-8000-000000000001",
+            principal: { type: "user", userId: "20000000-0000-4000-8000-000000000001" },
+            displayName: "Miriam Schulte",
+            permission: "admin",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+          {
+            id: "10000000-0000-4000-8000-000000000002",
+            principal: { type: "group", groupId: "30000000-0000-4000-8000-000000000002" },
+            displayName: "Team Messe",
+            permission: "read",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        ]
+      : [],
   apiKeys: [],
   wormholes: [],
   wormholeDestinations:

@@ -18932,7 +18932,7 @@
   padding: 20px 10px;
 }
 .k2-ui .k2-settings-rail,
-.k2-ui .k2-settings-panel,
+.k2-ui .k2-settings-panel:not([data-inline]),
 .k2-ui .k2-settings-changes {
   overflow: auto;
   scrollbar-gutter: stable;
@@ -18967,9 +18967,12 @@
 .k2-ui .k2-settings-panel:not([hidden]) {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  container: k2-pane / inline-size;
+}
+.k2-ui .k2-settings-panel:not([data-inline]) {
   padding: 18px 30px 24px;
   scroll-padding-block: 20px;
-  container: k2-pane / inline-size;
 }
 /* The panel supplies one content edge for headings, fields and lists. Give the
    row hover a little room on either side without moving the text or the face. */
@@ -19137,7 +19140,7 @@
     white-space: nowrap;
     min-height: 44px;
   }
-  .k2-ui .k2-settings-panel:not([hidden]) {
+  .k2-ui .k2-settings-panel:not([data-inline]) {
     padding: 12px 15px;
   }
 }

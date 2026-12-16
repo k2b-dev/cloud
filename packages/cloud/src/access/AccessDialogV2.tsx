@@ -17,10 +17,10 @@ import {
   Row,
   Section,
   type Settings,
+  SettingsContent,
   Text,
   UnsavedBar,
   usePhone,
-  useSettingsDialog,
   VirtualList,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
@@ -136,7 +136,11 @@ export function createAccessEditor(props: AccessDialogProps & { afterSave?: () =
         throw new Error(state.failure() ?? state.t().saveFailedOpen({ count: state.changes().length }));
     },
   });
-  return () => <AccessContent {...props} state={state} embedded settings={settings} />;
+  return () => (
+    <SettingsContent>
+      <AccessContent {...props} state={state} settings={settings} />
+    </SettingsContent>
+  );
 }
 
 export function AccessEditor(props: AccessDialogProps & { settings: Settings; afterSave?: () => Promise<void> }) {
@@ -144,9 +148,7 @@ export function AccessEditor(props: AccessDialogProps & { settings: Settings; af
   return <Content />;
 }
 
-function AccessContent(
-  props: AccessDialogProps & { state: ReturnType<typeof createAccessDialogState>; embedded?: boolean; settings?: Settings },
-) {
+function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof createAccessDialogState>; settings?: Settings }) {
   const state = props.state;
   const locale = useLocale();
   const t = state.t;
@@ -196,7 +198,6 @@ function AccessContent(
   // On the v2 phone the field beside the level holds only the short words; a window that crosses the phone's width
   // while the dialog is open changes them with the dialog's own presentation.
   const phone = usePhone();
-  const inSettings = useSettingsDialog();
   const searchable = (value: string) => value.trim().length >= 2 || (canFindHandle() && CODE_ACCOUNT_HANDLE_PATTERN.test(value.trim()));
   const searchMode = () => searchable(query());
   const listed = () => state.rows().filter((row) => row.next);
@@ -319,7 +320,7 @@ function AccessContent(
     const alone = () => state.canEdit() && Boolean(row().next) && state.lastManagers().has(row().key);
     // The wide settings window has room for a name and a short detail on one line. Keep the warning in view
     // even when a long name leaves little space for the address.
-    const grouped = () => !!inSettings && rowProps.grouped;
+    const grouped = () => !!props.settings && rowProps.grouped;
     const inline = () => grouped() && !phone();
     const description = () => {
       if (isCodeAccount(row().display.serviceAccountKind) && state.canEdit() && row().next)
@@ -683,7 +684,7 @@ function AccessContent(
               <Show when={byKind(kind).length > 0}>
                 <Section
                   title={kind === "persons" ? t().persons : kind === "groups" ? t().groups : t().agents}
-                  count={inSettings && byKind(kind).length <= SECTION_ROWS + 1 ? undefined : count(byKind(kind))}
+                  count={props.settings && byKind(kind).length <= SECTION_ROWS + 1 ? undefined : count(byKind(kind))}
                   more={more(kind, byKind(kind))}
                 >
                   <Rows id={kind} rows={byKind(kind)} />
@@ -730,7 +731,7 @@ function AccessContent(
       {/* The app's further sections, such as its `ResourceApiKeys` from `@k2b/cloud/access/v2`. */}
       {props.extraSections}
 
-      <Show when={!props.embedded && state.changes().length > 0}>
+      <Show when={!props.settings && state.changes().length > 0}>
         <Section
           title={t().whatChanges}
           count={state.changes().length}

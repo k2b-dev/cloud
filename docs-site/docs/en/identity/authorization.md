@@ -685,9 +685,11 @@ resource fields. The host reviews removals before any write. Provide
 the editor can show the first rows immediately. Both reads must include the
 same kinds of entries.
 
-In a wide `SettingsDialog`, each person's address sits beside their name.
-On phones the address moves below the name. The last manager's warning
-stays visible even when the name is long.
+In a wide dialog or linked settings page, each person's address sits
+beside their name. On phones the address moves below the name. The last
+manager's warning stays visible even when the name is long. On a linked
+page, place the editor below the section heading. It supplies its own
+compact groups and leaves scrolling to the page.
 
 ```tsx
 <AccessEditor

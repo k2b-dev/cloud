@@ -297,6 +297,36 @@ describe("a Space's settings on v2", () => {
       }
     }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name}: a linked access page lines up its groups and people with the search`, async () => {
+      const { context, tab } = await open(view, "sharing", "/app/spaces/Space1/settings?tab=access", (url) =>
+        url.pathname.endsWith("/entities") ? { items: [], pagination: { total: 0 } } : undefined,
+      );
+      try {
+        const panel = tab.locator("#access");
+        await panel.getByText("Team Messe", { exact: true }).waitFor();
+        await settled(tab);
+        const geometry = await panel.evaluate((root) => {
+          const field = root.querySelector(".k2-input")!;
+          const left = (el: Element) => el.getBoundingClientRect().left;
+          return Array.from(root.querySelectorAll(".k2-sh > :first-child"), (heading) => [
+            heading.tagName,
+            getComputedStyle(heading).fontSize,
+            left(heading) - left(field),
+          ]).slice(0, 2);
+        });
+        expect(geometry).toEqual([
+          ["H3", "12px", 0],
+          ["H3", "12px", 0],
+        ]);
+        expect(await panel.getByText("Person", { exact: true }).count()).toBe(0);
+        expect(await panel.getByText("Group", { exact: true }).count()).toBe(0);
+        expect(await layoutProblems(tab)).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   // Every tab, with a draft where a tab has a form, so its save bar shows: the v2 rules hold, and no two lines stand
   // close together at one edge (the line under Save stood 8 px under the section's own end line in v5). Until #4642
   // lets the layout measurement find lines close together, this test finds them itself.

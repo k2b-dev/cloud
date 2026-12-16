@@ -1175,7 +1175,10 @@ function measureInPage(options: InPage): DomResult {
       // Match only the four owning elements, including their line heights.
       if (
         (weight === 600 && size === 19 && lineHeight === 25 && parent.matches(".k2-settings-panel > .k2-settings-title")) ||
-        (weight === 500 && size === 12 && lineHeight === 17 && parent.matches(".k2-settings-panel .k2-sh > :is(h4, .k2-sh-count)")) ||
+        (weight === 500 &&
+          size === 12 &&
+          lineHeight === 17 &&
+          parent.matches(".k2-settings-panel .k2-sh > :is(h4, .k2-sh-count), .k2-settings-panel[data-inline] .k2-sh > h3")) ||
         (((weight === 600 && size === 16 && lineHeight === 23 && parent.matches(".k2-dialog-title")) ||
           (weight === 400 && size === 13 && lineHeight === 19 && parent.matches(".k2-dialog-meta"))) &&
           parent.closest('.k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"]'))
