@@ -1,5 +1,10 @@
 # Buttons
 
+For `@k2b/ui/v2`, an `Action` accepts `pressed` just like `Button`, including
+section and group head actions: `true` is on, `false` is off, and omission
+means an ordinary action. The button exposes `aria-pressed` and the shared
+pressed colour. Links keep their navigation semantics without `aria-pressed`.
+
 `Button`, `ButtonLink`, `IconButton`, `IconButtonLink`, and `SplitButton` provide one semantic action hierarchy with consistent focus, sizing, and variants.
 
 ## Use Buttons

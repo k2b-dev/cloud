@@ -75,7 +75,7 @@ const entryOf = (control: HTMLElement): MenuItem => {
   };
   // an action with further choices is a submenu with them
   const items = submenus.get(control)?.();
-  if (items) return { label: entry.label, icon: entry.icon, disabled: entry.disabled, items };
+  if (items) return { ...entry, items };
   // A link stays a link: a click with Ctrl or the middle button opens its page beside, a plain one goes as it goes.
   // One that is on (a pressed `Chip` with `href` is `aria-current`) is the entry of the page that is open: a tick
   // would take its address.

@@ -59,6 +59,8 @@ export type Action = {
   reason?: string;
   /** The button's deed is running: progress keeps its dimensions, name and focus, and takes no repeat press. */
   busy?: boolean;
+  /** A toggle: `true` on, `false` off, as `Button pressed`; with `items`, the state its menu changes. Not for links. */
+  pressed?: boolean;
   /**
    * Further choices behind the action, such as "Später" with its times: as a button it opens them as a menu, and in
    * the "…" of a bar that folded it, it is a submenu entry, also in the phone's sheet. In place of `onClick` and
