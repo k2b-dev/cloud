@@ -67,36 +67,7 @@ const requireUserBackedActor = (c: Context<AuthContext>): Result<User> => {
   return ok(user);
 };
 
-/**
- * Loads a notification and enforces owner/admin visibility checks for subsequent mutation routes.
- */
-const requireNotificationAccess = async (
-  c: Context<AuthContext>,
-  config: {
-    id: string;
-    user: AuthContext["Variables"]["user"];
-  },
-) => {
-  const notification = await notificationsService.notification.get({
-    id: config.id,
-  });
-
-  if (!notification) {
-    return {
-      notification: null,
-      error: await respond(c, fail(err.notFound("Notification"))),
-    };
-  }
-
-  if (!config.user.roles.includes("admin") && notification.sentBy !== config.user.id) {
-    return {
-      notification: null,
-      error: await respond(c, fail(err.forbidden("Access denied"))),
-    };
-  }
-
-  return { notification };
-};
+const messageRequest = (c: Context<AuthContext>, id: string) => ({ id, authority: auth.getAuthority(c), signal: c.req.raw.signal });
 
 /**
  * Wraps mutation results and returns a standardized message payload for API handlers.
@@ -204,12 +175,8 @@ const app = new Hono<AuthContext>()
       if (!user.ok) return respond(c, user);
       const id = c.req.param("id");
       if (!id) return respond(c, fail(err.badInput("Missing notification ID")));
-      const notificationCheck = await requireNotificationAccess(c, { id, user: user.data });
-      if (notificationCheck.error || !notificationCheck.notification) {
-        return notificationCheck.error!;
-      }
-
-      return respond(c, ok(toNotificationDto(notificationCheck.notification)));
+      const message = await notificationsService.notification.get(messageRequest(c, id));
+      return respond(c, message.ok ? ok(toNotificationDto(message.data)) : message);
     },
   )
   // Resend notification
@@ -234,12 +201,7 @@ const app = new Hono<AuthContext>()
       if (!user.ok) return respond(c, user);
       const id = c.req.param("id");
       if (!id) return respond(c, fail(err.badInput("Missing notification ID")));
-      const notificationCheck = await requireNotificationAccess(c, { id, user: user.data });
-      if (notificationCheck.error || !notificationCheck.notification) {
-        return notificationCheck.error!;
-      }
-
-      return respondMessage(c, notificationsService.notification.resend({ id }), "Notification resent");
+      return respondMessage(c, notificationsService.notification.resend(messageRequest(c, id)), "Notification resent");
     },
   )
   // Get pending system notifications count
@@ -317,18 +279,12 @@ const app = new Hono<AuthContext>()
       if (!user.ok) return respond(c, user);
       const id = c.req.param("id");
       if (!id) return respond(c, fail(err.badInput("Missing notification ID")));
-      const notificationCheck = await requireNotificationAccess(c, { id, user: user.data });
-      if (notificationCheck.error || !notificationCheck.notification) {
-        return notificationCheck.error!;
-      }
-
       const data = c.req.valid("json");
       return respondMessage(
         c,
         notificationsService.notification.update({
-          id,
+          ...messageRequest(c, id),
           data,
-          access: { isAdmin: user.data.roles.includes("admin") },
         }),
         "Notification updated",
       );

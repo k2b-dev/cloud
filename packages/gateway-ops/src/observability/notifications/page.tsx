@@ -1,6 +1,6 @@
 import { listApps } from "@k2b/cloud";
 import { hasRole } from "@k2b/cloud/contracts";
-import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { formatDateTime } from "@k2b/cloud/shared";
 import { AdminLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
@@ -87,7 +87,7 @@ export default ssr<AuthContext>(async (c) => {
           const access = { isAdmin: hasRole(user, "admin"), sentBy: user.id };
           // the open notification is read on its own, so it stays open when it no longer matches the list's filter or page
           const id = params.get("notification");
-          const [result, summary, pendingSystem, searchSummary, opened] = await Promise.all([
+          const [result, summary, pendingSystem, searchSummary, detail] = await Promise.all([
             notificationsService.notification.list({
               pagination: paging,
               access: { ...access, search: state.search, status: state.filters.status },
@@ -95,8 +95,11 @@ export default ssr<AuthContext>(async (c) => {
             notificationsService.notification.summary({ access, days: 7 }),
             notificationsService.system.pendingCount(),
             state.search ? notificationsService.notification.searchSummary({ access, search: state.search }) : null,
-            id && UUID.test(id) ? notificationsService.notification.get({ id }) : null,
+            id && UUID.test(id)
+              ? notificationsService.notification.get({ id, authority: auth.getAuthority(c), signal: c.req.raw.signal })
+              : null,
           ]);
+          const opened = detail?.ok ? detail.data : null;
           const cells: KeyCell[] = [
             {
               icon: "alert-circle",
@@ -136,19 +139,18 @@ export default ssr<AuthContext>(async (c) => {
               created: formatDateTime(item.createdAt, dateConfig),
               error: item.error ?? null,
             })),
-            opened:
-              opened && (access.isAdmin || opened.sentBy === user.id)
-                ? {
-                    id: opened.id,
-                    status: opened.status,
-                    recipient: opened.recipient,
-                    subject: opened.subject,
-                    content: opened.content,
-                    sentBy: opened.sentByName ?? null,
-                    created: formatDateTime(opened.createdAt, dateConfig),
-                    error: opened.error ?? null,
-                  }
-                : null,
+            opened: opened
+              ? {
+                  id: opened.id,
+                  status: opened.status,
+                  recipient: opened.recipient,
+                  subject: opened.subject,
+                  content: opened.content,
+                  sentBy: opened.sentByName ?? null,
+                  created: formatDateTime(opened.createdAt, dateConfig),
+                  error: opened.error ?? null,
+                }
+              : null,
           };
         })()
       : null;
