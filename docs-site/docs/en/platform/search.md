@@ -402,8 +402,9 @@ fills the screen.
   a reader view, on an error or without access, the preview shows the search
   facts. The footer keeps **Open** on the right, outside the scrolling
   preview. The main [Action](#offer-actions-on-a-result) sits beside **More
-  actions**, which holds the other actions and **New tab**. On a phone the
-  main action joins the menu. A pending approval has its own controls in the
+  actions**, which holds the other actions and **New tab**. If the app
+  designates no main action, the first action gets a button without a
+  keyboard shortcut. On a phone the action joins the menu. A pending approval has its own controls in the
   preview.
 - **Split.** The seam between results and preview can be dragged between
   280 px and 55 % of the dialog; the arrow keys move it by 8 px (Shift 64),

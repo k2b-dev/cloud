@@ -358,11 +358,12 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
         : headTime(entry.value));
     return [item.appName, placeOf(item), date].filter(Boolean).join(" · ");
   };
-  // The keyboard and footer share one action. During a review only the approval controls can run it.
-  const offered = (item: SearchItem) => (asking()?.key === resultKey(item) ? undefined : primaryOf(item));
+  // Give the first action a visible button even without a designated primary. Only the app can assign the shortcut.
+  const featured = (item: SearchItem) => primaryOf(item) ?? item.actions?.[0];
+  const offered = (item: SearchItem) => (asking()?.key === resultKey(item) ? undefined : featured(item));
   const moreActions = (item: SearchItem) => [
     ...(item.actions ?? [])
-      .filter((action) => !action.primary || (phone() && offered(item) === action))
+      .filter((action) => action !== featured(item) || (phone() && offered(item) === action))
       .map((action) => ({
         label: action.label,
         icon: iconName(action.icon),
@@ -969,7 +970,10 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                     disabled={!s.selectable(item()) || !!running()}
                     onClick={() => void runAction(item(), action())}
                   >
-                    {action().label} <kbd aria-hidden="true">{shortcut("mod+enter")}</kbd>
+                    {action().label}
+                    <Show when={action().primary}>
+                      <kbd aria-hidden="true">{shortcut("mod+enter")}</kbd>
+                    </Show>
                   </Button>
                 )}
               </Show>

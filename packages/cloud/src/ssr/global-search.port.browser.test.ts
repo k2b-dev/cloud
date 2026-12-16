@@ -409,7 +409,10 @@ describe("global search v2 (mockup port)", () => {
       actionCalls.length = 0;
       const bar = page.locator(".gs-actions");
       // a silent Action runs at once and says so
-      await bar.getByRole("button", { name: "Erledigt" }).click();
+      const complete = bar.getByRole("button", { name: "Erledigt" });
+      await complete.waitFor();
+      expect(await complete.locator("kbd").count()).toBe(0);
+      await complete.click();
       await page.locator("[data-k2b-toast]", { hasText: "Ausgeführt" }).filter({ hasText: "Erledigt" }).waitFor();
       expect(actionCalls).toEqual([
         { path: "mail/conversation.done", body: { input: {}, target: { type: "mail.message", id: "message1" } }, keyed: true },
