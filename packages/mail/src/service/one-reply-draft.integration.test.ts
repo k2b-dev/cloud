@@ -14,6 +14,7 @@ import { forwardMessageBody, quoteReplyBody } from "../compose-quotation";
 import { type DraftContentInput, draftSchema, type MailDraft } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
+import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import { lockDraftDocumentCoverage, mailDraftDocumentLog } from "./draft-document-log";
@@ -43,16 +44,17 @@ suite("one reply draft per conversation", () => {
   let userId: string;
   const grantIds: string[] = [];
 
-  const cap = (context = owner): CapabilityExecutionContext => ({
-    ...context,
-    user: context.actor.kind === "user" ? context.actor.user : null,
-    requestId: "one-reply-test",
-    origin: "assistant",
-    locale: "en",
-    signal: new AbortController().signal,
-    idempotencyKey: crypto.randomUUID(),
-    target: { type: "mail.mailbox", id: mailboxShortId },
-  });
+  const cap = (context = owner): CapabilityExecutionContext =>
+    withAuthority({
+      ...context,
+      user: context.actor.kind === "user" ? context.actor.user : null,
+      requestId: "one-reply-test",
+      origin: "assistant",
+      locale: "en",
+      signal: new AbortController().signal,
+      idempotencyKey: crypto.randomUUID(),
+      target: { type: "mail.mailbox", id: mailboxShortId },
+    });
   let messageSequence = 0;
   const thread = async () => {
     const [conversation] = await sql<
@@ -137,7 +139,7 @@ suite("one reply draft per conversation", () => {
     await sql`DROP INDEX IF EXISTS mail.drafts_one_open_reply_idx`.simple();
     await sql`DELETE FROM mail.schema_migrations WHERE version = 4`;
     // 0.74 had no rule retirement either: no marker 5 and none of its admission fences.
-    await sql`DELETE FROM mail.schema_migrations WHERE version = 5 AND name = 'rules_retired'`;
+    await sql`DELETE FROM mail.schema_migrations WHERE (version, name) IN ((5, 'rules_retired'), (6, 'summary_entries'))`;
     await sql`DROP TRIGGER IF EXISTS mail_rules_retired_event ON workflows.event`;
     await sql`DROP TRIGGER IF EXISTS mail_rules_retired_run ON workflows.run`;
     await sql`DROP TRIGGER IF EXISTS mail_rules_retired_replay ON workflows.run`;

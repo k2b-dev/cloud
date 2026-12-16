@@ -233,7 +233,7 @@ describe("the v10 pause card", () => {
                     buttonFill: getComputedStyle(button).backgroundColor,
                     expectedFill: (() => {
                       const probe = document.createElement("span");
-                      probe.style.background = "var(--k2b-surface)";
+                      probe.style.background = "var(--k2b-secondary)";
                       card.append(probe);
                       const color = getComputedStyle(probe).backgroundColor;
                       probe.remove();

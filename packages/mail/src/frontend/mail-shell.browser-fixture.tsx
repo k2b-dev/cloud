@@ -498,7 +498,7 @@ export function mailboxData(url: URL, stored?: Partial<MailWorkspacePreference>,
   const folderId =
     Object.hasOwn(viewCounts, url.searchParams.get("view") ?? "") || url.searchParams.has("savedView")
       ? null
-      : url.searchParams.get("folder");
+      : (url.searchParams.get("folder") ?? (url.searchParams.get("inbox") === "1" ? "Inbox1" : null));
   const scheduledMode = !searching && url.searchParams.get("scheduled") === "1";
   const draftsMode = folderId === "Drafts1";
   const savedViewId = searching || folderId || scheduledMode ? null : url.searchParams.get("savedView");

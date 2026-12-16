@@ -172,20 +172,20 @@ recovery path.
 
 For German product text:
 
-- Address the person with informal `du` when a pronoun is necessary.
-- Write `du`, `dich`, `dir`, and possessive forms in lowercase except at the
-  start of a sentence.
-- Prefer a direct imperative when it reads naturally, such as “Wähle ein
-  Lager”.
+- Keep shared system messages impersonal. Name the state, affected account,
+  or action without addressing the reader as `du` or `Sie`. For example,
+  write “Kein Zugriff auf diese Seite”.
+- Use the infinitive for instructions, as in “Verbindung prüfen und erneut
+  versuchen”. When permissions change, make clear whose access changes.
 - Prefer neutral role nouns such as “Person”, “Team”, or “Mitglieder”. Use an
   established role label when the exact role matters.
 - Write idiomatic German instead of copying English grammar or compounds.
 - Use established German terms unless the product or domain has an established
   untranslated name.
 
-The `du` form addresses the Cloud user. An artifact produced for a third party
-follows the conventions of that artifact and reader. German invoices, quotes,
-contracts, and formal external email may therefore use `Sie`.
+For third-party documents, follow the conventions of the audience and format.
+German invoices, quotes, contracts, and formal external email may therefore
+use `Sie`.
 
 For English product text, use “you” when the reader's responsibility matters.
 Otherwise, a direct action or state is usually shorter.
@@ -199,8 +199,8 @@ word substitution.
 | Intent | English | German |
 | --- | --- | --- |
 | State | No payment method is configured. | Es ist keine Zahlungsmethode eingerichtet. |
-| Recovery | Choose a payment method and try again. | Wähle eine Zahlungsmethode und versuche es erneut. |
-| Access | Ask someone with **Manage** access to give you access. | Bitte eine Person mit Zugriff **Verwalten**, dir Zugriff zu geben. |
+| Recovery | Choose a payment method and try again. | Zahlungsmethode wählen und erneut versuchen. |
+| Access | Ask someone with **Manage** access to give you access. | Eine Person mit dem Recht **Verwalten** um Zugriff bitten. |
 
 ## Keep messages safe to translate
 

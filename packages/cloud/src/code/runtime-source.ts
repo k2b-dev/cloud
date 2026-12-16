@@ -389,7 +389,7 @@ const __codeSdk = Object.freeze({
           id: input.user.id, username: input.user.username, groupIds: [...input.user.groupIds], groupNames: [...input.user.groupNames], kind: input.user.kind,
           name: input.user.name,
         },
-        req: { raw, path, method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
+        req: { raw, path, ...(input.upload ? { upload: Object.freeze(input.upload) } : {}), method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
           json: () => raw.json(), text: () => raw.text(), formData: () => raw.formData() },
         json: (value, code = 200) => output({ kind: "json", status: status(code), body: JSON.stringify(value) }),
         text: (value, code = 200) => output({ kind: "text", status: status(code), body: String(value) }),

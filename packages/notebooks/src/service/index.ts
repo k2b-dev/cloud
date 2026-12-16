@@ -79,7 +79,6 @@ export const notebooksService = {
     remove: notebooks.remove,
     permission: {
       get: notebooks.getPermission,
-      canAccess: notebooks.canAccess,
     },
     admin: {
       list: async (config: {

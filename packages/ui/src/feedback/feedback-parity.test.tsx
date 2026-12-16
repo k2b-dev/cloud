@@ -41,13 +41,12 @@ describe("@k2b/ui Cloud feedback parity", () => {
     expect(header).not.toContain("background");
     expect(title).toContain("font-size: 1.25rem");
     expect(title).toContain("font-weight: 600");
-    // A title never wraps: one line that ends with an ellipsis, so a long name moves nothing.
-    expect(title).toContain("white-space: nowrap");
-    expect(title).toContain("text-overflow: ellipsis");
+    expect(title).toContain("overflow: hidden");
+    expect(indexCss).toMatch(/\.k2b-panel-dialog:not\(\[data-media\]\) \.k2b-panel-dialog__heading h2 \{[^}]*line-clamp: 3/);
     expect(subtitle).toContain("margin-top: 0.375rem");
     expect(subtitle).toContain("font-size: 0.8125rem");
 
-    // Prompt dialogs share the flat header and keep a long title on one line like it.
+    // Prompt dialogs share the flat header and keep a long title on one line.
     const promptTitle = feedbackCss.match(/\.k2b-ui \.k2b-dialog__header h2 \{([^}]*)\}/)?.[1] ?? "";
     expect(promptTitle).toContain("white-space: nowrap");
     expect(promptTitle).toContain("text-overflow: ellipsis");
@@ -208,24 +207,27 @@ describe("@k2b/ui Cloud feedback parity", () => {
     expect(source).not.toContain('getElementById("ui-toast-container")');
   });
 
-  test("moves the toast rail off the bottom edge on narrow or short viewports", async () => {
+  test("keeps phone toasts at the bottom unless a modal or a pinned panel needs the top edge", async () => {
     const source = await Bun.file(resolve(import.meta.dir, "toast.ts")).text();
     // Without the stylesheet the rail keeps its bottom edge; the stylesheet only swaps the edges.
     expect(source).toContain("top:var(--k2b-toast-rail-top,auto);bottom:var(--k2b-toast-rail-bottom,env(safe-area-inset-bottom,0px));");
-    // A phone in landscape is short: below 30rem of height the rail moves too, at any width.
+    // The top edge is reserved for modals and pinned panels, even on a short landscape phone.
     const narrow = feedbackCss.match(
-      /@media \(max-width: 63\.999rem\), \(max-height: 29\.999rem\) \{\s*\.k2b-ui \[data-k2b-toast-container\] \{([^}]*)\}/,
-    )?.[1];
+      /@media \(max-width: 63\.999rem\), \(max-height: 29\.999rem\) \{\s*html\[data-k2b-mobile-shell-modal\] ([^{]+)\{([^}]*)\}/,
+    );
+    expect(narrow?.[1]).toContain("[data-k2b-toast-container][data-modal]");
+    expect(narrow?.[1]).toContain(':has(> [data-custom="true"])');
     // A host header can push the top rail down; the newest toast sits at the top edge.
-    expect(narrow).toContain("--k2b-toast-rail-top: calc(env(safe-area-inset-top, 0px) + var(--k2b-toast-offset-top, 0px));");
-    expect(narrow).toContain("--k2b-toast-rail-bottom: auto;");
-    expect(narrow).toContain("--k2b-toast-rail-direction: column-reverse;");
+    expect(narrow?.[2]).toContain("--k2b-toast-rail-top: calc(env(safe-area-inset-top, 0px) + var(--k2b-toast-offset-top, 0px));");
+    expect(narrow?.[2]).toContain("--k2b-toast-rail-bottom: auto;");
+    expect(narrow?.[2]).toContain("--k2b-toast-rail-direction: column-reverse;");
     // The stack reads the edge from the same variable: `column-reverse` puts the newest toast at the top edge.
     expect(source).toContain('getPropertyValue("--k2b-toast-rail-direction").trim() === "column-reverse"');
-    // A phone uses the full width with a 0.5rem edge.
-    const phone = feedbackCss.match(/@media \(max-width: 63\.999rem\) \{\s*\.k2b-ui \[data-k2b-toast-container\] \{([^}]*)\}/)?.[1];
+    // On a phone, use the whole width between the safe-area insets with a 10 px margin.
+    const phone = feedbackCss.match(/@media \(max-width: 550px\) \{\s*\.k2b-ui \[data-k2b-toast-container\] \{([^}]*)\}/)?.[1];
     expect(phone).toContain("--k2b-toast-rail-left: env(safe-area-inset-left, 0px);");
     expect(phone).toContain("--k2b-toast-rail-width: auto;");
+    expect(phone).toContain("--k2b-toast-rail-padding: 0.625rem;");
   });
 
   test("ships the scoped safe-area and tooltip surface parity styles", async () => {

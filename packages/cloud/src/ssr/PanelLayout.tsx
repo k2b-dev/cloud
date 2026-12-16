@@ -2,6 +2,7 @@ import { LocaleProvider, PageTrailProvider } from "@k2b/ui";
 import type { JSX } from "solid-js";
 import { canonicalRoute } from "../_internal/app-path";
 import { getLocale } from "../server/locale";
+import { getTimeZone } from "../server/time";
 import { resolveRuntimeRoute } from "./app-navigation";
 import type { MinimalLayoutContext } from "./layout-context";
 import PanelRuntime from "./PanelRuntime.island";
@@ -54,7 +55,11 @@ export default function PanelLayout(props: PanelLayoutProps) {
             data-k2b-own-title={ownTitle ? "" : undefined}
           >
             <script id="cloud-panel-context" type="application/json" innerHTML={JSON.stringify(context).replace(/</g, "\\u003c")} />
-            <PanelRuntime provider={app?.id} scope={app?.panel ? new URL(app.panel.href, props.c.req.raw.url).pathname : undefined} />
+            <PanelRuntime
+              renderedTimeZone={getTimeZone(props.c)}
+              provider={app?.id}
+              scope={app?.panel ? new URL(app.panel.href, props.c.req.raw.url).pathname : undefined}
+            />
             {page}
           </div>
         );

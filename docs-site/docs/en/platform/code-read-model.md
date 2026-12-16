@@ -250,8 +250,10 @@ has it as target or ref, or names its ID in a field of an app-wide Query: the
 `id` of the type's reader, or a declared `inputRefs` field. Actions and
 failed calls do not count. Core searches the 500 most recently run active
 Codes, so on a larger installation an idle Code that read the resource long ago
-can be missing; it reads the calls in one SQL statement. It checks the rights
-of at most 100 matches, newest first.
+can be missing. One candidate statement reads the matching calls and projects
+current grants for the batch. Core checks owner-provider rights for at most
+100 matches, newest first, then loads titles, manifests and personal owner
+names only for admitted IDs in one statement.
 
 Each entry in `items` has `codeId`, `title`, `kind` (`page` or `automation`),
 `owner`, `lastCalledAt` and `href`, newest first and at most 50. The answer

@@ -5,7 +5,7 @@ import { CODE_AREA_SECTIONS, CODE_SECTION_ICON, type CodeAreaSection, codeAreaHr
 import { codeAdminMessages } from "./messages";
 
 /**
- * The admin bar with the sections of Code one level in under its entry, the open one current. Approvals, groups and
+ * The admin bar with the sections of Code one level in under its entry, the open one current. Automations, groups and
  * cleanup carry their count right-aligned; open page reports put a dot on all automations, where each automation lists
  * its own. The number of all automations is no work, so it stays the statement of their list.
  */
@@ -19,17 +19,17 @@ export const codeNav = (
   const href = (section: CodeAreaSection) => codeAreaHref({ sec: section });
   const nav = adminNavigation(
     c,
-    CODE_AREA_SECTIONS.map((section) => ({
+    CODE_AREA_SECTIONS.filter((section) => section !== "approvals").map((section) => ({
       label: t.sectionLabel({ s: section }),
       icon: CODE_SECTION_ICON[section],
       href: href(section),
-      current: section === current,
+      current: section === (current === "approvals" ? "code" : current),
       ...(section === "code" && summary?.reports ? { dot: "warn" as const } : {}),
     })),
   );
   // The admin bar's sections take no count; the counts the page already read join their entries here.
   const counts = new Map<string, number | undefined>([
-    [href("approvals"), summary?.approvals],
+    [href("code"), summary?.approvals],
     [href("groups"), summary?.groups],
     [href("cleanup"), summary?.cleanup],
   ]);

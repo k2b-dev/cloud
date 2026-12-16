@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
-import type { InboundEvent, Message, OutboundEvent, Provider } from "@k2b/nessi";
+import { defineTool, type InboundEvent, type Message, type OutboundEvent, type Provider } from "@k2b/nessi";
 import { openAICompatible } from "@k2b/nessi/ai";
 import { ok } from "@k2b/stdlib";
 import { z } from "zod";
@@ -772,7 +772,7 @@ suite("AI executor integration", () => {
         expect(await aiFileStore.stat({ conversationId: conversation.id, path: "/second.txt" })).toBeNull();
         expect((await aiConversations.getTurn({ conversationId: conversation.id, turnId: turn.id }))?.status).toBe("aborted");
         const messages = await aiConversations.listTurnMessages({ conversationId: conversation.id, loopId: turn.id });
-        const outcomes = messages.filter(({ message }) => message.role === "tool_result" && message.callId === "first-effect");
+        const outcomes = messages.filter(({ message }) => message.role === "tool_result" && message.name === "write_file");
         if (!phase.startsWith("before")) expect(outcomes).toHaveLength(1);
         const nextJobs: Array<{ conversationId: string; turnId: string }> = [];
         await drainQueuedMessages(async (job) => {
@@ -781,7 +781,11 @@ suite("AI executor integration", () => {
         expect(nextJobs).toHaveLength(1);
         const next = await aiConversations.getTurnRunConfig({ conversationId: conversation.id, turnId: nextJobs[0]!.turnId });
         expect(next?.kind !== "compact" ? next?.systemPrompt : null).toContain(`"interruptedTurnId":"${turn.shortId}"`);
-        if (!phase.startsWith("before")) expect(next?.kind !== "compact" ? next?.systemPrompt : null).toContain("first-effect");
+        if (!phase.startsWith("before")) {
+          const receipt = outcomes[0]?.message;
+          if (receipt?.role !== "tool_result") throw new Error("Missing effect receipt");
+          expect(next?.kind !== "compact" ? next?.systemPrompt : null).toContain(receipt.callId);
+        }
       } finally {
         writing.mockRestore();
         completionQueue = [];
@@ -1041,11 +1045,13 @@ suite("AI executor integration", () => {
         [{ type: "text", text: "Urgent" }],
       );
       await requestQueuedMessageSendNow(conversation.id, id);
+      const pending = (await aiConversations.listPendingActionRecords(target)).find((action) => action.name === "client_effect");
+      if (!pending) throw new Error("Missing client action");
       const answer = {
         ...target,
-        callId: "c4-effect",
+        callId: pending.callId,
         signedInSession: false,
-        event: { type: "tool_result" as const, callId: "c4-effect", isError: true, result: { code: "ACTION_OUTCOME_UNKNOWN" } },
+        event: { type: "tool_result" as const, callId: pending.callId, isError: true, result: { code: "ACTION_OUTCOME_UNKNOWN" } },
       };
       await aiConversations.resolvePendingTurnAction(answer);
       await aiConversations.resolvePendingTurnAction({ ...answer, signedInSession: true });
@@ -1055,7 +1061,7 @@ suite("AI executor integration", () => {
       // This is a real waiting->running claim and Nessi resume, not just reconciliation.
       await run("waiting");
       const receipts = (await aiConversations.listTurnMessages({ conversationId: conversation.id, loopId: turn.id })).filter(
-        ({ message }) => message.role === "tool_result" && message.callId === "c4-effect",
+        ({ message }) => message.role === "tool_result" && message.callId === pending.callId,
       );
       expect(receipts).toHaveLength(1);
       expect(receipts[0]?.message).toMatchObject({ result: { code: "ACTION_OUTCOME_UNKNOWN" } });
@@ -1116,7 +1122,7 @@ suite("AI executor integration", () => {
     const save = aiConversations.savePendingTurnAction;
     let queuedId = "";
     const saving = spyOn(aiConversations, "savePendingTurnAction").mockImplementation(async (input) => {
-      if (input.turnId === turn.id && input.callId === "c4-review") {
+      if (input.turnId === turn.id && input.name === "approval_probe") {
         // Deliver the client receipt while the real worker reaches another approval.
         await save({
           ...target,
@@ -1174,7 +1180,7 @@ suite("AI executor integration", () => {
       await reconcileQueuedInterruptions(conversation.id);
       const messages = await aiConversations.listTurnMessages({ conversationId: conversation.id, loopId: turn.id });
       expect(messages.filter(({ message }) => message.role === "tool_result" && message.callId === "c4-effect")).toHaveLength(1);
-      expect(messages.find(({ message }) => message.role === "tool_result" && message.callId === "c4-review")?.message).toMatchObject({
+      expect(messages.find(({ message }) => message.role === "tool_result" && message.name === "approval_probe")?.message).toMatchObject({
         reason: "not_run",
         result: { code: "QUEUE_INTERRUPTED", started: false },
       });
@@ -1251,7 +1257,7 @@ suite("AI executor integration", () => {
         expect((await aiConversations.getTurn({ conversationId: conversation.id, turnId: turn.id }))?.status).toBe("waiting_for_action");
         expect(await approvals.get(approvalId)).toMatchObject({ status: "pending" });
         const stored = await aiConversations.listTurnMessages({ conversationId: conversation.id, loopId: turn.id });
-        expect(buildBlocksFromMessages(stored).find((block) => block.kind === "tool" && block.callId === "write-1")).toMatchObject({
+        expect(buildBlocksFromMessages(stored).find((block) => block.kind === "tool" && block.name === "demo.write")).toMatchObject({
           review: { legacy: { question: "Original effect", rows: [] } },
         });
         approvalEvents.push(approvalId);
@@ -1279,7 +1285,8 @@ suite("AI executor integration", () => {
       // The live review belongs to this turn: targets check its turn authority exactly as for the run.
       expect(review).toHaveBeenCalledWith(expect.objectContaining({ conversationId: conversation.id, turnId: turn.id }));
       const first = (await aiConversations.listPendingActionRecords({ conversationId: conversation.id, turnId: turn.id }))[0];
-      expect(first).toMatchObject({ callId: "write-1-approval-0", review: { message: "Original effect" } });
+      expect(first?.callId).toMatch(/^call_.*-approval-0$/);
+      expect(first).toMatchObject({ review: { message: "Original effect" } });
       if (!first?.approvalId) throw new Error("Expected platform approval");
       expect(approvalEvents).toEqual([first.approvalId]);
       if (mode === "unchanged") {
@@ -1347,7 +1354,7 @@ suite("AI executor integration", () => {
           (row) => row.status === "pending",
         );
         expect(next).toMatchObject({
-          callId: "write-1-approval-1",
+          callId: first.callId.replace(/-0$/, "-1"),
           review: { message: mode === "changed" ? "Changed effect" : "Original effect" },
         });
         expect(next?.approvalId).not.toBe(first.approvalId);
@@ -2016,7 +2023,7 @@ suite("AI executor integration", () => {
           linkedApprovals: new Map(),
         });
         expect(suspended).toBe(false);
-        expect(pushed).toEqual([{ type: "approval_response", callId: "approval-1", approved: true }]);
+        expect(pushed).toEqual([{ type: "approval_response", callId: "approval-1", turnId: event.turnId, approved: true }]);
         expect(await listPendingAiTurnActions({ conversationId: conversation.id, turnId: turn.id })).toHaveLength(0);
       } finally {
         await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;
@@ -3941,8 +3948,9 @@ suite("AI executor integration", () => {
       });
       const sent = requests[0]!.messages.filter((message) => message.role !== "system");
       expect(sent.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant", "tool", "user"]);
-      expect(sent[1]?.tool_calls?.map((call) => call.id)).toEqual(["call-1"]);
-      expect(sent[2]).toMatchObject({ tool_call_id: "call-1" });
+      const callId = sent[1]?.tool_calls?.[0]?.id;
+      expect(callId).toMatch(/^call_/);
+      expect(sent[2]).toMatchObject({ tool_call_id: callId });
       expect(sent[4]).toMatchObject({ tool_call_id: "call-open", content: expect.stringContaining("may or may not have run") });
       expect(sent[5]).toMatchObject({ content: "Mach an der Stelle weiter, an der du aufgehört hast." });
     } finally {
@@ -4030,6 +4038,64 @@ suite("AI executor integration", () => {
       rejectionQueue = [];
       onCompletionRequest = null;
       await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+    }
+  });
+
+  test("a durable Stop before an unsafe tool starts wins before the heartbeat sees it", async () => {
+    const userId = await insertUser();
+    const { id: conversationId } = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["effect"] });
+    const createStore = aiConversations.createSessionStore;
+    const stores = spyOn(aiConversations, "createSessionStore");
+    try {
+      const { turn } = await aiConversations.submitChatTurn({
+        conversationId,
+        modelId: MODEL_ID,
+        runConfig: {
+          kind: "chat",
+          input: "Run",
+          actor: { kind: "user", user: actorUser(userId) },
+          toolSource: { kind: "default" },
+        },
+        userMessage: userMessage("Run"),
+      });
+      const target = { conversationId, turnId: turn.id };
+      const leaseOwner = "stop-before-start";
+      const claim = await aiConversations.claimTurn({
+        ...target,
+        leaseOwner,
+        leaseMs: 30_000,
+        from: "queue",
+        maxAttempts: 5,
+        runBudgetMs: 60_000,
+      });
+      if (!claim) throw new Error("Expected turn claim");
+      stores.mockImplementation((input) => {
+        const store = createStore(input);
+        return {
+          ...store,
+          async markToolStarted(callId) {
+            await aiConversations.requestTurnAbort(target);
+            await store.markToolStarted!(callId);
+          },
+        };
+      });
+      let effects = 0;
+      const tool = defineTool({ name: "effect", description: "Effect", inputSchema: z.object({}), replay: "unsafe" }).server(
+        async () => ++effects,
+      );
+      nextCompletion = toolCallCompletion("effect-1", "effect", {});
+      await createExecutor(leaseOwner, undefined, fakeValidateToolTurn, undefined, [tool]).run({
+        ...target,
+        claim,
+        signal: new AbortController().signal,
+      });
+      expect(effects).toBe(0);
+      expect(await aiConversations.getTurn(target)).toMatchObject({ cancellationReason: "user", status: "aborted", error: null });
+    } finally {
+      stores.mockRestore();
+      nextCompletion = [];
+      await sql`DELETE FROM ai.conversations WHERE id = ${conversationId}::uuid`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
@@ -4435,7 +4501,7 @@ suite("AI executor integration", () => {
       const calls = assistant.content.filter((block) => block.type === "tool_call");
       const malformed = calls.find((call) => isMalformedToolCallId(call.id));
       if (!malformed) throw new Error("Missing malformed call");
-      expect(calls.map((call) => call.id)).toEqual(["call-1", malformed.id]);
+      expect(calls.map((call) => call.id)).toEqual([expect.stringMatching(/^call_/), malformed.id]);
       expect(malformed).toMatchObject({ name: "search_tools", args: {} });
       const result = messages.find(({ message }) => message.role === "tool_result" && message.callId === malformed.id)?.message;
       if (result?.role !== "tool_result") throw new Error("Missing malformed result");
@@ -4776,6 +4842,7 @@ suite("local client in-lease results", () => {
       const client = { kind: "cli" as const, cwd: "/work", os: "Linux", shell: "bash", localTools: "ask" as const };
       const result = { status: "completed", path: "/work", entries: [], nextAfter: null };
       let turnId = "";
+      let localCallId = "";
       let publishedAt = 0;
       let overheadMs = 0;
       const publish = stream.publishAiWireEvent;
@@ -4784,11 +4851,12 @@ suite("local client in-lease results", () => {
         if (
           event.type === "block_set" &&
           event.block.kind === "tool" &&
-          event.block.callId === "local-1" &&
+          event.block.name === "local_list" &&
           event.block.status === "awaiting_client"
         ) {
+          localCallId = event.block.callId;
           publishedAt = performance.now();
-          if (mode === "fast") await resolve("local-1", result);
+          if (mode === "fast") await resolve(localCallId, result);
         }
       });
       const resolve = async (callId: string, output: unknown) => {
@@ -4807,9 +4875,9 @@ suite("local client in-lease results", () => {
         if (
           mode === "at-suspend" &&
           input.turnId === turnId &&
-          (await aiConversations.getPendingTurnAction({ ...input, callId: "local-1" }))?.status === "pending"
+          (await aiConversations.getPendingTurnAction({ ...input, callId: localCallId }))?.status === "pending"
         )
-          await resolve("local-1", result);
+          await resolve(localCallId, result);
         return suspend(input);
       });
       const claims = spyOn(aiConversations, "claimTurn");
@@ -4887,26 +4955,27 @@ suite("local client in-lease results", () => {
         expect(continuations).toHaveLength(1);
         expect((await aiConversations.getTurn({ conversationId: conversation.id, turnId }))?.status).toBe("waiting_for_action");
         if (mode !== "fast") {
-          if (mode === "late") await resolve("local-1", result);
+          if (mode === "late") await resolve(localCallId, result);
           await run("waiting");
           expect(requests).toHaveLength(3);
           expect(continuations).toHaveLength(2);
         }
-        expect(await aiConversations.getPendingTurnAction({ conversationId: conversation.id, turnId, callId: "local-1" })).toMatchObject({
+        expect(await aiConversations.getPendingTurnAction({ conversationId: conversation.id, turnId, callId: localCallId })).toMatchObject({
           status: "resolved",
         });
         expect(JSON.stringify(requests[0])).toContain("# Local client");
         expect(JSON.stringify(requests[0])).toContain("# Workspace instructions");
         expect(JSON.stringify(requests[0])).toContain("local-work [local]");
-        expect(await aiConversations.getPendingTurnAction({ conversationId: conversation.id, turnId, callId: "survey-1" })).toMatchObject({
-          status: "pending",
-          frontendMode: "client_interaction",
-        });
-        await resolve("survey-1", { submitted: true, answers: { choice: "A" } });
+        const survey = (await aiConversations.listPendingActionRecords({ conversationId: conversation.id, turnId })).find(
+          (action) => action.name === "survey" && action.status === "pending",
+        );
+        expect(survey).toMatchObject({ status: "pending", frontendMode: "client_interaction" });
+        if (!survey) throw new Error("Missing survey action");
+        await resolve(survey.callId, { submitted: true, answers: { choice: "A" } });
         await run("waiting");
         expect((await aiConversations.getTurn({ conversationId: conversation.id, turnId }))?.status).toBe("completed");
         const messages = await aiConversations.listTurnMessages({ conversationId: conversation.id, loopId: turnId });
-        expect(messages.filter(({ message }) => message.role === "tool_result" && message.callId === "local-1")).toHaveLength(1);
+        expect(messages.filter(({ message }) => message.role === "tool_result" && message.callId === localCallId)).toHaveLength(1);
         if (mode === "fast")
           console.log(`Local client overhead (awaiting_client publish to next model request): ${overheadMs.toFixed(1)} ms`);
       } finally {
@@ -4981,7 +5050,7 @@ suiteFor(
         // The review is already durable before either dispatch, including a call auto-approved by an old always row.
         const stored = await aiConversations.listMessages({ conversationId: conversation.id });
         // The claim is durable before the Query runs, so a stopped worker leaves a check that goes stale and stays checkable.
-        expect(buildBlocksFromMessages(stored).find((block) => block.kind === "tool" && block.callId === "send-1")).toMatchObject({
+        expect(buildBlocksFromMessages(stored).find((block) => block.kind === "tool" && block.name === "demo.send")).toMatchObject({
           review: originalReview,
           check: { state: "checking" },
         });
@@ -5037,7 +5106,7 @@ suiteFor(
           ? { message: "Changed draft?" }
           : { ...reviewFixture(), sentence: { ...reviewFixture().sentence, action: "Changed {subject} to {to}" } };
         const messages = await aiConversations.listTurnMessages({ conversationId: conversation.id, loopId: turn.id });
-        const block = buildBlocksFromMessages(messages).find((block) => block.kind === "tool" && block.callId === "send-1");
+        const block = buildBlocksFromMessages(messages).find((block) => block.kind === "tool" && block.name === "demo.send");
         expect(block).toMatchObject({ review: legacy ? { legacy: { question: "Original draft?", rows: [] } } : originalReview });
         if (claimFails) {
           expect(claimSpy).toHaveBeenCalledTimes(1);

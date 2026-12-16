@@ -2,17 +2,25 @@ import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:tes
 import { Readable, Writable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
-import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
+import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
 import { SharedTextBoundaryError } from "@k2b/cloud/shared-text";
 import { ConflictError } from "@k2b/sync";
 import { type FetchMessageObject, ImapFlow, type MessageAddressObject } from "imapflow";
 import { type AddressObject, simpleParser } from "mailparser";
 import * as Y from "yjs";
+import { z } from "zod";
+import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
+import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { capabilityHttp } from "../../../../scripts/fixtures/capability-http";
+import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import "../../../../scripts/fixtures/authorization-preload";
 import { reviewedDraftContentHash } from "../../test/fixtures/send-content";
 import { logoPng } from "../../test/mailbox-logo-fixtures";
-import { type ConnectorVerification, type RemoteFolder, unavailableProviderLimitSnapshot } from "../contracts";
+import mailApi from "../api";
+import { mailCapabilities } from "../capabilities";
+import { type ConnectorVerification, mailCommandSchema, type RemoteFolder, unavailableProviderLimitSnapshot } from "../contracts";
 import { createDraftRevisionUpdate } from "../lib/draft-document";
 import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess } from "./access";
@@ -543,6 +551,7 @@ const whenProviderFree = async <T>(work: () => Promise<T>, timeoutMs = 60_000): 
 };
 
 suite("mail sent message projection", () => {
+  useRegisteredTestApp("mail");
   const suffix = crypto.randomUUID().slice(0, 8);
   const userIds: string[] = [];
   const mailboxIds: string[] = [];
@@ -1303,6 +1312,68 @@ suite("mail sent message projection", () => {
     }
   });
 
+  test("two writers schedule the same revision in the repeated Berlin hour and deliver one message", async () => {
+    const provider = createProvider("imap");
+    try {
+      const mailbox = await connect(provider);
+      const uid = `send-collaborator-${suffix}`;
+      const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+        VALUES (${uid}, 'local', 'user', 'Send collaborator') RETURNING id`;
+      if (!user || context.actor.kind !== "user") throw new Error("Missing send collaborator");
+      userIds.push(user.id);
+      const collaborator: MailRequestContext = {
+        ...context,
+        actor: { kind: "user", user: { ...context.actor.user, id: user.id, uid, roles: ["user"] } },
+        accessSubject: { type: "user", userId: user.id },
+      };
+      const grant = await grantMailboxAccess({
+        context,
+        mailboxId: mailbox.mailboxId,
+        principal: collaborator.accessSubject,
+        permission: "write",
+      });
+      if (!grant.ok) throw new Error(grant.error.message);
+      const { target, initial } = await sharedRoomDraft(mailbox);
+      const writers = [context, collaborator];
+      const reviews = await Promise.all(
+        writers.map((actor) => reviewedDraftContentHash(actor, mailbox.mailboxId, target.draftId, initial.revision)),
+      );
+      expect(reviews[0]).toBe(reviews[1]);
+      // Berlin has two 02:30s on this date. Both writers chose the second.
+      const attempts = await Promise.all(
+        writers.map((actor, i) =>
+          createActorCommand({
+            context: actor,
+            mailboxId: mailbox.mailboxId,
+            enqueue: false,
+            input: {
+              kind: "send",
+              draftId: target.draftId,
+              senderIdentityId: mailbox.identityId,
+              expectedDraftRevision: initial.revision,
+              expectedContentHash: reviews[i]!,
+              scheduledAt: "2100-10-31T02:30:00+01:00",
+              undoSeconds: 0,
+              idempotencyKey: `race-${i}-${suffix}`,
+            },
+          }),
+        ),
+      );
+      expect(attempts.filter((result) => result.ok)).toHaveLength(1);
+      const outbox = await sql<
+        { id: string; scheduled_at: Date }[]
+      >`SELECT id,scheduled_at FROM mail.outbox_submissions WHERE draft_id=${target.draftId}::uuid`;
+      expect(outbox).toHaveLength(1);
+      expect(outbox[0]!.scheduled_at.toISOString()).toBe("2100-10-31T01:30:00.000Z");
+      expect(provider.submissions()).toBe(0);
+      await sql`UPDATE mail.outbox_submissions SET scheduled_at=now()-interval '1 second',undo_until=NULL WHERE id=${outbox[0]!.id}::uuid`;
+      expect(await whenProviderFree(() => executeOutboxSubmission(outbox[0]!.id))).toBe("sent");
+      expect(provider.submissions()).toBe(1);
+    } finally {
+      provider.restore();
+    }
+  });
+
   test("shared-room scheduled send verifies its immutable snapshot at dispatch days later", async () => {
     const provider = createProvider("imap");
     try {
@@ -2049,44 +2120,141 @@ suite("mail sent message projection", () => {
     }
   });
 
-  /** A Mail request made with the user's personal API key, resolved the way the auth middleware resolves it. */
-  const personalKeyContext = async (): Promise<MailRequestContext> => {
-    if (context.actor.kind !== "user") throw new Error("The test context must be a user");
-    const created = await serviceAccountCredentials.createUserApiToken({
-      user: context.actor.user,
-      browserSignIn: await createTestBrowserSignIn(context.actor.user.id),
-      name: `Mail CLI ${suffix}`,
-    });
-    if (!created.ok) throw new Error(created.error.message);
-    const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
-    if (!authenticated?.delegatedUser) throw new Error("The personal API key did not authenticate as its user");
-    return {
-      actor: {
-        kind: "service_account",
-        serviceAccount: authenticated.serviceAccount,
-        delegatedUser: authenticated.delegatedUser,
-        scopes: authenticated.credential.scopes,
-        credentialId: authenticated.credential.id,
-        credentialExpiresAt: authenticated.credential.expiresAt,
-      },
-      accessSubject: { type: "user", userId: authenticated.delegatedUser.id },
-      requestId: `mail-sent-projection-personal-key-${suffix}`,
-    };
-  };
-
-  test("a send queued with a personal API key goes out as its user", async () => {
-    const provider = createProvider("imap");
-    try {
-      const mailbox = await connect(provider);
-      const draft = await newDraft(mailbox, "Sent from the CLI");
-      // A personal API key is minted without scopes and acts with its user's mailbox access.
-      const outbox = await send(mailbox, draft.id, draft.revision, "personal-key", "sent", { as: await personalKeyContext() });
-      expect(await delivery(outbox.id)).toEqual({ state: "sent", last_error_code: null, command_state: "confirmed", draft_state: "sent" });
-      expect(provider.submissions()).toBe(1);
-    } finally {
-      provider.restore();
-    }
-  });
+  test(
+    "issued personal credentials retain their raw facts from HTTP send admission through the worker",
+    () =>
+      withAdminOAuth(
+        async ({ userId, sessionHeaders, writeHeaders }) => {
+          const sessionToken = sessionHeaders.cookie?.replace("session_token=", "");
+          if (!sessionToken) throw new Error("Missing fixture sign-in");
+          const keys = await personalApiKeys(userId, sessionToken);
+          const readCredential = await serviceAccountCredentials.authenticateApiToken(keys.read.authorization.replace("Bearer ", ""));
+          if (!readCredential) throw new Error("Missing issued Read credential");
+          const provider = createProvider("imap");
+          // beforeAll already started both workers. A second start loses their handles and
+          // leaves exports running in later tests, including the import SQL meter (#6460).
+          let projectionPaused = false;
+          const resumeProjection = async () => {
+            if (!projectionPaused) return;
+            projectionPaused = false;
+            await startDraftProjectionRuntime();
+          };
+          try {
+            const mailbox = await connect(provider, false, "lock");
+            const grant = await grantMailboxAccess({
+              context,
+              mailboxId: mailbox.mailboxId,
+              principal: { type: "user", userId },
+              permission: "write",
+            });
+            if (!grant.ok) throw new Error(grant.error.message);
+            const [publicMailbox] = await sql<
+              { short_id: string }[]
+            >`SELECT short_id FROM mail.mailboxes WHERE id = ${mailbox.mailboxId}::uuid`;
+            const [identity] = await sql<
+              { short_id: string }[]
+            >`SELECT short_id FROM mail.sender_identities WHERE id = ${mailbox.identityId}::uuid`;
+            if (!publicMailbox || !identity) throw new Error("Missing public fixture identifiers");
+            for (const [tier, headers, rawScopes] of [
+              ["full", keys.full, []],
+              ["capability-full", keys.full, []],
+              ["read", keys.read, ["read"]],
+              ["write", keys.write, ["write"]],
+              ["session", sessionHeaders, []],
+              ["oauth", writeHeaders, []],
+              ["queued-read", keys.write, ["write"]],
+            ] as const) {
+              await resumeProjection();
+              const draft = await newDraft(mailbox, `Credential send ${tier}`);
+              const [publicDraft] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.drafts WHERE id = ${draft.id}::uuid`;
+              if (!publicDraft) throw new Error("Missing public draft");
+              const state = () => sql`SELECT
+            (SELECT count(*)::int FROM mail.commands WHERE mailbox_id = ${mailbox.mailboxId}::uuid) AS commands,
+            (SELECT count(*)::int FROM mail.outbox_submissions WHERE draft_id = ${draft.id}::uuid) AS outbox,
+            (SELECT count(*)::int FROM mail.message_contents WHERE mailbox_id = ${mailbox.mailboxId}::uuid) AS messages,
+            (SELECT count(*)::int FROM events.outbox WHERE app_id = 'mail') AS events,
+            (SELECT count(*)::int FROM audit.events WHERE outcome = 'allowed' AND action LIKE 'mail.%') AS audits`;
+              const expectedContentHash = await reviewedDraftContentHash(context, mailbox.mailboxId, draft.id, draft.revision);
+              projectionPaused = true;
+              await stopDraftProjectionRuntime();
+              const before = await state();
+              const submissions = provider.submissions();
+              const response =
+                tier === "capability-full"
+                  ? await capabilityHttp("mail", mailCapabilities).request("/api/capabilities/v1/actions/mail/draft.send", {
+                      method: "POST",
+                      headers: { ...headers, "content-type": "application/json", "idempotency-key": `credential-send-${tier}-${suffix}` },
+                      body: JSON.stringify({
+                        target: { type: "mail.mailbox", id: publicMailbox.short_id },
+                        input: {
+                          draftId: publicDraft.short_id,
+                          expectedRevision: draft.revision,
+                          expectedContentHash,
+                          senderIdentityId: identity.short_id,
+                          undoSeconds: 0,
+                        },
+                      }),
+                    })
+                  : await mailApi.request(`/mailboxes/${publicMailbox.short_id}/commands`, {
+                      method: "POST",
+                      headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+                      body: JSON.stringify({
+                        kind: "send",
+                        draftId: publicDraft.short_id,
+                        expectedDraftRevision: draft.revision,
+                        expectedContentHash,
+                        senderIdentityId: identity.short_id,
+                        undoSeconds: 0,
+                        idempotencyKey: `credential-send-${tier}-${suffix}`,
+                      }),
+                    });
+              if (tier === "read") {
+                expect(response.status).toBe(403);
+                expect(await state()).toEqual(before);
+                expect(provider.submissions()).toBe(submissions);
+                continue;
+              }
+              expect({ status: response.status, error: response.ok ? null : await response.json() }).toMatchObject({ status: 200 });
+              const result: unknown = await response.json();
+              const commandId =
+                tier === "capability-full"
+                  ? z.object({ data: z.object({ commandId: z.string().uuid() }) }).parse(result).data.commandId
+                  : mailCommandSchema.parse(result).id;
+              const [stored] = await sql<
+                { credential_scopes: string[] }[]
+              >`SELECT credential_scopes FROM mail.commands WHERE id = ${commandId}::uuid`;
+              expect(stored?.credential_scopes).toEqual([...rawScopes]);
+              if (tier === "queued-read") {
+                // A previously accepted Read-key command still faces the worker's current credential ceiling.
+                await sql`UPDATE mail.commands SET credential_id = ${readCredential.credential.id}::uuid, credential_scopes = ARRAY['read']::text[] WHERE id = ${commandId}::uuid`;
+              }
+              const [outbox] = await sql<
+                { id: string }[]
+              >`UPDATE mail.outbox_submissions SET scheduled_at = now() - interval '1 second', undo_until = NULL
+            WHERE command_id = ${commandId}::uuid RETURNING id`;
+              if (!outbox) throw new Error("Missing accepted send");
+              expect(await whenProviderFree(() => executeOutboxSubmission(outbox.id))).toBe(tier === "queued-read" ? "failed" : "sent");
+              expect(provider.submissions()).toBe(submissions + (tier === "queued-read" ? 0 : 1));
+              if (tier === "queued-read")
+                expect(await delivery(outbox.id)).toMatchObject({ command_state: "failed", last_error_code: "ACCESS_REVOKED" });
+              else
+                expect(await delivery(outbox.id)).toMatchObject({
+                  state: "sent",
+                  command_state: "confirmed",
+                  draft_state: "sent",
+                  last_error_code: null,
+                });
+            }
+          } finally {
+            provider.restore();
+            await sql`DELETE FROM auth.service_accounts WHERE id = ${keys.accountId}::uuid`;
+            await resumeProjection();
+          }
+        },
+        { admin: false },
+      ),
+    90_000,
+  );
 
   /** Schedules a send for an hour from now; `sendRetryNow` makes it due. */
   const schedule = async (mailbox: Connected, draftId: string, revision: number, key: string) => {

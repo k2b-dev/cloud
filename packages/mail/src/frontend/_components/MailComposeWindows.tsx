@@ -270,6 +270,8 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
           <FloatingWindow
             // The subject once there is one, otherwise "Neue Nachricht" as in the mockup; never empty.
             title={title().trim() || t().newMessage}
+            icon="ti ti-mail-plus"
+            fillOnMaximize
             class="mail-compose-window"
             placement="dock"
             area={props.area}

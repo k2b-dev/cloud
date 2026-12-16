@@ -7,6 +7,7 @@ import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { runNotebookActivity } from "../capabilities";
 import { ActivityInputSchema } from "../capability-contracts";
 import { migrate } from "../migrate";
+import { withAuthority } from "../permissions.test-fixture";
 import { record } from "./activity";
 
 const suite = databaseSuite();
@@ -21,7 +22,7 @@ suite("notebook.activity permission and paging contract", () => {
     await sql`INSERT INTO auth.users (id, uid, display_name, provider, profile) VALUES (${userId}::uuid, ${`activity-${userId}`}, 'Lena', 'local', 'user')`;
     const user = await accounts.users.get({ id: userId });
     if (!user) throw new Error("Missing test user");
-    context = {
+    context = withAuthority({
       actor: { kind: "user", user },
       accessSubject: { type: "user", userId },
       user,
@@ -29,7 +30,7 @@ suite("notebook.activity permission and paging contract", () => {
       requestId: "activity-test",
       origin: "app",
       signal: new AbortController().signal,
-    };
+    });
     for (let index = 0; index < notebooks.length; index++)
       await sql`INSERT INTO notebooks.notebooks (id, short_id, name) VALUES (${notebooks[index]!}::uuid, ${publicIds[index]!}, 'Activity')`;
     await sql`INSERT INTO auth.access (id, user_id, permission) VALUES (${accessId}::uuid, ${userId}::uuid, 'read')`;

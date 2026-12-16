@@ -18,20 +18,20 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
-const query = `SELECT nummer, titel, schaetzpreis
-FROM objekte
+const query = `SELECT nummer, titel, budget
+FROM projekte
 WHERE eingang >= '2026-11-01' -- seit November
-ORDER BY schaetzpreis DESC
+ORDER BY budget DESC
 LIMIT 50;`;
 
 type Word = { label: string; detail: string };
 const WORDS: readonly Word[] = [
   { label: "COUNT", detail: "Funktion" },
   { label: "COALESCE", detail: "Funktion" },
-  { label: "objekte", detail: "Tabelle" },
-  { label: "einlieferer", detail: "Tabelle" },
+  { label: "projekte", detail: "Tabelle" },
+  { label: "teams", detail: "Tabelle" },
   { label: "eingang", detail: "Spalte" },
-  { label: "schaetzpreis", detail: "Spalte" },
+  { label: "budget", detail: "Spalte" },
   { label: "titel", detail: "Spalte" },
 ];
 const KEYWORDS = new Set(["SELECT", "FROM", "WHERE", "AND", "OR", "ORDER", "BY", "DESC", "ASC", "LIMIT", "JOIN", "ON", "AS"]);
@@ -194,9 +194,9 @@ export default function QueryConsole(props: Props) {
 
 // The worst case: a line far wider than the field, more lines than it shows, emoji, and words that read from the right.
 const worst = [
-  `SELECT nummer, titel, schaetzpreis, COALESCE(zuschlag, 0) AS zuschlag, einlieferer.name, einlieferer.ort, einlieferer.telefon, objekte.beschreibung_lang_mit_einem_sehr_langen_spaltennamen FROM objekte JOIN einlieferer ON einlieferer.id = objekte.einlieferer_id`,
-  "WHERE titel = 'Spiegel 🪞 mit Rahmen 👨‍👩‍👧' -- Emoji zählen als ein Zeichen",
-  "  OR titel = 'مرآة قديمة' OR titel = 'מראה עתיקה'",
+  `SELECT nummer, titel, budget, COALESCE(aufwand, 0) AS aufwand, teams.name, teams.ort, teams.telefon, projekte.beschreibung_lang_mit_einem_sehr_langen_spaltennamen FROM projekte JOIN teams ON teams.id = projekte.teams_id`,
+  "WHERE titel = 'Website 🌐 für Familien 👨‍👩‍👧' -- Emoji zählen als ein Zeichen",
+  "  OR titel = 'موقع جديد' OR titel = 'אתר חדש'",
   ...Array.from({ length: 28 }, (_, index) => `  OR nummer = ${4100 + index}`),
   "LIMIT 500;",
 ].join("\n");
@@ -205,10 +205,10 @@ const worst = [
 export const states = {
   failed: () => (
     <QueryConsole
-      value={query.replace("schaetzpreis\nFROM", "preis\nFROM")}
-      error={{ line: 1, word: "preis", text: "Die Spalte „preis“ gibt es nicht. Gemeint ist vielleicht „schaetzpreis“." }}
+      value={query.replace("budget\nFROM", "preis\nFROM")}
+      error={{ line: 1, word: "preis", text: "Die Spalte „preis“ gibt es nicht. Gemeint ist vielleicht „budget“." }}
     />
   ),
-  suggestions: () => <QueryConsole value={query.replace("FROM objekte", "FROM ob")} suggest="FROM ob" />,
+  suggestions: () => <QueryConsole value={query.replace("FROM projekte", "FROM pr")} suggest="FROM pr" />,
   worst: () => <QueryConsole value={worst} />,
 };

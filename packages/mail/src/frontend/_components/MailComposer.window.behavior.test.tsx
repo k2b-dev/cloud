@@ -675,12 +675,13 @@ describe("MailComposer in a floating window", () => {
       ).toBeNull();
     });
 
-    test("Formatting is a toggle that says whether it is on", async () => {
+    test("formatting tools sit directly before attachments without a second toolbar", async () => {
       await mount({ frame: true });
-      const formatting = () => frameFoot().querySelector<HTMLButtonElement>('button[aria-label="Formatting"]')!;
-      expect(formatting().getAttribute("aria-pressed")).toBe("false");
-      formatting().click();
-      await waitFor(() => formatting().getAttribute("aria-pressed") === "true");
+      const names = [...frameFoot().querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
+      const start = names.indexOf("Bold");
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(names.slice(start, start + 5)).toEqual(["Bold", "Italic", "Bulleted list", "Insert link", "Attach files"]);
+      expect(names).not.toContain("Formatting");
     });
 
     test("Cc and Bcc at the end of To add their own rows under it", async () => {
@@ -812,7 +813,7 @@ describe("MailComposer in a floating window", () => {
       socket.open();
       socket.message({ type: "replayReady", payload: { docId: "Draft1", generation: "1", cursor, peerId: "peer1" } });
       const position = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(document.getText(DRAFT_BODY), 4));
-      peer.setLocalState({ user: { name: "Tom Berg", color: "#2f6fb2" }, cursor: { head: position, anchor: position } });
+      peer.setLocalState({ user: { userId: "Usr002", name: "Tom Berg", color: "#2f6fb2" }, cursor: { head: position, anchor: position } });
       socket.message({
         type: "awarenessPush",
         payload: {

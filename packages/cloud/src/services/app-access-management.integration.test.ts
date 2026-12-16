@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import type { SQL } from "bun";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { type AppAccessDeclaration, appAccess } from "../contracts/app-access";
 import * as accessEvents from "../events/app-access";
@@ -90,6 +91,37 @@ const principal = (authority: RequestAuthority) => {
   return { type: "user" as const, userId: authority.accessSubject.userId };
 };
 databaseSuite()("Code presentation in app access lists", () => {
+  test("a restriction cannot switch the admitted app during a read or a write", async () => {
+    const f = await fixture();
+    try {
+      const owner = await f.person(true);
+      const reader = await f.person();
+      await changeAppAccess({
+        app: f.app,
+        authority: owner,
+        repair: true,
+        change: { action: "grant", principal: principal(owner), permission: "admin" },
+      });
+      const app = { ...f.app };
+      const canManage = () => {
+        app.id = "unrelated";
+        return true;
+      };
+      expect((await readAppAccess({ app, authority: owner, canManage })).appId).toBe(f.app.id);
+      app.id = f.app.id;
+      await changeAppAccess({
+        app,
+        authority: owner,
+        canManage,
+        change: { action: "grant", principal: principal(reader), permission: "read" },
+      });
+      expect(await canUseApp(reader, f.app)).toBe(true);
+      expect(await canManageAppAccess(reader, f.app)).toBe(false);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
   test("local managers see metadata, while repair authority alone does not", async () => {
     const f = await fixture();
     const owner = await f.person(true);
@@ -496,6 +528,15 @@ databaseSuite()("audited app access management", () => {
           accessSubject: candidate,
         });
         expect(seen[0]?.actor.kind === "service_account" && seen[0].actor.credentialExpiresAt).toBeTruthy();
+        const meter = await meterSql();
+        try {
+          const statements = await meter.during(async () => {
+            expect(await canManageAppAccess(seen[0]!, f.app)).toBe(true);
+          });
+          expect(statements).toHaveLength(1);
+        } finally {
+          await meter.close();
+        }
       } finally {
         await f.cleanup();
       }

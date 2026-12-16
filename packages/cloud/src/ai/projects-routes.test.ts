@@ -237,7 +237,7 @@ test("Project uploads preserve the typed malformed-image 422", async () => {
   expect(response.status).toBe(422);
   expect(await response.json()).toEqual({
     code: "MALFORMED_IMAGE",
-    message: "Dieses Bild konnte nicht gelesen werden. Exportiere es erneut oder wähle eine andere Datei.",
+    message: "Dieses Bild konnte nicht gelesen werden. Das Bild erneut exportieren oder eine andere Datei wählen.",
   });
 });
 

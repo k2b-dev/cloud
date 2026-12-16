@@ -69,7 +69,7 @@ export function createTurnTimingRecorder(turnId: string, db = sql) {
         requestId = event.turnId;
         await db`INSERT INTO ai.turn_generation_timings(turn_id,request_id) VALUES(${turnId}::uuid,${requestId}) ON CONFLICT DO NOTHING`;
       } else if (
-        event.type === "usage" ||
+        (event.type === "usage" && event.finishReason !== undefined) ||
         event.type === "tool_execution_start" ||
         event.type === "turn_end" ||
         event.type === "loop_end"

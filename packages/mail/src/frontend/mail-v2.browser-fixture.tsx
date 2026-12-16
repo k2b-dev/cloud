@@ -554,7 +554,11 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     // The shared fixture's saved views are English; the German page names them in German.
     savedViews: german ? data.savedViews.map((view) => ({ ...view, name: savedViewNames[view.name] ?? view.name })) : data.savedViews,
     folders: data.folders
-      .filter((folder) => ["Inbox1", "Drafts1", "Sent1", "Archive1", "Trash1", "Junk1", "Filed1", "Long01"].includes(folder.id))
+      .filter(
+        (folder) =>
+          ["Inbox1", "Drafts1", "Sent1", "Archive1", "Trash1", "Junk1", "Filed1", "Long01"].includes(folder.id) ||
+          (folder.id === "Child1" && url.searchParams.has("nested")),
+      )
       .map((folder) => ({
         ...folder,
         name: folder.id === "Filed1" ? "Lieferanten" : folder.id === "Long01" ? "Reklamationen" : folder.name,
@@ -597,6 +601,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     // as the server: the mailbox's assignable people come with an open conversation only (`loadSelectionDetail`)
     assignableUsers: open ? people : [],
     localTags: Object.values(tags),
+    selectedReference: open && url.searchParams.has("withReference") ? "FW-1053" : data.selectedReference,
     selectedSubject: open ? rows[0]![1] : data.selectedSubject,
     detailMessages: open
       ? [
@@ -644,7 +649,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
           {
             id: "DemoNote1",
             conversationId: "Demo01",
-            body: "Brandt war bei der letzten Lieferung zwei Tage zu spät. Bitte Termin schriftlich bestätigen lassen.",
+            body: "Brandt war bei der letzten Lieferung zwei Tage zu spät. Bitte Termin **schriftlich** bestätigen lassen.",
             author: { kind: "user" as const, id: "user-ada", displayName: "Ada Renz", avatarHash: null },
             referencedMessageId: null,
             revision: 1,

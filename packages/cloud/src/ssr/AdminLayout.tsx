@@ -47,6 +47,7 @@ export default function AdminLayout(props: Props) {
   // Keep children lazy so Layout installs the request locale before rendering them.
   const { c, title, scroll = true } = props;
   requireShellData(c);
+  c.get("page").adminLayout = true;
   const locale = getLocale(c);
   const t = platformMessages.resolve([locale]).t;
   const url = new URL(c.req.raw.url);

@@ -1,4 +1,4 @@
-import { documentNavigate } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { prompts } from "@k2b/ui";
 import { Button, Menu, useToast, VirtualTableBody } from "@k2b/ui/v2";
 import { batch, createEffect, createMemo, createSignal, For, type JSX, Show } from "solid-js";
@@ -473,7 +473,7 @@ function RunDetail(props: {
     setRerunning(false);
     if (!result?.ok) return toast(t().rerunFailed, { status: "bad" });
     toast(t().rerunStarted, { status: "ok" });
-    documentNavigate(withQuery(props.data.href, { tab: "runs", run: result.data.data.runId }));
+    await swapPage(withQuery(props.data.href, { tab: "runs", run: result.data.data.runId }));
   };
   const name = () => automation()?.title ?? run().title ?? run().entrypoint;
   const day = () => {

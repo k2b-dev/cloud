@@ -10,8 +10,9 @@ import { gridsCapabilities } from "../capabilities";
 import { applySchema } from "../engine/schema-change";
 import { testUuid } from "../integration-test-utils";
 import { grantBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
+import { testCaller } from "./access.test-fixture";
 import { createBase, deleteBase, openEngine } from "./bases";
-import { v2RecordActions, v2RecordQueries } from "./capabilities";
+import { v2CapabilityQueries, v2RecordActions, v2RecordQueries } from "./capabilities";
 import { deliverChanges } from "./changes";
 
 // The records of a Grids v2 base as capabilities (Assistant, Code, MCP): the base is the target, and every call goes
@@ -51,8 +52,7 @@ describe("Grids v2 record capabilities", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
 
   const contextOf = (user: User, baseId: string, locale = "de"): CapabilityExecutionContext => ({
-    actor: { kind: "user", user },
-    accessSubject: { type: "user", userId: user.id },
+    ...testCaller({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } }),
     user,
     locale,
     requestId: testUuid(),
@@ -61,7 +61,8 @@ describe("Grids v2 record capabilities", () => {
     signal: new AbortController().signal,
     target: { type: "grids.base", id: baseId },
   });
-  const caller = (user: User) => ({ actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId: user.id } });
+  const caller = (user: User) =>
+    testCaller({ actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId: user.id } });
 
   const list = v2RecordQueries["records.list"];
   const read = v2RecordQueries["record.read"];
@@ -123,8 +124,10 @@ describe("Grids v2 record capabilities", () => {
     });
     const context: CapabilityExecutionContext = {
       ...contextOf(anna, baseId),
-      actor: { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["read", "write"] },
-      accessSubject: { type: "service_account", serviceAccountId: serviceAccount.id },
+      ...testCaller({
+        actor: { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["read", "write"] },
+        accessSubject: { type: "service_account", serviceAccountId: serviceAccount.id },
+      }),
       user: null,
       origin: "app",
     };
@@ -179,6 +182,21 @@ describe("Grids v2 record capabilities", () => {
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE id=${serviceAccount.id}::uuid`;
     }
+  });
+
+  capabilityTest("the assistant sees the current base catalogue only with read access and never receives cells", async () => {
+    const base = await createBase({ name: "Inventar", template: "inventar", examples: true }, { ...caller(anna), locale: "de" });
+    if (!base.ok) throw new Error(base.error.message);
+    created.push(base.data.id);
+    const query = v2CapabilityQueries["base.context"];
+    const result = await query.run({}, contextOf(anna, base.data.id));
+    if (!result.ok) throw new Error(result.error.message);
+    const place = query.data.parse(result.data.data);
+    expect(place.title).toBe("Inventar");
+    expect(place.context).toContain('"table":"ausleihen"');
+    expect(place.context).not.toContain("Beispielprojektor");
+    const refused = await query.run({}, contextOf(ben, base.data.id));
+    expect(!refused.ok && refused.error.status).toBe(404);
   });
 
   capabilityTest("inventory record filters apply before counts and paging and include reference titles", async () => {

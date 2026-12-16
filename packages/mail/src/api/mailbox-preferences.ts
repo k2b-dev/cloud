@@ -1,7 +1,7 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { jsonResponse, requiresAuth, v } from "@k2b/cloud/server";
 import { ok } from "@k2b/stdlib";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import {
@@ -12,9 +12,16 @@ import {
   ResourceShortIdSchema,
 } from "../contracts";
 import { mailDoneTodayCountsSchema, mailViewPreferenceChangeSchema, mailViewPreferenceSchema } from "../mail-view-preference";
-import { type MailRequestContext, mailboxPreferences } from "../service";
+import { mailboxPreferences } from "../service";
 import { getMailboxDoneTodayCounts } from "../service/done-today";
-import { internalMailboxId, type MailApiContext, mailboxParamSchema, resolveMailboxParam, respondPublic } from "./public-resource-boundary";
+import {
+  internalMailboxId,
+  type MailApiContext,
+  mailboxParamSchema,
+  requestContext,
+  resolveMailboxParam,
+  respondPublic,
+} from "./public-resource-boundary";
 
 const mailboxPreferencesSchema = z.object({
   pinnedMailboxIds: z.array(ResourceShortIdSchema).describe("Mailboxes pinned to the top of your overview, most recently pinned first"),
@@ -30,12 +37,6 @@ const mailboxPreferenceChangeSchema = z
   .refine((value) => value.pinned !== undefined || value.hidden !== undefined, "Set pinned, hidden, or both");
 const mailboxPreferenceSchema = z.object({ pinned: z.boolean(), hidden: z.boolean() });
 const focusNoticeSchema = z.object({ dismissed: z.literal(true) });
-
-const requestContext = (c: Context<MailApiContext>): MailRequestContext => ({
-  actor: c.get("actor"),
-  accessSubject: c.get("accessSubject"),
-  requestId: c.req.header("x-request-id") ?? null,
-});
 
 export default new Hono<MailApiContext>()
   .get(

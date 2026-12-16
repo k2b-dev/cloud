@@ -296,6 +296,26 @@ test("NavFold opens every ancestor of a current descendant on the server and lea
   expect(markup.match(/data-holds-current/g)).toHaveLength(2);
 });
 
+test("NavFold with open starts open on the server without a current descendant", () => {
+  const markup = renderToString(() =>
+    createComponent(Nav, {
+      title: "Office",
+      icon: "receipt",
+      groups: [
+        {
+          items: [
+            { label: "Outgoing", open: true, items: [{ label: "Drafts", icon: "file", href: "/drafts" }] },
+            { label: "Archive", items: [{ label: "2025", icon: "archive", href: "/archive" }] },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(markup.match(/aria-expanded="true"/g)).toHaveLength(1);
+  expect(markup.match(/aria-expanded="false"/g)).toHaveLength(1);
+  expect(markup).not.toContain("data-holds-current");
+});
+
 test("Reactions sends its chips, counts, pressed state and add button, without an open picker", () => {
   expect(checkReactionMessages()).toEqual([]);
   const markup = renderToString(() =>

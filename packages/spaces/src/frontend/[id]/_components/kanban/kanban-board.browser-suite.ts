@@ -2458,7 +2458,7 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
     }
   }, 30_000);
 
-  test("a column's + opens the v2 create menu for a task in that column", async () => {
+  test("a column's + opens the task form directly in that column", async () => {
     const page = await open(desktop, { locale: "en" });
     try {
       const column = page.locator('[data-spaces-kanban-column="column:Col002"]');
@@ -2466,9 +2466,8 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
       expect(await create.count()).toBe(1);
       expect(await create.evaluate((button) => button.closest("[data-spaces-kanban-column-create]") !== null)).toBe(true);
       await create.click();
-      await page.getByRole("menuitem", { name: /^Blank task/ }).waitFor();
-      await page.keyboard.press("Escape");
-      await page.getByRole("menuitem", { name: /^Blank task/ }).waitFor({ state: "detached" });
+      await page.getByRole("dialog").getByRole("textbox", { name: "Title" }).waitFor();
+      expect(await page.getByRole("menuitem", { name: /^Blank task/ }).count()).toBe(0);
     } finally {
       await page.context().close();
     }

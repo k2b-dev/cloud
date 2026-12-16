@@ -7,6 +7,7 @@ import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { createCodeAuthoringRoutes } from "../api/code-authoring";
 import type { CodeContext } from "./access";
 import { createCodeAuthoringChatTools } from "./chat-tools";
+import { createCodeResourceContext } from "./permissions";
 import { codeAuthor, createCode, createCodeVersion } from "./store";
 
 useUnitClients();
@@ -46,7 +47,7 @@ test("the store refuses guest creation and version writes before any persistence
   await expect(
     createCodeVersion(
       { codeId: "c_guest", sourceFiles: { "code.ts": "source" }, bundle: "bundle", manifest: null, baseVersionId: null },
-      context,
+      createCodeResourceContext(context),
     ),
   ).rejects.toMatchObject({ code: failure.error.code });
 });

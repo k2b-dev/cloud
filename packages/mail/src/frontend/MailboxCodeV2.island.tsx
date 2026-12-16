@@ -1,16 +1,16 @@
+import { MailNavMailbox } from "./_components/v2/MailNavMailbox";
 // Its own entry: the shared islands barrel stays free of the Code page's schemas.
 
 import { type CodePageData, codePageNeedsAttention } from "@k2b/cloud/ssr/code-page";
 import CodeProject, { type CodeProjectMenu, type CodeProjectTab, codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { useLocale } from "@k2b/ui";
-import { Canvas, type MenuEntry, Nav, type NavGroup, Pane, Workspace } from "@k2b/ui/v2";
+import { Canvas, type MenuEntry, Pane, Workspace } from "@k2b/ui/v2";
 import { createMemo } from "solid-js";
 import type { MailContactDirectory } from "../contact-directory-settings";
 import type { RetiredRules } from "../service/retired-rules";
 import type { MailboxCodePageData } from "../service/workspace";
 import { MailContactDirectoryProvider } from "./_components/mail-contact-directory-context";
-import { buildVisibleMailFolderTree, flattenMailFolderTree } from "./_components/mail-folder-tree";
 import { createMailboxManagement } from "./_components/mail-mailbox-management";
 import { createMailboxPreferences } from "./_components/mail-mailbox-preferences";
 import { mailSidebarMessages } from "./_components/mail-sidebar-messages";
@@ -18,7 +18,7 @@ import MailCodeHistoryV2 from "./_components/v2/MailCodeHistoryV2";
 import { CodeBodyPort, RulesPort } from "./_components/v2/mail-code.port";
 import { mailboxProjectAccess } from "./_components/v2/mail-code-access";
 import { mailV2Messages } from "./_components/v2/mail-v2-messages";
-import { mailV2NavFoot, mailV2NavItems } from "./_components/v2/mail-v2-nav";
+import { mailV2NavFoot, mailV2NavGroups } from "./_components/v2/mail-v2-nav";
 import type { MailCodeHistoryData } from "./MailCodeHistory";
 import MailCodeCatchUp, { type MailCodeCatchUpData, mailCodeCatchUpAvailable, mailCodeCatchUpHref } from "./MailCodeTools";
 import { mailCodeV2Messages } from "./mail-code-v2-messages";
@@ -87,47 +87,45 @@ export default function MailboxCodeV2(props: {
       return props.contactDirectory;
     },
   });
-  const navGroups = createMemo((): NavGroup[] => [
-    {
-      label: nav().mailboxes,
-      action: {
-        label: nav().manageMailboxes,
-        items: [
-          {
-            label: sidebarText().newMailbox,
-            icon: "mail-plus",
-            disabled: management.creating(),
-            onClick: () => void management.createMailbox(),
-          },
-          {
-            label: overviewText().deletedMailboxes,
-            icon: "trash",
-            disabled: management.restoring(),
-            onClick: () => void management.openDeletedMailboxes(),
-          },
-        ],
-      },
-      items: mailV2NavItems({
-        locale: locale(),
-        open: {
-          id: open().id,
-          name: open().name,
-          folders: flattenMailFolderTree(buildVisibleMailFolderTree(props.mailbox.folders))
-            .filter((entry) => !entry.hiddenByParent)
-            .map((entry) => entry.folder),
-          canWrite: canWrite(),
-          scheduledCount: props.mailbox.scheduledCount,
-          current: { root: false, folderId: null, scheduled: false },
-          // The same rule as the mailbox page's dot, from the data this page already has.
-          code: { active: true, ...(codePageNeedsAttention(props.code.state) ? { attention: true } : {}) },
+  const navGroups = createMemo(() =>
+    mailV2NavGroups({
+      heading: {
+        label: nav().mailboxes,
+        action: {
+          label: nav().manageMailboxes,
+          items: [
+            {
+              label: sidebarText().newMailbox,
+              icon: "mail-plus",
+              disabled: management.creating(),
+              onClick: () => void management.createMailbox(),
+            },
+            {
+              label: overviewText().deletedMailboxes,
+              icon: "trash",
+              disabled: management.restoring(),
+              onClick: () => void management.openDeletedMailboxes(),
+            },
+          ],
         },
-        mailboxes: props.sidebar.mailboxes,
-        preferences,
-        labels: { scheduled: sidebarText().scheduled, more: sidebarText().more, automations: nav().automations },
-        rowMenu,
-      }),
-    },
-  ]);
+      },
+      locale: locale(),
+      open: {
+        id: open().id,
+        name: open().name,
+        folders: props.mailbox.folders,
+        canWrite: canWrite(),
+        scheduledCount: props.mailbox.scheduledCount,
+        current: { root: false, folderId: null, scheduled: false },
+        // The same rule as the mailbox page's dot, from the data this page already has.
+        code: { active: true, ...(codePageNeedsAttention(props.code.state) ? { attention: true } : {}) },
+      },
+      mailboxes: props.sidebar.mailboxes,
+      preferences,
+      labels: { scheduled: sidebarText().scheduled, more: sidebarText().more, automations: nav().automations },
+      rowMenu,
+    }),
+  );
   const navFoot = createMemo(() =>
     mailV2NavFoot({
       open: { id: open().id, name: open().name },
@@ -229,10 +227,10 @@ export default function MailboxCodeV2(props: {
 
   return (
     <MailContactDirectoryProvider value={props.contactDirectory}>
-      <V2WorkspaceNavigation label={open().name} groups={navGroups()} foot={navFoot()} />
+      <V2WorkspaceNavigation label={open().name} groups={navGroups().phone} foot={navFoot()} />
       <Workspace
         sidebarLabel={nav().sidebarWidth}
-        sidebar={<Nav title="Mail" icon="mail" primary={newMessage()} groups={navGroups()} foot={navFoot()} />}
+        sidebar={<MailNavMailbox navigation={navGroups()} primary={newMessage()} foot={navFoot()} />}
       >
         {/* On the phone the sidebar is out of sight: the way back to the mailbox stands above the Code's own head; a run
             opened by its address is a screen of its own, whose way back leads to the runs with their filters. */}

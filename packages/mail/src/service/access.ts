@@ -1,18 +1,31 @@
 import { sql } from "@k2b/cloud";
-import { type AccessMember, CODE_LIST_MAX_ITEMS, type ResourcePrincipal, toAccessMember } from "@k2b/cloud/contracts";
+import {
+  type AccessMember,
+  type CapabilityExecutionContext,
+  CODE_LIST_MAX_ITEMS,
+  type ResourcePrincipal,
+  toAccessMember,
+} from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   type AccessSubject,
+  type Authorized,
+  authorizedId,
   buildAccessPrincipalCondition,
   createAccess,
+  createPermissionContext,
+  defineFactLoader,
+  defineRule,
   deleteAccess,
   getEffectivePermission,
   getEffectivePermissions,
   hasPermission,
   listUsersWithAccess,
   lockAccessMutationAuthority,
+  type PermissionContext,
   type PermissionLevel,
   type Principal,
+  type RequestAuthority,
   resolveDisplayNames,
   updateAccess,
   userFromActor,
@@ -191,8 +204,14 @@ const getPrincipalGrant = async (mailboxId: string, principal: Principal, db: Sq
  * The request's mailbox-wide permission. A grant that covers only assigned conversations counts as
  * `none` here, so every path that does not ask for conversation-level access refuses such people.
  */
-export const getMailboxPermission = async (context: MailRequestContext, mailboxId: string, db: SqlClient = sql): Promise<PermissionLevel> =>
-  (await resolveMailboxGrants(context, mailboxId, false, db)).mailbox;
+export const getMailboxPermission = async (
+  context: MailRequestContext,
+  mailboxId: string,
+  db: SqlClient = sql,
+): Promise<PermissionLevel> => {
+  const allowed = await requireMailboxPermission(context, mailboxId, "read", db);
+  return allowed.ok ? allowed.data : "none";
+};
 
 const PERMISSION_ORDER = () => sql`
   CASE a.permission
@@ -203,82 +222,93 @@ const PERMISSION_ORDER = () => sql`
   END DESC
 `;
 
-type MailboxGrants = { mailbox: PermissionLevel; assigned: PermissionLevel };
-
-const accessReadGrants = new WeakMap<MailRequestContext, Map<string, Promise<MailboxGrants>>>();
-
-/**
- * A context for one read that assembles a view from many services, which resolves a mailbox's grants
- * once instead of once per service: 68 of the 109 statements of opening a conversation. Use it only for
- * a read that finishes with its request, never for a change, a stream or background work. Checks inside
- * a transaction still read the grants, because they pass their own client.
- */
-export const withOneAccessRead = (context: MailRequestContext): MailRequestContext => {
+// A view has one authority and one executor. Direct service calls and each transaction
+// get fresh decisions, even if the caller passed an already admitted view.
+const views = new WeakMap<MailRequestContext, { authority: RequestAuthority; permissions: PermissionContext }>();
+const projectedAuthority = (context: MailRequestContext): RequestAuthority => ({
+  actor: context.actor,
+  accessSubject: context.accessSubject,
+  credentialKind: "invocation",
+  scopes: context.actor.kind === "service_account" ? context.actor.scopes : [],
+});
+export const withOneAccessRead = <T extends MailRequestContext>(
+  context: T,
+  authority: RequestAuthority = views.get(context)?.authority ?? projectedAuthority(context),
+): T => {
   const scoped = { ...context };
-  accessReadGrants.set(scoped, new Map());
+  views.set(scoped, { authority, permissions: createPermissionContext(authority, { app: MAIL_APP_ID, signal: context.signal }) });
   return scoped;
 };
-
-/** The request's strongest grant in each scope, capped by its credential like every Mail permission. */
-const resolveMailboxGrants = async (
-  context: MailRequestContext,
-  mailboxId: string,
-  includeDeleted: boolean,
-  db: SqlClient,
-): Promise<MailboxGrants> => {
-  const read = db === sql ? accessReadGrants.get(context) : undefined;
-  if (!read) return readMailboxGrants(context, mailboxId, includeDeleted, db);
-  const key = `${mailboxId}:${includeDeleted}`;
-  const known = read.get(key);
-  if (known) return known;
-  const grants = readMailboxGrants(context, mailboxId, includeDeleted, db);
-  read.set(key, grants);
-  grants.catch(() => read.delete(key));
-  return grants;
+export const forMailboxView = (context: MailRequestContext) => (views.has(context) ? context : withOneAccessRead(context));
+/** Project only the fields Mail services use. Do not retain capability inputs or caller credentials in service payloads. */
+export const capabilityRequest = (context: CapabilityExecutionContext): MailRequestContext => {
+  const request = { signal: context.signal, actor: context.actor, accessSubject: context.accessSubject, requestId: context.requestId };
+  const view = views.get(context);
+  if (!view) {
+    // Streams and event readers enter independently of a query, review or action.
+    if (!context.authority) throw new Error("Missing Mail capability authority");
+    return withOneAccessRead(request, context.authority);
+  }
+  views.set(request, view);
+  return request;
+};
+const mailboxPermissions = (context: MailRequestContext, db: SqlClient) => {
+  const view = views.get(context);
+  if (view && db === sql) return view.permissions;
+  return createPermissionContext(view?.authority ?? projectedAuthority(context), { app: MAIL_APP_ID, db, signal: context.signal });
 };
 
-const readMailboxGrants = async (
-  context: MailRequestContext,
-  mailboxId: string,
-  includeDeleted: boolean,
-  db: SqlClient,
-): Promise<MailboxGrants> => {
-  const none = { mailbox: "none", assigned: "none" } as const;
-  if (!(await isCurrentActorActive(context, db))) return none;
-  if (!isResourceBoundToMailbox(context, mailboxId)) return none;
-  const [mailbox] = await db<{ exists: boolean }[]>`
-    SELECT EXISTS (
-      SELECT 1
-      FROM mail.mailboxes
-      WHERE id = ${mailboxId}::uuid
-        AND (${includeDeleted} OR deleted_at IS NULL)
-    ) AS exists
-  `;
-  if (mailbox?.exists !== true) return none;
-
-  const [full] = await db<{ permission: PermissionLevel }[]>`
-    SELECT a.permission
-    FROM mail.mailbox_access ma
-    JOIN auth.access a ON a.id = ma.access_id
-    WHERE ma.mailbox_id = ${mailboxId}::uuid
-      AND ${mailboxAccessPrincipalCondition(context.accessSubject)}
-    ORDER BY ${PERMISSION_ORDER()}
-    LIMIT 1
-  `;
-  const [assigned] = await db<{ permission: PermissionLevel }[]>`
-    SELECT a.permission
-    FROM mail.mailbox_assigned_access assigned
-    JOIN auth.access a ON a.id = assigned.access_id
-    WHERE assigned.mailbox_id = ${mailboxId}::uuid
-      AND ${mailboxAccessPrincipalCondition(context.accessSubject)}
-    ORDER BY ${PERMISSION_ORDER()}
-    LIMIT 1
-  `;
-  return {
-    mailbox: capByCredentialScopes(context, full?.permission ?? "none"),
-    assigned: capByCredentialScopes(context, assignedPermission(assigned?.permission ?? "none")),
-  };
-};
+const mailboxFacts = defineFactLoader<string, { mailbox: PermissionLevel; assigned: PermissionLevel; deleted: PermissionLevel }>({
+  name: "mail.mailbox.facts",
+  canonicalize: (id) => (z.guid().safeParse(id).success ? id.toLowerCase() : null),
+  load: async (scope, ids, db) => {
+    const open = ids.filter((id) => isResourceBoundToMailbox(scope, id));
+    if (!open.length || !(await isCurrentActorActive(scope, db))) return new Map();
+    const levels = await getEffectivePermissions(
+      {
+        resources: open.flatMap((id) => [
+          {
+            subject: scope.accessSubject,
+            accessIds: sql`SELECT ma.access_id FROM mail.mailbox_access ma
+              JOIN mail.mailboxes m ON m.id=ma.mailbox_id WHERE m.id=${id}::uuid AND m.deleted_at IS NULL`,
+          },
+          {
+            subject: scope.accessSubject,
+            accessIds: sql`SELECT ma.access_id FROM mail.mailbox_assigned_access ma
+              JOIN mail.mailboxes m ON m.id=ma.mailbox_id WHERE m.id=${id}::uuid AND m.deleted_at IS NULL`,
+          },
+          {
+            subject: scope.accessSubject,
+            accessIds: sql`SELECT ma.access_id FROM mail.mailbox_access ma
+              JOIN mail.mailboxes m ON m.id=ma.mailbox_id WHERE m.id=${id}::uuid AND m.deleted_at IS NOT NULL`,
+          },
+        ]),
+      },
+      db,
+    );
+    return new Map(
+      open.map((id, i) => [
+        id,
+        {
+          mailbox: levels[i * 3] ?? "none",
+          assigned: assignedPermission(levels[i * 3 + 1] ?? "none"),
+          deleted: levels[i * 3 + 2] ?? "none",
+        },
+      ]),
+    );
+  },
+});
+export const mailboxRule = defineRule({ name: "mail.mailbox", loader: mailboxFacts, decide: (f) => f.mailbox });
+export const conversationRule = defineRule({
+  name: "mail.mailbox.conversations",
+  loader: mailboxFacts,
+  decide: (f) => (f.mailbox !== "none" ? f.mailbox : f.assigned),
+});
+const lifecycleRule = defineRule({
+  name: "mail.mailbox.lifecycle",
+  loader: mailboxFacts,
+  decide: (f) => (f.mailbox !== "none" ? f.mailbox : f.deleted),
+});
 
 /** An assigned-only grant never administers the mailbox, whatever the row says. */
 const assignedPermission = (permission: PermissionLevel): PermissionLevel => (permission === "admin" ? "write" : permission);
@@ -309,7 +339,23 @@ export const getMailboxAccess = async (
   context: MailRequestContext,
   mailboxId: string,
   db: SqlClient = sql,
-): Promise<MailboxAccess | null> => accessFromGrants(context, await resolveMailboxGrants(context, mailboxId, false, db));
+): Promise<MailboxAccess | null> => {
+  const result = await requireMailboxAccess(context, mailboxId, "read", db);
+  return result.ok ? result.data : null;
+};
+
+const admittedAccess = async <L extends "read" | "write">(
+  context: MailRequestContext,
+  permissions: PermissionContext,
+  proof: Authorized<typeof conversationRule, L>,
+  required: L,
+) => {
+  const id = authorizedId(proof, conversationRule, required);
+  const mailbox = await permissions.level(mailboxRule, id);
+  const permission = await permissions.level(conversationRule, id);
+  const access = accessFromGrants(context, { mailbox, assigned: permission });
+  return access ? ok({ proof, access }) : fail(err.forbidden("Access denied"));
+};
 
 /** Batch projection of getMailboxAccess's admin tier: assigned-only grants never manage a mailbox. */
 export const managedMailboxOwners = async (ids: string[], context: MailRequestContext) => {
@@ -366,14 +412,25 @@ export const readableMailboxPrincipals = async (
  * assigned-only grant too. Callers must then restrict every conversation, message, draft and count
  * they read or change with `conversationVisibleTo()` or `requireVisibleConversation()`.
  */
+export const admitConversations = async <L extends "read" | "write">(
+  context: MailRequestContext,
+  mailboxId: string,
+  required: L,
+  db: SqlClient = sql,
+) => {
+  const permissions = mailboxPermissions(context, db);
+  const admitted = await permissions.require(conversationRule, mailboxId, required, err.forbidden("Access denied"));
+  return admitted.ok ? admittedAccess(context, permissions, admitted.data, required) : admitted;
+};
+
 export const requireMailboxAccess = async (
   context: MailRequestContext,
   mailboxId: string,
   required: "read" | "write",
   db: SqlClient = sql,
 ): Promise<Result<MailboxAccess>> => {
-  const access = await getMailboxAccess(context, mailboxId, db);
-  return access && hasPermission(access.permission, required) ? ok(access) : fail(err.forbidden("Access denied"));
+  const admitted = await admitConversations(context, mailboxId, required, db);
+  return admitted.ok ? ok(admitted.data.access) : admitted;
 };
 
 /** Strongest current grant per mailbox; mailbox-wide access takes precedence over assigned access. */
@@ -519,15 +576,35 @@ export const getMailboxAccesses = async (
   );
 };
 
+const currentPlatformAdmin = async (context: MailRequestContext, db: SqlClient) => {
+  if (db === sql) return isCurrentPlatformAdmin(context);
+  const user = userBackedActor(context);
+  return (
+    !!user?.roles.includes("admin") &&
+    accounts.users.hasInstallationAdminInTransaction(context.actor.kind === "user" ? context.actor : { kind: "user", user }, db)
+  );
+};
+
 export const requireMailboxLifecycleAdmin = async (
   context: MailRequestContext,
   mailboxId: string,
   db: SqlClient = sql,
 ): Promise<Result<"admin">> => {
-  const permission = (await resolveMailboxGrants(context, mailboxId, true, db)).mailbox;
-  if (permission === "admin") return ok("admin");
-  if (capByCredentialScopes(context, "admin") === "admin" && (await isCurrentPlatformAdmin(context))) return ok("admin");
+  const allowed = await mailboxPermissions(context, db).require(lifecycleRule, mailboxId, "admin");
+  if (allowed.ok && authorizedId(allowed.data, lifecycleRule, "admin") === mailboxId.toLowerCase()) return ok("admin");
+  if (capByCredentialScopes(context, "admin") === "admin" && (await currentPlatformAdmin(context, db))) return ok("admin");
   return fail(err.forbidden("Access denied"));
+};
+
+export const admitMailbox = async <L extends Exclude<PermissionLevel, "none">>(
+  context: MailRequestContext,
+  mailboxId: string,
+  required: L,
+  db: SqlClient = sql,
+) => {
+  const permissions = mailboxPermissions(context, db);
+  const allowed = await permissions.require(mailboxRule, mailboxId, required, err.forbidden("Access denied"));
+  return allowed.ok ? ok({ proof: allowed.data, permissions }) : allowed;
 };
 
 export const requireMailboxPermission = async (
@@ -536,8 +613,10 @@ export const requireMailboxPermission = async (
   required: Exclude<PermissionLevel, "none">,
   db: SqlClient = sql,
 ): Promise<Result<PermissionLevel>> => {
-  const permission = await getMailboxPermission(context, mailboxId, db);
-  return hasPermission(permission, required) ? ok(permission) : fail(err.forbidden("Access denied"));
+  const allowed = await admitMailbox(context, mailboxId, required, db);
+  return allowed.ok
+    ? ok(await allowed.data.permissions.level(mailboxRule, authorizedId(allowed.data.proof, mailboxRule, required)))
+    : allowed;
 };
 
 type AccessAuthority = "mailbox_admin" | "platform_admin";
@@ -552,16 +631,7 @@ const authorizeAccessManagement = async (
     const allowed = await requireMailboxPermission(context, mailboxId, "admin", db);
     return allowed.ok ? ok() : fail(allowed.error);
   }
-  const user = userBackedActor(context);
-  const current =
-    db === sql
-      ? await isCurrentPlatformAdmin(context)
-      : user &&
-        (await accounts.users.hasInstallationAdminInTransaction(
-          context.actor.kind === "user" ? context.actor : { kind: "user", user },
-          db,
-        ));
-  return current ? ok() : fail(err.forbidden("Cloud administration access is required"));
+  return (await currentPlatformAdmin(context, db)) ? ok() : fail(err.forbidden("Cloud administration access is required"));
 };
 
 /** Every grant on the mailbox in both scopes with display names, managers first. Callers authorize before they read it. */
@@ -634,8 +704,6 @@ const grantMailboxAccessWithAuthority = async (params: {
   authority: AccessAuthority;
 }): Promise<Result<MailboxAccessEntry>> => {
   const scope = params.scope ?? "mailbox";
-  const shape = assertGrantShape(params.principal, params.permission, scope);
-  if (!shape.ok) return shape;
 
   return tryCatch(
     async () => {
@@ -644,6 +712,7 @@ const grantMailboxAccessWithAuthority = async (params: {
           unwrap(fail(err.forbidden("Access denied")));
         if (!(await lockMailbox(params.mailboxId, tx))) unwrap(fail(err.notFound("Mailbox")));
         unwrap(await authorizeAccessManagement(params.context, params.mailboxId, params.authority, tx));
+        unwrap(assertGrantShape(params.principal, params.permission, scope));
         if (await getPrincipalGrant(params.mailboxId, params.principal, tx)) unwrap(fail(err.conflict("Mailbox access already exists")));
 
         const created = unwrap(await createAccess({ principal: params.principal, permission: params.permission }, tx));

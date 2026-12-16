@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createRedis } from "@k2b/cloud";
+import type { RequestAuthority } from "@k2b/cloud/server";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { RedisClient } from "bun";
 import { app } from "../config";
@@ -7,8 +8,8 @@ import type { GridsBase, Row } from "../engine/base";
 import { FILE_CHUNK } from "../engine/files";
 import type { Table } from "../engine/model";
 import { GridsDbError } from "../engine/store";
-import type { BaseCaller } from "./access";
-import { openBase } from "./bases";
+import { type BaseCaller, baseCaller, requireBase } from "./access";
+import { openBase, openEngine } from "./bases";
 import { actorIdOf } from "./people";
 
 /**
@@ -155,14 +156,18 @@ export async function uploadFile(
   caller: BaseCaller,
   claims?: UploadClaims,
 ): Promise<Result<V2File>> {
-  if (!cleanFileName(input.name)) return fail(nameless);
   const opened = await openBase(baseId, caller, "write");
   if (!opened.ok) return opened;
+  if (!cleanFileName(input.name)) return fail(nameless);
   if (!fileFieldOf(tableOf(opened.data, input.table), input.field)) return fail(err.notFound("File field"));
   const maxBytes = await maxFileBytes();
   const read = await readUpload(input.body, maxBytes);
   if (!read.ok) return read;
-  return storeUploadedFile(baseId, opened.data, { ...input, ...read.data, maxBytes }, caller, claims);
+  if (!("authority" in caller)) return fail(err.notFound("Base"));
+  const current = await requireBase(baseId, baseCaller(caller.authority), "write");
+  if (!current) return fail(err.notFound("Base"));
+  if (!current.id) return fail(err.forbidden("This needs Write."));
+  return storeUploadedFile(current.id, opened.data, { ...input, ...read.data, maxBytes }, caller, claims);
 }
 
 /** Already authorized and fully received: store the bytes, then grant the normal record-write claim. */
@@ -396,13 +401,21 @@ export async function readFile(
   caller: BaseCaller,
 ): Promise<Result<V2FileRead>> {
   if (!/^[1-9][0-9]{0,15}$/.test(input.record)) return fail(err.notFound("Record"));
-  const opened = await openBase(baseId, caller, "read");
+  if (!("authority" in caller)) return fail(err.notFound("Base"));
+  const authority = structuredClone(caller.authority);
+  const admitted = await requireBase(baseId, caller, "read");
+  if (!admitted?.id) return fail(err.notFound("Base"));
+  const opened = await openEngine(admitted.id);
   if (!opened.ok) return opened;
-  return fileOfRecord(opened.data, input);
+  return fileOfRecord(opened.data, input, { baseId: admitted.id, authority });
 }
 
-/** The file a record's field names in an open base, for a caller already checked (`readFile`, tests). */
-export async function fileOfRecord(base: GridsBase, input: { table: string; record: string; field: string }): Promise<Result<V2FileRead>> {
+/** The file a record's field names in an open base, with fresh Read for each block. The in-memory preview has no directory. */
+export async function fileOfRecord(
+  base: GridsBase,
+  input: { table: string; record: string; field: string },
+  request?: { baseId: string; authority: RequestAuthority },
+): Promise<Result<V2FileRead>> {
   if (!fileFieldOf(tableOf(base, input.table), input.field)) return fail(err.notFound("File field"));
   try {
     const row = await base.get(input.table, Number(input.record));
@@ -419,16 +432,21 @@ export async function fileOfRecord(base: GridsBase, input: { table: string; reco
       type: stored.type,
       size: stored.size,
       stream: () =>
-        new ReadableStream<Uint8Array>({
-          async pull(controller) {
-            if (n >= chunks) return controller.close();
-            const block = await base.readFileChunk(sha256, n);
-            n++;
-            // a missing block ends the download visibly, never with a shorter file that looks whole
-            if (!block) return controller.error(new Error("a block of the file is missing"));
-            controller.enqueue(block);
+        new ReadableStream<Uint8Array>(
+          {
+            async pull(controller) {
+              if (n >= chunks) return controller.close();
+              if (request && !(await requireBase(request.baseId, baseCaller(request.authority), "read"))?.id)
+                return controller.error(new Error("File access revoked"));
+              const block = await base.readFileChunk(sha256, n);
+              n++;
+              // a missing block ends the download visibly, never with a shorter file that looks whole
+              if (!block) return controller.error(new Error("a block of the file is missing"));
+              controller.enqueue(block);
+            },
           },
-        }),
+          { highWaterMark: 0 },
+        ),
     });
   } catch (error) {
     return refused(error);

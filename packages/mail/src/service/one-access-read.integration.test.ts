@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { getMailboxAccess, requireMailboxAccess, withOneAccessRead } from "./access";
+import { getMailboxAccess, requireMailboxAccess, requireMailboxPermission, withOneAccessRead } from "./access";
 import type { MailRequestContext } from "./auth";
-import { createMailbox } from "./mailboxes";
+import { resolveMailExecution } from "./execution";
+import { createMailbox, updateMailbox } from "./mailboxes";
 
 const suite = suiteFor("database", "nats");
 
@@ -36,6 +38,49 @@ suite("one access read for one view", () => {
     if (mailboxId) await sql`DELETE FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
     if (accessIds.length) await sql`DELETE FROM auth.access WHERE id IN ${sql(accessIds)}`;
     if (userId) await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+  });
+
+  test("a mailbox and its conversations share two statements, including denials for other targets", async () => {
+    const meter = await meterSql();
+    try {
+      const view = withOneAccessRead(context);
+      const other = crypto.randomUUID();
+      expect(
+        await meter.during(async () => {
+          expect((await requireMailboxAccess(view, mailboxId, "read")).ok).toBeTrue();
+        }),
+      ).toHaveLength(2);
+      expect(
+        await meter.during(async () => {
+          expect((await requireMailboxPermission(view, mailboxId, "admin")).ok).toBeTrue();
+        }),
+      ).toEqual([]);
+      expect(
+        await meter.during(async () => {
+          expect((await requireMailboxAccess(view, other, "read")).ok).toBeFalse();
+        }),
+      ).toHaveLength(2);
+      expect(
+        await meter.during(async () => {
+          expect((await requireMailboxPermission(view, other, "admin")).ok).toBeFalse();
+        }),
+      ).toEqual([]);
+    } finally {
+      await meter.close();
+    }
+  });
+  test("a pending mailbox update cannot be redirected by changing its input", async () => {
+    const params = { context, mailboxId, name: "Original target" };
+    const pending = updateMailbox(params);
+    params.mailboxId = crypto.randomUUID();
+    expect(await pending).toMatchObject({ ok: true, data: { id: mailboxId, name: "Original target" } });
+  });
+
+  test("conversation execution keeps the mailbox admitted before its first await", async () => {
+    const params = { context: withOneAccessRead(context), mailboxId, operation: "actorRead" as const, conversationScoped: true };
+    const pending = resolveMailExecution(params);
+    params.mailboxId = crypto.randomUUID();
+    expect(await pending).toMatchObject({ ok: true, data: { mailboxId, access: { scope: "mailbox", permission: "admin" } } });
   });
 
   test("a view reads grants once, while every other context and every transaction reads them again", async () => {

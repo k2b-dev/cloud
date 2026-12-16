@@ -4,6 +4,7 @@ import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { ItemFilterSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import { backfillClaimAssignees } from "../migrate";
+import { testAuthority } from "../permissions.test-fixture";
 import { get, listFiltered, setAssignees, setCompleted, update } from "./items";
 import { change, read } from "./task-work";
 
@@ -47,7 +48,7 @@ const createFixture = async (spaceId: string, holderId: string, writerId: string
   const itemId = await newTask();
   const holder = { kind: "user" as const, id: holderId };
   const writer = { kind: "user" as const, id: writerId };
-  const context = (actor = holder) => ({ itemId, spaceId, actor, subject: { type: "user" as const, userId: actor.id, groupIds: [] } });
+  const context = (actor = holder) => ({ itemId, spaceId, actor, authority: testAuthority({ type: "user", userId: actor.id }) });
   const assignees = async (id = itemId) =>
     (await sql<{ user_id: string }[]>`SELECT user_id FROM spaces.item_assignees WHERE item_id = ${id}::uuid ORDER BY user_id`).map(
       (row) => row.user_id,

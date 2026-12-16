@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as cloudAi from "@k2b/cloud/ai";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
+import * as server from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
 import { serializeAppWorkspaceLayoutState } from "@k2b/ui";
 import { Hono } from "hono";
 import { fromJSON } from "seroval";
+import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { app as notebooksApp } from "../../config";
 import { katexStylesHref } from "../../lib/katex-assets";
 import type { PresentationMode } from "../../lib/presentation-mode";
 import { notebooksService } from "../../service";
-import * as notebookStore from "../../service/notebooks";
 import * as noteStore from "../../service/notes";
 import * as routeState from "../../service/route-state";
 import { mockNoteTree } from "./page-tree.test-fixture";
@@ -23,6 +25,8 @@ const islandProps = async (html: string, selector: string) =>
 const { default: handler } = await import("./page");
 const { default: attachmentsHandler } = await import("./attachments/page");
 const { default: notesHandler } = await import("./notes/page");
+useUnitClients();
+
 const user = {
   id: "11111111-1111-4111-8111-111111111111",
   uid: "writer",
@@ -69,6 +73,7 @@ afterEach(() => {
 });
 let railSnapshot: ReturnType<typeof stubRailSnapshot>;
 beforeEach(() => {
+  spies.push(spyOn(cloudAi, "getLiveDictationStatus").mockResolvedValue({ available: false }));
   railSnapshot = stubRailSnapshot();
 });
 afterEach(() => railSnapshot.mockRestore());
@@ -77,7 +82,7 @@ const renderEmptyNotebook = async (mode: "write" | "book" | "graph" | "graph&fro
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
   spies.push(spyOn(notebooksService.notebook, "get").mockResolvedValue(notebook));
-  spies.push(spyOn(notebooksService.notebook.permission, "get").mockResolvedValue("write"));
+  spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue(["write", "write"]));
   spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue("write"));
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
@@ -90,6 +95,8 @@ const renderEmptyNotebook = async (mode: "write" | "book" | "graph" | "graph&fro
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
+    c.set("accessSubject", { type: "user", userId: user.id });
+    c.set("credentialKind", "session");
     c.set("user", user);
     c.set("runtime", {
       apps: [
@@ -204,10 +211,9 @@ const renderBookPage = async (preferences: Record<string, unknown> = {}, layout?
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(withHome));
   spies.push(spyOn(notebooksService.notebook, "get").mockResolvedValue(withHome));
-  spies.push(spyOn(notebooksService.notebook.permission, "get").mockResolvedValue("read"));
+  spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue(["read", "read"]));
   spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue("write"));
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
-  spies.push(spyOn(notebookStore, "canAccess").mockResolvedValue(true));
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
   spies.push(
     ...mockNoteTree([
@@ -225,6 +231,8 @@ const renderBookPage = async (preferences: Record<string, unknown> = {}, layout?
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
+    c.set("accessSubject", { type: "user", userId: user.id });
+    c.set("credentialKind", "session");
     c.set("user", user);
     c.set("runtime", { apps: layout ? [{ ...notebooksApp.meta, nav: { href: "/app/notebooks", section: "primary" } }] : [] });
     await next();
@@ -315,7 +323,7 @@ test.each([
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
   spies.push(spyOn(notebooksService.notebook, "get").mockResolvedValue(notebook));
-  spies.push(spyOn(notebooksService.notebook.permission, "get").mockResolvedValue("write"));
+  spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue(["write", "write"]));
   spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue("write"));
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
@@ -333,6 +341,8 @@ test.each([
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
+    c.set("accessSubject", { type: "user", userId: user.id });
+    c.set("credentialKind", "session");
     c.set("user", user);
     c.set("runtime", { apps: [] });
     await next();
@@ -379,7 +389,7 @@ const renderNotebookWithNotes = async (
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
   spies.push(spyOn(notebooksService.notebook, "get").mockResolvedValue(notebook));
-  spies.push(spyOn(notebooksService.notebook.permission, "get").mockResolvedValue("write"));
+  spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue(["write", "write"]));
   spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue("write"));
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
@@ -409,6 +419,8 @@ const renderNotebookWithNotes = async (
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
+    c.set("accessSubject", { type: "user", userId: user.id });
+    c.set("credentialKind", "session");
     c.set("user", user);
     c.set("runtime", { apps: [] });
     await next();
@@ -518,7 +530,7 @@ const renderEditorPage = async (
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
   spies.push(spyOn(notebooksService.notebook, "get").mockResolvedValue(notebook));
-  spies.push(spyOn(notebooksService.notebook.permission, "get").mockResolvedValue("write"));
+  spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue(["write", "write"]));
   spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue("write"));
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
@@ -559,6 +571,8 @@ const renderEditorPage = async (
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
+    c.set("accessSubject", { type: "user", userId: user.id });
+    c.set("credentialKind", "session");
     c.set("user", user);
     c.set("runtime", { apps: [] });
     await next();
@@ -810,10 +824,9 @@ const renderLinkedNotebook = async (
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(linkedNotebook));
   spies.push(spyOn(notebooksService.notebook, "get").mockResolvedValue(linkedNotebook));
-  spies.push(spyOn(notebooksService.notebook.permission, "get").mockResolvedValue(permission));
+  spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue([permission, permission]));
   spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue("write"));
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
-  spies.push(spyOn(notebookStore, "canAccess").mockResolvedValue(true));
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
   spies.push(...mockNoteTree([{ ...note, children: [] }]));
   spies.push(spyOn(notebooksService.note, "getByShortId").mockResolvedValue(note));
@@ -832,6 +845,8 @@ const renderLinkedNotebook = async (
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
+    c.set("accessSubject", { type: "user", userId: user.id });
+    c.set("credentialKind", "session");
     c.set("user", user);
     c.set("runtime", { apps: [] });
     await next();

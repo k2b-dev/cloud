@@ -549,7 +549,7 @@ test("a slow search shows placeholders after 150 ms, a failed one says so and lo
       window.__k2LoadFails = true;
     });
     await field.pressSequentially("z");
-    await page.getByText("Konnte nicht geladen werden. Deine Auswahl bleibt.").waitFor({ state: "visible" });
+    await page.getByText("Laden fehlgeschlagen. Die Auswahl bleibt erhalten.").waitFor({ state: "visible" });
     await page.evaluate(() => (window.__k2LoadFails = false));
     await page.getByRole("button", { name: "Erneut versuchen" }).click();
     await page.getByRole("option", { name: /Holzwerk Brandt/ }).waitFor({ state: "visible" });

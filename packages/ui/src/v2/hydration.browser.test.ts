@@ -145,6 +145,24 @@ test("hydration: nav hint ids, descriptions and geometry agree with the server",
   );
 });
 
+test("hydration: the short weekday is present before the browser mounts and stays the same", async () => {
+  const due = (page: Page) => page.locator('[data-k2-part="DateInput"]:has(input[name="due"]) > span[id]').innerText();
+  let sent = "";
+  await withPage(
+    async (page) => {
+      expect(sent).toBe("Di.,");
+      expect(await due(page)).toBe(sent);
+      expect(await page.locator('input[name="due"]').inputValue()).toBe("2026-12-15");
+    },
+    390,
+    {
+      beforeClient: async (page) => {
+        sent = await due(page);
+      },
+    },
+  );
+});
+
 test("hydration: a DateInput reads “heute” in its own time zone on the server and in the browser alike", async () => {
   // a server in UTC would say 31 December, a browser in Berlin 1 January: `timeZone` gives both the same day
   expect(server.html).toContain('name="since" value="2027-01-01"');

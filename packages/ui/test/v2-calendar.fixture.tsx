@@ -1,0 +1,40 @@
+import { createSignal } from "solid-js";
+import { LocaleProvider } from "../src/intl/locale";
+import { Button, Calendar, type CalendarEvent } from "../src/v2";
+
+const events: CalendarEvent[] = [
+  { id: "all", start: "2026-12-17", title: "Werkstatt", icon: "tools", tone: "amber" },
+  { id: "link", start: "2026-12-17T07:15Z", title: "Abholung beim Lindenhof in Ulm", icon: "truck", href: "#order", tone: "emerald" },
+  ...[9, 10, 11, 12, 13].map((hour) => ({
+    id: String(hour),
+    start: `2026-12-17T${String(hour).padStart(2, "0")}:15`,
+    title: `Termin ${hour}`,
+  })),
+];
+
+export const Fixture = () => {
+  const [month, setMonth] = createSignal("2026-12");
+  const [snapshot, setSnapshot] = createSignal(events);
+  const [picked, setPicked] = createSignal("");
+  const [selected, setSelected] = createSignal<string>();
+  return (
+    <LocaleProvider locale="de">
+      <Calendar
+        month={month()}
+        onMonthChange={setMonth}
+        timeZone="Europe/Berlin"
+        today="2026-12-15"
+        events={snapshot()}
+        selected={selected()}
+        onDayActivate={setPicked}
+        onEventActivate={(event) => {
+          setSelected(event.id);
+          setSnapshot((items) => items.map((item) => ({ ...item, title: item.id === event.id ? "Geöffnet" : item.title })));
+        }}
+        empty="Nichts geplant"
+        toolbar={<Button onClick={() => setPicked("list")}>Alle Transporte</Button>}
+      />
+      <output>{picked()}</output>
+    </LocaleProvider>
+  );
+};

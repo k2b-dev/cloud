@@ -7,6 +7,7 @@ import {
   capabilityActionPolicy,
   resolveCapabilityResourceReader,
 } from "@k2b/cloud/contracts";
+import { type Authorized, authorizedId } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { z } from "zod";
 import { type CodeContext, CodeDataError, codePerson } from "./access";
@@ -25,6 +26,7 @@ import { readCodeDetails } from "./database";
 import { simulateCodeEvent } from "./event-preview";
 import { listCodeRunsWithEvents } from "./events";
 import { resolveCodeOwner } from "./owner-lookup";
+import { type CodeResourceContext, codeEdit, requireCodeEdit } from "./permissions";
 import { effectiveCodePolicy, previewCodePolicy, readCodePolicy, updateCodePolicy } from "./policy";
 import { type CodePolicyRow, codeOperationPolicyRow, isCodeAiOperation } from "./policy-contracts";
 import { publicRouteReadRefusals } from "./public-route-reads";
@@ -51,7 +53,7 @@ async function versionText(
   codeId: string,
   versionId: string,
   content: { kind: "source"; path: string } | { kind: "manifest" },
-  context: CodeContext,
+  context: CodeResourceContext,
 ) {
   let text = "",
     offset = 0;
@@ -64,9 +66,9 @@ async function versionText(
     offset = page.content.nextOffset;
   } while (true);
 }
-async function pull(codeId: string, context: CodeContext): Promise<CodeAuthoringData<"pull">> {
+async function pull(authorization: Authorized<typeof codeEdit, "read">, context: CodeResourceContext): Promise<CodeAuthoringData<"pull">> {
+  const codeId = authorizedId(authorization, codeEdit, "read");
   const { code } = await readCode(codeId, context);
-  await requireCodeSourcePermission(code, context);
   const latest = (await listCodeVersions({ codeId, limit: 1 }, context)).items[0];
   const files: Record<string, string> = {};
   let entry = "code.ts";
@@ -85,7 +87,7 @@ async function pull(codeId: string, context: CodeContext): Promise<CodeAuthoring
   };
 }
 /** The version is saved by now, so a failed read leaves this field out and never fails the submission. */
-async function runningVersionNumber(codeId: string, context: CodeContext) {
+async function runningVersionNumber(codeId: string, context: CodeResourceContext) {
   try {
     const { code } = await readCode(codeId, context);
     if (!code.activeVersionId) return null;
@@ -98,7 +100,7 @@ async function runningVersionNumber(codeId: string, context: CodeContext) {
 async function submissionNextStep(
   codeId: string,
   versionId: string,
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<NonNullable<CodeAuthoringData<"submit">["nextStep"]>> {
   try {
     const { code } = await readCode(codeId, context);
@@ -187,7 +189,7 @@ async function describeCheck(
   if (refusals.length) return { version: 1, result: { ok: false, diagnostics: refusals }, manifest: null, permissions: [] };
   return { version: 1, result, manifest: { ...result.manifest, entry: request.entry, policyRows: [...policyRows].sort() }, permissions };
 }
-async function check(input: CodeAuthoringInput<"check">, context: CodeContext, presentation = true) {
+async function check(input: CodeAuthoringInput<"check">, context: CodeResourceContext, presentation = true) {
   const request = await createCodeCheckRequest(input.codeId, input.files, input.entry ?? "code.ts", context);
   const { code } = await readCode(input.codeId, context);
   if (code.activeVersionId) {
@@ -225,8 +227,10 @@ export const codeAuthoringServices = {
       files,
     };
   },
-  pull: (input: CodeAuthoringInput<"pull">, context: CodeContext) => pull(input.codeId, context),
-  async pullAll(input: CodeAuthoringInput<"pullAll">, context: CodeContext): Promise<CodeAuthoringData<"pullAll">> {
+  async pull(input: CodeAuthoringInput<"pull">, context: CodeResourceContext) {
+    return pull(await requireCodeSourcePermission(input.codeId, context), context);
+  },
+  async pullAll(input: CodeAuthoringInput<"pullAll">, context: CodeResourceContext): Promise<CodeAuthoringData<"pullAll">> {
     if (!codePerson(context).roles.includes("admin")) throw new CodeDataError("FORBIDDEN", "Cloud administration required for pull --all.");
     // One resource Code per page bounds source material; other owner kinds are excluded in the store.
     const page = await listCodes({ ownerKind: "resource", cursor: input.cursor, limit: 1 }, context);
@@ -235,16 +239,15 @@ export const codeAuthoringServices = {
       if (code.owner.kind !== "resource") continue;
       // Unfiltered lists intentionally skip live owner providers. Resolve editorship at the source boundary.
       try {
-        await requireCodeSourcePermission(code, context);
+        items.push(await codeAuthoringServices.pull({ codeId: code.id }, context));
       } catch (error) {
         if (error instanceof CodeDataError && error.code === "NOT_FOUND") continue;
         throw error;
       }
-      items.push(await pull(code.id, context));
     }
     return { version: 1, items, nextCursor: page.nextCursor };
   },
-  async status(input: CodeAuthoringInput<"status">, context: CodeContext): Promise<CodeAuthoringData<"status">> {
+  async status(input: CodeAuthoringInput<"status">, context: CodeResourceContext): Promise<CodeAuthoringData<"status">> {
     const { code, permission } = await readCode(input.config.codeId, context);
     const latest = (await listCodeVersions({ codeId: code.id, limit: 1 }, context)).items[0] ?? null;
     const base =
@@ -275,19 +278,19 @@ export const codeAuthoringServices = {
       ],
     };
   },
-  async show(input: CodeAuthoringInput<"show">, context: CodeContext): Promise<CodeAuthoringData<"show">> {
+  async show(input: CodeAuthoringInput<"show">, context: CodeResourceContext): Promise<CodeAuthoringData<"show">> {
     return { version: 1, ...(await readCodeDetails(input.codeId, context)) };
   },
-  async runs(input: CodeAuthoringInput<"runs">, context: CodeContext): Promise<CodeAuthoringData<"runs">> {
+  async runs(input: CodeAuthoringInput<"runs">, context: CodeResourceContext): Promise<CodeAuthoringData<"runs">> {
     return { version: 1, ...(await listCodeRunsWithEvents(input, context)) };
   },
-  async runRead(input: CodeAuthoringInput<"runRead">, context: CodeContext): Promise<CodeAuthoringData<"runRead">> {
+  async runRead(input: CodeAuthoringInput<"runRead">, context: CodeResourceContext): Promise<CodeAuthoringData<"runRead">> {
     return { version: 1, ...codeQueryContracts.runRead.data.parse(await readCodeRun(input, context)) };
   },
-  async pause(input: CodeAuthoringInput<"pause">, context: CodeContext): Promise<CodeAuthoringData<"pause">> {
+  async pause(input: CodeAuthoringInput<"pause">, context: CodeResourceContext): Promise<CodeAuthoringData<"pause">> {
     return { version: 1, ...(await setCodePaused(input.codeId, true, context)) };
   },
-  async resume(input: CodeAuthoringInput<"resume">, context: CodeContext): Promise<CodeAuthoringData<"resume">> {
+  async resume(input: CodeAuthoringInput<"resume">, context: CodeResourceContext): Promise<CodeAuthoringData<"resume">> {
     return { version: 1, ...(await setCodePaused(input.codeId, false, context)) };
   },
   async policyRead(_input: CodeAuthoringInput<"policyRead">, context: CodeContext): Promise<CodeAuthoringData<"policyRead">> {
@@ -302,19 +305,19 @@ export const codeAuthoringServices = {
   async policyUpdate(input: CodeAuthoringInput<"policyUpdate">, context: CodeContext): Promise<CodeAuthoringData<"policyUpdate">> {
     return { version: 1, ...(await updateCodePolicy(input, context)) };
   },
-  async secretSet(input: CodeAuthoringInput<"secretSet">, context: CodeContext): Promise<CodeAuthoringData<"secretSet">> {
+  async secretSet(input: CodeAuthoringInput<"secretSet">, context: CodeResourceContext): Promise<CodeAuthoringData<"secretSet">> {
     return { version: 1, ...(await setCodeSecret(input, context)) };
   },
-  async secretList(input: CodeAuthoringInput<"secretList">, context: CodeContext): Promise<CodeAuthoringData<"secretList">> {
+  async secretList(input: CodeAuthoringInput<"secretList">, context: CodeResourceContext): Promise<CodeAuthoringData<"secretList">> {
     return { version: 1, ...(await listCodeSecrets(input, context)) };
   },
-  async secretDelete(input: CodeAuthoringInput<"secretDelete">, context: CodeContext): Promise<CodeAuthoringData<"secretDelete">> {
+  async secretDelete(input: CodeAuthoringInput<"secretDelete">, context: CodeResourceContext): Promise<CodeAuthoringData<"secretDelete">> {
     return { version: 1, ...(await deleteCodeSecret(input, context)) };
   },
-  async secretCheck(input: CodeAuthoringInput<"secretCheck">, context: CodeContext): Promise<CodeAuthoringData<"secretCheck">> {
+  async secretCheck(input: CodeAuthoringInput<"secretCheck">, context: CodeResourceContext): Promise<CodeAuthoringData<"secretCheck">> {
     return { version: 1, ...(await checkCodeSecretBinding(input, context)) };
   },
-  async sdk(input: CodeAuthoringInput<"sdk">, context: CodeContext): Promise<CodeAuthoringData<"sdk">> {
+  async sdk(input: CodeAuthoringInput<"sdk">, context: CodeResourceContext): Promise<CodeAuthoringData<"sdk">> {
     const { sdk } = await createCodeCheckRequest(input.codeId, {}, "code.ts", context);
     return {
       version: 1,
@@ -327,16 +330,16 @@ export const codeAuthoringServices = {
     };
   },
   check,
-  async test(input: CodeAuthoringInput<"test">, context: CodeContext) {
+  async test(input: CodeAuthoringInput<"test">, context: CodeResourceContext) {
     const code = await createCodeCheckRequest(input.codeId, input.files, input.entry ?? "code.ts", context);
     return testCode({ code, tests: input.tests, trace: input.trace }, await createRunnerCodeTestingHost(context), context.signal);
   },
   simulateEvent: simulateCodeEvent,
-  async simulate(input: CodeAuthoringInput<"simulate">, context: CodeContext) {
+  async simulate(input: CodeAuthoringInput<"simulate">, context: CodeResourceContext) {
     const code = await createCodeCheckRequest(input.codeId, input.files, input.entry ?? "code.ts", context);
     return simulateCode({ code, fixture: input.fixture, trace: input.trace }, await createRunnerCodeTestingHost(context), context.signal);
   },
-  async push(input: CodeAuthoringInput<"push">, context: CodeContext): Promise<CodeAuthoringData<"push">> {
+  async push(input: CodeAuthoringInput<"push">, context: CodeResourceContext): Promise<CodeAuthoringData<"push">> {
     const checked = await check(input, context, false);
     if (!checked.result.ok || !checked.manifest) {
       logger("core:code-authoring").warn("Code check failed before submission", {
@@ -368,11 +371,11 @@ export const codeAuthoringServices = {
       nextStep: await submissionNextStep(input.codeId, submission.version.id, context),
     };
   },
-  async submit(input: CodeAuthoringInput<"submit">, context: CodeContext): Promise<CodeAuthoringData<"submit">> {
+  async submit(input: CodeAuthoringInput<"submit">, context: CodeResourceContext): Promise<CodeAuthoringData<"submit">> {
     return codeAuthoringServices.push(input, context);
   },
-  async resubmit(input: CodeAuthoringInput<"resubmit">, context: CodeContext): Promise<CodeAuthoringData<"resubmit">> {
-    const latest = await pull(input.codeId, context);
+  async resubmit(input: CodeAuthoringInput<"resubmit">, context: CodeResourceContext): Promise<CodeAuthoringData<"resubmit">> {
+    const latest = await pull(await requireCodeEdit(input.codeId, context), context);
     if (latest.config.baseVersionId !== input.baseVersionId)
       throw new CodeDataError("CONFLICT", "A newer Code version exists. Read the current state before submitting again.");
     return codeAuthoringServices.push(
@@ -380,13 +383,15 @@ export const codeAuthoringServices = {
       context,
     );
   },
-  async diff(input: CodeAuthoringInput<"diff">, context: CodeContext): Promise<CodeAuthoringData<"diff">> {
+  async diff(input: CodeAuthoringInput<"diff">, context: CodeResourceContext): Promise<CodeAuthoringData<"diff">> {
     return { version: 1, diff: await diffCodeVersion(input, context) };
   },
-  async activate(input: CodeAuthoringInput<"activate">, context: CodeContext): Promise<CodeAuthoringData<"activate">> {
+  async activate(input: CodeAuthoringInput<"activate">, context: CodeResourceContext): Promise<CodeAuthoringData<"activate">> {
     return { version: 1, activation: await activateCodeVersion(input, context) };
   },
-  async run(input: CodeAuthoringInput<"run">, context: CodeContext): Promise<CodeAuthoringData<"run">> {
+  async run(input: CodeAuthoringInput<"run">, context: CodeResourceContext): Promise<CodeAuthoringData<"run">> {
     return { version: 1, run: await startCodeRun(input, context) };
   },
-} satisfies { [K in CodeAuthoringCommand]: (input: CodeAuthoringInput<K>, context: CodeContext) => Promise<CodeAuthoringData<K>> };
+} satisfies {
+  [K in CodeAuthoringCommand]: (input: CodeAuthoringInput<K>, context: CodeResourceContext) => Promise<CodeAuthoringData<K>>;
+};

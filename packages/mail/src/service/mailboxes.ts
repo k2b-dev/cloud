@@ -1,7 +1,8 @@
 import { codeOwnerDeleted, codeOwnerTitleChanged, sql } from "@k2b/cloud";
-import { createAccess, type PermissionLevel } from "@k2b/cloud/server";
+import { type Authorized, authorizedId, createAccess, type PermissionLevel } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result, tryCatch, unwrap } from "@k2b/stdlib";
+import type { TransactionSQL } from "bun";
 import { z } from "zod";
 import {
   type CreateMailboxInput,
@@ -15,14 +16,15 @@ import {
 import { mailDraftDocumentMessages } from "../lib/draft-document-protocol";
 import { withShortIdDb } from "../lib/short-id";
 import {
+  admitMailbox,
   getMailboxPermission,
   isCurrentActorActive,
   isCurrentPlatformAdmin,
   mailboxAccessPrincipalCondition,
+  mailboxRule,
   readableMailboxGrants,
   requireMailboxAccess,
   requireMailboxLifecycleAdmin,
-  requireMailboxPermission,
 } from "./access";
 import {
   actorRefFromRequest,
@@ -440,7 +442,10 @@ export const writableMailboxForNewMail = async (
   return ok(mailbox ?? null);
 };
 
-export const updateMailbox = async (params: {
+export const updateMailbox = async ({
+  mailboxId,
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   name?: string;
@@ -450,30 +455,37 @@ export const updateMailbox = async (params: {
   composeSafety?: Mailbox["composeSafety"];
   draftEditMode?: Mailbox["draftEditMode"];
 }): Promise<Result<Mailbox>> => {
-  const draftEditMode = params.draftEditMode === undefined ? undefined : draftEditModeSchema.safeParse(params.draftEditMode);
-  if (draftEditMode && !draftEditMode.success) return fail(err.badInput(mailDraftDocumentMessages.resolve([]).t.invalidMode));
-  const name = params.name?.trim();
-  if (name !== undefined && (name.length < 1 || name.length > 160)) return fail(err.badInput("Mailbox name is invalid"));
-  const description = params.description?.trim() || null;
-  if (description && description.length > 2_000) return fail(err.badInput("Mailbox description is too long"));
-  const composeSafety = params.composeSafety === undefined ? null : composeSafetyConfigSchema.safeParse(params.composeSafety);
-  if (composeSafety && !composeSafety.success) {
-    return fail(err.badInput(composeSafety.error.issues[0]?.message ?? "Composer safety settings are invalid"));
-  }
-
   return tryCatch(
     () =>
       sql.begin(async (tx) => {
         const [locked] = await tx<{ id: string }[]>`
-          SELECT id FROM mail.mailboxes WHERE id = ${params.mailboxId}::uuid AND deleted_at IS NULL FOR UPDATE
+          SELECT id FROM mail.mailboxes WHERE id = ${mailboxId}::uuid AND deleted_at IS NULL FOR UPDATE
         `;
-        if (!locked) unwrap(fail(err.notFound("Mailbox")));
-        unwrap(await requireMailboxPermission(params.context, params.mailboxId, "admin", tx));
-        if (draftEditMode?.success && draftEditMode.data === "shared" && !(await sharedDraftsSupported())) {
-          unwrap(fail({ code: "SHARED_DRAFTS_UNSUPPORTED", status: 409, message: mailDraftDocumentMessages.resolve([]).t.unsupported }));
-        }
-        if (draftEditMode?.success) await setMailboxDraftEditMode(tx, [params.mailboxId], draftEditMode.data);
-        const [row] = await tx<(DbMailbox & { short_id: string })[]>`
+        if (!locked) return unwrap(fail(err.notFound("Mailbox")));
+        const { proof } = unwrap(await admitMailbox(params.context, locked.id, "admin", tx));
+        return writeMailbox(proof, tx);
+      }),
+    () => err.internal("Failed to update mailbox"),
+  );
+
+  async function writeMailbox(proof: Authorized<typeof mailboxRule, "admin">, tx: TransactionSQL): Promise<Mailbox> {
+    const mailboxId = authorizedId(proof, mailboxRule, "admin");
+    const draftEditMode = params.draftEditMode === undefined ? undefined : draftEditModeSchema.safeParse(params.draftEditMode);
+    if (draftEditMode && !draftEditMode.success) return unwrap(fail(err.badInput(mailDraftDocumentMessages.resolve([]).t.invalidMode)));
+    const name = params.name?.trim();
+    if (name !== undefined && (name.length < 1 || name.length > 160)) return unwrap(fail(err.badInput("Mailbox name is invalid")));
+    const description = params.description?.trim() || null;
+    if (description && description.length > 2_000) return unwrap(fail(err.badInput("Mailbox description is too long")));
+    const composeSafety = params.composeSafety === undefined ? null : composeSafetyConfigSchema.safeParse(params.composeSafety);
+    if (composeSafety && !composeSafety.success) {
+      return unwrap(fail(err.badInput(composeSafety.error.issues[0]?.message ?? "Composer safety settings are invalid")));
+    }
+
+    if (draftEditMode?.success && draftEditMode.data === "shared" && !(await sharedDraftsSupported())) {
+      unwrap(fail({ code: "SHARED_DRAFTS_UNSUPPORTED", status: 409, message: mailDraftDocumentMessages.resolve([]).t.unsupported }));
+    }
+    if (draftEditMode?.success) await setMailboxDraftEditMode(tx, [mailboxId], draftEditMode.data);
+    const [row] = await tx<(DbMailbox & { short_id: string })[]>`
           UPDATE mail.mailboxes
           SET
             name = COALESCE(${name ?? null}, name),
@@ -492,27 +504,25 @@ export const updateMailbox = async (params: {
               WHEN ${params.syncEnabled === true} AND health = 'paused' THEN 'Synchronization resumed; provider reconciliation pending'
               ELSE health_reason
             END
-          WHERE id = ${params.mailboxId}::uuid
+          WHERE id = ${mailboxId}::uuid
           RETURNING id, short_id, name, description, health, health_reason, sync_enabled, search_backend,
             automatic_reply_management_permission, compose_safety, draft_edit_mode, deleted_at, created_at, updated_at
         `;
-        if (!row) throw new Error("Mailbox update returned no row");
-        if (name !== undefined) await codeOwnerTitleChanged(tx, { type: "mail.mailbox", id: row.short_id }, row.name);
-        await audit.record(
-          {
-            action: "mail.mailbox.update",
-            outcome: "allowed",
-            actor: auditActorFromRequest(params.context),
-            target: { type: "mailbox", id: params.mailboxId, label: row.name },
-            requestId: params.context.requestId,
-            metadata: { changed: Object.keys(params).filter((key) => key !== "context" && key !== "mailboxId") },
-          },
-          tx,
-        );
-        return mapMailbox(row);
-      }),
-    () => err.internal("Failed to update mailbox"),
-  );
+    if (!row) throw new Error("Mailbox update returned no row");
+    if (name !== undefined) await codeOwnerTitleChanged(tx, { type: "mail.mailbox", id: row.short_id }, row.name);
+    await audit.record(
+      {
+        action: "mail.mailbox.update",
+        outcome: "allowed",
+        actor: auditActorFromRequest(params.context),
+        target: { type: "mailbox", id: mailboxId, label: row.name },
+        requestId: params.context.requestId,
+        metadata: { changed: Object.keys(params).filter((key) => key !== "context") },
+      },
+      tx,
+    );
+    return mapMailbox(row);
+  }
 };
 
 export const deleteMailbox = async (context: MailRequestContext, mailboxId: string): Promise<Result<void>> => {

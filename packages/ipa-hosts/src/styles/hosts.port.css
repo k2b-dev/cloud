@@ -594,7 +594,18 @@
 .ih .ih-sh + .ih-vrow {
   border-top: 0;
 }
-.ih a.ih-vrow:hover {
+.ih a.ih-vrow {
+  position: relative;
+  isolation: isolate;
+}
+.ih a.ih-vrow::before {
+  content: "";
+  position: absolute;
+  inset: 0 -12px;
+  z-index: -1;
+  pointer-events: none;
+}
+.ih a.ih-vrow:hover::before {
   background: var(--k2-n50);
 }
 .ih .ih-vrow .ih-b {

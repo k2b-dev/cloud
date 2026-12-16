@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.41.2](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.41.1...npm-stdlib-v0.41.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **stdlib:** keep a union-key error assignable to the error contract with large catalogs ([#6450](https://github.com/k2b-dev/cloud/issues/6450)) ([26c9c7d](https://github.com/k2b-dev/cloud/commit/26c9c7dcd383e1cd161a3d405a8e1982eae620ea))
+
+## [0.41.1](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.41.0...npm-stdlib-v0.41.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **stdlib:** keep type checking fast with large error catalogs ([#6380](https://github.com/k2b-dev/cloud/issues/6380)) ([fe6291f](https://github.com/k2b-dev/cloud/commit/fe6291fc0d13917e3e4262b9cce8cac4160f373c))
+
+## [0.41.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.40.0...npm-stdlib-v0.41.0) (2026-12-12)
+
+
+### Features
+
+* **stdlib:** let service errors carry a catalog key and parameters ([#6308](https://github.com/k2b-dev/cloud/issues/6308)) ([14e0533](https://github.com/k2b-dev/cloud/commit/14e05337e056bb7d088bbd82b953c1c0ab72a47e))
+
 ## [0.40.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.39.0...npm-stdlib-v0.40.0) (2026-12-09)
 
 

@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import "../../../../scripts/fixtures/authorization-preload";
 import { KeptConversationExportSchema, MAX_CONVERSATION_ACTION_MESSAGES } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess } from "./access";
@@ -157,6 +160,15 @@ suite("Mail conversation keeps", () => {
         ${kind === "resource_bound" ? mailboxId : null}::uuid) RETURNING id`;
     if (!row) throw new Error("Service account fixture missing");
     serviceAccounts.push(row.id);
+    const personal =
+      kind === "user_delegated"
+        ? await serviceAccountCredentials.createUserApiToken({
+            user,
+            browserSignIn: await createTestBrowserSignIn(user.id),
+            name: "Keep administrator control",
+          })
+        : null;
+    if (personal && !personal.ok) throw new Error(personal.error.message);
     return {
       actor: {
         kind: "service_account",
@@ -173,7 +185,9 @@ suite("Mail conversation keeps", () => {
           createdAt: "2026-10-09T10:00:00.000Z",
         },
         delegatedUser: kind === "user_delegated" ? user : null,
-        scopes: kind === "user_delegated" ? [] : ["mail:admin"],
+        scopes: personal?.ok ? personal.data.credential.scopes : ["mail:admin"],
+        credentialId: personal?.ok ? personal.data.credential.id : null,
+        credentialExpiresAt: personal?.ok ? personal.data.credential.expiresAt : null,
       },
       accessSubject: kind === "user_delegated" ? { type: "user", userId: user.id } : { type: "service_account", serviceAccountId: row.id },
       requestId: `mail-keep-service-${kind}-${suffix}`,

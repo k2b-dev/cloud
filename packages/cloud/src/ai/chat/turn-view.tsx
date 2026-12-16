@@ -804,7 +804,8 @@ function AiTurnText(props: {
   );
   const html = createMemo(() => markdown.renderSync(source(), { locale: locale() }));
   const shownId = createMemo(() => props.blocks()[0]?.id);
-  const quiet = createMemo(() => props.quiet());
+  // Until the turn settles, prose alongside work steps is a progress update.
+  const quiet = createMemo(() => props.quiet() || status());
   const [minHeight, setMinHeight] = createSignal<number | null>(null);
   let element!: HTMLDivElement;
   let lastHeight = 0;
@@ -869,7 +870,7 @@ function AiTurnText(props: {
       aria-live={status() ? "off" : undefined}
       style={minHeight() ? { "min-height": `${minHeight()}px` } : undefined}
     >
-      <AiClampedText html={html()} clamp={quiet()} reset={shownId()} />
+      <AiClampedText html={html()} clamp={props.quiet()} reset={shownId()} />
     </div>
   );
 }

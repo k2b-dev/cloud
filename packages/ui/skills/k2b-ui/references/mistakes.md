@@ -86,9 +86,9 @@ selectors see through it. Remove it, or use the v2 part for the group.
 
 ```tsx
 // wrong: the div interrupts the Section’s rules for its rows
-<Section title="Contacts"><Row title="First" /><div><Row title="Second" /></div></Section>
+<Section title="Contacts"><Row lines={["First"]} /><div><Row lines={["Second"]} /></div></Section>
 // right
-<Section title="Contacts"><Row title="First" /><Row title="Second" /></Section>
+<Section title="Contacts"><Row lines={["First"]} /><Row lines={["Second"]} /></Section>
 ```
 
 `measureV2Layout` and `describeV2Page` name the wrapper and affected parts
@@ -191,6 +191,13 @@ Rule 9. You drew it with your own element or a `Bar` between entries.
   one kind (`status` or `tag` or `amount` …).
 
 ## Habits that pass the checks and still look wrong
+
+- A grey band of your own behind a column head, a hint line or a row of
+  stage tiles, or framed tiles with dividers for counts: heads stand on the
+  surface, counts stand in a frameless strip, a hint is one line
+  ([calm surfaces](look.md#13-calm-surfaces-light-lines-no-grey-bands)).
+- A state written in green or blue in every row of a column: grey words,
+  the colour on the sign.
 
 - A `Text type="lead"` as a page title inside a pane: the title belongs in
   the head `Bar start`, the lead statement in `StatusRow lead`.

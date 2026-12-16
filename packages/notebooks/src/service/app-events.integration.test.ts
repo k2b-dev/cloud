@@ -9,6 +9,7 @@ import { connectTestNats, suiteFor, testInfra, testSyncNamespace } from "../../.
 import * as producer from "../app-events";
 import { notebooksCapabilities } from "../capabilities";
 import { migrate } from "../migrate";
+import { testPermissions, withAuthority } from "../permissions.test-fixture";
 import * as comments from "./comments";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
@@ -43,7 +44,7 @@ const context = (id: string): CapabilityExecutionContext => {
     manages: [],
     managesGroupIds: [],
   };
-  return {
+  return withAuthority({
     user,
     actor: { kind: "user", user },
     accessSubject: { type: "user", userId: id },
@@ -51,7 +52,7 @@ const context = (id: string): CapabilityExecutionContext => {
     origin: "app",
     locale: "en",
     signal: new AbortController().signal,
-  };
+  });
 };
 beforeEach(() => setSystemTime(new Date("2026-10-27T12:00:00Z")));
 afterEach(async () => {
@@ -372,7 +373,7 @@ suite("Notebooks declared resource event producers", () => {
     expect((await notes.move({ id: entry.id, placement: { position: 0 }, locale: "en" })).ok).toBe(true);
     expect(await pending(book.shortId)).toEqual(before);
     expect(await marker(entry.id)).toBeNull();
-    expect((await notes.lock({ id: entry.id, permission: "admin" })).ok).toBe(true);
+    expect((await notes.lock({ id: entry.id, notebookId: book.id, permissions: testPermissions(userIds[0]!) })).ok).toBe(true);
     await flush();
     expect((await pending(book.shortId)).filter((e) => e.type === "notebooks.note.updated")).toHaveLength(2);
   });
@@ -433,7 +434,7 @@ suite("Notebooks declared resource event producers", () => {
     const book = await notebook();
     const entry = await note(book.id);
     expect((await save(entry.id, "# Last content")).ok).toBe(true);
-    expect((await notes.lock({ id: entry.id, permission: "admin" })).ok).toBe(true);
+    expect((await notes.lock({ id: entry.id, notebookId: book.id, permissions: testPermissions(userIds[0]!) })).ok).toBe(true);
     sweepTime += 600_000;
     const now = new Date(sweepTime);
     await sql`UPDATE notebooks.notes SET app_event_pending_since = ${now}, app_event_changed_at = ${now} WHERE id = ${entry.id}::uuid`;

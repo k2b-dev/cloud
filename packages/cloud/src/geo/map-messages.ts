@@ -11,7 +11,7 @@ export const mapMessages = i18n.define({
     de: {
       notConfigured: "Karten sind nicht eingerichtet. Die gespeicherten Orte bleiben verfügbar.",
       cloudBudget: ({ reset }) => `Das Kartenbudget der Cloud ist bis ${reset} aufgebraucht.`,
-      personBudget: ({ reset }) => `Dein Kartenbudget ist bis ${reset} aufgebraucht.`,
+      personBudget: ({ reset }) => `Das persönliche Kartenbudget ist bis ${reset} aufgebraucht.`,
     },
   },
 });

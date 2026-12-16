@@ -98,3 +98,57 @@ test("Facts lines: a hairline between the rows only, across both columns; a symb
     await page.close();
   }
 });
+
+test("Facts media uses the record width, keeps a 3:2 frame and stacks above the labels below two 320 px columns", async () => {
+  const { MapViewFrame } = await import("../content/MapViewFrame");
+  const mapCss = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8");
+  const withMedia = renderToString(() =>
+    createComponent(Facts, {
+      items: [{ label: "Ort", value: "Ulm" }],
+      get media() {
+        return createComponent(MapViewFrame, {
+          height: 307,
+          attribution: "Local data",
+          footer: "14 km · 22 min",
+          markers: [{ id: "stop", mark: "A", point: { lat: 48.4, lon: 10 }, label: "Ulm" }],
+        });
+      },
+    }),
+  );
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  try {
+    await page.setContent(`<!doctype html><style>${mapCss}
+${css}</style><main class="k2-ui k2b-ui" style="--k2-edge:0px">${withMedia}</main>`);
+    for (const width of [1120, 660, 659, 390, 300, 800]) {
+      await page.locator("main").evaluate((el, width) => {
+        el.style.width = width + "px";
+      }, width);
+      await settled(page);
+      const measured = await page.locator(".k2-facts-columns").evaluate((el) => {
+        const image = el.querySelector(".k2-facts-picture")!.getBoundingClientRect();
+        const facts = el.querySelector("dl")!.getBoundingClientRect();
+        return {
+          mapHeight: el.querySelector(".k2b-map-view")!.getBoundingClientRect().height,
+          footerBottom: el.querySelector(".k2b-map-view__footer")!.getBoundingClientRect().bottom - image.bottom,
+          image: image.width,
+          height: image.height,
+          facts: facts.width,
+          right: image.left >= facts.right,
+          above: image.bottom <= facts.top,
+          overflow: el.scrollWidth - el.clientWidth,
+        };
+      });
+      const column = Math.min(460, width >= 660 ? (width - 20) / 2 : width);
+      expect(measured.image).toBe(column);
+      expect(Math.abs(measured.footerBottom)).toBeLessThan(2);
+      expect(measured.mapHeight).toBeCloseTo(measured.height, 1);
+      expect(measured.height).toBeCloseTo((column * 2) / 3, 1);
+      expect(measured.facts).toBe(width >= 660 ? width - column - 20 : width);
+      expect(measured.right).toBe(width >= 660);
+      expect(measured.above).toBe(width < 660);
+      expect(measured.overflow).toBe(0);
+    }
+  } finally {
+    await page.close();
+  }
+});

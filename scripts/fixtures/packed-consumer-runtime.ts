@@ -1,8 +1,10 @@
 // Copied into the fresh consumer: every platform import resolves from its tarball.
 import { strict as assert } from "node:assert";
 import { getApp, startProcessSync } from "@k2b/cloud";
+import { codeRouteHref } from "@k2b/cloud/code";
 import { initializePlatform } from "@k2b/cloud/start";
 
+assert.equal(codeRouteHref("c_inventory", "/shelf"), "/code/c_inventory/shelf");
 await initializePlatform({ appId: "consumer-observer", source: "env" });
 
 assert.match(await Bun.file("dist/server.js").text(), /Count the shelf inventory using the Inventory application/);

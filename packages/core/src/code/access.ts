@@ -11,14 +11,14 @@ import {
 import type { LiveViewer } from "@k2b/cloud/events";
 import {
   codeAccountPresenter,
-  getEffectivePermission,
+  createPermissionContext,
   getEffectivePermissions,
+  grantRule,
   type PermissionLevel,
   type RequestAuthority,
   userFromActor,
 } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
-import type { SQL } from "bun";
 import { z } from "zod";
 import type { Code, CodeOwner, CodePermission } from "./contracts";
 
@@ -49,6 +49,22 @@ export class CodeDataError extends Error {
 }
 /** An owner provider could not answer; existing reader grants remain usable. */
 export class CodeOwnerUnavailableError extends Error {}
+
+/** Code editor operations use Write; editor-only source reads retain Read credentials. */
+export const codeCredentialCeiling = ({ authority }: CodeContext): PermissionLevel => {
+  const credential = authority.credentialKind === "invocation" ? authority.actor.delegation?.credentialKind : authority.credentialKind;
+  if (
+    credential === "session" ||
+    credential === "mandate" ||
+    (credential === "api_key" &&
+      authority.actor.kind === "service_account" &&
+      authority.actor.serviceAccount.kind === "user_delegated" &&
+      authority.scopes.length === 0) ||
+    authority.scopes.some((scope) => ["write", "admin", "core:write", "core:admin", "core:*"].includes(scope))
+  )
+    return "write";
+  return authority.scopes.some((scope) => ["read", "core:read"].includes(scope)) ? "read" : "none";
+};
 
 /** One canonical management projection per app/batch. Undefined retains older providers' individual readers. */
 export async function readCodeOwners(refs: CloudResourceRef[], context: CodeContext) {
@@ -110,30 +126,24 @@ export const codePerson = (context: CodeContext, write = false) => {
       (authority.actor.serviceAccount.kind === "code" || authority.actor.serviceAccount.status !== "active"))
   )
     throw new CodeDataError("FORBIDDEN", "Code requires a person.");
-  const credential = authority.credentialKind === "invocation" ? authority.actor.delegation?.credentialKind : authority.credentialKind;
-  const scopes = authority.scopes;
-  if (
-    credential !== "session" &&
-    credential !== "mandate" &&
-    !(
-      credential === "api_key" &&
-      authority.actor.kind === "service_account" &&
-      authority.actor.serviceAccount.kind === "user_delegated" &&
-      scopes.length === 0
-    ) &&
-    !scopes.some((scope) =>
-      (write
-        ? ["write", "admin", "core:write", "core:admin", "core:*"]
-        : ["read", "write", "admin", "core:read", "core:write", "core:admin", "core:*"]
-      ).includes(scope),
-    )
-  )
-    throw new CodeDataError("FORBIDDEN", "Credential does not allow Code access.");
+  const ceiling = codeCredentialCeiling(context);
+  if (ceiling === "none" || (write && ceiling !== "write")) throw new CodeDataError("FORBIDDEN", "Credential does not allow Code access.");
   return user;
 };
 
+// Ownership is a fact about the person. Reading it does not authorize an administrative operation.
+const ownerApp = grantRule({
+  name: "core.code.ownerApp",
+  canonicalize: (id) => id || null,
+  accessIds: (id) => sql`SELECT aa.access_id FROM auth.app_access aa JOIN auth.access a ON a.id = aa.access_id
+    WHERE aa.app_id = ${id} AND a.permission = 'admin'`,
+});
+
 /** Resolve the resource's current title and permission through its canonical reader under this exact authority. */
-export const readCodeOwner = async (owner: CodeOwner, context: CodeContext): Promise<{ title: string; admin: boolean } | null> => {
+export const readCodeOwner = async (
+  owner: CodeOwner,
+  context: CodeContext,
+): Promise<{ title: string; admin: boolean; href?: string } | null> => {
   if (owner.kind === "person") {
     const user = codePerson(context);
     return user.id === owner.userId ? { title: user.displayName || user.uid, admin: true } : null;
@@ -141,20 +151,14 @@ export const readCodeOwner = async (owner: CodeOwner, context: CodeContext): Pro
   if (owner.kind === "app") {
     const app = await getApp(owner.appId);
     if (!app) return null;
-    const entries =
-      app.access?.kind === "grants"
-        ? await sql<{ access_id: string }[]>`SELECT j.access_id FROM auth.app_access j JOIN auth.access a ON a.id=j.access_id
-        WHERE j.app_id=${app.id}`
-        : [];
-    const permission = await getEffectivePermission({
-      accessIds: entries.map((entry) => entry.access_id),
-      subject: context.authority.accessSubject,
-    });
-    return { title: app.name, admin: permission === "admin" };
+    const admin =
+      app.access?.kind === "grants" &&
+      (await createPermissionContext(context.authority, { app: "core", signal: context.signal }).require(ownerApp, app.id, "read")).ok;
+    return { title: app.name, admin };
   }
   const previous = context.ownerReaderAnswer;
   if (previous && previous.ref.type === owner.ref.type && previous.ref.id === owner.ref.id)
-    return { title: previous.title, admin: previous.admin };
+    return { title: previous.title, admin: previous.admin, ...(previous.href ? { href: previous.href } : {}) };
   const appId = cloudResourceRefAppId(owner.ref);
   let catalogRead = context.ownerCatalogs?.get(appId);
   if (!catalogRead) {
@@ -190,7 +194,7 @@ export const readCodeOwner = async (owner: CodeOwner, context: CodeContext): Pro
       admin: result.data.data.view.permission === "admin",
       ...(href ? { href } : {}),
     };
-  return { title: result.data.data.view.title, admin: result.data.data.view.permission === "admin" };
+  return { title: result.data.data.view.title, admin: result.data.data.view.permission === "admin", ...(href ? { href } : {}) };
 };
 
 /** Who looks at a Code page, as hosting resolved the request; any part is missing for a visitor without an account. */
@@ -212,32 +216,9 @@ export const isCodePageMember = ({ actor, accessSubject, credentialKind }: CodeP
 export const codePageOwnerPersonName = (viewer: CodePageViewerAuthority, name: string | null): string | null =>
   isCodePageMember(viewer) && name ? name : null;
 
-/** Default editors are the personal owner or live owner administrators; explicit shares add editors/readers.
- * Unfiltered lists skip owner providers; edits fail visibly when live owner authority cannot be checked.
- */
-export const codePermission = async (
-  code: Code,
-  context: CodeContext,
-  db: SQL = sql,
-  ownerCheck: "read" | "edit" | "skip" = "read",
-  readOwner: typeof readCodeOwner = readCodeOwner,
-): Promise<CodePermission | null> => {
-  const user = codePerson(context);
-  if (code.owner.kind === "person" && code.owner.userId === user.id) return "editor";
-  const entries = await db<{ access_id: string }[]>`SELECT access_id FROM code.shares WHERE code_id = ${code.id}`;
-  const permission = await getEffectivePermission(
-    {
-      accessIds: entries.map((row) => row.access_id),
-      subject: context.authority.accessSubject,
-    },
-    db,
-  );
-  return codePermissionFromGrant(code, context, permission, ownerCheck, readOwner);
-};
-
 /** Batch reads supply a grant resolved by the platform principal predicate in their own grouped statement. */
 export const codePermissionFromGrant = async (
-  code: Code,
+  code: Pick<Code, "id" | "owner">,
   context: CodeContext,
   permission: PermissionLevel,
   ownerCheck: "read" | "edit" | "skip" = "read",
@@ -258,22 +239,8 @@ export const codePermissionFromGrant = async (
   }
   return permission === "read" || cloudAdmin ? "reader" : null;
 };
-/** Missing and inaccessible Code have the same result. */
-export const requireCodePermission = async (
-  code: Code,
-  context: CodeContext,
-  editor = false,
-  db: SQL = sql,
-  readOwner: typeof readCodeOwner = readCodeOwner,
-): Promise<CodePermission> => {
-  const permission = await codePermission(code, context, db, editor ? "edit" : "read", readOwner);
-  if (!permission || (editor && permission !== "editor")) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  if (editor) codePerson(context, true);
-  return permission;
-};
-
 /**
- * Admission and reauthorization use the same owner reader as codePermission("read"), never event delivery.
+ * Admission and reauthorization use the canonical owner reader, never event delivery.
  * Owner administration has no complete Core access feed; the channel opts into the live engine's
  * ten-second reauthorize sweep (LIVE_LIMITS.sweepMs) to pick up its revocation.
  */

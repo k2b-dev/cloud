@@ -470,7 +470,7 @@ test("choice of several that is required: the form cannot be sent until one is c
     expect(await valid()).toBe(false);
     // the reason asks for one of them, and no box is marked as mandatory on its own
     expect(await page.evaluate(() => document.querySelector<HTMLInputElement>('input[name="crew"]')?.validationMessage)).toBe(
-      "Wähle mindestens eine Option.",
+      "Mindestens eine Option auswählen.",
     );
     expect(await page.evaluate(() => document.querySelectorAll('input[name="crew"][required]').length)).toBe(0);
     await crew.getByRole("checkbox", { name: "Jonas Wolf" }).click();

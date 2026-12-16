@@ -40,6 +40,7 @@ render(
               </>
             }
           />
+          <Button icon="download">Herunterladen</Button>
           {/* a toggle of the assistant that is on, and the assistant's deed in an app's own floating toolbar */}
           <Bar
             end={

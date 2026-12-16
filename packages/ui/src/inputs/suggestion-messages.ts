@@ -67,7 +67,7 @@ const suggestionMessages = i18n.define({
       describeUnsure: ({ reason }) => (reason ? `Unsicher: ${reason}` : "Unsicher."),
       announceAccepted: ({ label, value }) => (label ? `${label} übernommen: ${value}.` : `Übernommen: ${value}.`),
       announceOffered: ({ source, label, value, own }) =>
-        `${source ?? "Ein Vorschlag"} schlägt${label ? ` für ${label}` : ""} ${value} vor. Dein Wert ${own} bleibt.`,
+        `${source ?? "Ein Vorschlag"} schlägt${label ? ` für ${label}` : ""} ${value} vor. Der eingegebene Wert ${own} bleibt erhalten.`,
       groupTitle: ({ source }) => (source ? `Vorschläge von ${source}` : "Vorschläge"),
       countAccepted: ({ count }) => `${count} übernommen`,
       countOpen: ({ count }) => `${count} offen`,

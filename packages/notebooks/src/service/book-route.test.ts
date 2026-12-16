@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as server from "@k2b/cloud/server";
+import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { testPermissions } from "../permissions.test-fixture";
 import * as activity from "./activity";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
@@ -9,7 +12,10 @@ import * as workspaceEvents from "./workspace-events";
 await import("../frontend/[id]/_components/detail/ssr-test-plugin");
 const { loadBookRoute } = await import("./book-route");
 
+useUnitClients();
+
 const params = {
+  permissions: testPermissions("22222222-2222-4222-8222-222222222222"),
   notebookId: "11111111-1111-4111-8111-111111111111",
   notebookShortId: "book01",
   userId: "22222222-2222-4222-8222-222222222222",
@@ -60,8 +66,8 @@ afterEach(() => {
   for (const spy of active.splice(0)) spy.mockRestore();
 });
 function fixture() {
-  const permission = track(spyOn(notebooks, "getPermission")).mockResolvedValue("read");
-  track(spyOn(notebooks, "canAccess")).mockResolvedValue(true);
+  params.permissions = testPermissions(params.userId);
+  const permission = track(spyOn(server, "getEffectivePermissions")).mockResolvedValue(["read", "read"]);
   const cursor = track(spyOn(workspaceEvents, "latestCursor")).mockResolvedValue("100-0");
   const get = track(spyOn(notebooks, "get")).mockResolvedValue(notebook);
   const tree = track(spyOn(treeLevels, "countNotes")).mockResolvedValue(1);
@@ -99,8 +105,8 @@ describe("authorized Book refresh routes", () => {
   });
   test("trusted platform admins load Book pages without a direct notebook grant", async () => {
     const calls = fixture();
-    calls.permission.mockResolvedValue("none");
-    const result = await loadBookRoute({ ...params, bypassAccess: true });
+    calls.permission.mockResolvedValue(["none", "none"]);
+    const result = await loadBookRoute({ ...params, permissions: testPermissions(params.userId, true), bypassAccess: true });
     expect(result.kind).toBe("ok");
     if (result.kind !== "ok") throw new Error(result.kind);
     expect(result.snapshot.canWrite).toBe(true);
@@ -110,7 +116,7 @@ describe("authorized Book refresh routes", () => {
 
   test("denied requests read no notebook, note, tags, or cursor", async () => {
     const { permission, ...reads } = fixture();
-    permission.mockResolvedValue("none");
+    permission.mockResolvedValue(["none", "none"]);
     expect(await loadBookRoute(params)).toEqual({ kind: "denied" });
     for (const read of Object.values(reads)) expect(read).not.toHaveBeenCalled();
   });
@@ -179,7 +185,7 @@ describe("authorized Book refresh routes", () => {
 
   test("refreshes update author controls and lock metadata from current state", async () => {
     const calls = fixture();
-    calls.permission.mockResolvedValue("admin");
+    calls.permission.mockResolvedValue(["admin", "admin"]);
     calls.content.mockResolvedValue({ ...note, lockedAt: timestamp });
     const result = await loadBookRoute(params);
     expect(result.kind).toBe("ok");

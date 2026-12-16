@@ -1,15 +1,18 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
-import { toPgUuidArray } from "@k2b/cloud/services";
+import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { z } from "zod";
 import { messagePreview } from "../system-messages";
 import {
   type AuthorizedConversation,
   boundConversation,
   type ChatContext,
+  type ConversationRow,
   capPermission,
+  conversationPermission,
+  discoveryAllowed,
   messages,
-  requireConversation,
+  readableConversationsQuery,
   subjectPrincipal,
 } from "./access";
 import { FOR_YOU_COUNT_CAP, FOR_YOU_PAGE_SIZE, type ForYouPageSchema, ForYouQuerySchema } from "./contracts";
@@ -79,26 +82,50 @@ const candidates = (
   ) SELECT * FROM page WHERE ${unreadOnly ? db`unread` : db`true`} ORDER BY created_at DESC, id DESC LIMIT ${limit}`;
 };
 const visible = async (db: typeof sql, context: ChatContext, rows: Candidate[]) => {
-  const ids = [...new Set(rows.map((row) => row.conversation))];
+  const ordinaryIds = [...new Set(rows.filter((row) => row.conversation_kind === "chat").map((row) => row.conversation))];
+  const ordinary = ordinaryIds.length
+    ? await readableConversationsQuery(db, { ...context, conversationIds: ordinaryIds }, await discoveryAllowed(db))
+    : [];
+  const systemIds = [...new Set(rows.filter((row) => row.conversation_kind === "system").map((row) => row.conversation))];
+  const bindings = systemIds.length
+    ? await db<{ short_id: string; resource_type: string; resource_id: string }[]>`
+    SELECT short_id, resource_type, resource_id FROM chat.conversations
+    WHERE kind = 'system' AND short_id = ANY(${toPgTextArray(systemIds)}::text[])`
+    : [];
+  const systemPermissions = new Map(
+    await readerBatch(
+      bindings,
+      async (binding) => {
+        const resource = await readResource(context, { type: binding.resource_type, id: binding.resource_id });
+        return [
+          binding.short_id,
+          { resource, permission: conversationPermission(binding.short_id, resource?.permission ?? "none", context.actor) },
+        ] as const;
+      },
+      context.caller?.signal,
+    ),
+  );
+  const admittedSystemIds = [...systemPermissions].flatMap(([id, decision]) => (decision.permission === "none" ? [] : [id]));
+  const systems = admittedSystemIds.length
+    ? await db<ConversationRow[]>`SELECT * FROM chat.conversations
+    WHERE kind = 'system' AND short_id = ANY(${toPgTextArray(admittedSystemIds)}::text[])`
+    : [];
+  const admitted: AuthorizedConversation[] = [...ordinary];
+  for (const row of systems) {
+    const decision = systemPermissions.get(row.short_id);
+    if (decision && decision.permission !== "none")
+      admitted.push({ ...row, name: decision.resource?.title ?? null, permission: decision.permission });
+  }
   const groups = await readerBatch(
-    ids,
-    async (conversationId) => {
-      const allowed = await requireConversation({ ...context, conversationId, required: "read" }, db);
-      if (!allowed.ok) return null;
-      if (allowed.data.kind === "system" && allowed.data.resource_type && allowed.data.resource_id) {
-        const resource = await readResource(context, { type: allowed.data.resource_type, id: allowed.data.resource_id });
-        if (!resource) return null;
-        allowed.data.name = resource.title;
-      }
-      return {
-        conversation: allowed.data,
-        rows: await visibleMessages(
-          db,
-          context,
-          rows.filter((row) => row.conversation === conversationId),
-        ),
-      };
-    },
+    admitted,
+    async (conversation) => ({
+      conversation,
+      rows: await visibleMessages(
+        db,
+        context,
+        rows.filter((row) => row.conversation === conversation.short_id),
+      ),
+    }),
     context.caller?.signal,
   );
   const conversations = new Map<string, AuthorizedConversation>();

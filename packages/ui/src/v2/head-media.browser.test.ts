@@ -961,22 +961,26 @@ test("an empty state with two ways out: the first a button, the second quiet tex
           const first = state.querySelector<HTMLElement>(".k2-state-ways > .k2-btn:nth-child(1)")!;
           const second = state.querySelector<HTMLElement>(".k2-state-ways > .k2-btn:nth-child(2)")!;
           const text = state.querySelector(".k2-state-text")!.getBoundingClientRect();
+          const bounds = state.getBoundingClientRect();
+          const centre = (bounds.left + bounds.right) / 2;
           const a = first.getBoundingClientRect();
           const b = second.getBoundingClientRect();
           return {
             variants: [first.dataset.variant, second.dataset.variant],
             link: second.tagName === "A" ? second.getAttribute("href") : null,
             heights: [a.height, b.height],
-            // both start on the text edge or stand beside each other in its line, never beyond the window
-            edge: Math.round(a.left - text.left),
+            // The sentence and the pair of actions have different widths but share the pane centre.
+            textOffset: Math.abs((text.left + text.right) / 2 - centre),
+            actionsOffset: Math.abs((a.left + b.right) / 2 - centre),
             beside: Math.abs(a.top - b.top) < 1 && b.left > a.right,
-            inside: b.right <= innerWidth + 0.5,
+            inside: a.left >= bounds.left - 0.5 && b.right <= bounds.right + 0.5,
           };
         });
         expect(found.variants).toEqual([undefined, "text"]);
         expect(found.link).toBe("#notizbuch");
         expect(found.heights[0]).toBe(found.heights[1]);
-        expect(found.edge).toBe(0);
+        expect(found.textOffset).toBeLessThan(1);
+        expect(found.actionsOffset).toBeLessThan(1);
         expect(found.beside).toBe(true);
         expect(found.inside).toBe(true);
         // Tab goes on to the quiet way

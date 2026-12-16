@@ -8,11 +8,6 @@ import { For, type JSX, Show } from "solid-js";
  */
 
 /**
- * The list's figure (the mockup's `.mhero`): how many conversations need the person today, and how many wait for an
- * answer. The mockup's 14-day inbound spark is left out on purpose: it answers no question of the inbox. `figure` is
- * "–" while the counts are still cold, so the head keeps its height.
- */
-/**
  * The list's one head row during a search (cloud-dev/mail-v3-study v3, V6): how many hits, quietly for what and where,
  * and at its end the way back to the list the search started from.
  */
@@ -33,37 +28,6 @@ export function SearchHead(props: { hits: string; scope: string; reset: { label:
       >
         {props.reset.label}
       </a>
-    </div>
-  );
-}
-
-export function ListHero(props: {
-  figure: string;
-  title: string;
-  line?: string | undefined;
-  /** Quietly at the row's end, such as "heute 12 erledigt", its number strong (cloud-dev/mail-v3-study v3, V2). */
-  aside?: { before: string; value: string; after: string } | undefined;
-}) {
-  return (
-    <div class="mail-rp mhero">
-      <span class="fig">{props.figure}</span>
-      <span class="what">
-        <b>{props.title}</b>
-        <Show when={props.line}>
-          {(line) => (
-            <span>
-              <span class="dot warn" aria-hidden="true" /> {line()}
-            </span>
-          )}
-        </Show>
-      </span>
-      <Show when={props.aside}>
-        {(aside) => (
-          <span class="aside">
-            {aside().before} <b>{aside().value}</b> {aside().after}
-          </span>
-        )}
-      </Show>
     </div>
   );
 }
@@ -124,19 +88,6 @@ export function ReaderHead(props: {
           </For>
         </dl>
       </Show>
-    </div>
-  );
-}
-
-/**
- * The phone's bar at the foot of an open conversation (the mockup's "Antworten · Später · Archivieren"): it stays at the
- * bottom while the thread scrolls, and the reply opens from it. Only the phone shows it; a wide screen keeps its reply
- * in the thread.
- */
-export function ReaderFoot(props: { label: string; children: JSX.Element }) {
-  return (
-    <div class="mail-rp rfoot" role="toolbar" aria-label={props.label}>
-      {props.children}
     </div>
   );
 }
@@ -230,7 +181,9 @@ export function ReaderNote(props: {
   return (
     <div class={props.gone ? "note gone" : "note"} role="note">
       <div class="nh">
-        <b>{props.title}</b>
+        <b>
+          <i class="ti ti-note" aria-hidden="true" /> {props.title}
+        </b>
         <Show when={props.deeds?.length}>
           <span class="deeds">
             <For each={props.deeds}>

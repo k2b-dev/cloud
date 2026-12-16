@@ -269,14 +269,14 @@ export type CalendarProps<V extends string = never> = {
   range?: CalendarRange;
   /**
    * Called once when the reader nears the first loaded day, again once `range.from` moved.
-   * May return a promise that settles once the range has grown; when it settles without moving that end, the
-   * continuous month treats the end as reached, and Next/Previous past it go through the host's navigation.
+   * Return a promise for an asynchronous load. If it resolves without moving that end, the day view's load button
+   * offers to open the adjacent day and the continuous month's Next/Previous use the host's navigation.
    */
   onLoadEarlier?: () => unknown;
   /**
    * Called once when the reader nears the last loaded day, again once `range.to` moved.
-   * May return a promise that settles once the range has grown; when it settles without moving that end, the
-   * continuous month treats the end as reached, and Next/Previous past it go through the host's navigation.
+   * Return a promise for an asynchronous load. If it resolves without moving that end, the day view's load button
+   * offers to open the adjacent day and the continuous month's Next/Previous use the host's navigation.
    */
   onLoadLater?: () => unknown;
   /**
@@ -1777,7 +1777,9 @@ const MonthView = (props: {
     if (scroller.scrollTop + viewHeight() > (trackWeeks().length - MONTH_LOAD_AHEAD_ROWS * 2) * rowHeight()) loadMore("later");
   };
   const reportVisible = () => {
-    if (!ready) return;
+    // A grid that is not laid out (the phone shows its compact month instead) reads a scroll of 0 and would report its
+    // first loaded week as the day on screen, which the host then writes into the address.
+    if (!ready || !scroller || scroller.getClientRects().length === 0) return;
     const { first, last } = untrack(visibleRange);
     const focus = untrack(scrollFocusDay);
     const value = `${first}/${last}/${focus}`;

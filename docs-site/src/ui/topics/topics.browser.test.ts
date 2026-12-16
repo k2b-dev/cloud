@@ -65,7 +65,7 @@ describe("recipe route", () => {
   }, 30_000);
 
   test("a demo screen speaks German like its data, its filters included", async () => {
-    const { page, errors } = await open("/en/ui/v2/screen/articles?status=consigned,photographed");
+    const { page, errors } = await open("/en/ui/v2/screen/articles?status=received,verified");
     try {
       await page.getByRole("group", { name: "Filter" }).first().waitFor();
       await settled(page);
@@ -95,6 +95,10 @@ describe("Example on Lists and tables", () => {
     try {
       const example = page.locator("figure.ui-example#table");
       await page.locator("figure.ui-example#table[data-measured]").waitFor();
+      // Introductory text can put the switches below the fold. Measure after bringing them into view,
+      // so the first click does not include Playwright's own scroll to the target.
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await example.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
       await settled(page);
       const box = (selector: string) => example.locator(selector).boundingBox();
       const view = await box(".ui-example__stage");

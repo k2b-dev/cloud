@@ -23,8 +23,8 @@ import {
 import { defineListQuery, field } from "../src/v2/list-query";
 
 // Every bar of tabs and every row of filters, as `tab-line.browser.test.ts` measures them (`window.__k2TabLine` names
-// the case): the words of a tab stand 9 px over its line, its name and count on one baseline, and everything else in a
-// head row with tabs stands on their line; a FilterBar in a row of its own has as much room above its first control as
+// the case): a standalone tab keeps 9 px above its mark. In a head bar its name and count share a centred baseline with
+// the controls beside it. A FilterBar in a row of its own has as much room above its first control as
 // at its start.
 // - `head`: tabs in a pane's head bar with a deed, the filters set under them in the head's block;
 // - `tabsHead`: the tabs as the pane's head, the filters set in a row of their own;

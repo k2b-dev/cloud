@@ -223,12 +223,15 @@ export function MapScaleBar(props: { scale: MapScale }): JSX.Element {
   );
 }
 /** The scale bar and the attribution share the bottom row, so a long attribution wraps before it covers the scale. */
-export function MapFootRow(props: { scale?: MapScale; children?: JSX.Element }): JSX.Element {
+export function MapFootRow(props: { scale?: MapScale; children?: JSX.Element; footer?: JSX.Element }): JSX.Element {
   return (
-    <div class="k2b-map-view__foot-row">
-      <Show when={props.scale}>{(scale) => <MapScaleBar scale={scale()} />}</Show>
-      <div class="k2b-map-view__attribution">{props.children}</div>
-    </div>
+    <>
+      <div class="k2b-map-view__foot-row">
+        <Show when={props.scale}>{(scale) => <MapScaleBar scale={scale()} />}</Show>
+        <div class="k2b-map-view__attribution">{props.children}</div>
+      </div>
+      <Show when={props.footer}>{(footer) => <div class="k2b-map-view__footer">{footer()}</div>}</Show>
+    </>
   );
 }
 /** Geometry fallback without a browser, canvas, or network. Does not contain a geographic basemap image. */
@@ -246,7 +249,7 @@ export function MapViewFrame(props: MapViewFrameProps): JSX.Element {
       <span class="k2b-sr-only">{messages().summary({ count: props.markers?.length ?? 0 })}</span>
       <Show when={frame()}>{(value) => <MapGeometry {...props} frame={value()} />}</Show>
       <div class="k2b-map-view__foot">
-        <MapFootRow scale={frame() ? referenceScale(frame()!, props.padding ?? DEFAULT_PADDING) : undefined}>
+        <MapFootRow footer={props.footer} scale={frame() ? referenceScale(frame()!, props.padding ?? DEFAULT_PADDING) : undefined}>
           {props.attribution}
         </MapFootRow>
       </div>

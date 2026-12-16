@@ -76,7 +76,7 @@ const load = async (options: (typeof viewports)[keyof typeof viewports], theme: 
   return page;
 };
 
-const trigger = (page: Page, label: string) => page.getByRole("button", { name: label, exact: true });
+const trigger = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label} `) });
 
 const open = async (page: Page, label: string) => {
   await trigger(page, label).click();

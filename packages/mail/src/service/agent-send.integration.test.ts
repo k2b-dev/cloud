@@ -5,6 +5,7 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../capabilities";
 import { draftContentInputSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import { createDraft } from "./drafts";
@@ -166,7 +167,7 @@ suiteFor("database", "nats")("Mail agent send", () => {
       });
       if (!draft.ok) throw new Error(draft.error.message);
       const [stored] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.drafts WHERE id = ${draft.data.id}::uuid`;
-      const capabilityContext = {
+      const capabilityContext = withAuthority({
         ...agent,
         target: { type: "mail.mailbox", id: mailboxShortId },
         user: null,
@@ -175,7 +176,7 @@ suiteFor("database", "nats")("Mail agent send", () => {
         idempotencyKey: `agent-send-${suffix}`,
         signal: new AbortController().signal,
         locale: "en",
-      };
+      });
       const content = await mailCapabilities.queries["draft.send.review"].run(
         { draftId: stored!.short_id, expectedRevision: draft.data.revision },
         capabilityContext,

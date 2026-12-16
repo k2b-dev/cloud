@@ -42,6 +42,7 @@ export const app = defineApp({
     },
   },
   basePath: "/app/grids",
+  pageSwap: ["/app/grids/:baseId/-/automationen"],
   baseUrl: "http://app-grids:3000",
   nav: {
     href: "/app/grids",

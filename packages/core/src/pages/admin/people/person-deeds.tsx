@@ -337,7 +337,7 @@ export function ExtendDialog(props: {
 }
 
 /** A one-time sign-in link to hand over; shown once, and no mail goes out. */
-export function TokenDialog(props: { t: PeopleMessages; name: string; link: string; close: () => void }) {
+export function TokenDialog(props: { t: PeopleMessages; name: string; link: string; onCopy: (value: string) => void; close: () => void }) {
   return (
     <Dialog
       title={props.t.tokenTitle({ name: props.name })}
@@ -356,9 +356,7 @@ export function TokenDialog(props: { t: PeopleMessages; name: string; link: stri
       <Field name="link" label={props.t.signInLink}>
         <Input
           value={props.link}
-          end={
-            <Button variant="ghost" icon="copy" label={props.t.copyLink} onClick={() => void navigator.clipboard.writeText(props.link)} />
-          }
+          end={<Button variant="ghost" icon="copy" label={props.t.copyLink} onClick={() => props.onCopy(props.link)} />}
         />
       </Field>
     </Dialog>

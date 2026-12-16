@@ -171,7 +171,25 @@ await copyFile(resolve(root, "src/base/base.css"), resolve(dist, "base.css"));
 // v2 (provisional) ships as plain CSS in its own namespace, loaded beside the v1 sheet, with one addition: every
 // relation also holds through an island wrapper, except to an inner part of a primitive. The chart's own stylesheet
 // follows it (styles.css has it too). Its sources: V2_SHEET_SOURCES in v2-island-css.ts.
-await writeFile(resolve(dist, "v2.css"), shippedV2Sheet(root));
+const v2 = shippedV2Sheet(root);
+await writeFile(resolve(dist, "v2.css"), v2);
+
+// Share the generated styles and fonts with plain HTML. Reuse the compiled Solid components, including their legacy editor styles.
+const html = v2 + "\n" + (await readFile(resolve(root, "src/elements/html.css"), "utf8"));
+await writeFile(resolve(dist, "html.css"), html);
+const icons = await readFile(resolve(dist, "tabler.css"), "utf8");
+await writeFile(resolve(dist, "elements.css"), [icons, await readFile(stylesheet, "utf8"), html].join("\n"));
+const elements = await Bun.build({
+  entrypoints: [resolve(dist, "browser/elements/browser.js")],
+  target: "browser",
+  format: "iife",
+  minify: true,
+  conditions: ["browser"],
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+if (!elements.success || elements.outputs.length !== 1 || !elements.outputs[0])
+  throw new AggregateError(elements.logs, "Cannot bundle UI elements");
+await Bun.write(resolve(dist, "elements.js"), elements.outputs[0]);
 
 await writeFile(resolve(dist, "global.css"), '@import "./styles.css";\n@import "./onest.css";\n@import "./tabler.css";\n');
 

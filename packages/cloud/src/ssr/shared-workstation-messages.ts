@@ -22,10 +22,10 @@ export const sharedWorkstationMessages = i18n.define({
       markedTitle: "Gemeinsam genutzter Arbeitsplatz an",
       marked: ({ minutes }) => `Meldet nach ${minutes} Minuten ohne Eingabe und beim Schließen des Browsers ab.`,
       unmarked: "Dieser Browser ist kein gemeinsam genutzter Arbeitsplatz mehr.",
-      failed: "Der gemeinsam genutzte Arbeitsplatz konnte nicht geändert werden. Bitte versuche es erneut.",
-      warningTitle: "Du wirst gleich abgemeldet",
+      failed: "Der gemeinsam genutzte Arbeitsplatz konnte nicht geändert werden. Bitte erneut versuchen.",
+      warningTitle: "Automatische Abmeldung steht bevor",
       warningBody: ({ seconds }) =>
-        `Hier hat eine Weile niemand gearbeitet. Damit an diesem gemeinsam genutzten Arbeitsplatz niemand deine Daten sieht, wirst du in ${seconds} Sekunden abgemeldet.`,
+        `Hier gab es länger keine Eingabe. Zum Schutz der Daten an diesem gemeinsam genutzten Arbeitsplatz endet die Sitzung in ${seconds} Sekunden.`,
       keepWorking: "Weiterarbeiten",
       signOut: "Abmelden",
     },

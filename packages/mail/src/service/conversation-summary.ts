@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { ActorRef, UpdateConversationSummary } from "../contracts";
+import { withShortIdDb } from "../lib/short-id";
 import { requireMailboxAccess, requireVisibleConversation } from "./access";
 import { type MailRequestContext, userBackedActor } from "./auth";
 import { insertActivity, requireConversationCollaborationPermission } from "./collaboration";
@@ -118,14 +119,17 @@ export const loadConversationSummary = async (params: {
     await params.db`SELECT id FROM mail.conversations
     WHERE id = ${params.conversationId}::uuid AND mailbox_id = ${params.mailboxId}::uuid FOR NO KEY UPDATE`;
   const [row] = await params.db<SummaryRow[]>`
-    SELECT c.summary, c.summary_revision, c.revision, c.summary_metadata,
+    SELECT entry.body_markdown AS summary, c.summary_revision, c.revision,
+      COALESCE(entry.summary_metadata,c.summary_metadata) AS summary_metadata,
       (SELECT count(*)::int FROM mail.conversation_messages m WHERE m.conversation_id = c.id AND NOT ${isUnsentOutboundMessage(sql`m.message_id`)}) AS message_count,
       (SELECT max(link_seq)::text FROM mail.conversation_messages m WHERE m.conversation_id = c.id AND NOT ${isUnsentOutboundMessage(sql`m.message_id`)}) AS last_message_seq,
       (SELECT count(*)::int FROM mail.conversation_messages m WHERE m.conversation_id = c.id
         AND NOT ${isUnsentOutboundMessage(sql`m.message_id`)}
-        AND m.link_seq > COALESCE((c.summary_metadata->>'coveredThrough')::bigint, 0)) AS new_message_count,
+        AND m.link_seq > COALESCE((entry.summary_metadata->>'coveredThrough')::bigint, 0)) AS new_message_count,
       r.status AS generation_status, r.failure AS generation_failure, r.limit_info AS generation_limit
-    FROM mail.conversations c LEFT JOIN mail.conversation_summary_requests r ON r.conversation_id = c.id
+    FROM mail.conversations c
+    LEFT JOIN mail.conversation_comments entry ON entry.id=c.summary_entry_id AND entry.conversation_id=c.id
+    LEFT JOIN mail.conversation_summary_requests r ON r.conversation_id = c.id
     WHERE c.id = ${params.conversationId}::uuid AND c.mailbox_id = ${params.mailboxId}::uuid
   `;
   return row ?? null;
@@ -153,6 +157,39 @@ export const getConversationSummary = async (params: {
     value.canGenerate = writer.ok && availability.canGenerate;
   }
   return ok(value);
+};
+
+/** All writers hold the conversation lock and have checked its revision. An entry
+ * never changes in place. A clear leaves the person's decision on the conversation. */
+export const appendSummaryEntry = async (
+  db: SqlClient,
+  scope: { mailboxId: string; conversationId: string },
+  body: string | null,
+  metadata: SummaryMetadata,
+): Promise<void> => {
+  if (body === null) {
+    // A clear removes only the selected entry. Previous summaries remain in history.
+    await db`DELETE FROM mail.conversation_comments entry USING mail.conversations c
+      WHERE c.id=${scope.conversationId}::uuid AND c.mailbox_id=${scope.mailboxId}::uuid
+        AND entry.id=c.summary_entry_id AND entry.conversation_id=c.id AND entry.summary_metadata IS NOT NULL`;
+    await db`UPDATE mail.conversations SET summary_entry_id=NULL, summary_metadata=${metadata}::jsonb,
+      summary_revision=summary_revision+1, revision=revision+1
+      WHERE id=${scope.conversationId}::uuid AND mailbox_id=${scope.mailboxId}::uuid`;
+    return;
+  }
+  await withShortIdDb(
+    db,
+    "comment",
+    (tx, shortId) => tx`
+    WITH entry AS (
+      INSERT INTO mail.conversation_comments(short_id,conversation_id,body_markdown,revision,summary_metadata,created_at)
+      SELECT ${shortId},id,${body},summary_revision+1,${metadata}::jsonb,clock_timestamp()
+      FROM mail.conversations WHERE id=${scope.conversationId}::uuid AND mailbox_id=${scope.mailboxId}::uuid
+      RETURNING id,conversation_id,revision
+    ) UPDATE mail.conversations c SET summary_entry_id=entry.id, summary_metadata='{}'::jsonb,
+      summary_revision=entry.revision,revision=c.revision+1 FROM entry WHERE c.id=entry.conversation_id
+  `,
+  );
 };
 
 const applyConversationSummaryInTransaction = async (params: {
@@ -211,16 +248,7 @@ const applyConversationSummaryInTransaction = async (params: {
   if (current.summary === params.input.summary && current.summary_metadata.source === metadata.source)
     return ok({ value: mapConversationSummary(current), event: null });
 
-  await params.db`
-    UPDATE mail.conversations
-    SET
-      summary = ${params.input.summary},
-      summary_metadata = ${metadata}::jsonb,
-      summary_revision = summary_revision + 1,
-      revision = revision + 1
-    WHERE id = ${params.conversationId}::uuid
-      AND mailbox_id = ${params.mailboxId}::uuid
-  `;
+  await appendSummaryEntry(params.db, params, params.input.summary, metadata);
   // In-flight output is fenced by summary_revision; pending work can finish as skipped.
   await params.db`UPDATE mail.conversation_summary_requests SET status = 'idle', failure = NULL, limit_info = NULL
     WHERE conversation_id = ${params.conversationId}::uuid AND status IN ('failed','limited')`;

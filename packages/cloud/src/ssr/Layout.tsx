@@ -386,6 +386,7 @@ export default function Layout(props: LayoutProps) {
           data-workspace-sidebar-collapsed={workspaceLayout?.sidebarCollapsed ? "true" : undefined}
         >
           <ShellRuntime
+            renderedTimeZone={dateConfig.timeZone}
             {...(currentApp?.access ? { appAccess: { id: currentApp.id, routes: currentApp.routes } } : {})}
             pageTrail
             panel={panel ? true : undefined}
@@ -465,6 +466,7 @@ export default function Layout(props: LayoutProps) {
         data-layout-header=""
       >
         <ShellRuntime
+          renderedTimeZone={dateConfig.timeZone}
           {...(currentApp?.access ? { appAccess: { id: currentApp.id, routes: currentApp.routes } } : {})}
           panel={panel ? true : undefined}
           workspace={{ appId: currentApp?.id }}

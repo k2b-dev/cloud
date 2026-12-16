@@ -161,11 +161,12 @@ Install the skills from the repository:
 bunx skills add github.com/k2b-dev/cloud
 ```
 
-- [`cloud-dev`](docs-site/agent-skills/cloud-dev/SKILL.md) — public application contract for standalone and built-in Cloud apps
+- [`cloud-dev`](docs-site/agent-skills/cloud-dev/SKILL.md) — public server contract for standalone and built-in Cloud apps
+- [`cloud-ui`](docs-site/agent-skills/cloud-ui/SKILL.md) — the public UI skill for standalone and built-in Cloud apps: screens, pages, and browser code
 - [`cloud-cli`](skills/cloud-cli/SKILL.md) — using a Cloud instance from the terminal with `cld`
 - [`ssr`](skills/ssr/SKILL.md) — building SolidJS islands apps with `@k2b/ssr`, developed in [`packages/ssr`](packages/ssr)
 - [`stdlib`](skills/stdlib/SKILL.md) — using the `@k2b/stdlib` utilities, developed in [`packages/stdlib`](packages/stdlib)
-- [`k2b-ui`](packages/ui/skills/k2b-ui/SKILL.md) — building screens with the `@k2b/ui/v2` primitives; ships inside the `@k2b/ui` package
+- [`k2b-ui`](packages/ui/skills/k2b-ui/SKILL.md) — entry for SolidJS projects without Cloud, with the UI references and recipes that `cloud-ui` points to; ships inside the `@k2b/ui` package
 
 ## Contributing
 

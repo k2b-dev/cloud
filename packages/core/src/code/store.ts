@@ -4,25 +4,18 @@ import { aiLive } from "@k2b/cloud/ai/live";
 import { getCapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
 import { type CodeOutputWindow, CodeOutputWindowSchema, type CodeRunEntries, emptyCodeOutput } from "@k2b/cloud/code";
 import {
+  CAPABILITY_MAX_RESULT_BYTES,
   CodeAutomationTitleSchema,
   CodeCheckedVersionManifestSchema,
   cloudResourceRefAppId,
   type NormalizedCapabilityCall,
   NormalizedCapabilityCallSchema,
 } from "@k2b/cloud/contracts";
-import { buildAccessPrincipalCondition, createAccess, type Principal } from "@k2b/cloud/server";
+import { authorizedId, buildAccessPrincipalCondition, createAccess, type PermissionLevel, type Principal } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import type { SQL, TransactionSQL } from "bun";
 import type { z } from "zod";
-import {
-  type CodeContext,
-  CodeDataError,
-  CodeOwnerUnavailableError,
-  codePermission,
-  codePerson,
-  readCodeOwner,
-  requireCodePermission,
-} from "./access";
+import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codePermissionFromGrant, codePerson, readCodeOwner } from "./access";
 import {
   CODE_INLINE_JSON_BYTES,
   CODE_RESULT_STORAGE_BYTES,
@@ -41,22 +34,29 @@ import {
   type codeQueryContracts,
 } from "./contracts";
 import { replayCodeOutput } from "./output";
+import { type CodeOwnerRow, ownerOfRow } from "./owner-row";
 import { deriveStoredCodePages, describeCodePages } from "./page-links";
+import {
+  type CodeResourceContext,
+  codeEdit,
+  codePresentation,
+  codeView,
+  requireCodeEdit,
+  requireCodeView,
+  withCodeWrite,
+} from "./permissions";
 import { type CodeEffectEvidence, CodeEffectEvidenceSchema } from "./read-model/effects";
 import { createCodeServiceAccount } from "./service-account";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { requireCodeSourcePermission } from "./source-access";
 import { codeVersionMessages } from "./version-messages";
 
+export { codeRowOwner } from "./owner-row";
+
 /** C8/C13 pass their transaction for domain-row operations; admission settings use the registered settings API. */
 export type CodeDb = SQL;
-export type CodeRow = {
+export type CodeRow = CodeOwnerRow & {
   id: string;
-  owner_kind: CodeOwner["kind"];
-  owner_user_id: string | null;
-  owner_type: string | null;
-  owner_id: string | null;
-  owner_app_id: string | null;
   title: string;
   service_account_id: string | null;
   service_account_handle?: string | null;
@@ -71,17 +71,6 @@ export type CodeRow = {
   paused_at?: Date | null;
   created_by: string | null;
   created_at: Date;
-};
-const ownerOfRow = (row: Pick<CodeRow, "owner_kind" | "owner_user_id" | "owner_type" | "owner_id" | "owner_app_id">) =>
-  row.owner_kind === "person"
-    ? { kind: "person", userId: row.owner_user_id }
-    : row.owner_kind === "app"
-      ? { kind: "app", appId: row.owner_app_id }
-      : { kind: "resource", ref: { type: row.owner_type, id: row.owner_id } };
-/** The owner a row names, or null when the columns do not form one. */
-export const codeRowOwner = (row: Pick<CodeRow, "owner_kind" | "owner_user_id" | "owner_type" | "owner_id" | "owner_app_id">) => {
-  const owner = CodeOwnerSchema.safeParse(ownerOfRow(row));
-  return owner.success ? owner.data : null;
 };
 export const mapCode = (row: CodeRow, viewer?: { id: string; roles: readonly string[] }): Code => ({
   id: row.id,
@@ -115,26 +104,32 @@ export const findCode = async (
     LEFT JOIN auth.users u ON u.id=c.activated_by WHERE c.id = ${codeId}`;
   return row ? mapCode(row, viewer) : null;
 };
-export const readCode = async (codeId: string, context: CodeContext) => {
-  const viewer = codePerson(context);
-  const code = await findCode(codeId, sql, viewer);
+/** Operation reviews need the authorized title without refreshing the detail view. */
+export async function readEditableCode(id: string, context: CodeResourceContext) {
+  const proof = await requireCodeEdit(id, context);
+  const code = await findCode(authorizedId(proof, codeEdit, "write"));
   if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  const permission = await requireCodePermission(code, context);
+  return code;
+}
+export const readCode = async (id: string, context: CodeResourceContext) => {
+  const proof = await requireCodeView(id, context);
+  const codeId = authorizedId(proof, codeView, "read");
+  const presentation = await codePresentation(proof, context);
+  const viewer = codePerson(context);
+  const [row] = await sql<(CodeRow & { needs_reconfirmation: boolean })[]>`SELECT c.*, sa.handle AS service_account_handle,
+    COALESCE(NULLIF(trim(u.display_name),''),NULLIF(trim(concat_ws(' ',u.given_name,u.sn)),'')) AS activated_by_name,
+    EXISTS (SELECT 1 FROM auth.mandates m WHERE m.owner_app_id IN ('core','runner') AND m.workload_type='code.version'
+      AND m.workload_id=c.active_version_id::text AND m.policy IS NOT NULL AND m.state IN ('active','paused')) AS needs_reconfirmation
+    FROM code.codes c LEFT JOIN auth.service_accounts sa ON sa.id=c.service_account_id
+    LEFT JOIN auth.users u ON u.id=c.activated_by WHERE c.id=${codeId}`;
+  if (!row) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  const code = mapCode(row, viewer);
+  const permission = presentation.editor ? ("editor" as const) : ("reader" as const);
   // Detail reads refresh presentation separately; permission checks and previews stay read-only.
-  if (code.owner.kind !== "person") {
-    try {
-      const owner = await readCodeOwner(code.owner, context);
-      if (owner && code.serviceAccountId)
-        await sql`UPDATE auth.service_accounts SET title=${owner.title} WHERE id=${code.serviceAccountId}::uuid
-          AND kind='code' AND title IS DISTINCT FROM ${owner.title}`;
-    } catch (error) {
-      if (!(error instanceof CodeOwnerUnavailableError)) throw error;
-    }
+  if (presentation.title !== null && code.serviceAccountId) {
+    await sql`UPDATE auth.service_accounts SET title=${presentation.title} WHERE id=${code.serviceAccountId}::uuid
+          AND kind='code' AND title IS DISTINCT FROM ${presentation.title}`;
   }
-  const [legacy] = await sql`SELECT id FROM auth.mandates
-    WHERE owner_app_id IN ('core','runner') AND workload_type='code.version'
-      AND workload_id=${code.activeVersionId} AND policy IS NOT NULL AND state IN ('active','paused')
-    LIMIT 1`;
   // A detail snapshot may name the person from this exact manual pause. Never put audit reads on admission or live events.
   let pausedBy: { name: string; isYou: boolean } | null = null;
   if (code.state === "paused" && code.pauseReason === "manual" && code.pausedAt) {
@@ -149,7 +144,7 @@ export const readCode = async (codeId: string, context: CodeContext) => {
       ORDER BY e.id DESC LIMIT 1`;
     if (pause?.name) pausedBy = { name: pause.name, isYou: pause.is_you };
   }
-  return { code: { ...code, pausedBy, needsReconfirmation: Boolean(legacy) }, permission };
+  return { code: { ...code, pausedBy, needsReconfirmation: row.needs_reconfirmation }, permission };
 };
 /** Paginate a bounded candidate window. An empty authorized page may still have nextCursor. */
 export const listCodes = async (
@@ -173,10 +168,14 @@ export const listCodes = async (
   const type = owner?.kind === "resource" ? owner.ref.type : null;
   const id = owner?.kind === "resource" ? owner.ref.id : null;
   const appId = owner?.kind === "app" ? owner.appId : null;
-  const rows = await sql<CodeRow[]>`SELECT c.*, sa.handle AS service_account_handle,
+  const rows = await sql<(CodeRow & { permission: PermissionLevel })[]>`SELECT c.*, grants.permission, sa.handle AS service_account_handle,
     COALESCE(NULLIF(trim(u.display_name),''),NULLIF(trim(concat_ws(' ',u.given_name,u.sn)),'')) AS activated_by_name FROM code.codes c
     LEFT JOIN auth.service_accounts sa ON sa.id=c.service_account_id
-    LEFT JOIN auth.users u ON u.id=c.activated_by WHERE
+    LEFT JOIN auth.users u ON u.id=c.activated_by
+    LEFT JOIN LATERAL (
+      SELECT COALESCE((array_agg(a.permission ORDER BY CASE a.permission WHEN 'admin' THEN 4 WHEN 'write' THEN 3 WHEN 'read' THEN 2 ELSE 1 END DESC))[1], 'none') AS permission
+      FROM code.shares j JOIN auth.access a ON a.id=j.access_id WHERE j.code_id=c.id AND ${ownOrShared}
+    ) grants ON true WHERE
     (${kind}::text IS NULL OR owner_kind = ${kind}) AND (${userId}::uuid IS NULL OR owner_user_id = ${userId}::uuid)
     AND (${type}::text IS NULL OR owner_type = ${type}) AND (${id}::text IS NULL OR owner_id = ${id})
     AND (${appId}::text IS NULL OR owner_app_id = ${appId})
@@ -185,10 +184,20 @@ export const listCodes = async (
       OR ${owner?.kind === "resource" || owner?.kind === "app"})
     AND (${input.cursor ?? null}::text IS NULL OR c.id > ${input.cursor ?? null})
     ORDER BY c.id LIMIT ${input.limit + 1}`;
+  const ownerAnswer =
+    owner && owner.kind !== "person" && rows.slice(0, input.limit).some((row) => row.permission !== "write" && row.permission !== "admin")
+      ? await readCodeOwner(owner, context).then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        )
+      : { value: null };
   const items = [];
   for (const row of rows.slice(0, input.limit)) {
     const code = mapCode(row, user);
-    const permission = await codePermission(code, context, sql, input.owner ? "read" : "skip");
+    const permission = await codePermissionFromGrant(code, context, row.permission, input.owner ? "read" : "skip", async () => {
+      if ("error" in ownerAnswer) throw ownerAnswer.error;
+      return ownerAnswer.value;
+    });
     if (permission) items.push({ code, permission });
   }
   return {
@@ -215,7 +224,8 @@ export const countOwnCodeRuns = async (input: { since: string }, context: CodeCo
  * days, every day of the window present (also without a run). Failed counts cancelled runs too; queued, running and
  * skipped runs are no result yet and are not counted. Same read authority as `code.run.list`.
  */
-export const countCodeRunDays = async (input: { codeId: string; days: number; timeZone: string }, context: CodeContext) => {
+export const countCodeRunDays = async (input: { codeId: string; days: number; timeZone: string }, context: CodeResourceContext) => {
+  const { code } = await readCode(input.codeId, context);
   let today: string;
   try {
     // The caller's today in that zone, as YYYY-MM-DD; an unknown zone is the caller's mistake.
@@ -225,7 +235,6 @@ export const countCodeRunDays = async (input: { codeId: string; days: number; ti
   } catch {
     throw new CodeDataError("BAD_INPUT", "Use an IANA time zone such as Europe/Berlin.");
   }
-  await readCode(input.codeId, context);
   const days = Math.min(30, Math.max(1, Math.trunc(input.days)));
   const rows = await sql<{ day: string; succeeded: number; failed: number }[]>`WITH window_days AS (
       SELECT ${today}::date - g AS day FROM generate_series(0, ${days - 1}::int) AS g
@@ -234,7 +243,7 @@ export const countCodeRunDays = async (input: { codeId: string; days: number; ti
       count(r.id) FILTER (WHERE r.state = 'succeeded')::int AS succeeded,
       count(r.id) FILTER (WHERE r.state IN ('failed','cancelled'))::int AS failed
     FROM window_days d
-    LEFT JOIN code.runs r ON r.code_id = ${input.codeId}
+    LEFT JOIN code.runs r ON r.code_id = ${code.id}
       AND r.created_at >= (d.day::timestamp AT TIME ZONE ${input.timeZone})
       AND r.created_at < ((d.day + 1)::timestamp AT TIME ZONE ${input.timeZone})
     GROUP BY d.day ORDER BY d.day`;
@@ -363,27 +372,24 @@ export const createCode = async (
     throw error;
   }
 };
-/** Serialize local share/version edits and recheck grants after acquiring the owner row lock. */
-export const lockCodeForEdit = async (codeId: string, context: CodeContext, db: CodeDb): Promise<Code> => {
+/** Serialize local share/version edits. The caller supplies admission before taking the lock. */
+export const lockCode = async (codeId: string, db: CodeDb): Promise<Code> => {
   const [row] = await db<CodeRow[]>`SELECT * FROM code.codes WHERE id = ${codeId} FOR UPDATE`;
   if (!row) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  const code = mapCode(row);
-  await requireCodePermission(code, context, true, db);
-  return code;
+  return mapCode(row);
 };
 
 /** Common rights-editor backing: share only with persons/groups, never service accounts or wildcard principals. */
 export const addCodeShare = async (
-  codeId: string,
+  id: string,
   principal: Extract<Principal, { type: "user" | "group" }>,
   permission: "editor" | "reader",
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<string> => {
-  codePerson(context, true);
-  if (!["user", "group"].includes(principal.type) || !["editor", "reader"].includes(permission))
-    throw new CodeDataError("BAD_INPUT", "Invalid Code share.");
-  const result = await sql.begin(async (tx) => {
-    await lockCodeForEdit(codeId, context, tx);
+  const result = await withCodeWrite(context, codeEdit, id, async (codeId, tx) => {
+    if (!["user", "group"].includes(principal.type) || !["editor", "reader"].includes(permission))
+      throw new CodeDataError("BAD_INPUT", "Invalid Code share.");
+    await lockCode(codeId, tx);
     const userId = principal.type === "user" ? principal.userId : null;
     const groupId = principal.type === "group" ? principal.groupId : null;
     const [existing] = await tx<{ id: string }[]>`SELECT a.id FROM code.shares j JOIN auth.access a ON a.id=j.access_id
@@ -401,10 +407,9 @@ export const addCodeShare = async (
   aiLive.wake();
   return result;
 };
-export const removeCodeShare = async (codeId: string, accessId: string, context: CodeContext): Promise<void> => {
-  codePerson(context, true);
-  await sql.begin(async (tx) => {
-    await lockCodeForEdit(codeId, context, tx);
+export const removeCodeShare = async (id: string, accessId: string, context: CodeResourceContext): Promise<void> => {
+  await withCodeWrite(context, codeEdit, id, async (codeId, tx) => {
+    await lockCode(codeId, tx);
     await tx`DELETE FROM code.shares WHERE code_id = ${codeId} AND access_id = ${accessId}::uuid`;
   });
   aiLive.wake();
@@ -440,9 +445,9 @@ const mapVersion = (row: VersionRow): CodeVersion => ({
 /** Internal storage primitive for C8's transaction; CLI, chat and all push callers must use submitCodeVersion.
  * Save the full executable snapshot once; never fill the manifest by UPDATE.
  */
-export const createCodeVersion = async (
+export const saveCodeVersion = async (
+  codeId: string,
   input: {
-    codeId: string;
     sourceFiles: CodeSourceFiles;
     bundle: string;
     manifest: CodeVersionManifest | null;
@@ -450,20 +455,19 @@ export const createCodeVersion = async (
     /** Original C16 check entry, bound into submitted source hashes. */
     entry?: string;
   },
-  context: CodeContext,
-  db: CodeDb = sql,
+  authorId: string,
+  tx: TransactionSQL,
 ): Promise<CodeVersion> => {
-  codeAuthor(context);
   const source = CodeSourceFilesSchema.parse(input.sourceFiles);
   jsonText(source, true);
   jsonText(input.bundle, true);
   const manifest = input.manifest === null ? null : CodeVersionManifestSchema.parse(input.manifest);
   const sourceBytes = Object.entries(source).reduce((total, [path, content]) => total + bytes(path) + bytes(content), 0);
   const bundleBytes = bytes(input.bundle);
-  const sourceLimit = await setting("core.code.source_bytes");
-  const fileLimit = await setting("core.code.source_files");
-  const bundleLimit = await setting("core.code.bundle_bytes");
-  const manifestLimit = await setting("core.code.manifest_bytes");
+  const sourceLimit = await setting("core.code.source_bytes", tx);
+  const fileLimit = await setting("core.code.source_files", tx);
+  const bundleLimit = await setting("core.code.bundle_bytes", tx);
+  const manifestLimit = await setting("core.code.manifest_bytes", tx);
   if (
     Object.keys(source).length < 1 ||
     Object.keys(source).length > fileLimit ||
@@ -472,21 +476,23 @@ export const createCodeVersion = async (
     bytes(jsonText(manifest, true)) > manifestLimit
   )
     throw new CodeDataError("BAD_INPUT", "Code version exceeds storage limits.");
-  const save = async (tx: CodeDb) => {
-    await lockCodeForEdit(input.codeId, context, tx);
-    const [latest] = await tx<
-      { id: string; number: number }[]
-    >`SELECT id,number FROM code.versions WHERE code_id = ${input.codeId} ORDER BY number DESC LIMIT 1`;
-    if ((latest?.id ?? null) !== input.baseVersionId) throw new CodeDataError("CONFLICT", "A newer Code version exists.");
-    const [row] = await tx<
-      VersionRow[]
-    >`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,manifest,checked_pages,source_bytes,bundle_bytes,created_by)
-      VALUES(${input.codeId},${(latest?.number ?? 0) + 1},${JSON.stringify(source)}::text::jsonb,${input.bundle},${codeSourceHash(source, input.entry)},${codeBundleHash(input.bundle)},${manifest === null ? null : JSON.stringify(manifest)}::text::jsonb,${JSON.stringify(deriveStoredCodePages(input.codeId, manifest))}::text::jsonb,${sourceBytes},${bundleBytes},${codePerson(context).id}::uuid) RETURNING *`;
-    if (!row) throw new Error("Version insert returned no row");
-    return mapVersion(row);
-  };
-  return db === sql ? sql.begin(save) : save(db);
+  await lockCode(codeId, tx);
+  const [latest] = await tx<
+    { id: string; number: number }[]
+  >`SELECT id,number FROM code.versions WHERE code_id = ${codeId} ORDER BY number DESC LIMIT 1`;
+  if ((latest?.id ?? null) !== input.baseVersionId) throw new CodeDataError("CONFLICT", "A newer Code version exists.");
+  const [row] = await tx<
+    VersionRow[]
+  >`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,manifest,checked_pages,source_bytes,bundle_bytes,created_by)
+      VALUES(${codeId},${(latest?.number ?? 0) + 1},${JSON.stringify(source)}::text::jsonb,${input.bundle},${codeSourceHash(source, input.entry)},${codeBundleHash(input.bundle)},${manifest === null ? null : JSON.stringify(manifest)}::text::jsonb,${JSON.stringify(deriveStoredCodePages(codeId, manifest))}::text::jsonb,${sourceBytes},${bundleBytes},${authorId}::uuid) RETURNING *`;
+  if (!row) throw new Error("Version insert returned no row");
+  return mapVersion(row);
 };
+export async function createCodeVersion(input: Parameters<typeof saveCodeVersion>[1] & { codeId: string }, context: CodeResourceContext) {
+  const author = codeAuthor(context);
+  const codeId = authorizedId(await requireCodeEdit(input.codeId, context), codeEdit, "write");
+  return sql.begin((tx) => saveCodeVersion(codeId, input, author.id, tx));
+}
 /** UTF-16 offsets address the returned text; chunks never split a surrogate pair. */
 export const readCodeVersion = async (
   input: {
@@ -496,22 +502,24 @@ export const readCodeVersion = async (
     offset: number;
     length: number;
   },
-  outer: CodeContext,
+  context: CodeResourceContext,
 ) => {
-  // A read: its permission checks share one owner reader answer, as an invocation may ask the owner app only once.
-  const context: CodeContext = { ...outer, ownerReaderAnswer: outer.ownerReaderAnswer ?? null };
-  const { code, permission } = await readCode(input.codeId, context);
-  if (input.content?.kind === "source" || input.content?.kind === "bundle") await requireCodeSourcePermission(code, context);
-  const [row] = await sql<VersionRow[]>`SELECT * FROM code.versions WHERE code_id = ${input.codeId} AND id = ${input.versionId}::uuid`;
+  const { codeId: requestedId, versionId, offset, length, content: requested } = input;
+  const selection = requested && { ...requested };
+  const id =
+    selection?.kind === "source" || selection?.kind === "bundle"
+      ? authorizedId(await requireCodeSourcePermission(requestedId, context), codeEdit, "read")
+      : requestedId;
+  const { code, permission } = await readCode(id, context);
+  const [row] = await sql<VersionRow[]>`SELECT * FROM code.versions WHERE code_id = ${code.id} AND id = ${versionId}::uuid`;
   if (!row) throw new CodeDataError("NOT_FOUND", "Code version not found.");
   let text: string | undefined;
-  if (input.content?.kind === "bundle") text = row.bundle;
-  if (input.content?.kind === "manifest") text = row.manifest === null ? undefined : JSON.stringify(row.manifest);
-  if (input.content?.kind === "source")
-    text = Object.hasOwn(row.source_files, input.content.path) ? row.source_files[input.content.path] : undefined;
-  if (input.content && text === undefined) throw new CodeDataError("NOT_FOUND", "Version content not found.");
-  const content = text === undefined ? null : codeTextChunk(text, input.offset, input.length);
-  const manifest = input.content?.kind === "manifest" ? CodeCheckedVersionManifestSchema.safeParse(row.manifest) : null;
+  if (selection?.kind === "bundle") text = row.bundle;
+  if (selection?.kind === "manifest") text = row.manifest === null ? undefined : JSON.stringify(row.manifest);
+  if (selection?.kind === "source") text = Object.hasOwn(row.source_files, selection.path) ? row.source_files[selection.path] : undefined;
+  if (selection && text === undefined) throw new CodeDataError("NOT_FOUND", "Version content not found.");
+  const content = text === undefined ? null : codeTextChunk(text, offset, length);
+  const manifest = selection?.kind === "manifest" ? CodeCheckedVersionManifestSchema.safeParse(row.manifest) : null;
   const pages = manifest?.success
     ? describeCodePages(code.id, { id: row.id, manifest: manifest.data }, { codeId: code.id, person: codePerson(context), permission })
     : null;
@@ -558,7 +566,7 @@ const mapRun = (row: RunRow, viewer: { id: string; roles: readonly string[] }): 
   };
 };
 /** Public run metadata deliberately has no input, output or calls. */
-export const listCodeRuns = async (input: { codeId: string; cursor?: string; limit: number }, context: CodeContext) => {
+export const listCodeRuns = async (input: { codeId: string; cursor?: string; limit: number }, context: CodeResourceContext) => {
   await readCode(input.codeId, context);
   const [at, id] = input.cursor?.split("|") ?? [];
   const rows = await sql<
@@ -586,6 +594,23 @@ type CallRow = {
   started_at: Date;
   ended_at: Date | null;
 };
+const inlineCall = (row: CallRow) => {
+  const callChunked = bytes(jsonText(row.call)) > CODE_INLINE_JSON_BYTES;
+  const resultChunked = bytes(jsonText(row.result)) > CODE_INLINE_JSON_BYTES;
+  return {
+    ordinal: row.ordinal,
+    kind: row.kind,
+    capability: row.call.capability,
+    refusalKind: row.refusal_kind,
+    call: callChunked ? null : row.call,
+    result: resultChunked ? null : row.result,
+    callChunked,
+    resultChunked,
+    state: row.state,
+    startedAt: row.started_at.toISOString(),
+    endedAt: row.ended_at?.toISOString() ?? null,
+  };
+};
 const runOutput = (run: { id: string; state: string; generation: number; console_output: CodeOutputWindow | null }) =>
   run.console_output
     ? Promise.resolve(CodeOutputWindowSchema.parse(run.console_output))
@@ -594,7 +619,10 @@ const runOutput = (run: { id: string; state: string; generation: number; console
       : Promise.resolve(emptyCodeOutput());
 
 /** Same Code read authority as runRead and CLI; no call/input payload is loaded. */
-export const readCodeRunEntries = async (input: { codeId: string; runId: string }, context: CodeContext): Promise<CodeRunEntries> => {
+export const readCodeRunEntries = async (
+  input: { codeId: string; runId: string },
+  context: CodeResourceContext,
+): Promise<CodeRunEntries> => {
   const { permission } = await readCode(input.codeId, context);
   const [run] = await sql<
     {
@@ -619,8 +647,8 @@ export const readCodeRunEntries = async (input: { codeId: string; runId: string 
   };
 };
 
-/** Readers receive contents:null. Editors page one bounded call at a time in invocation order. */
-export const readCodeRun = async (input: z.input<typeof codeQueryContracts.runRead.input>, context: CodeContext) => {
+/** Readers receive contents:null. Editors page calls in invocation order, one by default. */
+export const readCodeRun = async (input: z.input<typeof codeQueryContracts.runRead.input>, context: CodeResourceContext) => {
   const { permission } = await readCode(input.codeId, context);
   const [row] = await sql<
     RunRow[]
@@ -642,9 +670,10 @@ export const readCodeRun = async (input: z.input<typeof codeQueryContracts.runRe
       : await sql<CodeRefusedCall[]>`
     SELECT ordinal,kind,call->>'capability' AS capability,call->'target' AS target FROM code.calls
     WHERE run_id=${input.runId}::uuid AND ordinal=${row.first_refused_call_ordinal} AND refusal_kind='target_refused'`;
-  const calls = await sql<
+  const limit = input.limit ?? 1;
+  const rows = await sql<
     CallRow[]
-  >`SELECT * FROM code.calls WHERE run_id = ${input.runId}::uuid AND ordinal > ${input.cursor ?? 0} ORDER BY ordinal LIMIT 2`;
+  >`SELECT * FROM code.calls WHERE run_id = ${input.runId}::uuid AND ordinal > ${input.cursor ?? 0} ORDER BY ordinal LIMIT ${limit + 1}`;
   let selected: string | undefined;
   if (input.content?.kind === "input") selected = jsonText(payload.input);
   if (input.content?.kind === "output") selected = jsonText(payload.output);
@@ -655,32 +684,36 @@ export const readCodeRun = async (input: z.input<typeof codeQueryContracts.runRe
   }
   const inputChunked = bytes(jsonText(payload.input)) > CODE_INLINE_JSON_BYTES;
   const outputChunked = bytes(jsonText(payload.output)) > CODE_INLINE_JSON_BYTES;
-  return {
-    run: mapRun(row, viewer),
-    contents: {
-      firstRefusedCall: firstRefusedCall ?? null,
-      input: inputChunked ? null : payload.input,
-      output: outputChunked ? null : payload.output,
-      consoleOutput: (input.cursor ?? 0) === 0 ? await runOutput({ ...payload, id: input.runId, state: row.state }) : null,
-      inputChunked,
-      outputChunked,
-      content: selected === undefined ? null : codeTextChunk(selected, input.offset ?? 0, input.length ?? 16_384),
-      calls: calls.slice(0, 1).map((call) => ({
-        ordinal: call.ordinal,
-        kind: call.kind,
-        capability: call.call.capability,
-        refusalKind: call.refusal_kind,
-        call: bytes(jsonText(call.call)) > CODE_INLINE_JSON_BYTES ? null : call.call,
-        result: bytes(jsonText(call.result)) > CODE_INLINE_JSON_BYTES ? null : call.result,
-        callChunked: bytes(jsonText(call.call)) > CODE_INLINE_JSON_BYTES,
-        resultChunked: bytes(jsonText(call.result)) > CODE_INLINE_JSON_BYTES,
-        state: call.state,
-        startedAt: call.started_at.toISOString(),
-        endedAt: call.ended_at?.toISOString() ?? null,
-      })),
-      nextCursor: calls.length > 1 ? calls[0]!.ordinal : null,
-    },
+  const run = mapRun(row, viewer);
+  const contents = {
+    firstRefusedCall: firstRefusedCall ?? null,
+    input: inputChunked ? null : payload.input,
+    output: outputChunked ? null : payload.output,
+    consoleOutput: (input.cursor ?? 0) === 0 ? await runOutput({ ...payload, id: input.runId, state: row.state }) : null,
+    inputChunked,
+    outputChunked,
+    content: selected === undefined ? null : codeTextChunk(selected, input.offset ?? 0, input.length ?? 16_384),
   };
+  // Allow for the provider and dispatcher envelopes, including a continuation even if all the rows might fit.
+  const calls: ReturnType<typeof inlineCall>[] = [];
+  let remaining =
+    CAPABILITY_MAX_RESULT_BYTES -
+    bytes(
+      JSON.stringify({
+        version: 1,
+        data: { data: { run, contents: { ...contents, calls, nextCursor: Number.MAX_SAFE_INTEGER } } },
+      }),
+    );
+  for (const row of rows.slice(0, limit)) {
+    const call = inlineCall(row);
+    remaining -= bytes(JSON.stringify(call)) + (calls.length ? 1 : 0);
+    if (remaining < 0) {
+      if (!calls.length) throw new Error("A Code call exceeds the response byte budget.");
+      break;
+    }
+    calls.push(call);
+  }
+  return { run, contents: { ...contents, calls, nextCursor: rows.length > calls.length ? calls.at(-1)!.ordinal : null } };
 };
 /** Internal scheduler seam: pins version and admission budgets. C13 owns authorization, leasing and dispatch.
  * entrypoint is the declared handler name, including path handlers; never store concrete URLs, IDs or query strings.

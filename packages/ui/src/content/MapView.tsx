@@ -38,11 +38,14 @@ function supportsWebgl(): boolean {
 /** A static server frame enhanced with a same-origin MapLibre worker only after it enters the viewport. */
 export function MapView(props: MapViewProps): JSX.Element {
   const messages = useMapViewMessages();
-  const frame = createMemo(() => mapFrame(props, props.height, props.padding ?? DEFAULT_PADDING));
+  // A frame can be constrained by its host, for example a picture beside a record.
+  const [measuredHeight, setMeasuredHeight] = createSignal<number>();
+  const frame = createMemo(() => mapFrame(props, measuredHeight() || props.height, props.padding ?? DEFAULT_PADDING));
   const selected = createMemo(() => selectedMarker(props.markers ?? [], props.selectedId));
   const selectedId = createMemo(() => selected()?.id);
   const notice = children(() => props.notice);
   const empty = children(() => props.empty);
+  const footer = children(() => props.footer);
   const attribution = children(() => props.attribution);
   const [state, setState] = createSignal<MapState>("static");
   createEffect(() => props.onStateChange?.(state()));
@@ -80,6 +83,7 @@ export function MapView(props: MapViewProps): JSX.Element {
   let root!: HTMLDivElement;
   let live!: HTMLDivElement;
   let info!: HTMLDivElement;
+  let foot!: HTMLDivElement;
   let map: LiveMap | undefined;
   let currentStyle: MapViewStyle | undefined;
   let disposed = false;
@@ -333,7 +337,7 @@ export function MapView(props: MapViewProps): JSX.Element {
     const y = p.y + (offset?.dy ?? 0);
     const w = root.clientWidth;
     const h = root.clientHeight;
-    const tile = info.getBoundingClientRect();
+    const tile = (footer() ? foot : info).getBoundingClientRect();
     const bounds = root.getBoundingClientRect();
     const tileTop = tile.top - bounds.top - 8;
     const covered =
@@ -363,15 +367,18 @@ export function MapView(props: MapViewProps): JSX.Element {
       themes.push(observer);
     }
     setMeasuredWidth(root.clientWidth);
+    setMeasuredHeight(root.clientHeight);
     resize = new ResizeObserver(() => {
       revision++;
       setMeasuredWidth(root.clientWidth);
+      setMeasuredHeight(root.clientHeight);
       map?.resize();
       refit();
     });
     resize.observe(root);
     infoResize = new ResizeObserver(clearSelectedPin);
     infoResize.observe(info);
+    infoResize.observe(foot);
     const enter = () => {
       visible = true;
       intersection?.disconnect();
@@ -522,7 +529,7 @@ export function MapView(props: MapViewProps): JSX.Element {
           </div>
         </Show>
       </div>
-      <div class="k2b-map-view__foot">
+      <div ref={foot} class="k2b-map-view__foot">
         <div ref={info} class="k2b-map-view__info" aria-live="polite">
           <Show when={!props.still && selectedId()} keyed>
             {(_id) => {
@@ -553,7 +560,9 @@ export function MapView(props: MapViewProps): JSX.Element {
             }}
           </Show>
         </div>
-        <MapFootRow scale={scale()}>{attribution()}</MapFootRow>
+        <MapFootRow footer={footer()} scale={scale()}>
+          {attribution()}
+        </MapFootRow>
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type AccessSubject, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
+import type { AccessSubject, PermissionLevel } from "@k2b/cloud/server";
 import {
   audit,
   decryptSecret,
@@ -13,14 +13,7 @@ import {
 import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import type { CreateSpace, MutationResult, Space, SpaceDetail, UpdateSpace } from "@/contracts";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
-import {
-  buildSpacePrincipalCondition,
-  getSpacePermission,
-  grantSpaceAccess,
-  mayReadAcrossSpaces,
-  SPACE_RESOURCE_TYPE,
-  SPACES_APP_ID,
-} from "./access";
+import { buildSpacePrincipalCondition, grantSpaceAccess, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
 import { listVirtual as listVirtualColumns } from "./columns";
@@ -122,37 +115,6 @@ const starterColumns = (starter: NonNullable<CreateSpace["starter"]>, locale?: s
     { name: t.starterReview, color: "#f59e0b", isDone: false },
     defaults[2]!,
   ];
-};
-
-/**
- * Check if an actor has access to a space.
- */
-export const canAccess = async (params: { spaceId: string; subject: AccessSubject; requiredLevel?: PermissionLevel }): Promise<boolean> => {
-  const { spaceId, requiredLevel = "read" } = params;
-
-  const permission = await getSpacePermission({
-    spaceId,
-    subject: params.subject,
-  });
-
-  if (permission !== "none") {
-    return hasPermission(permission, requiredLevel);
-  }
-
-  return false;
-};
-
-/**
- * Get the effective permission level for an actor on a space.
- */
-export const getPermission = async (params: { spaceId: string; subject: AccessSubject }): Promise<PermissionLevel> => {
-  const permission = await getSpacePermission(params);
-
-  if (permission !== "none") {
-    return permission;
-  }
-
-  return "none";
 };
 
 /**

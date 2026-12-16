@@ -94,7 +94,7 @@ suite("personal access requires a confirmed browser sign-in", () => {
     const response = await post("/api-keys", oauthToken, { name: "Neu" }, "de");
     expect(await response.json()).toMatchObject({
       code: "BROWSER_SIGN_IN_REQUIRED",
-      message: "API Keys und Passkeys legst du im Browser an.",
+      message: "API Keys und Passkeys lassen sich nur im Browser anlegen.",
     });
   });
 
@@ -105,7 +105,7 @@ suite("personal access requires a confirmed browser sign-in", () => {
     expect(denied.status).toBe(403);
     expect(await denied.json()).toMatchObject({
       code: "REAUTHENTICATE",
-      message: "Melde dich erneut an, um zu bestätigen, dass du es bist.",
+      message: "Zur Bestätigung der Identität erneut anmelden.",
     });
     await expectCode(await post("/passkeys/registration/start", owner.token), "REAUTHENTICATE");
     const result = await serviceAccountCredentials.createUserApiToken({

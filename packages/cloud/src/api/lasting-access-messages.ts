@@ -11,9 +11,9 @@ export const lastingAccessApiMessages = i18n.define({
       methodUnavailable: "This sign-in method is unavailable for this account.",
     },
     de: {
-      browserSignInRequired: "API Keys und Passkeys legst du im Browser an.",
-      sshKeysInBrowser: "SSH-Schlüssel änderst du im Browser.",
-      reauthenticate: "Melde dich erneut an, um zu bestätigen, dass du es bist.",
+      browserSignInRequired: "API Keys und Passkeys lassen sich nur im Browser anlegen.",
+      sshKeysInBrowser: "SSH-Schlüssel lassen sich nur im Browser ändern.",
+      reauthenticate: "Zur Bestätigung der Identität erneut anmelden.",
       forbidden: "Dieses Konto kann keinen neuen Zugang anlegen.",
       methodUnavailable: "Dieser Anmeldeweg ist für dieses Konto nicht verfügbar.",
     },

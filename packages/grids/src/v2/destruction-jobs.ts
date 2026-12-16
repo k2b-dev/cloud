@@ -16,7 +16,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { app } from "../config";
 import { advanceDestructionFence } from "../engine/destruction-fence";
-import { type BaseCaller, basePermission, basePermissionIncludingTrash } from "./access";
+import { type BaseCaller, includingTrash, requireBase } from "./access";
 import { destroyContentTarget, reconcileCopyDestruction } from "./content-destruction";
 import {
   DESTRUCTION_LEASE_MS,
@@ -84,13 +84,13 @@ const view = (row: DestructionRow): Destruction => ({
 export const loadDestruction = async (id: string, db: SQL = sql): Promise<DestructionRow | undefined> =>
   z.uuid().safeParse(id).success ? (await db<DestructionRow[]>`SELECT * FROM grids.destruction_jobs WHERE id=${id}::uuid`)[0] : undefined;
 
-/** Resolve the current identity on each item. Only fresh standing and live grants can authorize the purge service. */
+// Durable jobs have no request credential. Rebuild the identity and check its live grant under each transaction lock.
 async function currentCaller(authority: Authority): Promise<BaseCaller | null> {
   if (authority.actor.type === "user") {
     const user = await accounts.users.get({ id: authority.actor.id });
     if (!user || authority.subject.type !== "user" || authority.subject.userId !== user.id || authority.subject.delegatedByServiceAccountId)
       return null;
-    return { actor: { kind: "user", user }, accessSubject: authority.subject };
+    return { destruction: true, actor: { kind: "user", user }, accessSubject: authority.subject };
   }
   const account = await serviceAccounts.get({ id: authority.actor.id });
   if (!account || account.status !== "active") return null;
@@ -106,6 +106,7 @@ async function currentCaller(authority: Authority): Promise<BaseCaller | null> {
   } else if (authority.subject.type !== "service_account" || authority.subject.serviceAccountId !== account.id || user) return null;
   return {
     actor: { kind: "service_account", serviceAccount: account, delegatedUser: user, scopes: authority.actor.scopes },
+    destruction: true,
     accessSubject: authority.subject,
   };
 }
@@ -113,7 +114,7 @@ async function currentCaller(authority: Authority): Promise<BaseCaller | null> {
 async function managed<T>(
   baseId: string,
   caller: BaseCaller,
-  use: (tx: SQL, base: { generation: number; object: string }) => Promise<Result<T>>,
+  use: (tx: SQL, baseId: string, base: { generation: number; object: string }) => Promise<Result<T>>,
   includeTrash = false,
 ): Promise<Result<T>> {
   if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
@@ -123,11 +124,12 @@ async function managed<T>(
       { generation: number; object: string; purge_started_at: Date | null }[]
     >`SELECT generation,coalesce(object,id::text) AS object,purge_started_at
       FROM grids.bases WHERE id=${baseId}::uuid AND (${includeTrash} OR deleted_at IS NULL) FOR UPDATE`;
-    const permission = base ? await (includeTrash ? basePermissionIncludingTrash : basePermission)(baseId, caller, tx) : "none";
-    if (permission === "none") return fail(err.notFound("Base"));
-    if (permission !== "admin") return fail(err.forbidden("This needs Manage."));
-    if (base!.purge_started_at) return fail(err.conflict("The base is being removed."));
-    return use(tx, base!);
+    const admitted = base ? await requireBase(baseId, caller, "admin", tx, includeTrash ? includingTrash : undefined) : null;
+    if (!base || !admitted) return fail(err.notFound("Base"));
+    if (!admitted.id) return fail(err.forbidden("This needs Manage."));
+    baseId = admitted.id;
+    if (base.purge_started_at) return fail(err.conflict("The base is being removed."));
+    return use(tx, baseId, base);
   });
 }
 const recordAudit = (tx: SQL, base: string, id: string, caller: BaseCaller, action: string) =>
@@ -144,8 +146,6 @@ const recordAudit = (tx: SQL, base: string, id: string, caller: BaseCaller, acti
 
 /** The PG selection and audit commit before NATS receives an ID-only wakeup. Idempotency outlives queue retention. */
 export async function createDestruction(baseId: string, input: DestructionInput, caller: BaseCaller): Promise<Result<Destruction>> {
-  const parsed = DestructionInputSchema.safeParse(input);
-  if (!parsed.success) return fail(err.badInput("Select 1–20 distinct reviewed targets and a job UUID."));
   const authority: Authority = {
     actor:
       caller.actor.kind === "user"
@@ -153,7 +153,9 @@ export async function createDestruction(baseId: string, input: DestructionInput,
         : { type: "service_account", id: caller.actor.serviceAccount.id, scopes: [...caller.actor.scopes] },
     subject: caller.accessSubject,
   };
-  const result = await managed(baseId, caller, async (tx, base): Promise<Result<Destruction>> => {
+  const result = await managed(baseId, caller, async (tx, baseId, base): Promise<Result<Destruction>> => {
+    const parsed = DestructionInputSchema.safeParse(input);
+    if (!parsed.success) return fail(err.badInput("Select 1–20 distinct reviewed targets and a job UUID."));
     const existing = await loadDestruction(parsed.data.id, tx);
     if (existing)
       return existing.base_id === baseId.toLowerCase() &&
@@ -184,11 +186,11 @@ export async function createDestruction(baseId: string, input: DestructionInput,
 /** A bounded status snapshot; current Manage protects record metadata and all other managers can recover the job. */
 export async function getDestruction(baseId: string, id: string, caller: BaseCaller): Promise<Result<Destruction>> {
   if (!z.uuid().safeParse(baseId).success || !z.uuid().safeParse(id).success) return fail(err.notFound("Destruction job"));
-  const permission = await basePermissionIncludingTrash(baseId, caller);
-  if (permission === "none") return fail(err.notFound("Base"));
-  if (permission !== "admin") return fail(err.forbidden("This needs Manage."));
   const row = await loadDestruction(id);
-  return row?.base_id === baseId.toLowerCase() ? ok(view(row)) : fail(err.notFound("Destruction job"));
+  const admitted = await requireBase(baseId, caller, "admin", sql, includingTrash);
+  if (!admitted) return fail(err.notFound("Base"));
+  if (!admitted.id) return fail(err.forbidden("This needs Manage."));
+  return row?.base_id === admitted.id ? ok(view(row)) : fail(err.notFound("Destruction job"));
 }
 
 /** Recover a terminal content item from durable evidence; never repeat logical destruction. */
@@ -222,7 +224,7 @@ export async function reconcileDestructionItem(
           confirmedBy: original.created_by,
         });
   if (!reconciled.ok) return reconciled;
-  return managed(baseId, caller, async (tx, base) => {
+  return managed(baseId, caller, async (tx, baseId, base) => {
     const row = await loadDestruction(id, tx);
     if (!row || row.base_id !== baseId.toLowerCase()) return fail(err.notFound("Destruction job"));
     if (base.generation !== row.generation || !["failed", "cancelled", "done"].includes(row.status))
@@ -255,7 +257,7 @@ export async function cancelDestruction(baseId: string, id: string, caller: Base
   const result = await managed(
     baseId,
     caller,
-    async (tx): Promise<Result<void>> => {
+    async (tx, baseId): Promise<Result<void>> => {
       const row = await loadDestruction(id, tx);
       if (!row || row.base_id !== baseId.toLowerCase()) return fail(err.notFound("Destruction job"));
       if (["done", "cancelled"].includes(row.status)) return ok();
@@ -281,7 +283,7 @@ export async function cancelDestruction(baseId: string, id: string, caller: Base
 /** Only the confirming identity may resume its exact unfinished selection; current Manage is checked again. */
 export async function retryDestruction(baseId: string, id: string, caller: BaseCaller): Promise<Result<Destruction>> {
   if (!z.uuid().safeParse(id).success) return fail(err.notFound("Destruction job"));
-  const result = await managed(baseId, caller, async (tx, base): Promise<Result<void>> => {
+  const result = await managed(baseId, caller, async (tx, baseId, base): Promise<Result<void>> => {
     const row = await loadDestruction(id, tx);
     if (!row || row.base_id !== baseId.toLowerCase()) return fail(err.notFound("Destruction job"));
     if (row.created_by !== actorIdOf(caller.actor)) return fail(err.forbidden("The confirming identity must retry this selection."));

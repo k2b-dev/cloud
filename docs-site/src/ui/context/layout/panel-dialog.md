@@ -172,7 +172,7 @@ Toasts and `prompts.success` take the same option.
 
 ```tsx
 <PanelDialog tone="success" celebrate>
-  <PanelDialog.Header title="Invoice RE-2026-0142 created" subtitle="Mueller Antik GmbH" close={() => close()} />
+  <PanelDialog.Header title="Invoice RE-2026-0142 created" subtitle="Atlas Studio GmbH" close={() => close()} />
   <PanelDialog.Body>…</PanelDialog.Body>
   <PanelDialog.Footer>
     <Button variant="secondary" onClick={print}>Print</Button>
@@ -216,8 +216,9 @@ their size. Header, tabs, body, and footer share a 24 px leading inset, 16 px
 below 64rem; body and footer use it at the trailing edge too. The header's
 trailing edge is tighter, 20 px and 12 px below 64rem, so the close control
 sits closer to the corner. Keep filenames and other long identifiers in the
-subtitle or body. The title never wraps: it stays on one line and ends with an
-ellipsis, and the native hint shows all of it; the subtitle wraps.
+subtitle or body. A plain title wraps across up to three lines. A title over
+media stays on one line. Hover over a shortened title to read it in full.
+The subtitle wraps.
 Use whitespace to separate content when additional section frames add no meaning.
 
 Pass the dialog's `close` callback to `PanelDialog.Header`. `closeDisabled`

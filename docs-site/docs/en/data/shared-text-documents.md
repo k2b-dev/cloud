@@ -5,7 +5,7 @@ section: Data
 order: 430
 description: Let people and agents edit the same text through a retained log and application-owned snapshots.
 tags: [data, text, collaboration, sync, yjs]
-updated: 2026-11-18
+updated: 2026-12-12
 ---
 
 # Shared text documents
@@ -243,69 +243,7 @@ anchors; never fall back to a submitted ordinal after resolution fails.
 
 ## Plan table actions and undo them safely
 
-`captureTableAction(ytext, action, target)` captures structural character
-identities synchronously in the browser. Send the resulting `TableActionIntent`
-with byte arrays encoded by the application's transport. After authorization,
-reconstruct the current Y.Text and call `planTableAction(ytext, intent, maxLength)`
-inside `documents.change`. Planning derives the current row and column from
-surviving anchors. A deleted or replaced target raises `TableActionRejectedError`;
-a table expansion beyond the text budget raises `TableActionLimitError` before
-allocating the expanded grid. Some omitted outer boundaries cannot be anchored;
-these actions reject rather than choosing an adjacent cell.
-
-For return focus, capture the selection with `captureTableFocus`. At the
-authorized planning head, call `prepareTableActionFocus` with that witness and
-the action. Apply the actual published receipt to a copy of that head, then
-call the returned function to capture the resulting cell's identities. Send
-those witnesses with the application response. After the live stream covers
-the receipt, `resolveTableFocus` resolves them against the browser's current
-document; a deleted target returns `null`. A speculative execution has different
-inserted identities and cannot supply the focus witnesses.
-
-Pass an `actionId` to `change` to receive the same ID and exact update bytes in
-its log event and result receipt. The event also records the server's structural
-provenance in the existing retained log. A `persistFailed` result can still
-contain an accepted receipt. Do not publish again because the snapshot failed.
-
-After authorizing the current document, call `documents.inverse(docId, {
-actor, actionId, receiptCursor, restoreRevision, maxLength, context?, signal?,
-validate? })` to reverse one of that actor's structural actions. `receiptCursor`
-identifies its retained event. The service checks the actor, document revision,
-surviving targets and publication head. An expired receipt or changed target
-rejects without changing content. Redo reverses the receipt produced by Undo.
-An alignment inverse also checks later retained actions on its original column.
-Another actor's accepted alignment remains authoritative, even if subsequent
-formatting returned the column to the same visible value. Alignment of a
-different column and independent row insertion do not block the inverse.
-If the required retained interval is unavailable, the inverse refuses to run.
-
-Undo retains an inserted column when other edits depend on it, including
-input (including whitespace) or alignment. Their text and alignment keep the original column target.
-The receipt records this result so the browser can explain why the column
-remains. If restoring a removed column would retarget rows accepted since
-Undo, Redo rejects without changing the canonical document. Ordinary typing
-continues to use the supplied Yjs UndoManager. Native Undo/Redo refuses to
-restore input into a row or column whose identities were removed or reassigned
-by a structural action; it leaves the document and history step unchanged.
-It also checks the projected text grammar: surviving delimiter identities alone
-do not prove that another writer's text will remain in its original cell.
-The controller follows identities restored by its own native reversals, so
-independent ordinary input steps remain undoable.
-
-The browser entry point exports `createSharedTextActionHistory(doc,
-undoManager, onChange?, onRetainedColumn?)`. Register an authorized inverse
-request handler with `setInverseHandler(handler)`. Route toolbar buttons,
-keyboard shortcuts and native history events through the controller's `undo()`
-and `redo()`, and use `canUndo()` and `canRedo()` for availability.
-
-Call `begin(actionId)` before a new structural request and apply incoming
-events through `apply(bytes, actionId?, cursor?, retained?)` in log order.
-A matching structural receipt requires its retained cursor. Await the returned
-`applied` promise. Server actions remain separate history steps; their updates
-must not enter the native typing UndoManager. An HTTP receipt alone does not
-cover preceding log events. Cancel a known rejection with `cancel(error)`;
-preserve uncertainty and reconcile an unknown outcome before retrying.
-Dispose the controller when the editor closes.
+See [Plan table actions and undo them safely](/en/docs/data/shared-text-table-actions#plan-table-actions-and-undo-them-safely).
 
 ## Admit delayed browser input before acknowledging it
 

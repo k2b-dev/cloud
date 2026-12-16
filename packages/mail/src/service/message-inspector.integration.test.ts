@@ -1,13 +1,14 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
-import { grantMailboxAccess, revokeMailboxAccess } from "./access";
+import { grantMailboxAccess, revokeMailboxAccess, withOneAccessRead } from "./access";
 import type { MailRequestContext } from "./auth";
 import { createMailbox } from "./mailboxes";
+import * as blobs from "./message-blobs";
 import { storeReadableBlob } from "./message-blobs";
-import { inspectMessage, openMessageSource, previewMessageSource } from "./message-inspector";
+import { inspectMessage, openMessageSource, previewMessageSource, recheckMessageSource } from "./message-inspector";
 import { createAttachmentStream } from "./messages";
 
 const suite = suiteFor("database", "nats");
@@ -209,6 +210,27 @@ suite("mail message inspector", () => {
     }
   });
 
+  for (const read of [inspectMessage, previewMessageSource]) {
+    test(`${read.name} denies access revoked during the blob read`, async () => {
+      const prefix = blobs.readStoredBlobPrefix;
+      const reading = spyOn(blobs, "readStoredBlobPrefix").mockImplementationOnce(async (...args) => {
+        const bytes = await prefix(...args);
+        await sql`UPDATE auth.access SET permission='none' WHERE id=${readerAccessId}::uuid`;
+        return bytes;
+      });
+      try {
+        expect(await read({ context: withOneAccessRead(readerContext), mailboxId, messageId })).toMatchObject({
+          ok: false,
+          error: { status: 403 },
+        });
+        expect(reading).toHaveBeenCalledTimes(1);
+      } finally {
+        reading.mockRestore();
+        await sql`UPDATE auth.access SET permission='read' WHERE id=${readerAccessId}::uuid`;
+      }
+    });
+  }
+
   test("bounds previews, reports malformed data, preserves exact bytes, and fails closed after revocation", async () => {
     const inspection = await inspectMessage({ context: readerContext, mailboxId, messageId });
     expect(inspection.ok).toBe(true);
@@ -256,7 +278,8 @@ suite("mail message inspector", () => {
       ).ok,
     ).toBe(false);
 
-    const opened = await openMessageSource({ context: readerContext, mailboxId, messageId });
+    const request = { context: withOneAccessRead(readerContext), mailboxId, messageId };
+    const opened = await openMessageSource(request);
     expect(opened.ok).toBe(true);
     if (!opened.ok) return;
     expect(opened.data.messageId).toBe(messageId);
@@ -274,8 +297,7 @@ suite("mail message inspector", () => {
       assertCurrentAccess: async () => {
         accessChecks += 1;
         if (accessChecks > 1) await nextAccessCheck;
-        const current = await openMessageSource({ context: readerContext, mailboxId, messageId });
-        if (!current.ok || current.data.blobId !== opened.data.blobId) throw new Error("access revoked");
+        await recheckMessageSource(request, opened.data.blobId, accessChecks === opened.data.chunkCount);
       },
     });
     const streamReader = stream.getReader();
@@ -286,7 +308,7 @@ suite("mail message inspector", () => {
     const revoked = await revokeMailboxAccess({ context: ownerContext, mailboxId, accessId: readerAccessId });
     expect(revoked.ok).toBe(true);
     releaseNextAccessCheck?.();
-    await expect(streamReader.read()).rejects.toThrow("access revoked");
+    await expect(streamReader.read()).rejects.toThrow("Message source access was revoked during transfer");
     expect((await inspectMessage({ context: readerContext, mailboxId, messageId })).ok).toBe(false);
     expect((await openMessageSource({ context: readerContext, mailboxId, messageId })).ok).toBe(false);
 

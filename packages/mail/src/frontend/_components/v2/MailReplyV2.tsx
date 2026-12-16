@@ -1,12 +1,11 @@
-import { Composer } from "@k2b/editor/composer";
 import type { DateContext } from "@k2b/stdlib";
-import { Button, Icon, Kbd, Notice, useLocale } from "@k2b/ui/v2";
-import { type Accessor, createEffect, createMemo, createSignal, on, Show } from "solid-js";
+import { Loading, Notice, SplitButton, Tabs, useLocale } from "@k2b/ui/v2";
+import { createMemo } from "solid-js";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
 import type { MailboxController } from "../../mail-workspace";
 import MailReplyBox, { type MailReplyBoxApi } from "../MailReplyBox";
 import { deriveReplyRecipients } from "../mail-compose-derivation";
-import { createMailConversationNotes } from "../mail-conversation-notes";
+import type { createMailConversationNotes } from "../mail-conversation-notes";
 import { quoteOriginalOf } from "../mail-quote-original";
 import type { MailReplyMode } from "../mail-reply-box";
 import { mailReplyBoxMessages } from "../mail-reply-box-messages";
@@ -20,25 +19,17 @@ export type MailV2Session = {
   currentUserEmail: string | null;
   calendarIntegrationAvailable: boolean;
   liveDictation: boolean;
-  /** The server's clock for the first render, so the server and the first browser picture name the same day. */
   now?: string;
 };
 
-/**
- * The reply of the v2, for one open conversation. At rest it is one line of @k2b/editor's composer
- * (cloud-dev/mail-v3-study v3, V1): "Antwort an … schreiben …", Reply all, Forward and Reply with its key R. A click
- * starts Mail's own reply box with its shared draft, which then writes, saves and sends as in v1, drawn in the composer
- * frame (`MailReplyFrameV2`) with its head, sender, signature and tools; while its draft loads the resting line keeps
- * the place. The reader places the resting line as it is and the open box in a `Canvas` of its column, because the
- * recipient chips, the editor and the box's other states (note, scheduled, in a window) are still drawn by v1.
- */
+/** One reply editor per conversation. A fresh seed only becomes a draft on the first edit. */
 export function createMailV2Reply(props: {
   controller: MailboxController;
+  summaryWriter: NonNullable<MailReplyFrame["summaryWriter"]>;
+  createNote: ReturnType<typeof createMailConversationNotes>["create"];
   session: MailV2Session;
   dateConfig: DateContext;
   text: () => MailV2Text;
-  /** Counts the times a message's Reply asked for the reply; each one starts writing. */
-  request: Accessor<number>;
   /** A deed that needs a sender was asked for while none can send. */
   explainSenderUnavailable: () => void;
 }) {
@@ -47,34 +38,9 @@ export function createMailV2Reply(props: {
   const data = () => c().data;
   const latest = () => data().detailMessages.at(-1);
   const identities = () => data().identities;
-  // A conversation that already has a reply draft opens with it, as in v1.
-  const [writing, setWriting] = createSignal(data().conversationDrafts.some((draft) => draft.intent !== "new"));
-  createEffect(on(props.request, () => setWriting(true), { defer: true }));
-  const start = () => setWriting(true);
-  // Reply, Reply all and Forward of the menus reach Mail's reply box as v1's reader does (`MailReplyBoxApi.open`). The
-  // box mounts when writing starts and registers at once; a request made before waits for it.
-  let box: MailReplyBoxApi | null = null;
-  let pending: { mode: MailReplyMode; message?: MailWorkspaceMessage } | { draftId: string } | null = null;
-  const respond = (mode: MailReplyMode, message?: MailWorkspaceMessage) => {
-    if (box && writing()) return box.open(mode, message ? { message } : {});
-    pending = { mode, message };
-    setWriting(true);
-  };
-  /** Opens a draft of this conversation in the reply box, such as one a cancelled or failed send brought back. */
-  const openDraft = (draftId: string) => {
-    if (box && writing()) return box.openDraft(draftId);
-    pending = { draftId };
-    setWriting(true);
-  };
-  const register = (api: MailReplyBoxApi) => {
-    box = api;
-    const queued = pending;
-    pending = null;
-    if (!queued) return;
-    queueMicrotask(() =>
-      "draftId" in queued ? api.openDraft(queued.draftId) : api.open(queued.mode, queued.message ? { message: queued.message } : {}),
-    );
-  };
+  let box: MailReplyBoxApi | undefined;
+  const respond = (mode: MailReplyMode, message?: MailWorkspaceMessage) => box?.open(mode, { message });
+  const openDraft = (draftId: string) => box?.openDraft(draftId);
   // To whom the reply goes, by name where the message names them: its sender, or, after a message of one's own, its
   // recipients again.
   const recipients = createMemo(() => {
@@ -100,15 +66,6 @@ export function createMailV2Reply(props: {
     }
     return null;
   };
-  const notes = createMailConversationNotes({
-    mailboxId: () => data().mailbox.id,
-    conversationId: () => data().selectedConversationId,
-    comments: () => data().comments,
-    cursor: () => data().commentsCursor,
-  });
-  // No verified sender: the reply's place says why and who can change it, at rest and in the open box (the approved
-  // mockup's state). An internal note needs no sender, so it stays one press away.
-  const canSend = () => identities().some((identity) => identity.status === "verified");
   const blocked = () => {
     const status = mailSenderIdentityStatusMessages.resolve([locale()]).t;
     const box = mailReplyBoxMessages.resolve([locale()]).t;
@@ -133,58 +90,41 @@ export function createMailV2Reply(props: {
     return more.length > 0 ? `${first} +${more.length}` : (first ?? "");
   };
   const frame: MailReplyFrame = {
+    summaryWriter: props.summaryWriter,
+    noteActions: (actions) => (
+      <SplitButton
+        variant="primary"
+        label={words().saveOptions}
+        action={{ label: words().noteSave, icon: "note", onClick: actions.save, disabled: actions.disabled(), busy: actions.busy() }}
+        items={[
+          { label: words().summarySave, icon: "sparkles", onClick: actions.summarize, disabled: actions.disabled() || actions.busy() },
+        ]}
+      />
+    ),
     render: (parts) => <MailReplyFrameV2 parts={parts} text={props.text()} />,
     placeholder: () => props.text().writeReply({ name: toLabel() }),
-    pending: () => rest(),
+    pending: () => <Loading rows={4} />,
+    modes: (state) => (
+      <Tabs
+        label={props.text().replyAs}
+        items={[
+          { label: state.mailLabel(), icon: state.mailIcon(), current: !state.note(), onClick: state.write },
+          { label: words().modeNote, icon: "note", current: state.note(), onClick: state.annotate },
+        ]}
+      />
+    ),
     blocked,
   };
-  // At rest the reply is one line (cloud-dev/mail-v3-study v3, V1): its symbol, "Antwort an … schreiben …" and the
-  // other ways to answer; R starts it too. A click opens Mail's reply box in the line's place, where the open band
-  // keeps its head, sender, signature and tools as before.
   const words = () => mailReplyBoxMessages.resolve([locale()]).t;
-  const composer = () => (
-    <Composer
-      variant="band"
-      rest="line"
-      label={props.text().replyTo({ name: toLabel() })}
-      head={<Icon name="arrow-back-up" tone="muted" />}
-      headEnd={
-        <>
-          <Show when={canReplyAll()}>
-            <Button variant="text" onClick={() => respond("reply_all")}>
-              {words().modeReplyAll}
-            </Button>
-          </Show>
-          <Button variant="text" onClick={() => respond("forward")}>
-            {words().modeForward}
-          </Button>
-          <Button variant="text" onClick={start}>
-            {words().modeReply}
-            <Kbd keys="r" />
-          </Button>
-        </>
-      }
-      placeholder={props.text().writeReply({ name: toLabel() })}
-      onStart={start}
-    />
-  );
-  const rest = () => (
-    <Show when={canSend()} fallback={blocked()}>
-      {composer()}
-    </Show>
-  );
-
   return {
     /** The person may answer this conversation: it is open and has a message. */
     shown: () => Boolean(c().canWrite() && data().selectedConversationId && latest()),
-    writing,
     /** Answers in Mail's reply box: Reply, Reply all or Forward, to the latest message or to `message`. */
     respond,
     openDraft,
     /** Reply all is offered where the latest message has more people than its sender. */
     canReplyAll,
     label: () => props.text().replyTo({ name: toLabel() }),
-    rest,
     box: () => (
       <MailReplyBox
         mailboxId={data().mailbox.id}
@@ -209,10 +149,12 @@ export function createMailV2Reply(props: {
           // A message whose text has not arrived yet is loaded by the composer, as in the v1 reader.
           return message && message.hydrationStatus === "complete" ? quoteOriginalOf(message, props.dateConfig) : null;
         }}
-        createNote={notes.create}
+        createNote={props.createNote}
         onReconcile={c().requireWorkspaceReconcile}
         onExplainSenderUnavailable={() => props.explainSenderUnavailable()}
-        register={register}
+        register={(api) => {
+          box = api;
+        }}
         frame={frame}
       />
     ),

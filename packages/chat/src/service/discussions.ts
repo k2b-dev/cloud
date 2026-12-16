@@ -3,8 +3,9 @@ import type { CapabilityError, CapabilityExecutionContext } from "@k2b/cloud/con
 import { fail, ok, type Result } from "@k2b/cloud/server";
 import type { z } from "zod";
 import { DISCUSSION_PREVIEW_LENGTH, type DiscussionItemSchema } from "../capability-contracts";
+import { resolveConversation } from "../conversation-entry";
 import { threadHref } from "../frontend/threads";
-import { actingPrincipal, type ChatContext, messages as catalog, requireConversation } from "./access";
+import { actingPrincipal, type ChatContext, messages as catalog, readConversation } from "./access";
 import type { MessageQuote, MessageViewSchema } from "./contracts";
 import { authorizeDiscussion, checkDiscussionCredentialScope } from "./discussion-access";
 import { type MessageRow, messageViews } from "./message-store";
@@ -65,7 +66,9 @@ export const reviewQuotes = async (
   if (!quotes?.length) return ok([]);
   const location = await findDiscussion(item, access.container.ref);
   if (!location) return notFound(access.context);
-  const allowed = await requireConversation({ ...access.context, conversationId: location.conversation, required: "read" });
+  const admission = await resolveConversation({ ...access.context, conversationId: location.conversation });
+  if (!admission.ok) return admission;
+  const allowed = await readConversation({ ...admission.data, required: "read" });
   if (!allowed.ok) return allowed;
   const resolved = await resolveSources(sql, allowed.data.id, access.context, { quotes, thread: location.thread });
   return resolved.ok ? ok(resolved.data.quotes) : resolved;
@@ -76,7 +79,9 @@ export const listDiscussion = async (input: { ref: Item; limit: number; cursor?:
   if (!access.ok) return access;
   const location = await findDiscussion(input.ref, access.data.container.ref);
   if (!location) return ok({ data: [], page: { hasMore: false as const } });
-  const allowed = await requireConversation({ ...access.data.context, conversationId: location.conversation, required: "read" });
+  const admission = await resolveConversation({ ...access.data.context, conversationId: location.conversation });
+  if (!admission.ok) return admission;
+  const allowed = await readConversation({ ...admission.data, required: "read" });
   if (!allowed.ok) return allowed;
   const rows = await sql<MessageRow[]>`SELECT * FROM chat.messages WHERE conversation_id = ${allowed.data.id}::uuid
     AND thread_id = ${location.thread_id}::uuid AND kind = 'text'
@@ -109,9 +114,11 @@ export const resolveDiscussionMessage = async (id: string, context: CapabilityEx
   const access = await authorizeDiscussion(item, context, write);
   if (!access.ok) return access.error.status === 404 ? notFound(context) : access;
   if (access.data.container.ref.type !== row.container_type || access.data.container.ref.id !== row.container_id) return notFound(context);
-  const loaded = await messages.get({ ...access.data.context, conversationId: row.conversation, messageId: id });
+  const admission = await resolveConversation({ ...access.data.context, conversationId: row.conversation });
+  if (!admission.ok) return admission;
+  const loaded = await messages.get({ ...admission.data, messageId: id });
   if (!loaded.ok) return loaded.error.status === 404 ? notFound(context) : loaded;
-  return ok({ ...access.data, message: loaded.data });
+  return ok({ ...access.data, context: admission.data, message: loaded.data });
 };
 export const readDiscussionMessage = async (input: { id: string }, context: CapabilityExecutionContext) => {
   const resolved = await resolveDiscussionMessage(input.id, context);
@@ -144,7 +151,7 @@ export const postDiscussion = async (
     resourceId: access.data.container.ref.id,
   });
   if (!opened.ok) return opened;
-  const bound = { ...access.data.context, conversationId: opened.data.id };
+  const bound = opened.data.context;
   const thread = await threads.forResource({ ...bound, input: { ref: input.ref } });
   if (!thread.ok) return thread;
   const sent = normalize(

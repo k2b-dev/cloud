@@ -276,7 +276,7 @@ const cases: Record<string, Case> = {
   // Wider than their former fixed widths, as wide as their longest option.
   "filter chip": { open: click("Payment"), width: () => [209, 358] },
   "split button": { open: click("More save options"), width: (viewport) => (viewport > 1000 ? [193, viewport - 33] : viewport - 32) },
-  "select chip": { open: click("Density"), width: (viewport) => [161, viewport - 32] },
+  "select chip": { open: click("Density Compact"), width: (viewport) => [161, viewport - 32] },
   "context menu": {
     open: async (page) => {
       await page.getByRole("group", { name: "Note", exact: true }).click({ button: "right" });

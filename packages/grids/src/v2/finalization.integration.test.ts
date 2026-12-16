@@ -21,6 +21,7 @@ import { v2Paths } from "../frontend/v2/paths";
 import { tablePageProps } from "../frontend/v2/table/page";
 import { resolveView } from "../frontend/v2/views/page";
 import { type BaseCaller, grantBaseAccess } from "./access";
+import { testCaller, testIdentity } from "./access.test-fixture";
 import { createBase, deleteBase, getBase, openEngine } from "./bases";
 import { deliverChanges } from "./changes";
 import { uploadFile } from "./files";
@@ -55,7 +56,7 @@ const person = (name: string): BaseCaller => {
     managesGroupIds: [],
     ipa: null,
   };
-  return { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } };
+  return testIdentity({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } });
 };
 
 const entries: Table = {
@@ -255,6 +256,8 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
       .use("*", async (c, next) => {
         c.set("actor", manager.actor);
         c.set("accessSubject", manager.accessSubject);
+        c.set("credentialKind", manager.actor.kind === "user" ? "session" : "api_key");
+        c.set("credentialScopes", manager.actor.kind === "service_account" ? manager.actor.scopes : []);
         await next();
       })
       .get("/:baseId/:tableId", async (c) => {
@@ -551,10 +554,10 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
       createdBy: null,
       createdAt: "2026-12-03T12:00:00Z",
     });
-    const caller: BaseCaller = {
+    const caller: BaseCaller = testCaller({
       actor: { kind: "service_account", serviceAccount: account, delegatedUser: manager.actor.user, scopes: ["grids:write"] },
       accessSubject: manager.accessSubject,
-    };
+    });
     const row = must(await createRecord(id, "entries", values, caller)).record;
     const final = must(
       await updateRecord(

@@ -31,7 +31,14 @@ test("the URL keeps only valid selections, so reload and back return to the same
   expect(codeAreaHref({ sec: "code", status: "paused", id: undefined })).toBe("/admin/code?sec=code&status=paused");
   expect(codeAreaHref({})).toBe("/admin/code");
   expect(codeAreaSection({ sec: "groups", id })).toBe("groups");
-  expect(codeAreaSection({})).toBe("approvals");
+  expect(codeAreaSection({})).toBe("code");
+  expect(parseCodeAreaQuery({ sec: "code", view: "reports", id: "c_abcd", tab: "runs" })).toEqual({
+    sec: "code",
+    view: "reports",
+    id: "c_abcd",
+    tab: "runs",
+  });
+  expect(parseCodeAreaQuery({ sec: "code", view: "unknown", tab: "versions" })).toEqual({ sec: "code" });
 });
 
 test("page cursors survive the URL, also for the longest Unicode titles", () => {
@@ -42,7 +49,11 @@ test("page cursors survive the URL, also for the longest Unicode titles", () => 
   }
   const approvalCursor = "2026-11-01T11:10:00.123456Z|e0000000-0000-4000-8000-000000000001";
   expect(parseCodeAreaQuery({ sec: "approvals", after: approvalCursor })).toEqual({ sec: "approvals", after: approvalCursor });
-  expect(parseCodeAreaQuery({ sec: "approvals", tab: "decided", after: approvalCursor })).toEqual({ sec: "approvals", tab: "decided" });
+  expect(parseCodeAreaQuery({ sec: "approvals", tab: "decided", after: approvalCursor })).toEqual({
+    sec: "approvals",
+    tab: "decided",
+    after: approvalCursor,
+  });
   expect(parseCodeAreaQuery({ sec: "cleanup", after: "e0000000-0000-4000-8000-000000000001" })).toMatchObject({
     after: "e0000000-0000-4000-8000-000000000001",
   });

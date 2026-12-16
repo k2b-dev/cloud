@@ -259,6 +259,7 @@ describe("@k2b/ui Lightbox", () => {
       await page.getByText("There is no preview for this file").waitFor();
       await page.keyboard.press("ArrowRight");
       await page.getByText("The preview could not be loaded").waitFor();
+      expect(await page.getByText("You can still download the file.").count()).toBe(0);
       expect(await page.getByRole("button", { name: "Try again" }).count()).toBe(1);
       await shot(page, "lightbox-fehler-light-1440.png");
       await page.getByRole("button", { name: "Try again" }).click();

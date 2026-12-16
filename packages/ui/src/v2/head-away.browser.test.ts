@@ -95,6 +95,12 @@ const withPage = async ({ motion = "no-preference", width = 390, ...props }: Ope
     const mark = props.sheet ? undefined : width < 1024 ? "data-head-away" : "data-head-shrinks";
     if (mark) await page.waitForFunction((mark) => document.querySelector(`.k2-pane[${mark}]`) !== null, mark);
     await frames(page);
+    const overhang = await page
+      .locator(".k2-ohead-tabs .k2-tab[aria-current]")
+      .evaluateAll((tabs) =>
+        tabs.map((tab) => tab.getBoundingClientRect().bottom - tab.closest(".k2-ohead")!.getBoundingClientRect().bottom),
+      );
+    for (const pixels of overhang) expect(pixels).toBeLessThanOrEqual(0.5);
     await run(page, server);
     expect(errors).toEqual([]);
   } finally {

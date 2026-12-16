@@ -540,7 +540,7 @@ test("cld code init's html page passes cld code check and its generated editor t
 test("core.ai.decide is AI in the generated SDK and mail triage checks category before urgency", async () => {
   const manifests = [compileCapabilityManifest("core", { protocolVersion: 2, queries: { "ai.decide": aiDecisionQuery } })];
   const sdk = generateCodeSdk(manifests, { mode: "code_run" });
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-sdk.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-ai-examples.md")).text();
   // The Code authoring skill's own examples are checked by its examples test in packages/assistant.
   const snippet = (text: string) => text.split("<!-- ai1-mail-triage -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const source = snippet(docs);
@@ -606,7 +606,7 @@ test("the documented query loop checks against a third-party SDK with a bounded 
 
 test("text and JSON generation SDK example passes the real checker as AI for one-off and lasting Code", async () => {
   const manifests = [compileCapabilityManifest("core", { protocolVersion: 2, queries: { "ai.generate": aiGenerationQuery } })];
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-sdk.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-ai-examples.md")).text();
   const source = docs.split("<!-- gate-1a-generation -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const aiOperations = ["core.ai.generate"];
   const checked = await check(source, { sdk: generateCodeSdk(manifests, { mode: "code_run" }), aiOperations });
@@ -1397,7 +1397,7 @@ export default app;`,
   for (const runtime of ["solid-js", "hono", "react/jsx-runtime"]) expect(result.bundle).not.toContain(runtime);
 }, 30000);
 test("the page example in the docs checks and builds an html page", async () => {
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-sdk.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-files-and-pages.md")).text();
   const snippet = (text: string) => text.split("<!-- code-page-example -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const source = snippet(docs);
   const result = await checkCode(
@@ -1415,9 +1415,10 @@ test("the page example in the docs checks and builds an html page", async () => 
 }, 30000);
 test("the survey template is identical in skill and Fibel and declares a public page in the visitor frame", async () => {
   const sources = await Promise.all(
-    ["../../../../docs-site/docs/en/platform/code-sdk.md", "../../../assistant/src/skills/code-authoring/templates/survey.md"].map((path) =>
-      Bun.file(resolve(import.meta.dir, path)).text(),
-    ),
+    [
+      "../../../../docs-site/docs/en/platform/code-files-and-pages.md",
+      "../../../assistant/src/skills/code-authoring/templates/survey.md",
+    ].map((path) => Bun.file(resolve(import.meta.dir, path)).text()),
   );
   const snippet = (text: string) => text.split("<!-- code-survey-example -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   expect(snippet(sources[1]!)).toBe(snippet(sources[0]!));
@@ -1433,8 +1434,8 @@ test("the survey template is identical in skill and Fibel and declares a public 
 test("the invoice template is identical in skill and Fibel, checks against the live Mail SDK and passes FileRefs", async () => {
   const sources = await Promise.all(
     [
-      "../../../../docs-site/docs/en/platform/code-sdk.md",
-      "../../../../docs-site/docs/en/platform/capabilities.md",
+      "../../../../docs-site/docs/en/platform/code-files-and-pages.md",
+      "../../../../docs-site/docs/en/platform/capability-invocation.md",
       "../../../assistant/src/skills/code-authoring/templates/mail-invoices.md",
     ].map((path) => Bun.file(resolve(import.meta.dir, path)).text()),
   );
@@ -1979,4 +1980,54 @@ test("event titles are checked plain literals for both owner and explicit places
     ok: false,
     diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_static_title" })]),
   });
+});
+
+test("the documented photo upload forwards its handle and streams the result in bounded parts", async () => {
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-files-and-pages.md")).text();
+  const source = docs.split("<!-- code-photo-upload -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
+  const result = await check(source, { sdk: generateCodeSdk([], { mode: "personal" }) });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.manifest.internet).toEqual(["https://photos.example"]);
+  expect(result.manifest.entrypoints.find((entry) => entry.route?.path === "/jobs")?.route).toMatchObject({
+    method: "POST",
+    scripts: true,
+    public: false,
+  });
+  const input = {
+    method: "POST",
+    path: "/jobs",
+    query: "",
+    params: {},
+    contentType: "application/octet-stream",
+    body: "",
+    user: { id: "alice", groupIds: [], groupNames: [] },
+  };
+  const upload = { uploadId: "56565656-5656-4656-8656-565656565656", size: 101 };
+  const bytes = Buffer.alloc(65537, 255);
+  bytes[65536] = 123;
+  const http = {
+    call: async (operation: string, request: { url: string; headers: Record<string, string>; upload?: unknown }) => {
+      expect(operation).toBe("http.fetch");
+      const { pathname, searchParams } = new URL(request.url);
+      const reply = (status: number, body: Buffer | string) => ({ status, headers: {}, body: Buffer.from(body).toString("base64") });
+      if (request.headers["x-viewer"] !== "alice") return reply(404, "");
+      if (pathname === "/jobs") {
+        expect(request.upload).toEqual(upload);
+        return reply(202, "photo_1");
+      }
+      expect(pathname).toBe("/jobs/photo_1");
+      if (!searchParams.has("offset")) return reply(200, String(bytes.length));
+      const offset = Number(searchParams.get("offset"));
+      return reply(200, bytes.subarray(offset, offset + 65536));
+    },
+  };
+  const run = () => importGenerated(directory, "photo", result.bundle);
+  const accepted = await (await run())["route:POST:/jobs"]({ ...input, upload }, http);
+  expect(accepted).toMatchObject({ status: 202, body: "photo_1" });
+  const query = { ...input, method: "GET", path: "/result", query: "?id=photo_1" };
+  const other = await (await run())["route:GET:/result"]({ ...query, user: { ...input.user, id: "bob" } }, http);
+  expect(other.status).toBe(404);
+  const file = await (await run())["route:GET:/result"](query, http);
+  expect(file).toMatchObject({ kind: "file", name: "result.png", type: "image/png" });
+  expect(Buffer.from(await new Response(file.body).arrayBuffer()).equals(bytes)).toBe(true);
 });

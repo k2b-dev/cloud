@@ -170,7 +170,7 @@ describe("a board of tiles", () => {
   // the option's own colour (the field's `colors`, light) in the column's head, the phone's strip and the card's menu;
   // an option without one is grey: open plain, in work blue, in review amber, done emerald, blocked red
   const DOTS = {
-    Offen: "rgb(113, 113, 122)",
+    Offen: "rgb(107, 110, 119)",
     "In Arbeit": "rgb(37, 99, 235)",
     Prüfung: "rgb(180, 83, 9)",
     Erledigt: "rgb(4, 120, 87)",

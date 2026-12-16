@@ -340,6 +340,7 @@ describe("Mail draft seed derive origin", () => {
       .use((c, next) => {
         c.set("internalMailboxId", mailboxId);
         c.set("actor", { kind: "user", user });
+        c.set("credentialKind", "session");
         c.set("accessSubject", { type: "user", userId: user.id });
         return next();
       })

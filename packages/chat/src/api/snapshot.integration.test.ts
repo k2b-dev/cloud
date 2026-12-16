@@ -2,11 +2,10 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { loadChatView } from "../service";
-import { requireConversation } from "../service/access";
 import { ChatSnapshotSchema, ConversationPageSchema, ConversationSchema, MessagePageSchema, MessageViewSchema } from "../service/contracts";
 import { appendMessage } from "../service/message-store";
 import { messagePreview } from "../system-messages";
-import { messageFixtures, type Person } from "./messages.test-fixture";
+import { authorizedConversation, messageFixtures, type Person } from "./messages.test-fixture";
 
 setDefaultTimeout(120_000);
 const suite = suiteFor("database", "nats", "valkey");
@@ -25,7 +24,7 @@ suite("chat view snapshots", () => {
   const fill = async (person: Person, id: string, count: number) =>
     sql.begin(async (db) => {
       await db`SELECT id FROM chat.conversations WHERE short_id = ${id} FOR UPDATE`;
-      const allowed = await requireConversation({ ...person.context, conversationId: id, required: "write" }, db);
+      const allowed = await authorizedConversation({ ...person.context, conversationId: id, required: "write" }, db);
       if (!allowed.ok) throw new Error(allowed.error.message);
       for (let i = 0; i < count; i++)
         await appendMessage(db, allowed.data, person.context, { kind: "text", clientId: `snapshot-${i}`, body: `Message ${i}` });

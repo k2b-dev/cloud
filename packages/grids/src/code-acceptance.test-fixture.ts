@@ -11,6 +11,7 @@ import { app } from "./config";
 import { invoicesSchema, sampleLines } from "./engine/engine.test-fixture";
 import { applySchema } from "./engine/schema-change";
 import { grantBaseAccess, revokeBaseAccess } from "./v2/access";
+import { testCaller } from "./v2/access.test-fixture";
 import { createBase, openBase, openEngine } from "./v2/bases";
 import { deliverChanges } from "./v2/changes";
 import { readFile, uploadFile } from "./v2/files";
@@ -35,8 +36,7 @@ async function templateScenario(
   const user = await accounts.users.get({ id: userId });
   if (!user) throw new Error("Missing template manager");
   const caller = {
-    actor: { kind: "user" as const, user },
-    accessSubject: { type: "user" as const, userId },
+    ...testCaller({ actor: { kind: "user", user }, accessSubject: { type: "user", userId } }),
     locale: examples ? "de" : "en",
     ...(template === "termine" ? { timeZone: "Europe/Berlin" } : {}),
   };
@@ -173,7 +173,11 @@ async function templateScenario(
       const visitor = await accounts.users.get({ id: visitorId });
       if (!visitor) throw new Error("Missing template visitor");
       return (
-        await openBase(baseId, { actor: { kind: "user", user: visitor }, accessSubject: { type: "user", userId: visitorId } }, "read")
+        await openBase(
+          baseId,
+          testCaller({ actor: { kind: "user", user: visitor }, accessSubject: { type: "user", userId: visitorId } }),
+          "read",
+        )
       ).ok;
     },
     async install(cookie: string) {
@@ -181,6 +185,8 @@ async function templateScenario(
       router.post("/", async (c) => {
         c.set("actor", caller.actor);
         c.set("accessSubject", caller.accessSubject);
+        c.set("credentialKind", caller.actor.kind === "user" ? "session" : "api_key");
+        c.set("credentialScopes", caller.actor.kind === "service_account" ? caller.actor.scopes : []);
         return c.json({ installed: await installTemplateCode(c, baseId, name) });
       });
       const response = await router.request("http://grids.test/", { method: "POST", headers: { cookie, "x-cloud-locale": caller.locale } });
@@ -394,7 +400,7 @@ export async function createInventoryTemplateScenario(userId: string, otherUserI
 export async function createScenario(userId: string) {
   const user = await accounts.users.get({ id: userId });
   if (!user) throw new Error("Missing invoice manager");
-  const caller = { actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId } };
+  const caller = testCaller({ actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId } });
   const base = await createBase({ name: "Rechnungen Runtime-Abnahme" }, caller);
   if (!base.ok) throw new Error(base.error.message);
   const baseId = base.data.id;

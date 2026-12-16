@@ -41,6 +41,7 @@ if (process.env.NOTEBOOKS_WS_LIFECYCLE_CHILD !== "1") {
   };
   const note = { id: "test-note", notebookId: "test-notebook", lockedAt: null };
   mock.module("@k2b/cloud/events", () => ({ subscribeIdentityAccessChanged: () => () => {} }));
+  mock.module("./permissions", () => ({ sessionPermissions: () => ({}) }));
   mock.module("@k2b/cloud/server", () => ({
     getLocale: () => "en",
     guardAppAccessSocket: async (_c: Context, _appId: string, events: WSEvents) => events,

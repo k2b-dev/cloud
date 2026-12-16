@@ -23,6 +23,7 @@ const read = (page: Page) =>
     height: (place.querySelector("table") ?? place).getBoundingClientRect().height,
     groups: Array.from(place.querySelectorAll("tr[data-group], .k2-bar"), (head) => ({
       text: head.textContent,
+      line: getComputedStyle(head.querySelector("td") ?? head).borderBottomColor,
       height: head.getBoundingClientRect().height,
       retained: head.hasAttribute("data-before"),
     })),
@@ -30,9 +31,13 @@ const read = (page: Page) =>
   }));
 
 for (const width of [1440, 390])
-  for (const virtual of [false, true])
+  for (const [virtual, sticky] of [
+    [false, true],
+    [true, true],
+    [true, false],
+  ] as const)
     for (const plain of [false, true])
-      test(`${width}, virtual=${virtual}, ${plain ? "ungrouped" : "grouped"}: a later table load preserves its heads and the result height`, async () => {
+      test(`${width}, virtual=${virtual}, sticky=${sticky}, plain=${plain}: loading preserves group heads and height`, async () => {
         const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
         const errors = pageErrors(page);
         try {
@@ -45,6 +50,7 @@ for (const width of [1440, 390])
             });
           });
           const query = new URLSearchParams({ ...(plain ? { plain: "" } : {}), ...(virtual ? { virtual: "" } : {}) });
+          if (!sticky) query.set("nosticky", "");
           await page.goto(`http://table-loading-groups.test/?${query}`);
           await page.addScriptTag({ content: client });
           await settled(page);
@@ -67,6 +73,10 @@ for (const width of [1440, 390])
           expect((await page.getByRole("status").allTextContents()).filter(Boolean)).toHaveLength(1);
           expect(await loadingRows.count()).toBeGreaterThan(0);
           expect(loaded.groups).toHaveLength(plain ? 0 : 2);
+          for (const group of loaded.groups) {
+            expect(group.height).toBe(36);
+            expect(group.line).toBe("rgba(0, 0, 0, 0)");
+          }
           expect(loading.groups).toEqual(loaded.groups);
           expect(loading.height).toBe(loaded.height);
           expect(loading.rows).toHaveLength(loaded.rows.length);

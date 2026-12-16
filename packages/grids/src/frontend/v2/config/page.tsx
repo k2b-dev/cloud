@@ -1,7 +1,8 @@
-import { type AuthContext, getLocale, hasPermission } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, hasPermission } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
 import type { BaseCaller } from "../../../v2/access";
+import { baseCaller, requireBase } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
 import { gridsLive } from "../../../v2/live";
 import { nextRecordNumber } from "../../../v2/records";
@@ -46,17 +47,17 @@ export default ssr<AuthContext>(async (c) => {
       </Layout>
     );
   }
-  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   const baseId = c.req.param("baseId") ?? "";
   const code = startBaseCode(c, baseId);
   const liveCursor = await gridsLive.cursor();
   const tableId = c.req.param("tableId") ?? "";
-  const [base, table, display] = await Promise.all([
-    getBase(baseId, caller),
-    tableConfig(baseId, tableId, caller),
-    known === "darstellung" ? displayTab(baseId, tableId, caller) : undefined,
-  ]);
+  const base = await getBase(baseId, caller);
   if (!base.ok) return ssr.error(c, base.error.status);
+  const [table, display] = await Promise.all([
+    tableConfig(base.data.id, tableId, caller),
+    known === "darstellung" ? displayTab(base.data.id, tableId, caller) : undefined,
+  ]);
   if (!table.ok) return ssr.error(c, table.error.status);
   if (display && !display.ok) return ssr.error(c, display.error.status);
   const { t } = v2Messages.resolve([locale]);
@@ -73,12 +74,15 @@ export default ssr<AuthContext>(async (c) => {
   if (known === "regeln") {
     // the fields and the rules of one schema version: a change between the two reads reads both again
     const read = await readAtOneVersion(
-      () =>
-        Promise.all([
-          tableConfig(baseId, tableId, caller),
-          tableRules(baseId, tableId, caller),
-          readTableRetention(baseId, tableId, caller),
-        ]),
+      () => {
+        const current = baseCaller(auth.getAuthority(c));
+        return Promise.all([
+          tableConfig(base.data.id, tableId, current),
+          tableRules(base.data.id, tableId, current),
+          readTableRetention(base.data.id, tableId, current),
+          current,
+        ]);
+      },
       ([fields, rules, retention]) => [
         fields.ok ? fields.data.schemaVersion : undefined,
         rules.ok ? rules.data.schemaVersion : undefined,
@@ -86,12 +90,13 @@ export default ssr<AuthContext>(async (c) => {
       ],
     );
     if (!read) return ssr.error(c, 409);
-    const [fields, rules, retention] = read;
+    const [fields, rules, retention, admitted] = read;
     if (!fields.ok) return ssr.error(c, fields.error.status);
     if (!rules.ok) return ssr.error(c, rules.error.status);
     const current = tableConfigOf(fields.data, t, locale);
     // the number the next finalised record takes; only a person who may write reads it
-    const next = rules.data.rules.finalise ? await nextRecordNumber(baseId, tableId, caller) : undefined;
+    const next = rules.data.rules.finalise ? await nextRecordNumber(base.data.id, tableId, admitted) : undefined;
+    const editable = !!(await requireBase(base.data.id, admitted, "admin"))?.id;
     return () => (
       <Layout c={c} fullWidth ui="v2" title={belowTable(baseId, current, t.configTitle({ table: current.name }))}>
         <RulesScreen
@@ -101,7 +106,7 @@ export default ssr<AuthContext>(async (c) => {
           rules={rules.data.rules}
           nextNumber={next?.ok ? next.data.number : null}
           retention={retention.ok ? retention.data : null}
-          editable={hasPermission(base.data.permission, "admin")}
+          editable={editable}
         />
       </Layout>
     );

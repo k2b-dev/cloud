@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import type { PermissionLevel } from "@k2b/cloud/server";
 import { REQUEST_IDLE_TIMEOUT_SECONDS, type RequestAuthority } from "@k2b/cloud/server";
 import type { SpaceItem } from "@/contracts";
+import { testRequest } from "@/permissions.test-fixture";
 import type { MailIntegrationRequest } from "@/service/mail-integration";
+import * as grants from "@/service/space-grants";
 import { KANBAN_PAGE_SIZE } from "../kanban/bucket-filter";
 
 // Keep the Cloud and Spaces service fixtures inside their own process so
@@ -54,13 +57,13 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
   const COMMENT_SHORT_ID = "Com001";
   const TAG_SHORT_ID = "Tag001";
   const calls: string[] = [];
-  let permission = "read";
+  let permission: PermissionLevel = "read";
   let invitationFailed = false;
   let invitationRequest: MailIntegrationRequest | undefined;
   let stallInvitations = false;
   let referencesPending: Promise<never[]> | undefined;
   const invitationContext = { mailboxes: [], attendees: [], canCancel: false, lastDelivery: null };
-  let memberPermission = "read";
+  let memberPermission: PermissionLevel = "read";
   let itemSpaceId = SPACE_ID;
   let listedCommentRecurrenceId: string | null | undefined;
   let listedFilter: { tagIds?: string[]; columnIds?: string[] } | undefined;
@@ -218,7 +221,6 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
           calls.push("space.getDetail");
           return { ...space, columns: [column], virtualColumns: [], tags: [tag], templates: [] };
         },
-        permission: { get: async () => permission, member: async () => memberPermission },
       },
       item: {
         listFiltered: async (params: { filter?: { tagIds?: string[]; columnIds?: string[]; pageSize?: number } }) => {
@@ -294,13 +296,13 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
         apiKeys: { list: async () => [] },
       },
       wormhole: {
-        actorForUser: () => ({}),
         listUsable: async () => [],
         listConfigured: async () => ({ ok: true, data: [] }),
       },
     },
   }));
 
+  spyOn(grants, "loadSpaceGrants").mockImplementation(async () => [permission, memberPermission]);
   const { loadSpaceItemDetail, loadSpacesViewSnapshot, loadSpacesWorkspaceState } = await import("./workspace-state");
 
   beforeEach(() => {
@@ -323,6 +325,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
   describe("Spaces workspace SSR state", () => {
     test.each(["list", "table", "kanban", "calendar"] as const)("resolves %s from the request before rendering head tabs", async (view) => {
       const state = await loadSpacesWorkspaceState({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -334,6 +337,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
     test("resolves a remembered view on the server when the URL has no override", async () => {
       const state = await loadSpacesWorkspaceState({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -356,6 +360,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       ["?view=calendar", { view: "list", calendarView: "decade" }, "calendar", "month"],
     ] as const)("%s with %o remembered opens %s (calendar at %s)", async (query, settings, currentView, calendarView) => {
       const state = await loadSpacesWorkspaceState({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -371,6 +376,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       memberPermission = "none";
       try {
         const state = await loadSpacesWorkspaceState({
+          request: testRequest(USER_ID),
           authority: null,
           user: { id: USER_ID, roles: ["user"] },
           spaceId: SPACE_ID,
@@ -385,9 +391,10 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
     });
 
     test("an open item in a Space the person reads only through public access carries no list of who has access", async () => {
-      const open = (memberAccess: string) => {
+      const open = (memberAccess: PermissionLevel) => {
         memberPermission = memberAccess;
         return loadSpacesWorkspaceState({
+          request: testRequest(USER_ID),
           authority: null,
           user: { id: USER_ID, roles: ["user"] },
           spaceId: SPACE_ID,
@@ -414,6 +421,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
     test("captures the live cursor after authorization and before snapshot queries", async () => {
       const state = await loadSpacesWorkspaceState({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -429,6 +437,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
     test("includes the selected item and bounded comments page in a deep-link snapshot", async () => {
       const state = await loadSpacesWorkspaceState({
+        request: testRequest(USER_ID),
         authority,
         cookieHeader: "session=test",
         authorizationHeader: "Bearer test",
@@ -451,6 +460,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
     test("refreshes a view without loading item comments", async () => {
       const snapshot = await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -464,6 +474,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
     test("resolves public filter IDs before querying and projects results back", async () => {
       const snapshot = await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -478,8 +489,16 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
     test("groups only the list; the table keeps the selected sort across pages", async () => {
       const request = { authority: null, user: { id: USER_ID, roles: ["user" as const] }, spaceId: SPACE_ID, spaceShortId: SPACE_SHORT_ID };
-      await loadSpacesViewSnapshot({ ...request, href: `/app/spaces/${SPACE_SHORT_ID}?view=list&groupBy=tag&sort=title` });
-      await loadSpacesViewSnapshot({ ...request, href: `/app/spaces/${SPACE_SHORT_ID}?view=table&groupBy=tag&sort=title` });
+      await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
+        ...request,
+        href: `/app/spaces/${SPACE_SHORT_ID}?view=list&groupBy=tag&sort=title`,
+      });
+      await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
+        ...request,
+        href: `/app/spaces/${SPACE_SHORT_ID}?view=table&groupBy=tag&sort=title`,
+      });
 
       expect(listedFilters.map((filter) => filter.groupBy)).toEqual(["tag", "none"]);
     });
@@ -489,9 +508,21 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
     test("a list or table address with the board's urgency order reads the default order", async () => {
       const request = { authority: null, user: { id: USER_ID, roles: ["user" as const] }, spaceId: SPACE_ID, spaceShortId: SPACE_SHORT_ID };
       listedFilters = [];
-      await loadSpacesViewSnapshot({ ...request, href: `/app/spaces/${SPACE_SHORT_ID}?view=list&sort=urgency.asc` });
-      await loadSpacesViewSnapshot({ ...request, href: `/app/spaces/${SPACE_SHORT_ID}?view=table&sort=urgency.desc` });
-      await loadSpacesViewSnapshot({ ...request, href: `/app/spaces/${SPACE_SHORT_ID}?view=table&sort=title.desc` });
+      await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
+        ...request,
+        href: `/app/spaces/${SPACE_SHORT_ID}?view=list&sort=urgency.asc`,
+      });
+      await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
+        ...request,
+        href: `/app/spaces/${SPACE_SHORT_ID}?view=table&sort=urgency.desc`,
+      });
+      await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
+        ...request,
+        href: `/app/spaces/${SPACE_SHORT_ID}?view=table&sort=title.desc`,
+      });
       expect(listedFilters.map((filter) => [filter.sort, filter.sortDesc])).toEqual([
         ["deadline", false],
         ["deadline", true],
@@ -501,6 +532,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
     test("narrows every Kanban column by the board filter and reports what the filter hides", async () => {
       const snapshot = await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -535,6 +567,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
     test("an unfiltered Kanban board loads each column once and has no unfiltered count", async () => {
       const snapshot = await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -549,6 +582,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
     test("reads no weather: the calendar shows none (mockup v7), also for the days in the forecast", async () => {
       const snapshot = await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -563,6 +597,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
     test("opens an old link to the removed timeline as the month of its day, without a tray", async () => {
       const snapshot = await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -586,7 +621,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
         href: `/app/spaces/${SPACE_SHORT_ID}?view=calendar&cv=day&cd=2026-10-08`,
         dateConfig: { timeZone: "Europe/Berlin", locale: "de" },
       };
-      const day = await loadSpacesViewSnapshot(request);
+      const day = await loadSpacesViewSnapshot({ ...request, request: testRequest(USER_ID) });
       expect(listedFilters.map((filter) => filter.deadlineFilter)).toEqual(["overdue", "none"]);
       expect(day).toMatchObject({ kind: "calendar", view: "day", tray: { overdue: { total: 1 }, undated: { total: 1 } } });
       // The day has its tray; the overdue line is the month's and the week's.
@@ -594,7 +629,11 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       expect(day).not.toHaveProperty("overdue");
 
       listedFilters = [];
-      const week = await loadSpacesViewSnapshot({ ...request, href: request.href.replace("cv=day", "cv=week") });
+      const week = await loadSpacesViewSnapshot({
+        request: testRequest(USER_ID),
+        ...request,
+        href: request.href.replace("cv=day", "cv=week"),
+      });
       expect(listedFilters).toEqual([]);
       expect(week).toMatchObject({
         kind: "calendar",
@@ -621,6 +660,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       };
 
       const state = await loadSpacesWorkspaceState({
+        request: testRequest(USER_ID),
         mailIntegrationAvailable: true,
         authority,
         user: { id: USER_ID, roles: ["user"] },
@@ -672,6 +712,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       };
 
       const detail = await loadSpaceItemDetail({
+        request: testRequest(USER_ID),
         authority,
         user: { id: USER_ID, roles: ["user"] },
         cookieHeader: "session=test",
@@ -702,6 +743,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       loadedItem = { ...item, startsAt: "2026-07-01T09:00:00.000Z", endsAt: "2026-07-01T10:00:00.000Z" };
       const read = (mailIntegrationAvailable = true) =>
         loadSpaceItemDetail({
+          request: testRequest(USER_ID),
           mailIntegrationAvailable,
           authority: null,
           user: { id: USER_ID, roles: ["user"] },
@@ -735,6 +777,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       });
       const controller = new AbortController();
       const pending = loadSpaceItemDetail({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -761,6 +804,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       const deadline = new AbortController();
       const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
       const pending = loadSpaceItemDetail({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -791,6 +835,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
         fetch: async (request) =>
           Response.json(
             await loadSpaceItemDetail({
+              request: testRequest(USER_ID),
               authority: null,
               user: { id: USER_ID, roles: ["user"] },
               spaceId: SPACE_ID,
@@ -817,6 +862,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
     test("fails closed before reading cursor or snapshot data", async () => {
       permission = "none";
       const state = await loadSpacesWorkspaceState({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -832,6 +878,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
     test("detail loading rejects missing access and cross-space item ids before comments", async () => {
       permission = "none";
       const denied = await loadSpaceItemDetail({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
@@ -844,6 +891,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       permission = "read";
       itemSpaceId = OTHER_SPACE_ID;
       const mismatched = await loadSpaceItemDetail({
+        request: testRequest(USER_ID),
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,

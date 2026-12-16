@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { MutationResult } from "@k2b/cloud/contracts";
-import { createAccess, deleteAccess, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
+import { createAccess, deleteAccess, type PermissionLevel } from "@k2b/cloud/server";
 import { escapeLikePattern, logger, serviceAccounts, get as settingsGet, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import type { DateContext } from "@k2b/stdlib";
 import { publishNotebooksEvent } from "../app-events";
@@ -147,34 +147,7 @@ const noteExistsInNotebook = async (noteId: string, notebookId: string): Promise
 // Service
 // ==========================
 
-/**
- * Check if an actor has access to a notebook.
- */
-export const canAccess = async (params: {
-  notebookId: string;
-  userId?: string | null;
-  serviceAccountId?: string | null;
-  requiredLevel?: PermissionLevel;
-}): Promise<boolean> => {
-  const { notebookId, requiredLevel = "read" } = params;
-  const permission = await getNotebookPermission({
-    notebookId,
-    userId: params.userId ?? null,
-    serviceAccountId: params.serviceAccountId ?? null,
-  });
-  return hasPermission(permission, requiredLevel);
-};
-
-/**
- * Get the effective permission level for an actor on a notebook.
- */
-export const getPermission = async (params: {
-  notebookId: string;
-  userId?: string | null;
-  serviceAccountId?: string | null;
-}): Promise<PermissionLevel> => {
-  return getNotebookPermission(params);
-};
+export const getPermission = getNotebookPermission;
 
 /**
  * List all notebooks accessible to a user.

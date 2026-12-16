@@ -325,6 +325,7 @@ describe("v2 Lightbox", () => {
         const bar = page.locator(".k2-lightbox-bar");
         await notice.waitFor();
         expect(await notice.textContent()).toContain("The preview could not be loaded");
+        expect(await notice.textContent()).not.toContain("You can still download");
         expect(await notice.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/doc.pdf");
         // a file that failed has nothing to zoom: the pill steps aside, keeps its place, and + does nothing
         expect(await bar.evaluate((element) => getComputedStyle(element).visibility)).toBe("hidden");

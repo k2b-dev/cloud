@@ -26,7 +26,7 @@ export const codeProjectEmptyMessages = i18n.define({
       createWith: ({ name }) => `Anlegen mit ${name}`,
       suggestionsLabel: "Vorschläge",
       suggestion: ({ text }) => `„${text}“`,
-      suggestionCopied: ({ name }) => `Vorschlag kopiert, füg ihn bei ${name} ein`,
+      suggestionCopied: ({ name }) => `Vorschlag kopiert, jetzt bei ${name} einfügen`,
       suggestionCopyFailed: "Der Vorschlag ließ sich nicht kopieren.",
       writeYourself: "Lieber selbst schreiben?",
       writeYourselfEnd: "legt einen Ordner mit Beispiel an.",

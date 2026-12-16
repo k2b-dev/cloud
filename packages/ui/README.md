@@ -93,6 +93,115 @@ stylesheet with the same tokens: semantic elements look like the components in
 light and dark, without classes or JavaScript. See the
 [Base stylesheet](https://cloud.k2b.dev/en/ui/surfaces/base-stylesheet) guide.
 
+## HTML and Web Components
+
+For an HTML page, copy `dist/elements.css`, `dist/elements.js` and the
+`dist/tabler-*.woff2` icon fonts to the
+same public directory as the page. These files include the runtime, icons and
+component styles. The browser needs no build step. Keep these files at the
+same package version. Preserve the licenses in `dist/licenses` when redistributing.
+
+```html
+<!doctype html>
+<html lang="en" class="k2-ui">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="./elements.css">
+    <script defer src="./elements.js"></script>
+    <title>New delivery</title>
+  </head>
+  <body>
+    <form class="k2-page" data-narrow method="post">
+      <label class="k2-field">Item<input class="k2-input" name="item" required></label>
+      <k2-select label="Warehouse" name="site" required>
+        <option value="north" selected>North</option>
+        <option value="south">South</option>
+      </k2-select>
+      <k2-date-input name="day" label="Delivery date"></k2-date-input>
+      <k2-markdown-editor name="note" label="Notes"></k2-markdown-editor>
+      <div class="k2-inline" data-wrap>
+        <button class="k2-btn" data-variant="primary">Save</button>
+        <button class="k2-btn" type="reset">Reset</button>
+      </div>
+    </form>
+  </body>
+</html>
+```
+
+Set `class="k2-ui dark"` on `html` for dark mode. Set `lang` to the page
+language. Load `@k2b/ui/html.css` alone for native HTML without interactive
+elements. The classless `base.css` remains available separately.
+
+With a bundler, import `@k2b/ui/elements.css` and call
+`import { registerElements } from "@k2b/ui/elements"` followed by
+`const ui = registerElements()` in the browser. The module has no registration
+side effects on the server. Registration is idempotent. The classic script
+registers automatically and exposes `window.ui` if the name is free.
+
+### HTML classes
+
+- Use `k2-page` with optional `data-narrow`, `k2-section`, `k2-grid`,
+  `k2-inline` with optional `data-wrap`, `k2-stats` and `k2-stat` to lay out content.
+- Use `k2-field` on a label, `k2-input` on an input, textarea or select,
+  `k2-error` for an error and `k2-muted` for secondary text.
+  Connect error text with `aria-describedby` and set `aria-invalid`.
+- `k2-btn` defaults to secondary. Set `data-variant` to `primary`, `ghost`
+  or `text`. Add `data-danger` for destructive actions.
+- Use `k2-badge` on a span or `k2-notice` on a paragraph. Set `data-tone`
+  to `ok`, `warn`, `bad` or `info`.
+- Wrap a `table.k2-table` in `div.k2-scroll-x` and use `k2-num` for numbers.
+
+### Elements
+
+Each field uses `name`, `label`, `required`, `disabled` and form reset.
+Supply a starting `value` or set the element's `.value`. Read values with
+`new FormData(form)` after the elements mount. Listen for `input` or `change`
+on the host and check that `event.target` is the host. A committed value is available as `event.detail`. Render the
+children with the initial markup. To change the child definitions later,
+replace the element. Keep form processing and validation on the server.
+
+| Element | Input and behavior |
+| --- | --- |
+| `k2-select` | Add `option` children. `multiple` uses an array and submits repeated names. Read them with `FormData.getAll`. |
+| `k2-combobox` | Searches local options and accepts free text. |
+| `k2-date-input`, `k2-date-time-input` | Calendar day or local date and time, such as `2026-12-15` or `2026-12-15T09:30`. `time-zone` supplies the reference zone for relative dates. |
+| `k2-money` | Localized number with `currency` (default `EUR`). The submitted value uses a decimal point. |
+| `k2-markdown-editor` | Markdown text or a `value` attribute. The UI editor owns the toolbar and selection. |
+| `k2-file-drop` | `accept`, `single` and `max-size` in bytes. Read `.files` or listen for `reject`. Use multipart encoding for native uploads. |
+| `k2-chart` | Set `.data` to an array of `{ label, value }` points, or use a JSON `data` attribute. `kind` accepts `bar`, `donut` or `line`. |
+| `k2-menu` | Set `label` and provide buttons or links. Listen for `select` for the item's value or text. |
+| `k2-tabs` | Each `section` uses its `title` as the tab name. `value` selects the initial section by ID. |
+| `k2-disclosure` | Set `label` and optionally `open`. Listen for `toggle`. |
+| `k2-copy` | Set `value` to the text to copy and put the button label inside. A blocked clipboard leaves the text selected for manual copying. |
+| `k2-dialog` | Set `title`, supply content and optionally a `slot="footer"` action. Call `showModal()` or `close(value)` and listen for `close`. |
+
+`ui.confirm("Remove?", { description: "This clears the list.", danger: true })`
+returns a promise for a boolean. `ui.prompt("Name", { required: true })`
+resolves to a string or `null` on cancel. Call `ui.toast("Saved", { status: "ok" })`
+for feedback and `ui.dismiss(id)` with the returned ID to close it early.
+
+### Search and sort a complete table
+
+```html
+<k2-table searchable sortable>
+  <table>
+    <thead><tr><th>Item</th><th data-type="number">Amount</th></tr></thead>
+    <tbody>
+      <tr><td>Stool</td><td data-sort="12.5">€12.50</td></tr>
+      <tr><td>Chair</td><td data-sort="30">€30.00</td></tr>
+    </tbody>
+  </table>
+</k2-table>
+```
+
+Search matches every term across cell text. Sorting cycles through ascending,
+descending and source order. Empty values stay last. Use `time datetime` for
+ISO dates and `data-sort="off"` on an action header. The element indexes the
+initial rows and moves the original nodes. Supply one header row and one
+body with matching columns and no spans. Other tables retain their HTML.
+For paging, remote search or changing rows, keep the query in the application.
+
 ## v2 (provisional)
 
 `@k2b/ui/v2` is the next generation of the library, built beside v1. It is
@@ -131,10 +240,12 @@ place returns the focus to the row that opened it.
 ### Agent skill
 
 The package ships the `k2b-ui` agent skill in `skills/k2b-ui`, in the same
-version as the primitives: which primitive to use for what, the rules,
-recipes with code and pictures, the check messages with their fixes, and
-`describeV2`, a short text outline of a rendered screen. Link it into the
-skill folder of your agent, for example:
+version as the primitives: a short entry, and references for which
+primitive to use for what, the rules, the mockup and port workflow,
+recipes with code and pictures, and the check messages with their fixes.
+The recipes compile from 0.71.0. A Cloud application uses the `cloud-ui`
+skill of Cloud instead and links nothing from here. A project without
+Cloud links `k2b-ui` into the skill folder of its agent, for example:
 
 ```bash
 ln -s ../../node_modules/@k2b/ui/skills/k2b-ui .claude/skills/k2b-ui

@@ -295,6 +295,8 @@ export type Fact = {
 export type FactsProps = {
   /** The labels with their values, in their order. */
   items: readonly Fact[];
+  /** A 3:2 picture or map beside the facts. Moves above them when either column would be narrower than 320 px. Not with inline. */
+  media?: JSX.Element;
   /** All facts on one line, labels quiet before their values. */
   inline?: boolean;
   /**
@@ -392,11 +394,24 @@ export const Facts = (props: FactsProps) => {
     </dl>
   );
   const end = resolveChildren(() => props.end);
+  const media = resolveChildren(() => !props.inline && props.media);
   return (
-    <Show when={props.inline && end() !== undefined} fallback={list("Facts")}>
-      <div class="k2-facts-line" data-k2-part="Facts">
-        {list()}
-        <div class="k2-facts-end">{end()}</div>
+    <Show
+      when={media()}
+      fallback={
+        <Show when={props.inline && end() !== undefined} fallback={list("Facts")}>
+          <div class="k2-facts-line" data-k2-part="Facts">
+            {list()}
+            <div class="k2-facts-end">{end()}</div>
+          </div>
+        </Show>
+      }
+    >
+      <div class="k2-facts-media" data-k2-part="Facts">
+        <div class="k2-facts-columns">
+          <div class="k2-facts-picture">{media()}</div>
+          {list()}
+        </div>
       </div>
     </Show>
   );
@@ -680,6 +695,11 @@ export type RowProps = {
    * three lines 72 px (the second a row, the third quiet). A row of three lines cuts each line with "…".
    */
   lines: RowLines;
+  /**
+   * In a three-line row, let the middle line wrap as ordinary row text, for example a note in a history.
+   * The title and quiet last line still cut. `VirtualList` and `List cut` keep every line to one line.
+   */
+  wrapMiddle?: boolean;
   /** A quiet note after the title, such as a count or an address. */
   meta?: JSX.Element;
   /** The lead: a quiet symbol for what the row is … */
@@ -1196,7 +1216,9 @@ export const Row = (incoming: RowProps) => {
         </Show>
       </span>
       <Show when={lines() > 1}>
-        <span class="k2-row-l2">{text()[1]}</span>
+        <span class="k2-row-l2" data-wrap={lines() === 3 && props.wrapMiddle ? "" : undefined}>
+          {text()[1]}
+        </span>
       </Show>
       <Show when={lines() > 2}>
         <span class="k2-row-l3">{text()[2]}</span>
@@ -1479,11 +1501,11 @@ const SortArrow = (props: { sorted?: "ascending" | "descending" }) => (
 );
 
 /**
- * The grip at the start of a column head: it moves the width of the column before it (`useGrip`). A column is at
- * most as wide as the table's visible width; the table scrolls sideways when its columns need more.
+ * Each grip sits at the start of a header. It moves the edge facing the flexible column, which absorbs the change.
  */
 const ColumnGrip = (props: {
   label: string;
+  start: boolean;
   width: { min: number; default: number };
   value: number;
   onChange: (px: number) => void;
@@ -1500,9 +1522,9 @@ const ColumnGrip = (props: {
     },
     min: () => props.width.min,
     reset: () => props.width.default,
-    direction: () => 1,
+    direction: () => (props.start ? -1 : 1),
     measure: (element) => {
-      const head = element.parentElement?.previousElementSibling;
+      const head = props.start ? element.parentElement : element.parentElement?.previousElementSibling;
       const scroller = element.closest(".k2-table-scroll");
       const now = head?.getBoundingClientRect().width;
       if (!now || !scroller) return undefined;
@@ -1515,7 +1537,7 @@ const ColumnGrip = (props: {
       return scroller ? [scroller, ...heads] : [...heads];
     },
   });
-  return <span class="k2-cgrip" {...grip} />;
+  return <span class="k2-cgrip" data-start={props.start ? "" : undefined} {...grip} />;
 };
 
 /** Two lines only when they are named so: an array of two parts (a fragment) stays one line. */
@@ -1688,12 +1710,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     // the column that takes the rest of the row has no width of its own to drag
     return draggable(width) && index !== restIndex() ? width : undefined;
   };
-  // the column that takes the rest of the row: the one marked `rest`, else none (the last one does in a small table)
   // the column that takes the rest of the row: the one marked `rest`, else the first that wraps, so the free width goes
   // to the text that needs lines and not to a quiet column at the end
   const restIndex = () => {
     const marked = props.columns.findIndex((column) => column.rest);
     return marked >= 0 ? marked : props.columns.findIndex((column) => column.wrap);
+  };
+  // Before the flexible column the preceding head grows towards it. After it the following head grows towards it.
+  const gripIndex = (index: number) => {
+    const rest = restIndex();
+    return rest >= 0 && rest < index ? index : index - 1;
   };
   const key = (row: T, index: number) => props.rowKey?.(row) ?? String(index);
 
@@ -2326,6 +2352,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     measure: measureDrawn,
     endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(rowHeight(), paging.failed()) : 0),
     root: desktopRoot,
+    initialKey: () => (virtual()?.initialKey === undefined ? undefined : `row:${virtual()?.initialKey}`),
+    paging: continuation,
     enabled: virtualized,
     observe: () => treeConfig() !== undefined && (treeConfig()?.loadMore !== undefined || continuation() !== undefined),
     sticky: (index) => "group" in items()[index]!,
@@ -2381,7 +2409,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const phonePositions = createMemo(() => new Map(phoneItems().map((item, index) => [item, index])));
   const phoneWindow = useVirtualRows({
     count: () => phoneItems().length,
-    key: (index) => phoneItems()[index],
+    key: (index) => {
+      const item = phoneItems()[index];
+      return item && "row" in item ? `row:${key(item.row, item.index)}` : item;
+    },
+    initialKey: () => (virtual()?.initialKey === undefined ? undefined : `row:${virtual()?.initialKey}`),
+    paging: continuation,
     height: (index) => {
       const item = phoneItems()[index]!;
       return "more" in item
@@ -2791,7 +2824,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     return (
       `@container k2-pane (width < ${px}px) { ` +
       `.k2-ui .k2-scroll:has(> ${scroll}) > .k2-bar:where([data-status-row]), ` +
-      `.k2-ui .k2-slot:has(+ .k2-scroll > ${scroll}) > .k2-bar:last-child, ` +
+      `.k2-ui .k2-slot:has(+ .k2-scroll > ${scroll}) > :is(.k2-bar, .k2-fbar):last-child, ` +
       `.k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > ${scroll}) > .k2-fbar { border-bottom: var(--k2-hairline); } ` +
       `.k2-ui ${scroll}:has(+ .k2-table-phone) { display: none; } ` +
       `.k2-ui .k2-table-phone[data-k2-fit="${fitId}"] { display: flex; flex-direction: column; min-width: 0; } }`
@@ -3127,16 +3160,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   >
                     {/* without a head the column's name is only for assistive technology: no grip, no sort */}
                     <Show when={props.head !== false} fallback={<span class="k2-hidden-text">{column.title}</span>}>
-                      {/* a grip after a column that can be dragged; a fixed one keeps its width */}
-                      <Show when={index() > 0 && dragWidth(index() - 1)}>
+                      {/* Only a resizable edge gets a grip. */}
+                      <Show when={index() > 0 && dragWidth(gripIndex(index()))}>
                         {(width) => (
                           <ColumnGrip
-                            label={props.columns[index() - 1]?.title ?? ""}
+                            start={gripIndex(index()) === index()}
+                            label={props.columns[gripIndex(index())]?.title ?? ""}
                             width={width()}
                             max={props.persist?.max}
-                            value={columnWidth(index() - 1) ?? width().default}
+                            value={columnWidth(gripIndex(index())) ?? width().default}
                             onChange={(px) => {
-                              const indexOf = index() - 1;
+                              const indexOf = gripIndex(index());
                               const next = retainedWidth(props.persist && { ...props.persist, widths: [px] }, 0, width()) ?? px;
                               setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
                               if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
@@ -3145,7 +3179,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               props.persist
                                 ? () => {
                                     // back to the default, and the kept width is forgotten
-                                    const indexOf = index() - 1;
+                                    const indexOf = gripIndex(index());
                                     setSizes((sizes) => ({ ...sizes, [indexOf]: width().default }));
                                     if (props.persist) writeWidthCookie(props.persist.key, indexOf, null);
                                   }
@@ -3204,6 +3238,13 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               virtualKey(event);
             }}
           >
+            <Show when={windowed.previousFailed()}>
+              <tr>
+                <td colSpan={span()}>
+                  <Failed text={virtualWords().failed} onRetry={windowed.retryPrevious} />
+                </td>
+              </tr>
+            </Show>
             <Show when={!retainingGroups() && loading()}>
               {(shape) => <For each={Array.from({ length: shape().rows }, (_, index) => index)}>{() => loadingRow()}</For>}
             </Show>
@@ -3486,6 +3527,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             }}
           >
             <Show when={phoneShown()}>
+              <Show when={phoneWindow.previousFailed()}>
+                <Failed text={virtualWords().failed} onRetry={phoneWindow.retryPrevious} />
+              </Show>
               <Show when={retainingGroups()}>
                 <LoadingStatus />
               </Show>

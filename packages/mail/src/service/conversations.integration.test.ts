@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { notifications } from "@k2b/cloud/services";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { app } from "../config";
 import { newShortId } from "../lib/short-id";
@@ -9,6 +10,7 @@ import { grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import { createConversationComment, loadConversationAssigneeIds, writeConversationAssignees } from "./collaboration";
 import type { ConnectorEnvelope } from "./connectors";
+import * as keeps from "./conversation-keeps";
 import { mergeConversations, reassignConversationMessage, splitConversation } from "./conversations";
 import { createLocalTag } from "./local-tags";
 import { createMailbox } from "./mailboxes";
@@ -302,6 +304,37 @@ suite("mail manual conversation threading", () => {
     expect(denied).toBeNull();
   });
 
+  test("mailbox authority precedes validation of identical conversation IDs and invalid grant scopes", async () => {
+    const revision = { expectedSourceRevision: 1, expectedTargetRevision: 1, confirm: true as const };
+    const denied = { ok: false, error: { status: 403 } };
+    expect(
+      await mergeConversations({
+        context: readerContext,
+        mailboxId,
+        targetConversationId,
+        input: { ...revision, sourceConversationId: targetConversationId },
+      }),
+    ).toMatchObject(denied);
+    expect(
+      await reassignConversationMessage({
+        context: readerContext,
+        mailboxId,
+        sourceConversationId,
+        messageId: sourceMessageId,
+        input: { ...revision, targetConversationId: sourceConversationId },
+      }),
+    ).toMatchObject(denied);
+    expect(
+      await grantMailboxAccess({
+        context: readerContext,
+        mailboxId,
+        principal: ownerContext.accessSubject,
+        scope: "assigned",
+        permission: "admin",
+      }),
+    ).toMatchObject(denied);
+  });
+
   test("merges and splits with durable overrides, revisions, related state, and permission checks", async () => {
     const denied = await mergeConversations({
       context: readerContext,
@@ -318,19 +351,27 @@ suite("mail manual conversation threading", () => {
     expect(denied.ok).toBe(false);
     if (!denied.ok) expect(denied.error.status).toBe(403);
 
-    const stale = await mergeConversations({
-      context: writerContext,
-      mailboxId,
-      targetConversationId,
-      input: {
-        sourceConversationId,
-        expectedTargetRevision: 2,
-        expectedSourceRevision: 1,
-        confirm: true,
-      },
-    });
-    expect(stale.ok).toBe(false);
-    if (!stale.ok) expect(stale.error.status).toBe(409);
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        const stale = await mergeConversations({
+          context: writerContext,
+          mailboxId,
+          targetConversationId,
+          input: {
+            sourceConversationId,
+            expectedTargetRevision: 2,
+            expectedSourceRevision: 1,
+            confirm: true,
+          },
+        });
+        expect(stale.ok).toBe(false);
+        if (!stale.ok) expect(stale.error.status).toBe(409);
+      });
+      expect(statements.filter((statement) => statement.startsWith("SELECT s.position"))).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
 
     const crossMailbox = await mergeConversations({
       context: writerContext,
@@ -609,18 +650,25 @@ suite("mail manual conversation threading", () => {
         assignedAt: new Map([owner.id, writer.id, ...accountIds].map((id) => [id, early])),
       });
     });
+    const input = {
+      sourceConversationId,
+      expectedTargetRevision: 1,
+      expectedSourceRevision: 1,
+      reason: "Provider separated one customer thread",
+      confirm: true as const,
+    };
+    const carry = keeps.keepCarriesOver;
+    const mutate = spyOn(keeps, "keepCarriesOver").mockImplementationOnce(async (...args) => {
+      input.sourceConversationId = otherConversationId;
+      return carry(...args);
+    });
     const merged = await mergeConversations({
       context: writerContext,
       mailboxId,
       targetConversationId,
-      input: {
-        sourceConversationId,
-        expectedTargetRevision: 1,
-        expectedSourceRevision: 1,
-        reason: "Provider separated one customer thread",
-        confirm: true,
-      },
-    });
+      input,
+    }).finally(() => mutate.mockRestore());
+    expect(input.sourceConversationId).toBe(otherConversationId);
     expect(merged.ok).toBe(true);
     if (!merged.ok) return;
     expect((await loadConversationAssigneeIds(sql, targetConversationId)).sort()).toEqual([owner.id, writer.id, ...accountIds].sort());
@@ -989,19 +1037,26 @@ suite("mail manual conversation threading", () => {
     expect(stale.ok).toBe(false);
     if (!stale.ok) expect(stale.error.status).toBe(409);
 
+    const input = {
+      targetConversationId: target.id,
+      expectedSourceRevision: 1,
+      expectedTargetRevision: 1,
+      reason: "Correct a provider thread",
+      confirm: true as const,
+    };
+    const carry = keeps.keepCarriesOver;
+    const mutate = spyOn(keeps, "keepCarriesOver").mockImplementationOnce(async (...args) => {
+      input.targetConversationId = otherConversationId;
+      return carry(...args);
+    });
     const moved = await reassignConversationMessage({
       context: writerContext,
       mailboxId,
       sourceConversationId: source.id,
       messageId: sourceMessages[1]!.id,
-      input: {
-        targetConversationId: target.id,
-        expectedSourceRevision: 1,
-        expectedTargetRevision: 1,
-        reason: "Correct a provider thread",
-        confirm: true,
-      },
-    });
+      input,
+    }).finally(() => mutate.mockRestore());
+    expect(input.targetConversationId).toBe(otherConversationId);
     expect(moved.ok).toBe(true);
     if (!moved.ok) return;
     expect(await loadConversationAssigneeIds(sql, source.id)).toEqual([owner.id]);

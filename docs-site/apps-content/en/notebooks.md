@@ -5,7 +5,7 @@ section: Work
 order: 120
 description: Markdown handbooks and collaborative notebooks with structured blocks, discussions, links, and files.
 tags: [notebooks, markdown, collaboration]
-updated: 2026-11-07
+updated: 2026-12-14
 ---
 
 # Notebooks
@@ -103,6 +103,10 @@ Users with read permission always use **Book**. It shows the note as a web page
 with navigation and tag filters, without an editor, detail panel, or discussion
 panel. Query blocks (`:::query`), tables of contents (`:::toc`), and charts (`:::chart`) are rendered
 on the server with the page.
+
+Switching between **All notes** and **Favorites** keeps you in Book. If you
+have no favorites yet, open a note’s menu to add one. If a search or filter
+hides all the notes, choose **Reset filters** to see all notes again.
 
 Page links, tag filters, search, and pagination update the Book content without
 reloading the whole page when JavaScript is available. Browser Back and Forward
@@ -532,10 +536,10 @@ three address forms:
 
 1. a **note ID** such as `ns98Kq`, unique across notebooks and stable across
    renames and moves;
-2. **`<notebook>:<path>`** such as `"Kolb Antik Doku":betrieb/backup`, where the
+2. **`<notebook>:<path>`** such as `"Platform Operations":operations/backup`, where the
    notebook is an ID or exact name and each path segment is the slug of a
    child note's title;
-3. a **file inside a pulled mirror**, such as `~/docs-mirror/betrieb/backup.md`,
+3. a **file inside a pulled mirror**, such as `~/docs-mirror/operations/backup.md`,
    resolved through the mirror manifest.
 
 A slug is the lowercase title with `ä ö ü ß` written as `ae oe ue ss`, other
@@ -546,9 +550,9 @@ ID instead of guessing.
 
 ```bash
 cld notebooks ls
-cld notebooks cat "Kolb Antik Doku":betrieb/backup --json
-cld notebooks write "Kolb Antik Doku":betrieb/restore --from restore.md --parents
-cld notebooks pull "Kolb Antik Doku" ~/docs-mirror
+cld notebooks cat "Platform Operations":operations/backup --json
+cld notebooks write "Platform Operations":operations/restore --from restore.md --parents
+cld notebooks pull "Platform Operations" ~/docs-mirror
 ```
 
 `write` replaces a note or creates it when the path does not exist yet; the

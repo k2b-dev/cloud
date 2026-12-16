@@ -34,6 +34,7 @@ export type { RowsHandle, VirtualOptions, VirtualPaging } from "./behavior/virtu
 // board loads none of its drag and drop.
 export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, type BoardTile } from "./board";
 export { Button, type ButtonMutation, type ButtonProps } from "./button";
+export { Calendar, type CalendarEvent, type CalendarProps } from "./calendar";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
 export { Code, type CodeProps } from "./code";

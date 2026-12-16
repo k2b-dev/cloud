@@ -365,9 +365,8 @@ test("390 px: the tabs of a list head are 44 px high; as one block with its filt
   await withScene(390, "block", async (page) => {
     expect(await page.locator('[data-slot="head"]').getAttribute("data-block")).toBe("line");
     const [bar, tab, filters] = [await box(page, '[data-slot="head"] > .k2-bar'), await box(page, ".k2-tab"), await box(page, ".k2-fbar")];
-    // the tabs take the row and the head's line under it; the quiet filters stand in the row's band of 40 px at its
-    // bottom, on the tabs' words (tab-line.browser.test.ts), over that line
-    expect([tab.height, filters.height, tab.bottom - filters.bottom]).toEqual([bar.height, 40, 1]);
+    // The tabs extend over the hairline. The toolbar shares their row above it.
+    expect([tab.height, filters.height, tab.bottom - filters.bottom]).toEqual([bar.height, bar.height - 1, 1]);
     expect(tab.height).toBeLessThan(56);
   });
 });

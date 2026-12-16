@@ -12,13 +12,19 @@ A guide of a consuming app: the title and the one deed "Bearbeiten" in the head,
 
 <Example recipe="content" height="560" default="Text" />
 
+## A month of appointments
+
+Use the arrows or Today to change months. Open the extra appointments on 17 December, then narrow the pane to see the agenda. The app supplies the delivery filter and shows which day or appointment you picked in the page header.
+
+<Example recipe="calendar" height="840" />
+
 ## A chart in a screen
 
 A chart is the `Chart` of `@k2b/ui` (data types in `@k2b/ui/charts`, every kind in [Charts](/en/ui/charts)) in a `Canvas` with a height, directly in its `Section`. The chart fills the `Canvas`; with no data, `Empty` stands in place of the `Canvas`.
 
 ```tsx
-<Section title="Einlieferungen je Monat">
-  <Canvas label="Einlieferungen je Monat, Juni bis November" height={240}>
+<Section title="Installationen je Monat">
+  <Canvas label="Installationen je Monat, Juni bis November" height={240}>
     <Chart kind="line" style={{ height: "100%" }} series={series} xAxis={{ format: (x) => months[x] ?? "" }} />
   </Canvas>
 </Section>
@@ -33,6 +39,8 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 ### Text
 
 Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size. The fifth step, figure (600 30px/34px), belongs to `Figures` alone.
+
+On touch screens, a standalone `Text href` in a column or its `Inline` row reserves at least 44 × 44 px. Links inside a sentence follow the surrounding text. For a linked fact, pass the link as the value, for example `{ label: "Customer", value: <Text href={url}>{name}</Text> }`. Its touch target stays separate from the copy button and adjacent facts.
 
 <Props of="Text" />
 
@@ -57,6 +65,20 @@ Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, witho
 ### Facts
 
 Values with their labels; `mono` and `copy` make a key, a token or an ID easy to read and copy.
+
+Use `media` for a photo or map next to the values. The picture keeps a 3:2
+frame up to 460 px wide. When there is less than 660 px inside the record,
+the picture moves above the list. The fields and the media stay mounted as
+the column changes width. A caption link belongs in the map's
+[footer](/en/ui/content/map-view). Use a list of facts for this layout and
+reserve `inline` for a short line of values.
+
+```tsx
+<Facts
+  items={[{ label: "City", value: "Ulm" }]}
+  media={<img src={photo} alt="Entrance on the courtyard side" />}
+/>
+```
 
 <Props of="Facts Fact" />
 
@@ -142,6 +164,20 @@ Supply `add={{ label, choices, onPick }}` for a short list instead, or `add={{ l
 `EmojiPicker onPick` is the same labelled search and emoji grid for an application's own v2 `Popover` or `Dialog`. Mount it only while that surface is open; its emoji data loads when mounted. `Reactions` loads the picker module and its data only after the first open of “+”, with loading and retry states while they arrive. The containing surface owns dismissal and focus return. A pick calls `onPick(emoji)`; close the surface there if the pick completes the task.
 
 <Props of="EmojiPicker" />
+
+### Calendar
+
+A month of events, directly in a `Pane`. The app controls `month` (`YYYY-MM`) through `onMonthChange` and supplies the events for the visible weeks. Pass the server's `today` (`YYYY-MM-DD`) in the same `timeZone` on both renders. Names, clock and first weekday follow the inherited locale. Set `weekStart` to override the first weekday (Sunday is 0).
+
+Give each event a unique `id`, a `title` and a `start`. A date key means all day by default. A wall time such as `2026-12-17T09:30` belongs to the calendar's zone. A `Date` or timestamp with an offset denotes an instant. Use an instant to distinguish the two occurrences of a repeated hour. An event appears on each day it covers, up to its exclusive `end`. Without an end it appears only on its starting day. All-day events come first, followed by start time.
+
+Pressing free space calls `onDayActivate(date)`. An event with `href` is a link. Other events call `onEventActivate(event)` when supplied. Set `selected` to the open event's ID. Use `icon` and a data palette `tone` to distinguish kinds of appointments. `renderEvent(event)` replaces the title with inline content. Keep controls out of it, since the event itself owns activation. Put app actions in `toolbar`.
+
+Each day shows up to three events. The overflow button opens all of them. Arrow keys move by day or week, Home and End reach the edges of the week, and Page Up and Page Down move by month. Enter activates the day, Tab reaches the events and Escape returns from the popover to its button.
+
+Below 800 px of available width, the agenda lists every event by day in the chosen month. Today stays in the agenda even with no events. `empty` fills an empty today or a month with no agenda days. The wide month grid stays available to pick a day even when empty.
+
+<Props of="Calendar CalendarEvent" />
 
 ### DayBar
 

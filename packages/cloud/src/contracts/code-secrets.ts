@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CODE_REQUEST_LIMITS } from "../code/request-limits";
 import { CodeInternetOriginSchema } from "./code-internet";
 
 /** Names are identifiers, never secret values. SDK secrets.NAME produces [secret:NAME]. */
@@ -39,6 +40,11 @@ export const CodeSecretVersionBindingSchema = CodeSecretBindingSchema.extend({
 export type CodeSecretVersionBinding = z.infer<typeof CodeSecretVersionBindingSchema>;
 /** No secret material: this is the complete header placeholder visible to Code, tests and call observations. */
 export const codeSecretPlaceholder = (name: string): string => `[secret:${CodeSecretNameSchema.parse(name)}]`;
+/** A single-use capability for a private page's request bytes. Only the matching live run can consume it. */
+export const CodePageUploadSchema = z.strictObject({
+  uploadId: z.uuid(),
+  size: z.number().int().positive().max(CODE_REQUEST_LIMITS.uploadBytes),
+});
 /** JSON transport for http.fetch. Body is UTF-8 text; response bytes use base64. Administrative payload budgets apply. */
 export const CodeHttpRequestSchema = z
   .object({
@@ -46,6 +52,7 @@ export const CodeHttpRequestSchema = z
     method: z.enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]).default("GET"),
     headers: z.record(z.string(), z.string()).default({}),
     body: z.string().optional(),
+    upload: CodePageUploadSchema.optional(),
   })
   .strict();
 export type CodeHttpRequest = z.infer<typeof CodeHttpRequestSchema>;

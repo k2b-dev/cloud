@@ -538,7 +538,7 @@ describe("@k2b/ui feedback runtime", () => {
     expect(rail?.getAttribute("aria-keyshortcuts")).toBe("Alt+T");
     expect(card?.dataset.tone).toBe("success");
     expect(card?.textContent).toContain("Saved");
-    expect(card?.querySelector(".k2b-toast__icon i")?.className).toBe("ti ti-check");
+    expect(card?.querySelector(".k2b-toast__icon i")?.className).toBe("ti ti-circle-check");
     // The close button is the toast's first control.
     expect(card?.firstElementChild?.className).toBe("k2b-toast__close");
     // The card is not a live region of its own; the rail's persistent regions announce it.

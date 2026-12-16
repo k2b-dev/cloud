@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as server from "@k2b/cloud/server";
 import * as charts from "@k2b/editor/markdown/lib/chart-blocks";
+import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { renderNotebookBook } from "../lib/book-renderer";
+import { testPermissions } from "../permissions.test-fixture";
 import { loadBookBlockPreview, loadBookNote, resolveBookQueries } from "./book";
 import * as query from "./note-query";
-import * as notebooks from "./notebooks";
+
 import * as notes from "./notes";
 
+useUnitClients();
+
 const params = {
+  permissions: testPermissions("22222222-2222-4222-8222-222222222222"),
   notebookId: "11111111-1111-4111-8111-111111111111",
   notebookShortId: "book01",
   noteShortId: "note01",
@@ -41,7 +47,8 @@ afterEach(() => {
 });
 
 function fixture(allowed = true, currentNote: notes.NoteWithContent | null = note) {
-  const access = track(spyOn(notebooks, "canAccess")).mockResolvedValue(allowed);
+  params.permissions = testPermissions(params.userId);
+  const access = track(spyOn(server, "getEffectivePermissions")).mockResolvedValue(allowed ? ["write", "write"] : ["none", "none"]);
   const content = track(spyOn(notes, "getWithContentByShortId")).mockResolvedValue(currentNote);
   const queries = track(spyOn(query, "resolveNoteQuery")).mockResolvedValue({
     columns: ["$title"],
@@ -76,21 +83,34 @@ describe("authorized Book documents and server block previews", () => {
 
   test("trusted platform admins retain Book and preview access without a notebook ACL", async () => {
     const calls = fixture(false, { ...note, contentMd: ":::query\nsource: notes\n:::" });
-    expect(await loadBookNote({ ...params, bypassAccess: true })).not.toBeNull();
-    expect((await loadBookBlockPreview({ ...params, bypassAccess: true, markdown: ":::query\nsource: notes\n:::" })).kind).toBe("ok");
+    expect(await loadBookNote({ ...params, permissions: testPermissions(params.userId, true), bypassAccess: true })).not.toBeNull();
+    expect(
+      (
+        await loadBookBlockPreview({
+          ...params,
+          permissions: testPermissions(params.userId, true),
+          bypassAccess: true,
+          markdown: ":::query\nsource: notes\n:::",
+        })
+      ).kind,
+    ).toBe("ok");
     expect(calls.access).not.toHaveBeenCalled();
     expect(calls.queries.mock.calls.every(([args]) => args.bypassAccess === true)).toBe(true);
   });
 
   test("platform admins still cannot preview a draft of a locked note", async () => {
     fixture(false, { ...note, lockedAt: note.updatedAt });
-    expect(await loadBookBlockPreview({ ...params, bypassAccess: true, markdown: "Draft" })).toEqual({ kind: "denied" });
+    expect(
+      await loadBookBlockPreview({ ...params, permissions: testPermissions(params.userId, true), bypassAccess: true, markdown: "Draft" }),
+    ).toEqual({ kind: "denied" });
   });
 
   test("platform admins still cannot address a note through another notebook", async () => {
     fixture(false, { ...note, notebookId: "44444444-4444-4444-8444-444444444444" });
-    expect(await loadBookNote({ ...params, bypassAccess: true })).toBeNull();
-    expect(await loadBookBlockPreview({ ...params, bypassAccess: true, markdown: "Draft" })).toEqual({ kind: "not_found" });
+    expect(await loadBookNote({ ...params, permissions: testPermissions(params.userId, true), bypassAccess: true })).toBeNull();
+    expect(
+      await loadBookBlockPreview({ ...params, permissions: testPermissions(params.userId, true), bypassAccess: true, markdown: "Draft" }),
+    ).toEqual({ kind: "not_found" });
   });
 
   test("denied reads and drafts do not load content or resolve queries", async () => {
@@ -100,7 +120,22 @@ describe("authorized Book documents and server block previews", () => {
     expect(await loadBookBlockPreview({ ...params, markdown: ":::query\nsource: notes\n:::" })).toEqual({ kind: "denied" });
     expect(calls.content).not.toHaveBeenCalled();
     expect(calls.queries).not.toHaveBeenCalled();
-    expect(calls.access.mock.calls.map(([args]) => args.requiredLevel)).toEqual(["read", "read", "write"]);
+    expect(calls.access).toHaveBeenCalledTimes(1);
+  });
+
+  test("changing the notebook while a Book read is pending cannot redirect it", async () => {
+    const other = "44444444-4444-4444-8444-444444444444";
+    fixture(true, { ...note, notebookId: other });
+    const input = { ...params };
+    const pending = loadBookNote(input);
+    input.notebookId = other;
+    expect(await pending).toBeNull();
+  });
+  test("a reader may preview the saved page but cannot preview even an empty draft", async () => {
+    const calls = fixture();
+    calls.access.mockResolvedValue(["read", "read"]);
+    expect((await loadBookBlockPreview(params)).kind).toBe("ok");
+    expect((await loadBookBlockPreview({ ...params, markdown: "" })).kind).toBe("denied");
   });
 
   test("another notebook's note is not rendered or queried", async () => {
@@ -135,7 +170,7 @@ describe("authorized Book documents and server block previews", () => {
       { id: "heading-next-page", line: 6 },
     ]);
     expect(result.preview.diagnostics).toEqual([]);
-    expect(calls.access).toHaveBeenCalledWith({ notebookId: params.notebookId, userId: params.userId, requiredLevel: "read" });
+    expect(calls.access).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(result)).not.toContain("yjsSnapshot");
   });
 
@@ -150,7 +185,7 @@ describe("authorized Book documents and server block previews", () => {
     expect(result.preview.blocks).toEqual(
       renderNotebookBook({ markdown, notebookId: params.notebookShortId, locale: "en", linkMode: "write" }).blocks,
     );
-    expect(calls.access).toHaveBeenCalledWith({ notebookId: params.notebookId, userId: params.userId, requiredLevel: "write" });
+    expect(calls.access).toHaveBeenCalledTimes(1);
     for (const call of [calls.save, calls.edit, calls.update]) expect(call).not.toHaveBeenCalled();
     expect(note.contentMd).toContain("Saved heading");
   });
@@ -159,7 +194,7 @@ describe("authorized Book documents and server block previews", () => {
     const calls = fixture();
     const result = await loadBookBlockPreview({ ...params, markdown: "" });
     expect(result).toEqual({ kind: "ok", preview: { markdown: "", blocks: [], headings: [], diagnostics: [] } });
-    expect(calls.access.mock.calls[0]?.[0].requiredLevel).toBe("write");
+    expect(calls.access).toHaveBeenCalledTimes(1);
   });
 
   test("locked notes deny draft previews before resolving queries", async () => {

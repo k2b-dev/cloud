@@ -225,8 +225,7 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-// 320 px is the narrowest phone: the bar holds every tool (Formatting, Attach, Signature, Calendar, Discard, More, Send
-// later) beside the status and Send.
+// The toolbar wraps on phones so that all four formatting actions stay directly accessible.
 for (const width of [1440, 390, 320])
   test(
     `at ${width}px an Assistant result opens Mail's own draft, reviews its revision/hash and sends through the existing command with Undo`,
@@ -390,19 +389,20 @@ for (const width of [1440, 390, 320])
         expect(Math.abs(framed.footBottom)).toBeLessThan(1);
         expect(framed.sendRight).toBeGreaterThanOrEqual(0);
         expect(framed.tools).toEqual([
-          "Formatting",
+          "Bold",
+          "Italic",
+          "Bulleted list",
+          "Insert link",
           "Attach files",
           expect.stringContaining("ignature"),
-          expect.any(String),
           "Discard draft",
           "More",
         ]);
         expect(framed.inBar).toEqual({ inside: true, overlaps: false, sendWidth: expect.any(Number), sendScroll: 0 });
         expect(framed.inBar.sendWidth).toBeGreaterThan(60);
-        // Send's focus ring keeps room above the panel's bottom edge; one row keeps the foot's 52 px, 320 px takes two
+        // Keep room for the focus ring and limit the toolbar to two rows on a phone.
         expect(framed.sendRoomBelow).toBeGreaterThanOrEqual(4);
-        if (width === 320) expect(framed.footHeight).toBeGreaterThan(52);
-        else expect(framed.footHeight).toBe(52);
+        expect(framed.footHeight).toBe(width === 1440 ? 52 : 88);
         expect(framed.sideways).toBe(0);
         // The phone heading for the conversation history below a reply has no entries under a standalone draft.
         expect(await frame.locator(".mail-inline-draft").evaluate((composer) => getComputedStyle(composer, "::after").content)).toBe(

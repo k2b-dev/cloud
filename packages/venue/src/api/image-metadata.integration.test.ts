@@ -4,6 +4,7 @@ import { createTestSession } from "@k2b/cloud/services/session/session.test-fixt
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { tinyJpeg, withCameraMetadata } from "../../../../scripts/fixtures/image-metadata";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { venueTestPermissions } from "../permissions.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { PublicSectionInputSchema, VenueInputSchema } from "../contracts";
 import { venueService } from "../service";
@@ -49,7 +50,8 @@ databaseSuite()("Venue content image privacy", () => {
       // checks that the stored object loses its metadata. Image data stored inline before images moved stays inline
       // here and is sanitized on every save, also of an omitted content patch.
       const sectionInput = PublicSectionInputSchema.parse({ kind: "menu", title: "Menu", content: { items: [{ name: "Coffee" }] } });
-      const section = await venueService.sections.create(venue.id, sectionInput);
+      const permissions = venueTestPermissions(user!.id);
+      const section = await venueService.sections.create(venue.id, permissions, sectionInput);
       if (!section.ok) throw section.error;
       const [sectionIds] = await sql<{ short_id: string }[]>`SELECT short_id FROM venue.public_sections WHERE id=${section.data.id}::uuid`;
       const sectionPath = `${path}/sections/${sectionIds!.short_id}`;

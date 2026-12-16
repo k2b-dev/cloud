@@ -15,7 +15,7 @@ import {
   type ScheduledSendPage,
   type SenderIdentity,
 } from "../contracts";
-import { isAggregatedListing, mailListingExcludesTrashAndJunk, withOpenWork } from "../folder-display-rules";
+import { isAggregatedListing, mailInbox, mailListingExcludesTrashAndJunk, withOpenWork } from "../folder-display-rules";
 import { mailFolderNames } from "../folder-names";
 import { isMailEventsRoute, type MailEventsFilter, mailEventsKinds, readMailEventsFilter } from "../mail-events-route";
 import type { MailDoneTodayCounts, MailViewPreference } from "../mail-view-preference";
@@ -23,11 +23,13 @@ import {
   MAIL_SEARCH_MATCHES_NOTHING,
   MAIL_SEARCH_PARAMETER,
   mailSearchReferences,
+  parseMailQuickSearchFields,
   type ResolvedMailSearchRoute,
   replaceMailSearchReferences,
   resolveMailSearchRoute,
+  simpleMailSearchExpression,
 } from "../search-state";
-import { type MailboxAccess, requireMailboxAccess, requireVisibleConversation, requireVisibleMessages, withOneAccessRead } from "./access";
+import { forMailboxView, type MailboxAccess, requireMailboxAccess, requireVisibleConversation, requireVisibleMessages } from "./access";
 import type { MailRequestContext } from "./auth";
 import type {
   ConversationCollaboration,
@@ -528,6 +530,7 @@ const loadConversationDetails = async (
     mailboxId: string;
     conversationId: string;
     preferredFolderId?: string | null;
+    includeSummaries?: boolean;
     locale?: string | null;
   },
   access: MailboxAccess,
@@ -614,14 +617,17 @@ export type MailConversationDetailData = MailSelectionDetail & {
   selectedSubject: string;
 };
 
-export const loadMailboxConversationDetail = async (params: {
+export const loadMailboxConversationDetail = async ({
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   conversationId: string;
   preferredFolderId?: string | null;
+  includeSummaries?: boolean;
   locale?: string | null;
 }): Promise<MailConversationDetailData | null> => {
-  const context = withOneAccessRead(params.context);
+  const context = forMailboxView(params.context);
   const permission = await requireMailboxAccess(context, params.mailboxId, "read");
   if (!permission.ok) return null;
   // Mailbox-wide visibility alone does not check conversation existence or mailbox ownership.
@@ -654,6 +660,7 @@ const loadSelectionDetail = async (params: {
   conversationId: string | null;
   messageId: string | null;
   preferredFolderId?: string | null;
+  includeSummaries?: boolean;
   locale?: string | null;
 }): Promise<MailSelectionDetail> => {
   if (params.conversationId) {
@@ -663,6 +670,7 @@ const loadSelectionDetail = async (params: {
         mailboxId: params.mailboxId,
         conversationId: params.conversationId,
         preferredFolderId: params.preferredFolderId,
+        includeSummaries: params.includeSummaries,
         locale: params.locale,
       },
       params.access,
@@ -1003,17 +1011,22 @@ const buildMailboxListView = async (
   const parsedView = conversationViewSchema.safeParse(params.requestUrl.searchParams.get("view") ?? undefined);
   const activeView = parsedView.success ? parsedView.data : null;
   const savedViewId = activeView || eventsMode ? null : optionalUuidSearchParam(params.requestUrl, "savedView");
-  const folderId = activeView || savedViewId || eventsMode ? null : optionalUuidSearchParam(params.requestUrl, "folder");
   const resolvedSearch = params.search;
   const { query, expression: searchExpression, sort: searchSort } = resolvedSearch;
   const listCursor = params.requestUrl.searchParams.get("cursor");
   const folders = folderResult.ok ? folderResult.data : [];
+  const folderId =
+    activeView || savedViewId || eventsMode
+      ? null
+      : (optionalUuidSearchParam(params.requestUrl, "folder") ??
+        (params.requestUrl.searchParams.get("inbox") === "1" ? (mailInbox(folders)?.id ?? null) : null));
   const activeSavedView = savedViewResult.ok ? (savedViewResult.data.find((view) => view.id === savedViewId) ?? null) : null;
   const listMode = params.listMode ?? "conversations";
   const activeFolder = folders.find((folder) => folder.id === folderId);
+  const fields = parseMailQuickSearchFields(params.requestUrl);
   const draftsMode =
     !scheduledMode &&
-    !searchExpression &&
+    (!searchExpression || (query.length > 0 && Bun.deepEquals(searchExpression, simpleMailSearchExpression(query, fields)))) &&
     !resolvedSearch.error &&
     !!activeFolder &&
     messages.isEffectiveDraftsFolder(activeFolder, folders);
@@ -1056,7 +1069,13 @@ const buildMailboxListView = async (
         })
       : Promise.resolve(null),
     draftsMode
-      ? drafts.listDraftFolder({ context: params.context, mailboxId: params.mailboxId, cursor: listCursor ?? undefined, limit: 50 })
+      ? drafts.listDraftFolder({
+          context: params.context,
+          mailboxId: params.mailboxId,
+          search: { query, fields },
+          cursor: listCursor ?? undefined,
+          limit: 50,
+        })
       : Promise.resolve(null),
     eventsMode ? loadEventsPage(params.context, params.mailboxId, readMailEventsFilter(params.requestUrl)) : Promise.resolve(null),
   ]);
@@ -1113,7 +1132,7 @@ const buildMailboxListView = async (
 
 export const loadMailboxListView = async (listParams: MailboxListParams): Promise<Result<MailboxListView>> => {
   // cold counts may hold the list only for a fixed wait from the start of the request
-  const params = { ...listParams, context: withOneAccessRead(listParams.context), countsBy: Date.now() + FIRST_RENDER_COUNT_WAIT_MS };
+  const params = { ...listParams, context: forMailboxView(listParams.context), countsBy: Date.now() + FIRST_RENDER_COUNT_WAIT_MS };
   const permission = await requireMailboxAccess(params.context, params.mailboxId, "read");
   if (!permission.ok) return fail(permission.error);
   const [mailboxResult, folderResult, savedViewResult] = await Promise.all([
@@ -1189,6 +1208,7 @@ export const loadMailboxPageData = async (pageParams: {
   search: ResolvedMailSearchRoute;
   publicSearch: ResolvedMailSearchRoute;
   listMode?: MailListMode;
+  includeSummaries?: boolean;
   locale?: string | null;
   /**
    * "keep": the browser already holds the drag's people for this mailbox, so a reload of the same mailbox skips them
@@ -1203,7 +1223,7 @@ export const loadMailboxPageData = async (pageParams: {
   timeZone?: string;
 }): Promise<Result<MailboxPageData>> => {
   // cold counts may hold the page only for a fixed wait from the start of the request
-  const params = { ...pageParams, context: withOneAccessRead(pageParams.context), countsBy: Date.now() + FIRST_RENDER_COUNT_WAIT_MS };
+  const params = { ...pageParams, context: forMailboxView(pageParams.context), countsBy: Date.now() + FIRST_RENDER_COUNT_WAIT_MS };
   const permission = await requireMailboxAccess(params.context, params.mailboxId, "read");
   if (!permission.ok) return fail(permission.error);
 
@@ -1292,6 +1312,7 @@ export const loadMailboxPageData = async (pageParams: {
           conversationId: selectedConversationId,
           messageId: selectedMessageId,
           preferredFolderId,
+          includeSummaries: params.includeSummaries,
           locale: params.locale,
         });
 

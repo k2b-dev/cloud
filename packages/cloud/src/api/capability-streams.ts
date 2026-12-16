@@ -22,8 +22,8 @@ import {
 } from "../contracts/capabilities";
 import { redis } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
+import { hasCredentialScope } from "../server/credential-scope";
 import { AppAccessDeniedError, appAccessDeniedBody } from "../server/middleware/app-access";
-import { hasOAuthScope } from "../server/oauth-scope";
 import { invocationAuthorityFromRequest } from "../services/identity/invocation-authority";
 import { invocationAuthorityFromMandate } from "../services/identity/invocation-mandate";
 import { capabilityInvocationOperation } from "../services/identity/invocation-operations";
@@ -230,7 +230,7 @@ export async function dispatchCapabilityStream(
   if (grant.continuation !== (dependencies.continuation ?? null)) return denied();
   if (dependencies.allow && !(await dependencies.allow(grant))) return denied();
   if ((verb === "read") !== (grant.stream.direction === "read")) return denied();
-  if (authority && !hasOAuthScope(authority, grant.kind === "actions" ? "write" : "read", "admin")) return denied();
+  if (authority && !hasCredentialScope(authority, grant.appId, grant.kind === "actions" ? "write" : "read", "admin")) return denied();
   const startedAt = new Date();
   let recorded = false;
   let destructive = false;

@@ -18,7 +18,7 @@ export type PinInputProps = ValueFieldProps<string> & {
 
 export function PinInput(props: PinInputProps): JSX.Element {
   const inputMessages = useInputMessages();
-  const meta = createFieldMeta(props.id);
+  const meta = createFieldMeta(props.id, "group");
   const length = () => Math.max(1, props.length ?? 6);
   let inputs: HTMLInputElement[] = [];
   const digits = () => (resolveMaybeAccessor(props.value) ?? "").replace(/\D/g, "").slice(0, length());
@@ -264,7 +264,8 @@ export type ColorInputProps = ValueFieldProps<string> & {
 
 export function ColorInput(props: ColorInputProps): JSX.Element {
   const inputMessages = useInputMessages();
-  const meta = createFieldMeta(props.id);
+  const meta = createFieldMeta(props.id, "button");
+  const buttonId = `${meta.controlId}-button`;
   const currentColor = () => resolveMaybeAccessor(props.value) || "#3b82f6";
   const isTransparent = () => resolveMaybeAccessor(props.transparentValue) ?? false;
   const error = () => resolveMaybeAccessor(props.error);
@@ -302,9 +303,10 @@ export function ColorInput(props: ColorInputProps): JSX.Element {
       >
         <button
           type="button"
+          id={buttonId}
           class="k2b-color-input__value"
           disabled={props.disabled || isTransparent()}
-          {...fieldControlAria(meta, props)}
+          {...fieldControlAria({ ...meta, controlId: buttonId }, props, `${meta.controlId}-value`)}
           onClick={() => picker?.click()}
         >
           <span
@@ -312,7 +314,7 @@ export function ColorInput(props: ColorInputProps): JSX.Element {
             data-transparent={isTransparent() ? "true" : undefined}
             style={isTransparent() ? undefined : { "background-color": cssColor(currentColor()) }}
           />
-          <code>{isTransparent() ? "transparent" : currentColor().toUpperCase()}</code>
+          <code id={`${meta.controlId}-value`}>{isTransparent() ? "transparent" : currentColor().toUpperCase()}</code>
         </button>
         <Show when={props.transparent}>
           <button

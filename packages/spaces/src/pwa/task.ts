@@ -1,7 +1,7 @@
-import type { AccessSubject } from "@k2b/cloud/contracts";
-import { hasPermission, type RequestActor } from "@k2b/cloud/server";
+import { hasPermission, type PermissionContext } from "@k2b/cloud/server";
 import type { SpaceItemAssignee, SpaceItemClaim, SpaceTaskChecklistEntry } from "@/contracts";
-import { getActorsSpacePermissions } from "@/service/access";
+import { openSpace } from "@/permissions";
+import { authorizedSpace } from "@/service/authorized-space";
 import { spacesService } from "@/service/index";
 import { resolvePublicId, spacesPublicResources } from "@/service/public-resources";
 import type { PwaStatus, PwaTag } from "./space";
@@ -47,18 +47,17 @@ export type PwaTask = {
 export async function loadPwaTask(params: {
   spaceShortId: string;
   taskShortId: string;
-  actor: RequestActor;
-  subject: AccessSubject;
+  permissions: PermissionContext;
 }): Promise<PwaTask | null> {
   const [spaceId, itemId] = await Promise.all([
     resolvePublicId("spaces", params.spaceShortId),
     resolvePublicId("items", params.taskShortId),
   ]);
   if (!spaceId || !itemId) return null;
-  const [permission = "none"] = await getActorsSpacePermissions(spaceId, [{ actor: params.actor, subject: params.subject }]);
-  if (!hasPermission(permission, "read")) return null;
-  const [space, item] = await Promise.all([spacesService.space.getDetail({ id: spaceId }), spacesService.item.get({ id: itemId })]);
-  if (!space || !item || item.spaceId !== spaceId) return null;
+  const access = await openSpace(params.permissions, spaceId, "read");
+  if (!access) return null;
+  const [space, item] = await Promise.all([authorizedSpace.detail(access.proof), spacesService.item.get({ id: itemId })]);
+  if (!space || !item || item.spaceId !== access.spaceId) return null;
   const [[projected], detail] = await Promise.all([
     spacesPublicResources.projectItems([item]),
     spacesPublicResources.projectSpaceDetail(space),
@@ -82,7 +81,7 @@ export async function loadPwaTask(params: {
     people: item.assignees ?? [],
     description: item.description,
     checklist: checklist.map(({ id, label, completed }) => ({ id, label, completed })),
-    canWrite: hasPermission(permission, "write"),
+    canWrite: hasPermission(access.permission, "write"),
     statusId: projected!.columnId,
     statuses: detail.columns.map((column) => ({
       id: column.id,

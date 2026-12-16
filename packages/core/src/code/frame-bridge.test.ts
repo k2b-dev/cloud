@@ -82,5 +82,6 @@ test("rates count only what they let through, in a sliding window", () => {
 test("the proxy bounds requests exactly as hosting does", () => {
   expect(CODE_FRAME_LIMITS.urlBytes).toBe(CODE_REQUEST_LIMITS.urlBytes + 256);
   expect(CODE_FRAME_LIMITS.requestBytes).toBe(CODE_REQUEST_LIMITS.bodyBytes);
+  expect(CODE_FRAME_LIMITS.uploadBytes).toBe(CODE_REQUEST_LIMITS.uploadBytes);
   expect(CODE_FRAME_LIMITS.answerBytes).toBe(4 * CODE_REQUEST_LIMITS.responseBytes);
 });

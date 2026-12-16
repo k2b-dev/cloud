@@ -1,18 +1,19 @@
 import { sql } from "@k2b/cloud";
 import { CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
-import { type CodeContext, CodeDataError, requireCodePermission } from "./access";
+import { CodeDataError } from "./access";
 import { createCodeCheckRequest } from "./authoring-check";
 import type { CodeAuthoringInput } from "./authoring-contracts";
 import { type CodeSourceFiles, CodeSourceFilesSchema } from "./contracts";
 import { codeEventEntry } from "./event-access";
+import { type CodeResourceContext, requireCodeEdit } from "./permissions";
 import { createRunnerCodeTestingHost } from "./runner-jobs";
 import { readCode } from "./store";
 import { type CodeTestingHost, simulateCode } from "./testing";
 
 /** The source is the pinned active version. Only checker and fake Runner jobs are reachable here. */
-export async function simulateCodeEvent(input: CodeAuthoringInput<"simulateEvent">, context: CodeContext) {
+export async function simulateCodeEvent(input: CodeAuthoringInput<"simulateEvent">, context: CodeResourceContext) {
+  await requireCodeEdit(input.codeId, context);
   const { code } = await readCode(input.codeId, context);
-  await requireCodePermission(code, context, true);
   if (code.activeVersionId !== input.versionId || code.state !== "active")
     throw new CodeDataError("CONFLICT", "Preview requires the active Code version.");
   const [version] = await sql<{ source_files: CodeSourceFiles; manifest: unknown }[]>`SELECT source_files,manifest FROM code.versions

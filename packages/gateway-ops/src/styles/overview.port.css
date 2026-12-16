@@ -341,8 +341,19 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.gw-ov-tbl tbody tr:hover td {
-  background: var(--k2-n50);
+/* Keep the 12px extensions on the cells. Generated content on tr would add a column. */
+.gw-ov-tbl tbody tr {
+  --gw-ov-tint: transparent;
+  background: var(--gw-ov-tint);
+}
+.gw-ov-tbl tbody tr:hover {
+  --gw-ov-tint: var(--k2-n50);
+}
+.gw-ov-tbl tbody td:first-child {
+  box-shadow: -12px 0 0 var(--gw-ov-tint);
+}
+.gw-ov-tbl tbody td:last-child {
+  box-shadow: inset 1px 0 0 var(--k2-line-subtle), 12px 0 0 var(--gw-ov-tint);
 }
 .gw-ov-route {
   display: block;

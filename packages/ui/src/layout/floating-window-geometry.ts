@@ -5,7 +5,7 @@ export type FloatingWindowSize = { width: number; height: number };
 
 export const FLOATING_WINDOW_VIEWPORT_GAP = 16;
 /** A minimized window is a bar as tall as the window header. */
-export const FLOATING_WINDOW_BAR: FloatingWindowSize = { width: 252, height: 42 };
+export const FLOATING_WINDOW_BAR: FloatingWindowSize = { width: 304, height: 50 };
 /** Space between docked windows, and between the dock and the bottom edge. */
 const DOCK_SPACE = 8;
 const DOCK_BOTTOM = 12;

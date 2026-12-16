@@ -191,11 +191,15 @@ export const createAssetResponse = async (request: Request, directory: string, f
     return new Response(null, { status: 406, headers: { Vary: "Accept-Encoding" } });
   }
 
+  // Development builds rewrite entries in place. Stream the current file, never a stale build sibling.
+  const encoding = acceptedEncodings(request.headers.get("Accept-Encoding")).find((name) => name !== "br");
+  if (!encoding) return new Response(null, { status: 406, headers: { Vary: "Accept-Encoding" } });
   const lastModified = file.lastModified;
   const etag = `W/"${file.size.toString(16)}-${Math.trunc(lastModified).toString(16)}"`;
   const validatorHeaders = {
     "Cache-Control": cacheControl,
     ETag: etag,
+    Vary: "Accept-Encoding",
     "Last-Modified": new Date(lastModified).toUTCString(),
   };
 
@@ -203,6 +207,12 @@ export const createAssetResponse = async (request: Request, directory: string, f
     return new Response(null, { status: 304, headers: validatorHeaders });
   }
 
+  if (encoding === "gzip") {
+    const body = request.method === "HEAD" ? null : file.stream().pipeThrough(new CompressionStream("gzip"));
+    return new Response(body, {
+      headers: { "Content-Type": contentType, "Content-Encoding": encoding, ...validatorHeaders },
+    });
+  }
   return new Response(request.method === "HEAD" ? null : file, {
     headers: { "Content-Type": contentType, ...validatorHeaders },
   });

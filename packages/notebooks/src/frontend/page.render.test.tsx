@@ -76,6 +76,8 @@ const openNotebooks = (lastNotebookId?: string, query = "") => {
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
+    c.set("accessSubject", { type: "user", userId: user.id });
+    c.set("credentialKind", "session");
     c.set("user", user);
     c.set("runtime", { apps: [] });
     await next();
@@ -96,7 +98,10 @@ for (const query of ["", "?recent=true"])
     expect(response.headers.get("location")).toBe("/app/notebooks/bookBB");
     // no list of every notebook: one notebook and its access
     expect(list).not.toHaveBeenCalled();
-    expect(permission).toHaveBeenCalledWith({ notebookId: notebook("bookBB", 2).id, userId: user.id });
+    expect(permission).toHaveBeenCalledWith({
+      notebookId: notebook("bookBB", 2).id,
+      permissions: expect.objectContaining({ context: expect.anything() }),
+    });
   });
 
 test("a command link to Notebooks reaches the notebook it opens, with its query", async () => {

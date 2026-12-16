@@ -1,4 +1,4 @@
-import { createSignal, Suspense } from "solid-js";
+import { createSignal, Show, Suspense } from "solid-js";
 import { Button, Pane, Workspace } from "../src/v2";
 
 /**
@@ -9,6 +9,44 @@ import { Button, Pane, Workspace } from "../src/v2";
  * `undefined` enables it) while its tip is on its way.
  */
 export const [changing, setChanging] = createSignal<string | undefined>("Erst prüfen");
+const BulkAction = () => {
+  const [selected, setSelected] = createSignal(false);
+  const [applied, setApplied] = createSignal(0);
+  return (
+    <>
+      <label>
+        <input type="checkbox" checked={selected()} onChange={(event) => setSelected(event.currentTarget.checked)} />
+        Choose item
+      </label>
+      <Button
+        disabled={!selected()}
+        reason={selected() ? undefined : "Choose an item first"}
+        onClick={() => setApplied((count) => count + 1)}
+      >
+        Apply selection
+      </Button>
+      <output data-probe="applied">{applied()}</output>
+    </>
+  );
+};
+// Closing the selected record removes its area and clears the reason supplied by that record in the same update.
+const RecordAction = () => {
+  const [record, setRecord] = createSignal<{ reason: string }>();
+  return (
+    <>
+      <button type="button" onClick={() => setRecord((record) => (record ? undefined : { reason: "Review the record first" }))}>
+        Toggle record
+      </button>
+      <Show when={record()}>
+        <section data-probe="record">
+          <Button disabled reason={record()?.reason}>
+            Save record
+          </Button>
+        </section>
+      </Show>
+    </>
+  );
+};
 export const Fixture = () => (
   <Workspace>
     <Pane label="Zahlung">
@@ -33,6 +71,8 @@ export const Fixture = () => (
       <Button disabled={changing() !== undefined} reason={changing()}>
         Prüfen
       </Button>
+      <BulkAction />
+      <RecordAction />
     </Pane>
   </Workspace>
 );

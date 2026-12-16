@@ -18,7 +18,9 @@ import { DemoCard } from "../DemoCard";
 // its own catalog showcase in charts/examples/balanceFlow.ts.
 type DemoKind = Exclude<ChartKind, "balanceFlow">;
 
-const examples = {
+type Examples = { [K in DemoKind]: { description: string; chart: Extract<ChartProps, { kind: K }> } };
+type Products = { categories: [string, string]; items: [string, string] };
+const examples = ({ categories, items }: Products): Examples => ({
   funnel: {
     description: "Funnel · Share of the start and previous step.",
     chart: {
@@ -37,8 +39,8 @@ const examples = {
       kind: "hbar",
       series: ["Q1", "Q2"],
       rows: [
-        { group: "Store", label: "Furniture", values: [35, 46] },
-        { group: "Web", label: "Lighting", values: [49, 34] },
+        { group: "Store", label: categories[0], values: [35, 46] },
+        { group: "Web", label: categories[1], values: [49, 34] },
       ],
     },
   },
@@ -309,8 +311,8 @@ const examples = {
       kind: "treemap",
       groups: ["Products"],
       data: [
-        { label: "Chairs", group: "Products", value: 40 },
-        { label: "Tables", group: "Products", value: 25 },
+        { label: items[0], group: "Products", value: 40 },
+        { label: items[1], group: "Products", value: 25 },
       ],
     },
   },
@@ -320,8 +322,8 @@ const examples = {
       kind: "pareto",
       labels: ["Current", "Previous"],
       data: [
-        { label: "Chairs", value: 40, prev: 30 },
-        { label: "Tables", value: 25, prev: 28 },
+        { label: items[0], value: 40, prev: 30 },
+        { label: items[1], value: 25, prev: 28 },
       ],
     },
   },
@@ -370,7 +372,7 @@ const examples = {
       ],
     },
   },
-} satisfies { [K in DemoKind]: { description: string; chart: Extract<ChartProps, { kind: K }> } };
+});
 
 type TooltipField = { label: string; unit?: string; names?: Record<string, string> };
 type TooltipExample = { title: string; fields: Record<string, TooltipField> };
@@ -536,16 +538,19 @@ const tooltip: ChartTooltipFormatter = ({ datum }) => ({
   }),
 });`;
 
-const gallery = Object.values(examples).map(({ description, chart }) => ({
-  description,
-  chart: {
-    ...(chart.kind === "stateTimeline" ? {} : { style: { height: "14rem" } }),
-    ...chart,
-  },
-}));
+const gallery = (products: Products) =>
+  Object.values(examples(products)).map(({ description, chart }) => ({
+    description,
+    chart: {
+      ...(chart.kind === "stateTimeline" ? {} : { style: { height: "14rem" } }),
+      ...chart,
+    },
+  }));
 
-export const ChartDemo = (props: { window: "1h" | "24h" }) => (
-  <For each={gallery}>
+const devices: Products = { categories: ["Computers", "Displays"], items: ["Workstations", "Desktops"] };
+
+export const ChartDemo = (props: { window: "1h" | "24h"; products?: Products }) => (
+  <For each={gallery(props.products ?? devices)}>
     {(example) => {
       const [selection, setSelection] = createSignal<ChartSelection>();
       const native =

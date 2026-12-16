@@ -134,9 +134,13 @@ suite("Mail workspace conversation detail", () => {
   ): Promise<Conversation> => {
     const shortId = newShortId();
     const [conversation] = await sql<{ id: string }[]>`INSERT INTO mail.conversations
-      (short_id, mailbox_id, subject, participant_summary, latest_message_at, summary, created_at, updated_at)
-      VALUES (${shortId}, ${mailboxId}::uuid, ${label}, 'Customer', ${anchor}, 'Fixture summary', ${anchor}, ${anchor}) RETURNING id`;
+      (short_id, mailbox_id, subject, participant_summary, latest_message_at, created_at, updated_at)
+      VALUES (${shortId}, ${mailboxId}::uuid, ${label}, 'Customer', ${anchor}, ${anchor}, ${anchor}) RETURNING id`;
     if (!conversation) throw new Error("Conversation fixture was not created");
+    await sql`WITH entry AS (
+      INSERT INTO mail.conversation_comments (short_id, conversation_id, body_markdown, summary_metadata, created_at, updated_at)
+      VALUES (${newShortId()},${conversation.id}::uuid,'Fixture summary','{}',${anchor},${anchor}) RETURNING id
+    ) UPDATE mail.conversations SET summary_entry_id=entry.id FROM entry WHERE conversations.id= ${conversation.id}::uuid`;
     const messageShortIds: string[] = [];
     for (let i = 0; i < messageCount; i++) {
       const date = new Date(anchor.getTime() - (messageCount - i) * 60_000);
@@ -183,7 +187,7 @@ suite("Mail workspace conversation detail", () => {
     tokenSpy = spyOn(oauthTokens, "verifyAccessToken").mockImplementation(async (token: string) => {
       const user =
         token === "owner" || token === "owner-write" ? owner : token === "reader" ? reader : token === "revoked" ? revokedReader : null;
-      return user ? { kind: "user", payload: {}, user, scopes: token === "owner-write" ? ["read", "write"] : [] } : null;
+      return user ? { kind: "user", payload: {}, user, scopes: token === "owner-write" ? ["read", "write"] : ["read"] } : null;
     });
     mailboxId = unwrap(await mailboxes.createMailbox(contextFor(owner), { name: "Workspace detail fixture" })).id;
     mailboxIds.push(mailboxId);
@@ -335,6 +339,30 @@ suite("Mail workspace conversation detail", () => {
           (SELECT message_id FROM mail.conversation_messages WHERE conversation_id = ${conversation.id}::uuid)`;
         await sql`DELETE FROM mail.conversations WHERE id = ${conversation.id}::uuid`;
       }
+    }
+  });
+
+  test("the reader opts into historical summaries with public IDs and only for visible conversations", async () => {
+    const shortId = newShortId();
+    await sql`INSERT INTO mail.conversation_comments (short_id,conversation_id,body_markdown,summary_metadata)
+      VALUES (${shortId},${visible.id}::uuid,'Previous text','{}')`;
+    try {
+      const current: MailConversationDetailData = await (await detailRequest(visible, folderA, "reader")).json();
+      expect(current.comments.map((entry) => entry.body)).toEqual(["Fixture comment"]);
+      expect(current.conversationSummary?.summary).toBe("Fixture summary");
+      const history = (id: string) => request(`workspace-detail/${id}?includeSummaries=true`, "reader");
+      const detail: MailConversationDetailData = await (await history(visible.shortId)).json();
+      expect(detail.comments).toHaveLength(2);
+      expect(detail.comments.find((entry) => entry.summary)).toMatchObject({
+        id: shortId,
+        body: "Previous text",
+        author: { kind: "unknown", id: null },
+        canEdit: false,
+        canDelete: false,
+      });
+      expect((await history(hidden.shortId)).status).toBe(404);
+    } finally {
+      await sql`DELETE FROM mail.conversation_comments WHERE short_id=${shortId}`;
     }
   });
 

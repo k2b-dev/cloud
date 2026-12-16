@@ -1,8 +1,9 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, jsonResponse, respond } from "@k2b/cloud/server";
+import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { baseCaller } from "../v2/access";
 import { reviewAuditImages, reviewRetainedCopies } from "../v2/content-destruction";
 import { DestructionInputSchema, DestructionSchema } from "../v2/destruction-contracts";
 import { cancelDestruction, createDestruction, getDestruction, reconcileDestructionItem, retryDestruction } from "../v2/destruction-jobs";
@@ -44,7 +45,7 @@ const info = (summary: string, schema: z.ZodType) =>
       503: jsonResponse(ErrorResponseSchema, "Storage or guard unavailable; retry the same selection"),
     },
   });
-const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+const caller = (c: Context<AuthContext>) => baseCaller(auth.getAuthority(c));
 
 /** Mounted under /bases/:id/retention, inheriting authentication. */
 const v2RetentionApi = new Hono<AuthContext>()

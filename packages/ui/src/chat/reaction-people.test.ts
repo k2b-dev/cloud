@@ -5,11 +5,11 @@ import { type ReactionPeopleInput, reactionPeople } from "./reaction-people";
 const nora = "Nora Brandt";
 const cases: { input: ReactionPeopleInput; en: string; de: string }[] = [
   { input: { names: [nora], count: 1 }, en: nora, de: nora },
-  { input: { names: [nora], own: true, count: 2 }, en: "You and Nora Brandt", de: "Du und Nora Brandt" },
+  { input: { names: [nora], own: true, count: 2 }, en: "You and Nora Brandt", de: "Eigenes Konto und Nora Brandt" },
   {
     input: { names: [nora, "Release-Bot"], own: true, count: 3 },
     en: "You, Nora Brandt and Release-Bot",
-    de: "Du, Nora Brandt und Release-Bot",
+    de: "Eigenes Konto, Nora Brandt und Release-Bot",
   },
   {
     input: { names: [nora, "Tobias Wendt", "Lea Sommer", "Jonas Peters", "Mara Feld"], count: 5 },
@@ -19,11 +19,11 @@ const cases: { input: ReactionPeopleInput; en: string; de: string }[] = [
   {
     input: { names: [nora, "Tobias Wendt", "Lea Sommer", "Jonas Peters"], own: true, count: 5 },
     en: "You, Nora Brandt and 3 more",
-    de: "Du, Nora Brandt und 3 weitere",
+    de: "Eigenes Konto, Nora Brandt und 3 weitere",
   },
   { input: { names: ["Nora"], count: 3 }, en: "Nora and 2 more", de: "Nora und 2 weitere" },
-  { input: { names: ["Nora", "Tobias"], own: true, count: 1 }, en: "You, Nora and Tobias", de: "Du, Nora und Tobias" },
-  { input: { names: [], own: true, count: 1 }, en: "You", de: "Du" },
+  { input: { names: ["Nora", "Tobias"], own: true, count: 1 }, en: "You, Nora and Tobias", de: "Eigenes Konto, Nora und Tobias" },
+  { input: { names: [], own: true, count: 1 }, en: "You", de: "Eigenes Konto" },
   { input: { names: [], count: 0 }, en: "", de: "" },
   { input: { names: [], count: 4 }, en: "and 4 more", de: "und 4 weitere" },
 ];
@@ -36,7 +36,7 @@ describe("reactionPeople", () => {
   }
   test("defaults to English and resolves regional locales", () => {
     expect(reactionPeople({ names: [nora], own: true, count: 2 })).toBe("You and Nora Brandt");
-    expect(reactionPeople({ names: [nora], own: true, count: 2 }, "de-DE")).toBe("Du und Nora Brandt");
+    expect(reactionPeople({ names: [nora], own: true, count: 2 }, "de-DE")).toBe("Eigenes Konto und Nora Brandt");
   });
   test("keeps reaction messages complete in every locale", () => {
     expect(checkChatMessages()).toEqual([]);

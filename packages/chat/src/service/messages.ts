@@ -5,7 +5,7 @@ import { decodeHTML } from "entities";
 import type { z } from "zod";
 import { wakeChatEvents } from "../app-events";
 import { quoteExcerpt } from "../system-messages";
-import { type ChatContext, messages as catalog, requireConversation, subjectPrincipal } from "./access";
+import { type ChatContext, type ConversationContext, messages as catalog, conversationAccess, subjectPrincipal } from "./access";
 import {
   CHANGES_PAGE_SIZE,
   ChangesQuerySchema,
@@ -20,30 +20,31 @@ import {
   SendMessageSchema,
   SnapshotQuerySchema,
 } from "./contracts";
-import { conversations } from "./conversations";
+import { projectConversation } from "./conversations";
 import { prepareSystemReaderCounts } from "./for-you";
 import { chatLive } from "./live";
 import { validateMentions } from "./mentions";
 import { mutateMessage } from "./message-mutations";
 import { appendMessage, type MessageRow, messageViews } from "./message-store";
 import { notificationOutbox } from "./notification-delivery";
-import { openParticipant } from "./read-state";
+import { openAdmittedParticipant } from "./read-state";
 import { discussionIncomplete, discussionStopped } from "./resource-access";
 import { canReadThread, visibleMessages, visibleThreadIdPage } from "./thread-access";
 import { threadStates } from "./thread-state";
-import { findThread, threadNotFound, threads } from "./threads";
+import { findThread, projectThreads, threadNotFound } from "./threads";
 import { checkWriteRate, type RateLimited } from "./write-rate";
 
 const parse = <T>(schema: z.ZodType<T>, input: unknown, context: ChatContext): Result<T> => {
   const result = schema.safeParse(input);
   return result.success ? ok(result.data) : fail(err.badInput(catalog(context).invalidInput));
 };
-type Input = ChatContext & { conversationId: string };
+type Input = ConversationContext;
 type Sent = { message: z.infer<typeof MessageViewSchema>; created: boolean };
 const existing = async (db: typeof sql, conversationId: string, input: ChatContext, clientId: string) => {
   const author = subjectPrincipal(input.accessSubject);
-  const [row] = await db<MessageRow[]>`SELECT * FROM chat.messages WHERE conversation_id = ${conversationId}::uuid
-    AND author_type = ${author.type} AND author_id = ${author.id}::uuid AND client_id = ${clientId}`;
+  const [row] = await db<MessageRow[]>`SELECT m.* FROM chat.messages m
+    JOIN chat.conversations c ON c.id = m.conversation_id WHERE c.short_id = ${conversationId}
+      AND m.author_type = ${author.type} AND m.author_id = ${author.id}::uuid AND m.client_id = ${clientId}`;
   return row;
 };
 /**
@@ -115,56 +116,57 @@ export const resolveSources = async (
   });
 };
 const send = async (input: Input & { input: unknown; replayHash?: string }): Promise<Result<Sent> | RateLimited> => {
+  const admission = await conversationAccess(input, "write");
+  if (!admission.ok) return admission;
   const parsed = parse(SendMessageSchema, input.input, input);
   if (!parsed.ok) return parsed;
-  const allowed = await requireConversation({ ...input, required: "write" });
-  if (!allowed.ok) return allowed;
   const data = parsed.data;
-  const found = await existing(sql, allowed.data.id, input, data.clientId);
+  const found = await existing(sql, admission.data.id, input, data.clientId);
   if (found && !(await canReadThread(sql, input, found.thread_id))) return threadNotFound(input);
   if (found && input.replayHash !== undefined && found.client_input_hash !== input.replayHash)
     return fail({ code: "IDEMPOTENCY_CONFLICT", status: 409, message: catalog(input).messageReplayConflict });
   if (found)
-    return ok({ message: (await messageViews(sql, [found], input.conversationId, input.accessSubject, input.locale))[0]!, created: false });
-  const limited = await checkWriteRate(input);
+    return ok({ message: (await messageViews(sql, [found], admission.data.id, input.accessSubject, input.locale))[0]!, created: false });
+  const limited = await checkWriteRate({ ...input, conversationId: admission.data.id });
   if (limited) return limited;
 
   const result = await sql.begin(async (db): Promise<Result<Sent>> => {
-    await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-    const current = await requireConversation({ ...input, required: "write" }, db);
-    if (!current.ok) return current;
+    await db`SELECT id FROM chat.conversations WHERE short_id = ${admission.data.id} FOR UPDATE`;
+    const access = await admission.data.current(db);
+    if (!access.ok) return access;
+    const current = access.data;
     // A concurrent retry of the same clientId may have committed while this one waited for the lock.
-    const retry = await existing(db, current.data.id, input, data.clientId);
+    const retry = await existing(db, admission.data.id, input, data.clientId);
     if (retry && !(await canReadThread(db, input, retry.thread_id))) return threadNotFound(input);
     if (retry && input.replayHash !== undefined && retry.client_input_hash !== input.replayHash)
       return fail({ code: "IDEMPOTENCY_CONFLICT", status: 409, message: catalog(input).messageReplayConflict });
     if (retry)
       return ok({
-        message: (await messageViews(db, [retry], input.conversationId, input.accessSubject, input.locale))[0]!,
+        message: (await messageViews(db, [retry], admission.data.id, input.accessSubject, input.locale))[0]!,
         created: false,
       });
 
-    const resolved = await resolveSources(db, current.data.id, input, data);
+    const resolved = await resolveSources(db, current.id, input, data);
     if (!resolved.ok) return resolved;
     const { threadId, replyToSeq, quotes } = resolved.data;
     if (threadId) {
       const [thread] = await db<
         { archived_at: Date | null }[]
-      >`SELECT archived_at FROM chat.threads WHERE id = ${threadId}::uuid AND conversation_id = ${current.data.id}::uuid`;
+      >`SELECT archived_at FROM chat.threads WHERE id = ${threadId}::uuid AND conversation_id = ${current.id}::uuid`;
       if (!thread) return threadNotFound(input);
       if (thread.archived_at) return fail({ code: "THREAD_ARCHIVED", status: 409, message: catalog(input).threadArchived });
     }
     if (data.attachments?.length) {
       const author = subjectPrincipal(input.accessSubject);
       const uploaded = await db<{ short_id: string }[]>`SELECT short_id FROM chat.attachments
-        WHERE conversation_id = ${current.data.id}::uuid AND short_id = ANY(${toPgTextArray(data.attachments)}::text[])
+        WHERE conversation_id = ${current.id}::uuid AND short_id = ANY(${toPgTextArray(data.attachments)}::text[])
           AND message_id IS NULL AND uploader_type = ${author.type} AND uploader_id = ${author.id}::uuid FOR UPDATE`;
       if (uploaded.length !== data.attachments.length)
         return fail({ code: "INVALID_ATTACHMENT", status: 400, message: catalog(input).attachmentUnavailable });
     }
-    const mentioned = await validateMentions(db, input, current.data, data.mentions ?? []);
+    const mentioned = await validateMentions(db, input, current, data.mentions ?? []);
     if (!mentioned.ok) return mentioned;
-    const row = await appendMessage(db, current.data, input, {
+    const row = await appendMessage(db, current, input, {
       mentions: mentioned.data,
       kind: "text",
       clientId: data.clientId,
@@ -176,7 +178,7 @@ const send = async (input: Input & { input: unknown; replayHash?: string }): Pro
       replyToSeq,
       quotes,
     });
-    return ok({ message: (await messageViews(db, [row], input.conversationId, input.accessSubject, input.locale))[0]!, created: true });
+    return ok({ message: (await messageViews(db, [row], admission.data.id, input.accessSubject, input.locale))[0]!, created: true });
   });
   if (result.ok && result.data.created) {
     chatLive.wake();
@@ -186,10 +188,12 @@ const send = async (input: Input & { input: unknown; replayHash?: string }): Pro
   return result;
 };
 const list = async (input: Input & { query?: unknown }) => {
+  const admission = await conversationAccess(input, "read");
+  if (!admission.ok) return admission;
   const parsed = parse(MessageQuerySchema, input.query ?? {}, input);
   if (!parsed.ok) return parsed;
   return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const allowed = await requireConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.data.read(db);
     if (!allowed.ok) return allowed;
     const query = parsed.data;
     const thread = query.thread && query.thread !== "general" ? await findThread(db, allowed.data.id, query.thread, input) : null;
@@ -205,7 +209,7 @@ const list = async (input: Input & { query?: unknown }) => {
     const full = candidates.length === MESSAGE_PAGE_SIZE || discussionStopped(input);
     return ok({
       ...(discussionIncomplete(input) ? { incomplete: true as const } : {}),
-      items: await messageViews(db, rows, input.conversationId, input.accessSubject, input.locale),
+      items: await messageViews(db, rows, admission.data.id, input.accessSubject, input.locale),
       seqHead,
       rev: Number(allowed.data.rev),
       ...(query.after !== undefined
@@ -220,19 +224,22 @@ const list = async (input: Input & { query?: unknown }) => {
 const snapshot = async (
   input: Input & { messageId?: string; thread?: string },
 ): Promise<Result<Omit<z.infer<typeof ChatSnapshotSchema>, "cursor">>> => {
+  const admission = await conversationAccess(input, "read");
+  if (!admission.ok) return admission;
   const parsed = parse(SnapshotQuerySchema, { message: input.messageId, thread: input.thread }, input);
   if (!parsed.ok) return parsed;
-  const opened = await openParticipant(input);
+  const opened = await openAdmittedParticipant(admission.data);
   if (!opened.ok) return opened;
   await prepareSystemReaderCounts(input);
   return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const allowed = await requireConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.data.read(db);
     if (!allowed.ok) return allowed;
     const selector = parsed.data.thread;
     const thread = selector && selector !== "general" ? await findThread(db, allowed.data.id, selector, input) : null;
     if (selector && selector !== "general" && !thread) return threadNotFound(input);
-    const conversation = await conversations.get(
-      { ...input, ...(selector !== undefined ? { selectedThread: thread?.id ?? null } : {}) },
+    const conversation = await projectConversation(
+      { ...input, conversationId: admission.data.id, ...(selector !== undefined ? { selectedThread: thread?.id ?? null } : {}) },
+      allowed.data,
       db,
     );
     if (!conversation.ok) return conversation;
@@ -275,12 +282,14 @@ const snapshot = async (
     candidates.reverse();
     const rows = selector === undefined ? await visibleMessages(db, input, candidates, true) : candidates;
     const seqHead = Number(allowed.data.seq_head);
-    const list = await threads.list(
+    const list = await projectThreads(
       {
         ...input,
+        conversationId: admission.data.id,
         query: allowed.data.kind === "system" && selector === undefined ? { short: "true" } : undefined,
         selectedThread: selector === "general" ? "general" : thread?.short_id,
       },
+      allowed.data,
       db,
     );
     if (!list.ok) return list;
@@ -288,7 +297,7 @@ const snapshot = async (
       conversation: conversation.data,
       page: {
         ...(discussionIncomplete(input) ? { incomplete: true as const } : {}),
-        items: await messageViews(db, rows, input.conversationId, input.accessSubject, input.locale),
+        items: await messageViews(db, rows, admission.data.id, input.accessSubject, input.locale),
         seqHead,
         rev: Number(allowed.data.rev),
         from: candidates.length === MESSAGE_PAGE_SIZE || discussionStopped(input) ? Number(candidates[0]?.seq ?? seqHead + 1) : 1,
@@ -300,7 +309,9 @@ const snapshot = async (
   });
 };
 const get = async (input: Input & { messageId: string }) => {
-  const allowed = await requireConversation({ ...input, required: "read" });
+  const admission = await conversationAccess(input, "read");
+  if (!admission.ok) return admission;
+  const allowed = await admission.data.read(sql);
   if (!allowed.ok) return allowed;
   const parsed = parse(MessageIdSchema, input.messageId, input);
   if (!parsed.ok) return parsed;
@@ -308,15 +319,17 @@ const get = async (input: Input & { messageId: string }) => {
     MessageRow[]
   >`SELECT * FROM chat.messages WHERE conversation_id = ${allowed.data.id}::uuid AND short_id = ${parsed.data}`;
   return row && (await canReadThread(sql, input, row.thread_id))
-    ? ok((await messageViews(sql, [row], input.conversationId, input.accessSubject, input.locale))[0]!)
+    ? ok((await messageViews(sql, [row], admission.data.id, input.accessSubject, input.locale))[0]!)
     : fail({ code: "NOT_FOUND", message: catalog(input).messageNotFound, status: 404 });
 };
 const changes = async (input: Input & { query: unknown }) => {
+  const admission = await conversationAccess(input, "read");
+  if (!admission.ok) return admission;
   const parsed = parse(ChangesQuerySchema, input.query, input);
   if (!parsed.ok) return parsed;
   await prepareSystemReaderCounts(input);
   return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const allowed = await requireConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.data.read(db);
     if (!allowed.ok) return allowed;
     const afterRev = parsed.data.afterRev;
     const head = Number(allowed.data.rev);
@@ -327,7 +340,7 @@ const changes = async (input: Input & { query: unknown }) => {
     >`SELECT * FROM chat.messages WHERE conversation_id = ${allowed.data.id}::uuid AND rev > ${afterRev}
       ORDER BY rev LIMIT ${changeLimit}`;
     const rows = await visibleMessages(db, input, candidates);
-    const conversation = Number(allowed.data.changed_rev) > afterRev ? await conversations.get(input, db) : null;
+    const conversation = Number(allowed.data.changed_rev) > afterRev ? await projectConversation(input, allowed.data, db) : null;
     if (conversation && !conversation.ok) return conversation;
     const more = candidates.length === changeLimit || discussionStopped(input);
     return ok({
@@ -335,7 +348,7 @@ const changes = async (input: Input & { query: unknown }) => {
       rev: more ? Number(candidates.at(-1)?.rev ?? afterRev) : head,
       more,
       conversation: conversation?.data ?? null,
-      messages: await messageViews(db, rows, input.conversationId, input.accessSubject, input.locale),
+      messages: await messageViews(db, rows, admission.data.id, input.accessSubject, input.locale),
     });
   });
 };

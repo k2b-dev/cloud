@@ -118,6 +118,10 @@ or address) is a quiet underlined link: `Text href` keeps the text's ink
 and draws the underline. Link the value, not its label; do not turn it blue
 or give it a button frame. A value with no destination stays text.
 
+When the whole entry opens, `Row` (`href` or `onOpen`) and `Table` (`open`)
+underline its title for you. The line strengthens on hover and keyboard
+focus, as it does on `Text href`. Completed tasks stay struck through.
+
 Every overview number, in a hero or a strip of figures, leads to what it
 counts with a quiet “›” after it. These limits apply to both rules:
 
@@ -238,8 +242,8 @@ The starter measures its names after fonts load and on resize, and drops
 the code column before a name would be cut. In a port mark that lesser
 `Table` column `drop` (the primitive's phone rule); data-dependent hiding
 chooses the columns from the data in the owning screen, without table CSS.
-`Table wrap` does this: it breaks between words, never cuts, and the row
-grows with the name.
+A `Table` column with `wrap` does this: it breaks between words, never
+cuts, and the row grows with the name.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
@@ -247,8 +251,8 @@ has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
 make it taller. The starter keeps a 56 px minimum on the phone. List titles
 follow the same rule: they wrap between words, two lines are the aim, a
 longer title wraps and is never cut. `Row` does that with one and two
-`lines`; a row of three `lines` keeps its 72 px, a virtual row its fixed
-slot, and both cut the title to one line (the full text still names the
+`lines`. A three-line row keeps its 72 px unless `wrapMiddle` lets a note
+grow. A virtual row keeps its fixed slot. Both cut the title to one line (the full text still names the
 row), so choose fewer lines or no virtualization where it must stay whole.
 
 In multi-line rows an amount (`time`) and its action keep separate aligned
@@ -337,10 +341,11 @@ hydration. Break between words; break a token only when it cannot fit.
 
 The object a person opened gets a head in the owner tint:
 
-Its complete name wraps on desktop and phone; no ellipsis or line cap.
-`RecordHead` as a pane's `head` always draws that; its deeds fold into
-"…" first while the name would need more than two lines. In a head
-`Bar`, `RecordHead wrap` draws it.
+The complete name wraps on desktop and phone. In a pane's `head`,
+`RecordHead` folds actions into "…" first when the name needs more than
+two lines. In a head `Bar`, use `RecordHead wrap` to show the full name.
+For long generated titles only, `clampName` limits either heading to two
+lines and shows the full text in its tooltip.
 
 - `RecordHead`: 20 px above, 18 px below, `--k2-edge` at both sides;
   on the phone 14 px above and below;
@@ -367,27 +372,25 @@ The primitives draw two lines. Do not add your own.
 - The clear line (`--k2-hairline`, n200) separates what must be told
   apart: a head from its content, a column head from the rows, a list from
   its detail, one section from the next, a frame.
-- The quiet line (`--k2-hairline-subtle`, n100, where your version of
-  `@k2b/ui` has it) separates every pair of rows of a list or table, including
-  selected, current and tinted rows. The last list or plain table row draws
-  no bottom line; a grid table keeps its existing clear end line.
+- The quiet line (`--k2-hairline-subtle`, a step lighter than the clear
+  line, where your version of `@k2b/ui` has it) separates every pair of rows of a list or table, including
+  selected, current and tinted rows. Lists and tables, including grids, end
+  without a line. No line separates a group heading from its first row.
 - No lines between the columns of a table, and never two lines at one
-  edge. When a table follows a head block or `StatusRow` directly, its
-  column labels belong to that block: no line above them, one below.
+  edge. When a table follows a head block, `StatusRow` or `FilterBar`
+  directly, its column labels belong to that block: no line above them,
+  one below.
   A phone list without column labels keeps the toolbar's closing line.
 - A toolbar or status row in a row of its own under a head (a `Pane status`
   that is not a `StatusRow` or `FilterBar`, or a `Bar` first in the column)
   draws no line: the head's line parts the head, the rows and column heads
   after it draw theirs. Only a bar of tabs keeps the line under its tabs.
   `describeV2` reports such a line.
-- Tabs stand on their line: in every bar of tabs (a head `Bar`, `Pane head`
-  tabs, `RecordHead tabs`) a tab's words stand at the bottom, 9 px over the
-  open tab's 2 px mark, never in the middle of a tall bar. Name and count
-  share one baseline; a symbol centres on the words' line. One baseline per
-  row: everything else in a head row with tabs stands on the tabs' words
-  too, a name or symbol beside them (direct or in an `Inline`), the end's
-  deeds, the main action, a quiet `FilterBar` in the row with its count and
-  a selection that takes its place.
+- Standalone tabs (`Pane head` tabs, `RecordHead tabs`) sit 9 px above the
+  active tab's 2 px mark. In a head `Bar`, centre tabs and controls together,
+  including the main action, a quiet `FilterBar` or the selection that takes
+  its place. In both layouts the active mark sits on the line, name and
+  count share one baseline, and a symbol centres on the words' line.
 - A row of filters has as much room above its first control as at its start:
   a `FilterBar` in a row of its own (under a head's or tabs' line, or first in
   the pane) is the edge (20 px, 16 px on the phone) above, 6 px below; under
@@ -412,7 +415,7 @@ The primitives draw two lines. Do not add your own.
 - Keep a list's group heads **43 px high**, the normal one-line `ListGroup`
   box (16 + 20 + 6 + 1 px). A small `Table` and its phone form draw their
   group heads the same way; the large table (`select`, `sticky`) keeps its
-  tinted 36 px band and a virtual table its fixed 36 px head. Place the text within that fixed box to meet
+  36 px group row on the surface and a virtual table its fixed 36 px head. Place the text within that fixed box to meet
   the ratios; taller rows may need more space before the box. Its title
   uses row type in 600, its count quiet beside it. An action is a quiet
   text link on the same baseline; no button or hint line inside the head.
@@ -449,7 +452,7 @@ A count is meta text, never a heading.
 ### 9. Dense, not busy
 
 - Head 56 px; a toolbar under it `--k2-h-bar` (40 px); a table's column head 36 px
-  (`--k2-h-columns`) on n50 with clear lines above and below.
+  (`--k2-h-columns`) on the surface, quiet meta words over one clear line.
 - Detail `Section`: no outer top padding, 8 px below; its head has a
   `--k2-h-status` minimum (52 px), 8 px top inset and no bottom inset,
   centred body type in 600. A long title grows the head. In `Pane side`,
@@ -524,7 +527,7 @@ Port with `NavItem hint`, also on a folding entry. Group-level description
 lines and worded group actions stay forbidden.
 
 A fold starts open while one of its descendants is current, at any depth,
-including in server markup. Show that in a mockup with the active child
+or with `open` on the folding `NavItem`, including in server markup. Show that in a mockup with the active child
 visible and `aria-expanded="true"`. A person can close it; that choice lasts
 through model refreshes until navigation makes another descendant current.
 Unrelated folds keep their visit state, with no persisted state between
@@ -572,6 +575,58 @@ detail, after anything that spans both columns. A table without a detail
 gets a context column (`Pane side`) beside it on a large screen. Never a
 wider list, never an empty half.
 
+### 13. Calm surfaces: light lines, no grey bands
+
+The surface is white and calm; structure comes from type, one clear line
+and air, not from grey grounds. A screen that stacks grey bands (a grey
+column head, a grey hint row, boxed figure tiles) reads as an old admin
+page even when every value is right.
+
+- **No grey bands.** Column heads, group heads, a "next step" line and a
+  strip of stage counts stand on the surface. A column head is quiet meta
+  words (500 12px/16px, subtle) over the clear line; a group head keeps its
+  own type. Grey ground is only for
+  state and furniture: hover, pressed, the sidebar's ground, the track of
+  a segmented control, code.
+- **Colour sits on the sign, not on the words.** A state that is fine
+  shows its colour on its icon or dot at most; its words stay in text ink.
+  Only a warning or a failure colours its word (rule 7). A column where
+  every row says "ready" in green is noise: grey words, green tick.
+- **Secondary keys stay on the name's line.** An article number or a
+  code stands after the name in the row font, quiet (subtle), not on a
+  second line of its own (names still follow rule 4 and are never cut). A reason after a
+  state follows it as "· reason" in subtle type and gives way with "…".
+- **Value choices are a segmented control.** A day or a period is
+  `SegmentedControl`, never a row of coloured text links; switching views
+  or panels stays `Tabs`.
+- **Framed buttons are rare.** Beside the page's one primary, deeds are
+  `ghost` or `text`. A head never shows a row of neutral (`secondary`)
+  buttons.
+- **Editable values look like values.** A category or owner that can be
+  changed in place is the plain value with a quiet selector sign; hover
+  gives it a ground. Underlines belong to references (content links),
+  not to pickers.
+- **A strip of stages, not boxes.** Pipeline counts stand in one row of
+  equal columns without frames or dividers: the state's sign and name, the
+  number (600 22px/26px, the one size outside the type steps, only here)
+  with one meta beside it, and a 2 px line under
+  each column. The active filter colours its line in the state's colour; a
+  stage at zero turns subtle.
+- **The next step is one line.** An amber dot, a bold "Now"/"Jetzt", one
+  sentence, one quiet text action with "→", and the due time at the end.
+  No band, no box.
+- **Money reads at a glance.** Amount columns are right-aligned tabular
+  figures; the column that matters (payout, total) is 600, a negative
+  amount keeps its minus sign in text ink (red only for a real problem,
+  rule 7), and the sum row stands under one clear
+  line without a ground.
+- **Air between sections, density in rows.** Sections keep 16 to 20 px
+  apart; the rows themselves stay compact.
+
+Check: take a screenshot and squint. If grey blocks are the first thing
+you see, a band is left; if coloured words fill a column, move the colour
+to the sign.
+
 ## Two reference screens, in words
 
 **A list of sign-in clients.** The head holds the views and "Neuer
@@ -583,7 +638,7 @@ shows each client with its letter mark, its kind as a quiet badge, who may
 use it, a stack of the people connected, the count and the last use. The
 open client, Belegablage, has its row in the tint and a tinted head: its
 sign, "Belegablage", "Belege der Buchhaltung · vertraulich" and three
-facts: "Verbunden 6 von 6", "Zuletzt vor 1 Std", "Angelegt 02.10.2026". On
+facts: "Verbunden 6 von 6", "Zuletzt vor 1 Std", "Angelegt vor 2 Monaten". On
 a large screen the detail shows people per day, access and technical facts
 on the left, the connected people and the history on the right.
 

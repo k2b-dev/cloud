@@ -16,6 +16,7 @@ import {
   readCodeChatSdk,
 } from "./chat-sdk";
 import { testIdentity } from "./files/test-identity";
+import { createCodeResourceContext } from "./permissions";
 
 // The real catalog: every workspace app that declares capabilities, as Core lists them for the chat.
 const workspaceRoot = resolve(import.meta.dir, "../../../..");
@@ -92,7 +93,7 @@ test("the compact index keeps every call and event detail except descriptions, w
   const load = spyOn(authoringCheck, "loadCodeSdkCatalog").mockResolvedValue({ manifests, options: { mode: "personal" } });
   try {
     const input = { codeId: "c_1234" };
-    const context = { authority: { ...testIdentity("u1"), scopes: [] } };
+    const context = createCodeResourceContext({ authority: { ...testIdentity("u1"), scopes: [] } });
     expect(await readCodeChatSdk(CodeChatSdkInputSchema.parse(input), context)).toEqual(index);
     const missingApps = CodeChatSdkInputSchema.safeParse({ ...input, descriptions: true });
     expect(missingApps.success).toBe(false);

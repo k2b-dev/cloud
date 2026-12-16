@@ -14,7 +14,7 @@ import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-table-mark-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
-const { Table } = await import("./index");
+const { Table, Text } = await import("./index");
 const css = shippedV2Css(readFileSync(resolve(import.meta.dir, "v2.css"), "utf8"));
 
 let browser: Browser;
@@ -89,3 +89,63 @@ for (const preview of [false, true])
         await page.close();
       }
     });
+
+for (const width of [1280, 390])
+  test(`${width} px: sized cells show the whole focus ring without shifting short or cut row and text links`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 500 } });
+    try {
+      const entries = [rows[0]!, { id: "c", name: "Long name ".repeat(30), place: "Bremen" }];
+      const markup = renderToString(() => [
+        createComponent(Table<Item>, {
+          rows: entries,
+          open: (item) => ({ href: `#${item.id}` }),
+          columns: [
+            { ...columns(false)[0]!, width: { fixed: 200 } },
+            { title: "Ort", cell: (item) => item.place },
+          ],
+        }),
+        createComponent(Table<Item>, {
+          rows: entries,
+          columns: [
+            {
+              title: "Name",
+              width: { fixed: 200 },
+              cell: (item) => createComponent(Text, { href: `#user-${item.id}`, children: item.name }),
+            },
+            { title: "Ort", cell: (item) => item.place },
+          ],
+        }),
+      ]);
+      await page.setContent(`<!doctype html><style>${css}</style><body class="k2-ui">${markup}</body>`);
+      await settled(page);
+      const links = page.getByRole("link");
+      expect(await links.count()).toBe(4);
+      for (const link of await links.all()) {
+        const position = () =>
+          link.evaluate((element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const text = range.getBoundingClientRect();
+            const row = element.closest("tr")!.getBoundingClientRect();
+            return [text.left, text.top, row.height];
+          });
+        const before = await position();
+        await link.focus();
+        await settled(page);
+        const room = await link.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const clip = element.closest(".k2-cell-line")!.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return {
+            ring: Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset),
+            space: Math.min(box.left - clip.left, clip.right - box.right),
+          };
+        });
+        expect(room.ring).toBeGreaterThan(0);
+        expect(room.space).toBeGreaterThanOrEqual(room.ring - 0.5);
+        expect(await position()).toEqual(before);
+      }
+    } finally {
+      await page.close();
+    }
+  });

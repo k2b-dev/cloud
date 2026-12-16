@@ -42,6 +42,31 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_INTEGRATION_CHILD !== "1") {
     const notebookId = crypto.randomUUID();
     const noteId = crypto.randomUUID();
     const actor = { kind: "service_account" as const, id: crypto.randomUUID() };
+    const { notebookPermissions } = await import("../permissions");
+    const accessId = crypto.randomUUID();
+    const permissions = () =>
+      notebookPermissions({
+        actor: {
+          kind: "service_account",
+          serviceAccount: {
+            id: actor.id,
+            name: "Table agent",
+            kind: "agent",
+            status: "active",
+            appId: null,
+            resourceType: null,
+            resourceId: null,
+            delegatedUserId: null,
+            createdBy: null,
+            createdAt: "2026-10-26T12:00:00.000Z",
+          },
+          delegatedUser: null,
+          scopes: ["write"],
+        },
+        accessSubject: { type: "service_account", serviceAccountId: actor.id },
+        credentialKind: "invocation",
+        scopes: ["write"],
+      });
     const actionId = crypto.randomUUID();
     const requestedAt = 1_790_000_000_000;
     const clock = spyOn(Date, "now").mockReturnValue(requestedAt);
@@ -63,12 +88,15 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_INTEGRATION_CHILD !== "1") {
       await migrate();
       await sql`INSERT INTO notebooks.notebooks (id, short_id, name)
         VALUES (${notebookId}::uuid, ${testShortId()}, 'Table actions')`;
+      await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${actor.id}::uuid,${"Table agent " + actor.id},'agent')`;
+      await sql`INSERT INTO auth.access(id,service_account_id,permission) VALUES(${accessId}::uuid,${actor.id}::uuid,'write')`;
+      await sql`INSERT INTO notebooks.notebook_access(notebook_id,access_id) VALUES(${notebookId}::uuid,${accessId}::uuid)`;
       await sql`INSERT INTO notebooks.notes (id, short_id, notebook_id, title, yjs_snapshot, content_md)
         VALUES (${noteId}::uuid, ${testShortId()}, ${notebookId}::uuid, 'Test', ${Buffer.from(Y.encodeStateAsUpdate(doc))}, ${text.toString()})`;
       const result = await notes.tableAction({
         notebookId,
         noteId,
-        permission: "write",
+        permissions: permissions(),
         actor,
         createdBy: null,
         actionId,
@@ -138,7 +166,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_INTEGRATION_CHILD !== "1") {
         const inverse = await notes.tableAction({
           notebookId,
           noteId,
-          permission: "write",
+          permissions: permissions(),
           actor,
           createdBy: null,
           actionId: crypto.randomUUID(),
@@ -172,7 +200,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_INTEGRATION_CHILD !== "1") {
           const inserted = await notes.tableAction({
             notebookId,
             noteId,
-            permission: "write",
+            permissions: permissions(),
             actor,
             createdBy: null,
             actionId: crypto.randomUUID(),
@@ -197,7 +225,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_INTEGRATION_CHILD !== "1") {
             const undone = await notes.tableAction({
               notebookId,
               noteId,
-              permission: "write",
+              permissions: permissions(),
               actor,
               createdBy: null,
               actionId: crypto.randomUUID(),
@@ -238,6 +266,8 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_INTEGRATION_CHILD !== "1") {
       clock.mockRestore();
       try {
         await sql`DELETE FROM notebooks.notebooks WHERE id = ${notebookId}::uuid`;
+        await sql`DELETE FROM auth.access WHERE id=${accessId}::uuid`;
+        await sql`DELETE FROM auth.service_accounts WHERE id=${actor.id}::uuid`;
         await sync.drain();
         const manager = await jetstreamManager(connection);
         for await (const stream of manager.streams.list())

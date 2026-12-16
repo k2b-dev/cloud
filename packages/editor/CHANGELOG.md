@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.21.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.20.1...npm-editor-v0.21.0) (2026-12-16)
+
+
+### Features
+
+* **mail:** keep replies, shared drafts and summary history in the mailbox workspace ([#6470](https://github.com/k2b-dev/cloud/issues/6470)) ([94ad980](https://github.com/k2b-dev/cloud/commit/94ad980a1365b5b51929f3436ee85f79b71aff9a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.73.1 to 0.74.0
+
+## [0.20.1](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.20.0...npm-editor-v0.20.1) (2026-12-13)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.41.1 to 0.41.2
+    * @k2b/ui bumped from 0.73.0 to 0.73.1
+
+## [0.20.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.19.2...npm-editor-v0.20.0) (2026-12-12)
+
+
+### Features
+
+* **ui:** lighter lines, a muted neutral and calm surfaces in v2 ([#6434](https://github.com/k2b-dev/cloud/issues/6434)) ([e16097b](https://github.com/k2b-dev/cloud/commit/e16097b98a46929df422eecd36b31ef5367005ca))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.41.0 to 0.41.1
+    * @k2b/ui bumped from 0.72.0 to 0.73.0
+
+## [0.19.2](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.19.1...npm-editor-v0.19.2) (2026-12-12)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.40.0 to 0.41.0
+    * @k2b/ui bumped from 0.71.0 to 0.72.0
+
+## [0.19.1](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.19.0...npm-editor-v0.19.1) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.70.0 to 0.71.0
+
 ## [0.19.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.18.0...npm-editor-v0.19.0) (2026-12-09)
 
 

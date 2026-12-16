@@ -1,6 +1,7 @@
 import { beforeAll, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type CapabilityExecutionContext, UniversalSearchDataSchema, UserSchema } from "@k2b/cloud/contracts";
+import { withAuthority } from "@/permissions.test-fixture";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { testFor, testInfra } from "../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../scripts/fixtures/test-short-id";
@@ -35,7 +36,7 @@ postgresTest(
       manages: [],
       managesGroupIds: [],
     });
-    const context: CapabilityExecutionContext = {
+    const context: CapabilityExecutionContext = withAuthority({
       actor: { kind: "user", user },
       accessSubject: { type: "user", userId },
       user,
@@ -43,7 +44,7 @@ postgresTest(
       requestId: "lookup-test",
       origin: "app",
       signal: new AbortController().signal,
-    };
+    });
     const spaceId = crypto.randomUUID();
     const shortId = testShortId();
     const accessId = crypto.randomUUID();

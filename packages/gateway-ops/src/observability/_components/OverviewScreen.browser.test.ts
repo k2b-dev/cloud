@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { expectRowHover } from "../../../../ui/test/row-hover";
 
 // An operator opens Betrieb and sees what matters in the window: the server errors with their history, the key
 // figures, the signals with a way to each, the failing routes and the log severity, beside them the services and apps.
@@ -158,6 +159,36 @@ describe("the operations overview on v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  for (const [view, theme] of [
+    [desktop, "light"],
+    [tablet, "dark"],
+  ] as const) {
+    test(`${view.width}px, ${theme}: routes align with their headers and hover extends into both gutters`, async () => {
+      const { context, tab } = await open(view, "/admin/observability", "worst");
+      try {
+        await tab.evaluate((theme) => {
+          window.document.documentElement.className = theme;
+        }, theme);
+        const [headers, ...routes] = await tab.locator(".gw-ov-tbl tr").evaluateAll((rows) =>
+          rows.map((row) =>
+            [...row.children].map((cell) => {
+              const { left, right } = cell.getBoundingClientRect();
+              return [left, right];
+            }),
+          ),
+        );
+        if (!headers) throw new Error("Missing route headers");
+        expect(headers).toHaveLength(5);
+        for (const route of routes) expect(route).toEqual(headers);
+        const rows = tab.locator(".gw-ov-tbl tbody tr");
+        const row = view === desktop ? rows.first() : rows.last();
+        await expectRowHover(row);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
 
   test("the services and apps stand as a dot and a word, each leading to its record", async () => {
     const { context, tab, errors } = await open(desktop, "/admin/observability", "worst");

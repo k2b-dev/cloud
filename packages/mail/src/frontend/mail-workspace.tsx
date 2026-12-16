@@ -549,15 +549,13 @@ export function createMailboxController(props: MailboxControllerProps) {
     const response = await apiClient.mailboxes[":mailboxId"]["workspace-route"].$get(
       {
         param: { mailboxId },
-        query: { href: `${target.pathname}${target.search}`, listMode, dropAssignees: kept ? "keep" : "load" },
+        query: { href: `${target.pathname}${target.search}`, listMode, includeSummaries: "true", dropAssignees: kept ? "keep" : "load" },
       },
       { init: { signal } },
     );
     if (!response.ok) return null;
     const snapshot = await response.json();
-    // A route inside this mailbox never counts the mails per day again: the ones the page loaded stay.
-    const received = unwrap(data).receivedPerDay;
-    return { ...snapshot, ...(kept ? { dropAssignees: kept } : {}), ...(received ? { receivedPerDay: received } : {}) };
+    return kept ? { ...snapshot, dropAssignees: kept } : snapshot;
   };
 
   /** Every request path resolves against this mailbox and the browser origin; the list never carries a selection. */
@@ -878,6 +876,9 @@ export function createMailboxController(props: MailboxControllerProps) {
   const eventsDiscovered = Boolean(props.initialPreferences.eventsDiscovered);
   let eventsVisitStored = eventsDiscovered;
   const searchControls = createMailboxSearch({
+    get draftsMode() {
+      return data.draftsMode;
+    },
     mailboxId,
     get requestUrl() {
       return requestPath();
@@ -904,7 +905,7 @@ export function createMailboxController(props: MailboxControllerProps) {
       return canWrite();
     },
     get enabled() {
-      return !data.scheduledMode && !data.draftsMode && !data.eventsMode && !selectionMode();
+      return !data.scheduledMode && !data.eventsMode && !selectionMode();
     },
     onOpenHref: (href, replace) => openWorkspaceHref(href, replace),
     onNavigationStart: props.onNavigationStart,
@@ -1652,7 +1653,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     let detail: MailConversationDetailData;
     try {
       const response = await apiClient.mailboxes[":mailboxId"]["workspace-detail"][":conversationId"].$get(
-        { param: { mailboxId, conversationId }, query: folderId ? { folder: folderId } : {} },
+        { param: { mailboxId, conversationId }, query: { folder: folderId ?? undefined, includeSummaries: "true" } },
         { init: { signal: request.signal } },
       );
       if (conversationDetailRequest !== request || disposed) return "stale";
@@ -4084,6 +4085,7 @@ export function createMailboxSessions(props: MailWorkspaceProps) {
           query: {
             href: `${url.pathname}${url.search}`,
             listMode: shown.handle.listMode(),
+            includeSummaries: "true",
           },
         },
         { init: { signal: request.signal } },

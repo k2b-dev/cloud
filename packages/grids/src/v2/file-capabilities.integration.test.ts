@@ -11,6 +11,7 @@ import { applySchema } from "../engine/schema-change";
 import { testUuid } from "../integration-test-utils";
 import { startGridsTestSync } from "../sync-test-utils";
 import { grantBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
+import { testCaller } from "./access.test-fixture";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { sweepFileUploads, v2FileActions } from "./file-capabilities";
 import * as fileService from "./files";
@@ -43,7 +44,8 @@ const userOf = (name: string): User => ({
   managesGroupIds: [],
   ipa: null,
 });
-const callerOf = (user: User) => ({ actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId: user.id } });
+const callerOf = (user: User) =>
+  testCaller({ actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId: user.id } });
 const contextOf = (user: User, id: string): CapabilityExecutionContext => ({
   ...callerOf(user),
   user,
@@ -406,8 +408,10 @@ describe("Grids v2 file capability", () => {
     });
     const code: CapabilityExecutionContext = {
       ...context,
-      actor: { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["read", "write"] },
-      accessSubject: { type: "service_account", serviceAccountId: serviceAccount.id },
+      ...testCaller({
+        actor: { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["read", "write"] },
+        accessSubject: { type: "service_account", serviceAccountId: serviceAccount.id },
+      }),
       user: null,
     };
     try {
@@ -425,19 +429,7 @@ describe("Grids v2 file capability", () => {
       const prepared = must(await action.run(metadata(), code));
       const result = await action.stream.write(prepared.stream, bodyOf(), code);
       expect(result.data.file?.size).toBe(3);
-      expect(
-        must(
-          await createRecord(
-            id,
-            "belege",
-            { scan: result.data.file!.ref },
-            {
-              actor: code.actor,
-              accessSubject: code.accessSubject,
-            },
-          ),
-        ).record,
-      ).toBeDefined();
+      expect(must(await createRecord(id, "belege", { scan: result.data.file!.ref }, testCaller(code))).record).toBeDefined();
       must(await revokeBaseAccess({ baseId: id, accessId: grant.id, caller: callerOf(anna) }));
       await expect(action.stream.status(prepared.stream, code)).rejects.toMatchObject({ status: 404 });
     } finally {
@@ -456,8 +448,10 @@ describe("Grids v2 file capability", () => {
     expect(await engine.store.query("SELECT count(*) AS n FROM grids_files")).toEqual([{ n: 1 }]);
     const next = must(await action.run(metadata(), { ...context, idempotencyKey: testUuid() }));
     const pending = pausedBody();
-    const writing = action.stream.write(next.stream, pending.body, context);
+    const descriptor = { ...next.stream };
+    const writing = action.stream.write(descriptor, pending.body, context);
     await pending.ready;
+    descriptor.id = prepared.stream.id;
     try {
       await action.stream.abort(next.stream, context);
     } finally {

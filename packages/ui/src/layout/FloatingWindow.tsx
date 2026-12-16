@@ -68,6 +68,8 @@ export type FloatingWindowProps = {
    * Defaults to `icon`.
    */
   sizeControl?: "icon" | "text";
+  /** Fill the entire host area when maximized, including the usual inset. */
+  fillOnMaximize?: boolean;
   class?: string;
   resolveScope?: () => HTMLElement | null | undefined;
 };
@@ -159,7 +161,10 @@ export default function FloatingWindow(props: FloatingWindowProps): JSX.Element 
   const frameRect = createMemo<FloatingWindowRect | undefined>(
     () => {
       if (mobile() && state() !== "minimized") return undefined;
-      if (state() === "maximized") return maximizedFloatingWindowRect(bounds());
+      if (state() === "maximized") {
+        const area = bounds();
+        return props.fillOnMaximize ? { x: area.x, y: area.y, width: area.width, height: area.height } : maximizedFloatingWindowRect(area);
+      }
       const dock = dockRect();
       if (dock) return dock;
       const own = placed();
@@ -461,14 +466,14 @@ export default function FloatingWindow(props: FloatingWindowProps): JSX.Element 
             <div class="k2b-floating-window__actions">{props.actions}</div>
           </Show>
           <div class="k2b-floating-window__controls">
-            <Show when={!mobile()}>
-              <Show when={state() !== "minimized"}>
-                <IconButton size="sm" label={floatingWindowMessages().minimizeWindow} onClick={() => changeState("minimized")}>
-                  <i class="ti ti-minus" aria-hidden="true" />
-                </IconButton>
-              </Show>
+            <Show when={state() !== "minimized"}>
+              <IconButton size="sm" label={floatingWindowMessages().minimizeWindow} onClick={() => changeState("minimized")}>
+                <i class="ti ti-minus" aria-hidden="true" />
+              </IconButton>
+            </Show>
+            <Show when={!mobile() || state() === "minimized"}>
               <Show
-                when={props.sizeControl === "text"}
+                when={props.sizeControl === "text" && !mobile()}
                 fallback={
                   <IconButton
                     ref={maximizeButton}

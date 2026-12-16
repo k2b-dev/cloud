@@ -35,6 +35,10 @@ re-rendering follow:
 - server and client must render the same markup from the same props, or the
   page shifts when the island mounts.
 
+If the browser still marks a server-rendered link as active when the island
+loads, the island waits for the press to end before replacing the link.
+The browser handles the click, so releasing outside the link cancels it.
+
 Text a person typed into a text field (`<textarea>`, or `<input>` of type
 text, search, email, url, or tel) before the island mounted moves to the same
 field of the new markup. The field is found by tag, type, `name`,
@@ -460,8 +464,10 @@ or a call to `navigate()` or `documentNavigate()`. A swap that starts while
 a `Link` handler still loads wins as well: that handler's `push`,
 `replaceWith`, and `fallback` then do nothing.
 
-While a swap is pending, the shell carries `data-nav-pending`, so a host can
-show a progress hint in CSS; the attribute goes once no swap is pending.
+While a swap is pending, the shell carries `data-nav-pending`. A link that
+starts the swap carries `data-nav-loading` until the swap finishes or is
+cancelled. Use these attributes for progress hints and keep `aria-current`
+on the page that is still visible.
 
 Any failure loads the requested URL as a normal document: a status other than
 200, a response that is not HTML, a redirect out of the scope, a missing shell
@@ -765,7 +771,7 @@ Use the same configuration in development and production. Files outside `rootDir
 - In production, all modules share a content-hashed directory (`/_ssr/<contentHash>/<id>.js`), stable across restarts and identical builds from the same build path (lazy chunk names depend on it). Relative lazy imports inherit that directory, so each module has one URL. Files stay flat on disk; adapters serve only the current version. Deploy the whole `_ssr` directory, including `_ssr/manifest.json`, next to the server bundle.
 - The production inline loader preloads rendered islands' shared static imports after the page's stylesheets; dynamic imports stay lazy. It creates modulepreload links at runtime so the HTML preload scanner does not compete with first paint.
 - All adapters stream island assets from `Bun.file`. Production assets under the versioned path and content-hashed development chunks are immutable; stable development entries and source maps use validators for inexpensive freshness checks.
-- Production adapters serve adjacent `.br` or `.gz` files when accepted by the request, preserving the original MIME type and varying caches by `Accept-Encoding`. Generate these siblings in the application build; the adapter does not compress responses at runtime. Development always serves the original file to avoid stale compressed copies.
+- Production adapters serve adjacent `.br` or `.gz` files when accepted by the request, preserving the original MIME type and varying caches by `Accept-Encoding`. Generate these siblings in the application build. Development streams gzip from the current file when negotiated and ignores compressed siblings that could be stale.
 
 ### Island variants
 

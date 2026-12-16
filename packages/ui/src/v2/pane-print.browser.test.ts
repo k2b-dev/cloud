@@ -130,7 +130,7 @@ const printed = {
   scrolls: false,
   lastBelowScreen: true,
   rowsKeepTogether: "avoid",
-  ink: "rgb(9, 9, 11)",
+  ink: "rgb(27, 30, 36)",
   background: "rgb(255, 255, 255)",
   appReadable: true,
   avatarReadable: true,
@@ -172,7 +172,7 @@ test("beside v1's print sheet, a dark v1 page leaves the v2 pane its own light c
     });
     // v1 inks a dark page's region near-black; the v2 pane keeps its app colour instead
     const app = await page.evaluate(() => getComputedStyle(document.querySelector('.k2-text[data-tone="app"]')!).color);
-    expect(app).not.toBe("rgb(9, 9, 11)");
+    expect(app).not.toBe("rgb(27, 30, 36)");
   });
 }, 30_000);
 

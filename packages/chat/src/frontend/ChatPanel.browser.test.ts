@@ -818,7 +818,7 @@ for (const width of [1440, 390]) {
       // The empty panel shows no suggestions; "All chats" sits at the end of the Project row and takes keyboard focus.
       expect(await panel.locator(".assistant-starters").count()).toBe(0);
       const project = panel.getByRole("button", { name: "No Project", exact: true });
-      const allChats = panel.getByRole("link", { name: "All chats", exact: true });
+      const allChats = panel.getByRole("button", { name: "All chats", exact: true });
       const [projectBox, allChatsBox] = [await project.boundingBox(), await allChats.boundingBox()];
       expect(allChatsBox!.x).toBeGreaterThan(projectBox!.x + projectBox!.width);
       expect(Math.abs(allChatsBox!.y + allChatsBox!.height / 2 - (projectBox!.y + projectBox!.height / 2))).toBeLessThan(1);
@@ -925,7 +925,7 @@ for (const width of [1440, 390]) {
       await panel.locator("html.dark").waitFor();
       if (process.env.PANEL_SCREENSHOTS)
         await page.screenshot({ path: resolve(process.env.PANEL_SCREENSHOTS, `assistant-result-dark-${width}.png`) });
-      await panel.getByRole("link", { name: "All chats", exact: true }).click();
+      await panel.getByRole("link", { name: "Open in Gustav", exact: true }).click();
       await page.waitForURL("**/app/assistant?conversation=*");
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
       expect(await page.locator('textarea:not([aria-hidden="true"])').inputValue()).toBe("Next unsent draft");
@@ -1036,7 +1036,7 @@ for (const provider of ["chat", "assistant"] as const) {
       expect(await composer.isDisabled()).toBe(true);
       expect(await panel.locator('html[data-fixture-ready="true"]').count()).toBe(0);
       // Only Assistant links out of its panel; that link opens in the host until the guard is registered.
-      const fullView = panel.getByRole("link", { name: "All chats", exact: true });
+      const fullView = panel.getByRole("link", { name: "Open in Gustav", exact: true });
       if (provider === "assistant") expect(await fullView.getAttribute("target")).toBe("_top");
       release();
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
@@ -1334,12 +1334,12 @@ test("Assistant protects editing while only PanelRuntime is delayed", async () =
     await page.locator("[data-cloud-panel-close]").click();
     expect(await page.locator("[data-cloud-panel-frame]").count()).toBe(1);
     expect(await composer.inputValue()).toBe("Input before the runtime is ready");
-    await panel.getByRole("link", { name: "All chats", exact: true }).click();
+    await panel.getByRole("link", { name: "Open in Gustav", exact: true }).click();
     expect(await composer.inputValue()).toBe("Input before the runtime is ready");
     expect(new URL(page.url()).pathname).toBe("/app/fixture");
     releaseCreate();
     await panel.getByText("Draft not saved yet", { exact: true }).waitFor({ state: "hidden" });
-    await panel.getByRole("link", { name: "All chats", exact: true }).click();
+    await panel.getByRole("link", { name: "Open in Gustav", exact: true }).click();
     await page.waitForURL("**/app/assistant?conversation=*", { waitUntil: "domcontentloaded" });
     await page.locator('html[data-fixture-ready="true"]').waitFor();
     expect(await page.locator('textarea:not([aria-hidden="true"])').inputValue()).toBe("Input before the runtime is ready");
@@ -1655,7 +1655,7 @@ for (const provider of ["assistant"] as const) {
       await page.locator("#open-chat").click();
       if (provider === "assistant") await page.locator('[data-cloud-panel-provider="assistant"]').click();
       const panel = page.frameLocator("[data-cloud-panel-frame]");
-      const link = panel.getByRole("link", { name: "All chats", exact: true });
+      const link = panel.getByRole("link", { name: "Open in Gustav", exact: true });
       await link.waitFor();
       expect(await panel.locator('html[data-fixture-ready="true"]').count()).toBe(0);
       await link.click();

@@ -16,6 +16,7 @@ import * as access from "../../../code/access";
 import * as authoringChecks from "../../../code/authoring-check";
 import type { CodeSourceFiles } from "../../../code/contracts";
 import { databaseDeletionDate } from "../../../code/database-deadline";
+import { createCodeResourceContext } from "../../../code/permissions";
 import { readCodePolicySnapshot, updateCodePolicy } from "../../../code/policy";
 import { CODE_SETTINGS, codeSettings } from "../../../code/settings";
 import { codeBundleHash, codeSourceHash, insertCodeRun } from "../../../code/store";
@@ -128,7 +129,10 @@ const source = (n: number) => `export const run${n} = ${n};\nexample.item.change
 /** A Code of a person with its first version submitted for review. */
 const pendingCode = async (id: string, owner: keyof typeof people, title: string) => {
   await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title,created_by) VALUES(${id},'person',${people[owner]}::uuid,${title},${people[owner]}::uuid)`;
-  return submitCodeVersion(submission(id, source(id.length + title.length), null), context(people[owner], false));
+  return submitCodeVersion(
+    submission(id, source(id.length + title.length), null),
+    createCodeResourceContext(context(people[owner], false)),
+  );
 };
 
 /** The section's first view as the page loads it, with the admin counts the request read for the admin bar. */
@@ -218,13 +222,20 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       VALUES('code:example.item:lager-nord','code',${people.lea}::uuid) RETURNING id`;
     await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,service_account_id,title,created_by)
       VALUES('c_place1','resource','example.item','lager-nord',${account!.id}::uuid,'Lager zählen',${people.lea}::uuid)`;
-    versions.c_place1 = await submitCodeVersion(submission("c_place1", source(7), null), context(people.lea, false));
-    await decideCodeVersion(versions.c_pins01!.binding, { outcome: "approved" }, reviewer);
-    await decideCodeVersion(versions.c_pins02!.binding, { outcome: "approved" }, context(people.ada));
-    await decideCodeVersion(versions.c_pins03!.binding, { outcome: "rejected", comment: "Bitte ohne Löschen." }, reviewer);
+    versions.c_place1 = await submitCodeVersion(
+      submission("c_place1", source(7), null),
+      createCodeResourceContext(context(people.lea, false)),
+    );
+    await decideCodeVersion(versions.c_pins01!.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
+    await decideCodeVersion(versions.c_pins02!.binding, { outcome: "approved" }, createCodeResourceContext(context(people.ada)));
+    await decideCodeVersion(
+      versions.c_pins03!.binding,
+      { outcome: "rejected", comment: "Bitte ohne Löschen." },
+      createCodeResourceContext(reviewer),
+    );
     versions.c_pins01v2 = await submitCodeVersion(
       submission("c_pins01", `${source(1)}\nexample.item.change();`, versions.c_pins01!.version.id),
-      context(people.lea, false),
+      createCodeResourceContext(context(people.lea, false)),
     );
     for (const [code, state] of [
       ["c_pins01", "succeeded"],
@@ -262,12 +273,14 @@ databaseSuite()("Administration › Code: statements per first view and the inde
     const views: Partial<Record<"policy" | "history", CodeAreaData["history"]>> = {};
     try {
       const sections: [string, Record<string, string>][] = [
-        ["approvals", {}],
+        ["approvals", { sec: "approvals" }],
         ["approval open", { sec: "approvals", id: versions.c_pins01v2!.version.id }],
         ["decided", { sec: "approvals", tab: "decided" }],
         ["decided open", { sec: "approvals", id: versions.c_pins03!.version.id }],
         ["automations", { sec: "code" }],
         ["automation open", { sec: "code", id: "c_pins01" }],
+        ["review from list", { sec: "approvals", id: versions.c_pins01v2!.version.id, list: "code" }],
+        ["runs from approvals", { sec: "code", id: "c_pins01", tab: "runs", list: "approvals" }],
         ["policy", { sec: "policy" }],
         ["groups", { sec: "groups", id: groups.einkauf }],
         ["effective", { sec: "effective", id: people.mia }],
@@ -307,7 +320,9 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       decided: 2,
       "decided open": 13,
       automations: 3,
-      "automation open": 18,
+      "automation open": 16,
+      "review from list": 26,
+      "runs from approvals": 17,
       // the policy also names its three newest changes beside it, in one statement (`readCodeAdminRecentPolicyChanges`)
       policy: 9,
       groups: 8,
@@ -380,7 +395,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
     const meter = await meterSql();
     try {
       const before = {
-        approvals: (await measure(meter, {})).statements,
+        approvals: (await measure(meter, { sec: "approvals" })).statements,
         decided: (await measure(meter, { sec: "approvals", tab: "decided" })).statements,
         history: (await measure(meter, { sec: "history" })).statements,
         policy: (await measure(meter, { sec: "policy" })).statements,
@@ -389,7 +404,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       // Two more people's Code, one decided by the second admin, another policy change and another unused database.
       versions.c_pins07 = await pendingCode("c_pins07", "kai", "Urlaubsplan");
       versions.c_pins08 = await pendingCode("c_pins08", "eva", "Bestellungen");
-      await decideCodeVersion(versions.c_pins08!.binding, { outcome: "approved" }, context(people.ada));
+      await decideCodeVersion(versions.c_pins08!.binding, { outcome: "approved" }, createCodeResourceContext(context(people.ada)));
       const current = await readCodePolicySnapshot();
       await updateCodePolicy(
         {
@@ -407,7 +422,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
         VALUES('c_pins07','code_c_pins07','http://rsql.test',104857600,TRUE,1024)`;
       await sql`UPDATE code.databases SET unused_since=now()-interval '3 days' WHERE code_id='c_pins07'`;
       const after = {
-        approvals: await measure(meter, {}),
+        approvals: await measure(meter, { sec: "approvals" }),
         decided: await measure(meter, { sec: "approvals", tab: "decided" }),
         history: await measure(meter, { sec: "history" }),
         policy: await measure(meter, { sec: "policy" }),
@@ -517,11 +532,16 @@ databaseSuite()("Administration › Code: statements per first view and the inde
         explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT * FROM (SELECT b.*,CASE WHEN b.state IN ('deleting','paused') THEN b.state WHEN b.waiting THEN 'waiting' ELSE b.state END AS status
         FROM (SELECT c.id,c.title,c.state,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
           COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name,
-          EXISTS(SELECT 1 FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
-            WHERE s.code_id=c.id AND r.status='pending' AND r.expires_at>now()) AS waiting,
-          last.created_at AS last_run_at,last.state AS last_run_state,active.number AS active_number
+          COALESCE(NULLIF(author.display_name,''),author.uid) AS author_name,
+          pending.id IS NOT NULL AS waiting,pending.id AS pending_id,pending.number AS pending_number,
+          EXISTS(SELECT 1 FROM code.page_reports report WHERE report.code_id=c.id AND report.state='open') AS reported,
+          last.created_at AS last_run_at,last.state AS last_run_state,last.trigger AS last_trigger,active.number AS active_number
         FROM code.codes c LEFT JOIN auth.users u ON u.id=c.owner_user_id
-          LEFT JOIN LATERAL (SELECT created_at,state FROM code.runs r WHERE r.code_id=c.id ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
+          LEFT JOIN auth.users author ON author.id=c.created_by
+          LEFT JOIN LATERAL (SELECT v.id,v.number FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
+            JOIN code.versions v ON v.id=s.version_id
+            WHERE v.code_id=c.id AND s.code_id=v.code_id AND r.status='pending' AND r.expires_at>now() ORDER BY r.created_at DESC,r.id DESC LIMIT 1) pending ON true
+          LEFT JOIN LATERAL (SELECT created_at,state,trigger FROM code.runs r WHERE r.code_id=c.id ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
           LEFT JOIN code.versions active ON active.id=c.active_version_id) b) x
         ORDER BY lower(x.title),x.id LIMIT 21`),
       "automation runs": explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT id,state FROM code.runs WHERE code_id='c_bulk00007'

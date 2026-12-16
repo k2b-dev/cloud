@@ -34,7 +34,7 @@ databaseSuite()("working plan and execution budget in disposable Postgres", () =
     await aiConversations.compactMessages({
       conversationId: chat.id,
       checkpointSeq: checkpoint.seq,
-      summary: { role: "assistant", content: [{ type: "text", text: "A short handoff" }] },
+      summary: { role: "assistant", content: [{ type: "text", text: "A short handoff" }], stopReason: "stop" },
     });
     const fork = await aiConversations.forkConversation({ sourceConversationId: chat.id, ownerUserId: userId, throughSeq: checkpoint.seq });
     expect((await aiConversations.getConversation({ conversationId: fork.id }))?.todoPlan?.todos).toEqual(plan.todos);

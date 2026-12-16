@@ -6,6 +6,7 @@ import { unwrap } from "@k2b/stdlib";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import { createMailbox } from "./mailboxes";
@@ -31,15 +32,16 @@ suite("Mail as a message-draft provider", () => {
     if (!user) throw new Error("Missing test user");
     return { actor: { kind: "user", user }, accessSubject: { type: "user", userId: row!.id } };
   };
-  const contextOf = (who: MailRequestContext, idempotencyKey?: string): CapabilityExecutionContext => ({
-    ...who,
-    user: who.actor.kind === "user" ? who.actor.user : null,
-    requestId: "message-drafts-fixture",
-    origin: "http",
-    locale: "en",
-    signal: new AbortController().signal,
-    ...(idempotencyKey ? { idempotencyKey } : {}),
-  });
+  const contextOf = (who: MailRequestContext, idempotencyKey?: string): CapabilityExecutionContext =>
+    withAuthority({
+      ...who,
+      user: who.actor.kind === "user" ? who.actor.user : null,
+      requestId: "message-drafts-fixture",
+      origin: "http",
+      locale: "en",
+      signal: new AbortController().signal,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    });
   const context = (idempotencyKey?: string) => contextOf(owner, idempotencyKey);
   const mailbox = async (name: string, sender: string) => {
     const id = unwrap(await createMailbox(owner, { name, description: "Message drafts fixture" })).id;

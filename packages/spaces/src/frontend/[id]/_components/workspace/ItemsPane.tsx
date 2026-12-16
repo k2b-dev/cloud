@@ -181,13 +181,13 @@ export default function ItemsPane(props: Props) {
               <Empty
                 icon="filter-off"
                 text={t.noMatchingItemsDescription}
-                action={{ label: t.clearFiltersButton, icon: "filter-off", onClick: clearFilters }}
+                fill
+                inlineAction={{ label: t.resetActiveFilters, onClick: clearFilters }}
               />
             ) : (
               // The page's one "New task" (head, and the floating button on the phone) creates the first task; a second one
               // here would say the same twice (design review 26.11.).
-              // k2b-ui gap: Empty stands at the text edge; an empty list with nothing else on the page wants it centred.
-              <Empty icon="checkbox" text={props.canWrite ? t.noItemsWritableDescription : t.noItemsReadonlyDescription} />
+              <Empty fill icon="checkbox" text={props.canWrite ? t.noItemsWritableDescription : t.noItemsReadonlyDescription} />
             )
           }
         >

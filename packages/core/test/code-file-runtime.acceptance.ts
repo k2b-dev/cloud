@@ -29,6 +29,7 @@ import type { CodeContext } from "../src/code/access";
 import { activateCodeVersion, processCodeActivation, readCodeActivation } from "../src/code/activation";
 import { codeAuthoringServices } from "../src/code/authoring";
 import { readGeneratedFile } from "../src/code/files/cache";
+import { createCodeResourceContext } from "../src/code/permissions";
 import { codeRequestVersion, requestCodeRoute } from "../src/code/requests";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
 import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
@@ -224,17 +225,17 @@ export default app;`;
       const codeId = created.config.codeId;
       const submitted = await codeAuthoringServices.submit(
         { codeId, entry: "code.ts", baseVersionId: null, files: { "code.ts": source } },
-        context,
+        createCodeResourceContext(context),
       );
       if (submitted.submission.status === "pending")
-        await decideCodeVersion(submitted.submission.binding, { outcome: "approved" }, context);
+        await decideCodeVersion(submitted.submission.binding, { outcome: "approved" }, createCodeResourceContext(context));
       phase = "activate";
       const activation = await activateCodeVersion(
         { codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() },
-        context,
+        createCodeResourceContext(context),
       );
       await processCodeActivation(activation.id);
-      expect(await readCodeActivation({ codeId, activationId: activation.id }, context)).toMatchObject({
+      expect(await readCodeActivation({ codeId, activationId: activation.id }, createCodeResourceContext(context))).toMatchObject({
         state: "active",
         failure: null,
       });

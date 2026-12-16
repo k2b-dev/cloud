@@ -364,7 +364,6 @@
 
 .k2b-ui .k2b-markdown-editor:where(:not([data-variant="embedded"], [data-disabled="true"])):hover {
   --k2b-edge-color: var(--k2b-edge-hover);
-  background: var(--k2b-edge-hover-bg);
 }
 
 .k2b-ui .k2b-markdown-editor:focus-within {
@@ -834,7 +833,7 @@
   outline: var(--k2b-focus-width) solid var(--k2-blue);
   outline-offset: var(--k2b-focus-offset);
 }
-.k2-ui .k2b-markdown-editor :is(.k2b-markdown-editor__input, .k2b-markdown-editor__preview) {
+.k2-ui .k2b-markdown-editor :is(.k2b-markdown-editor__input, .k2b-markdown-editor__preview, .k2b-markdown-editor__placeholder) {
   padding: 10px var(--k2-edge) !important;
 }
 .k2-ui .k2b-markdown-editor .k2b-markdown-editor__stats {

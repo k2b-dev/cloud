@@ -29,7 +29,7 @@ its app and event IDs stay `filesv2` and `filesv2.*`.
 | `cld code sdk pull` | The typed SDK for one Code in its `sdk/` folder. Your editor completes every app, operation, input and result. |
 | `code_sdk` in a Gustav chat | An index of every app and method first, then the same declarations for the apps Gustav uses, before it writes a line. |
 | `cld capabilities catalog` | Every app's capabilities; `--json` returns the complete manifests with inputs, results and policy. |
-| `cld events ls` | The events Code can react to. |
+| `cld events ls` | Administrators can inspect the event catalog. For Code, use the events in your generated SDK. |
 | The Cloud [MCP server](/en/docs/platform/mcp) | Every live capability as a tool, and `cloud__events__list` for events. It does not hand out the Code SDK itself. |
 | The **API Docs** app | The live OpenAPI references of the apps' HTTP APIs, for integrations outside Code. |
 
@@ -39,8 +39,6 @@ SDK refreshed.
 # sdk/ now matches this installation; open code.tsx and type "spaces."
 $ cld capabilities catalog
 # every app, its Queries and Actions, with descriptions and policy
-$ cld events ls
-# for example mail.message.received
 ```
 
 The checker uses the server's current SDK, even when your local `sdk/` folder
@@ -76,6 +74,11 @@ repeated key returns the first result instead of acting twice.
 **Files travel as `FileRef`.** A read that returns a file gives the Code an
 opaque reference, never bytes. Pass it to an Action with a `file` input, or to
 `core.ai.generate` as `files`.
+
+**Files picked in a page.** A private page can send one file to its own
+script-enabled POST route. Forward `c.req.upload` once with `http.fetch` to an
+approved processor. A separate route can return the result with `c.file`.
+See [page uploads](/en/docs/platform/code-files-and-pages#send-a-file-to-a-processing-service).
 
 **Internet responses decode UTF-8.** `http.fetch()` returns `bodyBase64`
 for binary bytes, `await response.text()` for text, and

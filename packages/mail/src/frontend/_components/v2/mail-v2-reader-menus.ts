@@ -1,5 +1,6 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
+import { copyToClipboard } from "@k2b/stdlib/browser";
 import { announce, type DropdownAction, type DropdownItem, toast, useLocale } from "@k2b/ui";
 import { type MenuChoiceItem, type MenuEntry, type MenuItem, menuPanel, phoneQuery } from "@k2b/ui/v2";
 import { createComponent, createMemo, createSignal, onCleanup } from "solid-js";
@@ -7,7 +8,7 @@ import type { ConversationContentSummary } from "../../../service/conversation-s
 import type { MailboxController } from "../../mail-workspace";
 import { useMailCloudId } from "../mail-cloud-id";
 import { createMailConversationLinks } from "../mail-conversation-links";
-import { type MailRespondIntent, mailActionLabel, mailConversationMenuItems } from "../mail-conversation-menu";
+import { type MailRespondIntent, mailConversationMenuItems } from "../mail-conversation-menu";
 import { createMailConversationState } from "../mail-conversation-state";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { createRetryToasts } from "../mail-feedback";
@@ -17,6 +18,7 @@ import { mailSummaryMessages } from "../mail-summary-messages";
 import { captureMailWorkspaceRefreshError } from "../mail-workspace-refresh";
 import type { MailSummaryTarget } from "./MailSummaryDialogV2";
 import { MailV2TimePicker } from "./MailV2TimePicker";
+import { copyMailAsText } from "./mail-copy-text-action";
 import { mailV2LaterTimes, mailV2LaterValue, mailV2TimeZone } from "./mail-v2-later";
 import { mailV2RareAsSubmenus, mailV2SectionEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
@@ -37,8 +39,6 @@ export function createMailV2ReaderMenus(props: {
    * opens with them, each as the deed it is there.
    */
   phoneFacts?: () => MenuEntry[];
-  /** Whether the reader's foot stands with Archive and Later (the phone, a resting reply); without it they are in "…". */
-  footDeeds?: () => boolean;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
@@ -55,21 +55,22 @@ export function createMailV2ReaderMenus(props: {
 
   // The summary's "Bearbeiten" and the entry of "…" open its dialog (`MailSummaryDialogV2`), which saves it.
   const [summaryTarget, setSummaryTarget] = createSignal<MailSummaryTarget | null>(null);
-  const editSummary = () => {
+  const openSummary = (remove: boolean) => {
     // open or opening: a second press does nothing
     if (summaryTarget()) return;
     const conversationId = data().selectedConversationId;
     const summary = data().conversationSummary;
-    if (conversationId && summary)
-      setSummaryTarget({ mailboxId: data().mailbox.id, conversationId, text: summary.summary, revision: summary.summaryRevision });
+    if (conversationId && summary && c().canWrite() && (!remove || summary.summary))
+      setSummaryTarget({ remove, mailboxId: data().mailbox.id, conversationId, text: summary.summary, revision: summary.summaryRevision });
   };
+  const editSummary = () => openSummary(false);
   const retryToasts = createRetryToasts();
   /** The summary is stored; only the view can still fail to show it, so Retry repeats the update and not the save. */
   const showSavedSummary = async (target: MailSummaryTarget, saved: ConversationContentSummary): Promise<void> => {
     if (target.mailboxId !== data().mailbox.id) return;
     const apply = c().applySavedConversationSummary;
     const failed = await captureMailWorkspaceRefreshError(() => apply(target.conversationId, saved));
-    if (!failed) return announce(t().summarySaved);
+    if (!failed) return announce(saved.summary ? t().summarySaved : t().summaryRemoved);
     retryToasts(failed.message, {
       title: t().summaryRefreshFailed,
       retryLabel: t().retry,
@@ -241,13 +242,43 @@ export function createMailV2ReaderMenus(props: {
       dateConfig: props.dateConfig,
       locale: locale(),
     });
-  const copyReference = () => {
-    const reference = data().selectedReference;
-    if (!reference) return;
-    void navigator.clipboard.writeText(reference).then(
-      () => toast.success(t().referenceCopied),
-      () => toast.error(t().referenceCopyFailed, { title: v2Text().notCopied }),
+  const copy = (value: string) => {
+    void copyToClipboard(value).then(
+      () => toast.success(v2Text().copied),
+      () => toast.error(v2Text().copyTextFailed, { title: v2Text().notCopied }),
     );
+  };
+  const copyActions = (): DropdownAction[] => {
+    const message = latest();
+    const conversation = data().selectedConversationId;
+    const reference = data().selectedReference;
+    const mailbox = data().mailbox.id;
+    return [
+      ...(conversation
+        ? [
+            {
+              label: v2Text().copyLink,
+              icon: "ti ti-link",
+              action: () => {
+                const url = new URL(`/app/mail/${encodeURIComponent(mailbox)}`, location.origin);
+                url.searchParams.set("conversation", conversation);
+                copy(url.href);
+              },
+            },
+          ]
+        : []),
+      ...(message
+        ? [
+            {
+              label: v2Text().copyMessage,
+              icon: "ti ti-copy",
+              action: () => copyMailAsText({ messages: async () => [message], text: v2Text(), dateConfig: props.dateConfig }),
+            },
+          ]
+        : []),
+      ...(reference ? [{ label: v2Text().copyReference, icon: "ti ti-hash", action: () => copy(reference) }] : []),
+      ...cloudId.actions({ conversationId: conversation }),
+    ];
   };
   const latest = () => data().detailMessages.at(-1);
   const emlItem = (): DropdownAction[] => {
@@ -262,28 +293,20 @@ export function createMailV2ReaderMenus(props: {
     return c().canWrite() && !c().assignedOnly() && (count > 1 || data().detailMessages.length > 1);
   };
 
-  /**
-   * "…" holds the rare deeds (design guide): what the head shows as a button (Done, Later, Assign, Archive) stays out of
-   * it. Delete is one of the rare ones on every width (cloud-dev/mail-v3-study v3, V4). On the phone the head keeps only
-   * Erledigt and "…" at its way back (`Button wideOnly`): Archive and Later stand in the reader's foot there. While the
-   * foot gives way (a reply being written), Archive and Later come into "…" too, so each stays reachable once. Asked
-   * when the menu opens.
-   */
   const phone = () => typeof window !== "undefined" && window.matchMedia(phoneQuery).matches;
-  /** On the phone, Archive and Later have no place but "…" while the foot is away. */
-  const footAway = () => phone() && !(props.footDeeds?.() ?? false);
-  const headActionLabels = () => new Set(footAway() ? [] : [mailActionLabel(t(), "archive")]);
-
   const moreItems = (): DropdownItem[] => {
     const reply = props.reply?.();
+    const details: DropdownAction[] = [
+      { label: readerText().showActivity, icon: "ti ti-activity", action: () => void showActivity() },
+      ...emlItem(),
+    ];
     const items = mailConversationMenuItems({
-      t: t(),
+      t: { ...t(), other: v2Text().copyMenu },
       ...(reply ? { respond: { replyAll: reply.canReplyAll(), run: (intent) => reply.respond(intent) } } : {}),
       ...(c().canWrite()
         ? {
-            // its times come in `more` below, as the foot's "Später" offers them
             followUp:
-              collaboration() && footAway()
+              collaboration() && phone()
                 ? [{ label: readerText().showLater, icon: "ti ti-clock", disabled: workStatus() === "done", action: showLaterMark }]
                 : [],
             organize: {
@@ -300,6 +323,7 @@ export function createMailV2ReaderMenus(props: {
               },
             },
             conversation: [
+              ...details,
               ...(!c().assignedOnly() && links.state() === "error"
                 ? [{ label: readerText().linkedRetry, icon: "ti ti-refresh", action: () => void links.retry() }]
                 : []),
@@ -349,22 +373,15 @@ export function createMailV2ReaderMenus(props: {
             ],
             link: linkItems(),
           }
-        : {}),
-      other: [
-        { label: readerText().showActivity, icon: "ti ti-activity", action: () => void showActivity() },
-        ...(data().selectedReference ? [{ label: t().copyReference, icon: "ti ti-hash", immediate: true, action: copyReference }] : []),
-        ...emlItem(),
-        ...cloudId.actions({ conversationId: data().selectedConversationId }),
-      ],
+        : { conversation: details }),
+      other: copyActions(),
     });
-    const shown = headActionLabels();
-    return items.map((item) =>
-      "items" in item && !("label" in item) ? { ...item, items: item.items.filter((entry) => !shown.has(entry.label)) } : item,
-    );
+    return items;
   };
 
   return {
     later: laterItems,
+    reminder: conversationState.reminderDueAt,
     // its frequent parts side by side (`Menu columns`), each under its heading with its sign; the rare ones (the
     // conversation, links, the rest) open beside it from a short row at its foot, so the menu stays about half a screen
     more: (): MenuEntry[] => {
@@ -377,7 +394,7 @@ export function createMailV2ReaderMenus(props: {
         [words.organize]: "folders",
         [words.conversationSection]: "messages",
         [words.link]: "link",
-        [words.other]: "dots",
+        [v2Text().copyMenu]: "copy",
         [words.replyBoxPlace]: "layout-navbar",
       };
       const later = (item: MenuItem): MenuItem => (item.onClick === showLaterMark ? showLaterItem(Boolean(item.disabled)) : item);
@@ -391,7 +408,7 @@ export function createMailV2ReaderMenus(props: {
                 : entry
               : later(entry),
       );
-      const entries = mailV2RareAsSubmenus(sections, [words.conversationSection, words.link, words.other]);
+      const entries = mailV2RareAsSubmenus(sections, [words.conversationSection, words.link, v2Text().copyMenu], true);
       // on the phone the facts its head drops (Zuständig, Verknüpft) open "…", as the deeds they are
       const facts = phone() ? (props.phoneFacts?.() ?? []) : [];
       return facts.length > 0 ? [...facts, "separator", ...entries] : entries;
@@ -399,7 +416,13 @@ export function createMailV2ReaderMenus(props: {
     /** What other apps linked to the open conversation, for the head's "n verknüpft". */
     linked: () => links.items(),
     /** Writing the open conversation's summary, also from the summary's own "Bearbeiten". */
-    summary: { edit: editSummary, target: summaryTarget, close: () => setSummaryTarget(null), saved: showSavedSummary },
+    summary: {
+      edit: editSummary,
+      remove: () => openSummary(true),
+      target: summaryTarget,
+      close: () => setSummaryTarget(null),
+      saved: showSavedSummary,
+    },
     /** "Link existing": the dialog's conversation, its search and its link. */
     linkExisting: {
       target: linkTarget,

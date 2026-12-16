@@ -275,7 +275,7 @@ suite("contact observations with real Filegate and private history", () => {
     await confirmed(node);
     const previous = config;
     config = { ...config, collabora: { ...config.collabora, url: "https://office.example.test" } };
-    const token = signEditorToken({ userId, baseId, path: "busy.odt", expiresAt: observedAt.getTime() + 60_000 });
+    const token = signEditorToken({ userId, baseId, path: "busy.odt", expiresAt: observedAt.getTime() + 60_000, canWrite: true });
     const ref = entryRefId(baseId, "busy.odt")!;
     let release!: () => void;
     let acquired!: () => void;
@@ -679,7 +679,7 @@ suite("contact observations with real Filegate and private history", () => {
     const previous = config;
     try {
       config = { ...config, collabora: { ...config.collabora, url: "https://office.example.test" } };
-      const token = signEditorToken({ userId, baseId, path: relative, expiresAt: observedAt.getTime() + 60_000 });
+      const token = signEditorToken({ userId, baseId, path: relative, expiresAt: observedAt.getTime() + 60_000, canWrite: true });
       const ref = entryRefId(baseId, relative);
       if (!ref) throw new Error("Expected inline fixture reference");
       const result = await files((configuration, signal) => connectFilegate(configuration, transport, signal)).editorSave(token, ref, {

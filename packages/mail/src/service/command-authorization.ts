@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
-import type { AccessSubject } from "@k2b/cloud/server";
-import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { type AccessSubject, credentialScopeCeiling, hasPermission } from "@k2b/cloud/server";
+import { type ServiceAccountKind, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { draftVisibleTo, type MailboxAccess, mailboxAccessPrincipalCondition, messageVisibleTo } from "./access";
 
 type SqlClient = typeof sql;
@@ -87,13 +87,6 @@ const permissionRank = (permission: string | null | undefined): number => {
 
 const requiredRank = (permission: "write" | "admin"): number => (permission === "admin" ? 3 : 2);
 
-const scopeRank = (scopes: readonly string[]): number => {
-  if (scopes.includes("admin") || scopes.includes("mail:admin") || scopes.includes("mail:*")) return 3;
-  if (scopes.includes("write") || scopes.includes("mail:write")) return 2;
-  if (scopes.includes("read") || scopes.includes("mail:read")) return 1;
-  return 0;
-};
-
 const serviceAccountActorAllowed = async (
   command: StoredCommandAuthorization,
   permission: "write" | "admin",
@@ -111,7 +104,7 @@ const serviceAccountActorAllowed = async (
   const [serviceAccount] = await db<
     {
       status: string;
-      kind: string;
+      kind: ServiceAccountKind;
       app_id: string | null;
       resource_type: string | null;
       resource_id: string | null;
@@ -122,9 +115,15 @@ const serviceAccountActorAllowed = async (
     WHERE id = ${actorId}::uuid
   `;
   if (!serviceAccount || serviceAccount.status !== "active") return false;
-  // A personal API key acts as its user and is minted without scopes, the same exemption the
-  // request applied when it accepted the command; the user's mailbox grant decides below.
-  if (serviceAccount.kind !== "user_delegated" && scopeRank(command.credential_scopes ?? []) < requiredRank(permission)) return false;
+  const ceiling = credentialScopeCeiling(
+    {
+      credentialKind: command.credential_id ? "api_key" : "oauth",
+      accountKind: serviceAccount.kind,
+      scopes: command.credential_scopes ?? [],
+    },
+    "mail",
+  );
+  if (!hasPermission(ceiling, permission)) return false;
   if (command.credential_id) {
     const [credential] = await db<{ active: boolean }[]>`
       SELECT EXISTS (

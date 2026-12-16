@@ -803,6 +803,11 @@ describe(`MessageRow in ${browserName}`, () => {
       expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toStartWith("const response = await fetch(");
       expect(await copy.boundingBox()).toEqual(before);
       expect((await copy.innerText()).trim()).toBe("Copied");
+      await page.locator('.k2b-toast[data-tone="success"]').getByText("Copied", { exact: true }).waitFor();
+      await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+      await copy.click();
+      await page.locator('.k2b-toast[data-tone="danger"]').getByText("Not copied", { exact: true }).waitFor();
+      expect(await copy.getAttribute("data-copied")).toBeNull();
     } finally {
       await page.close();
     }

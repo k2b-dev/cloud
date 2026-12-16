@@ -13,8 +13,11 @@ The one way to let people filter, sort or group a list or table. Recipe:
    your own data with your own access checks, and render the first picture
    from that state. Resolve the names of lookup codes there too.
 3. **Show** it with `FilterBar` (in `Pane status`, above the `StatusRow`) and
-   `ListOrder` (in `StatusRow filters`). Both write the address and call
-   `onChange` with the new state; the app loads its rows for it.
+   `ListOrder` (in `StatusRow filters`). Only where the list has no
+   `StatusRow`, `ListOrder` stands in `FilterBar end`, and the bar is the
+   one status row (recipe `files.tsx`). Both write the address first and
+   then call `onChange` with the new state; the app loads its rows for it.
+   The address keeps the new state when that load fails.
 
 ```tsx
 <Pane
@@ -59,8 +62,8 @@ using the same path as the page's other navigation.
 
 | Kind | Statement | Editor |
 | --- | --- | --- |
-| `choice` | "Status ist Eingeliefert oder Fotografiert" | listbox with checks (one tick with `multiple: false`), counts with `counts: true` |
-| `lookup` | "Einlieferer ist Haus Bergmann" | `Lookup`: search, 200 ms wait, abort, placeholders, empty, failed with retry |
+| `choice` | "Status ist Eingegangen oder Geprüft" | listbox with checks (one tick with `multiple: false`), counts with `counts: true` |
+| `lookup` | "Lieferant ist Beispiel GmbH" | `Lookup`: search, 200 ms wait, abort, placeholders, empty, failed with retry |
 | `numberRange` | "Preis ab 500 €", "500 € bis 2.000 €" | presets and two fields, applied on Enter or leaving the field |
 | `dateRange`, `timeRange` | "Eingang letzte 30 Tage" | presets, then "Von …" and "Bis …" with their values; each opens a `DatePicker` beside the editor like a submenu (to the left where the right has no room; a sheet step on the phone). `timeRange` adds hour and minute, applied with "Übernehmen" |
 | `bool` | "2FA ist aus" | yes or no |
@@ -76,7 +79,7 @@ no × at its default; changed, it is tinted and × returns it to the default.
   state; never parse search parameters yourself, keep filter values the
   address does not hold, or build a row of filter `Chip`s or a filter
   `Popover`. One declaration, one bar.
-- `names` are per field (`{ consignor: [...] }`): two lookups may use the same
+- `names` are per field (`{ supplier: [...] }`): two lookups may use the same
   code for different things.
 - `timeZone` (default "UTC") is the zone points in time are read and entered
   in. Give the person's zone, the same on the server and in the island.

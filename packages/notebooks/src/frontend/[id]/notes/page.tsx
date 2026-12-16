@@ -2,7 +2,7 @@
  * The notebook's notes as one filtered list — `/app/notebooks/<id>/notes`. It replaces the tag page: a tag is one
  * filter of this list. The declaration in `query.ts` reads the address; the service filters with the person's access.
  */
-import { hasRole } from "@k2b/cloud/contracts";
+
 import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
@@ -10,6 +10,7 @@ import { notebooksService } from "@/service";
 import { ssr } from "../../../config";
 import { requestedPresentationMode } from "../../../lib/presentation-url";
 import { parseSidebarFilter } from "../../../lib/sidebar-filter";
+import { workspacePermissions } from "../../../permissions";
 import { notebooksPageMessages } from "../../messages";
 import RememberNotebook from "../_components/RememberNotebook.island";
 import { parseFullWidth, parseNavigationHidden, parseSettings } from "../_components/settings/NotebookSettingsStore";
@@ -31,9 +32,8 @@ export default ssr<AuthContext>(async (c) => {
 
   const found = await notebooksService.notebook.getByShortId({ shortId: c.req.param("id")! });
   if (!found) return ssr.error(c, 404, { action: { label: page.notebooks, href: "/app/notebooks" } });
-  const permission = hasRole(user, "admin")
-    ? "admin"
-    : await notebooksService.notebook.permission.get({ notebookId: found.id, userId: user.id });
+  const permissions = workspacePermissions(c);
+  const permission = await notebooksService.notebook.permission.get({ notebookId: found.id, permissions });
   if (permission === "none")
     return ssr.error(c, 403, { description: t.accessDeniedDescription, action: { label: page.notebooks, href: "/app/notebooks" } });
 
@@ -66,7 +66,7 @@ export default ssr<AuthContext>(async (c) => {
       offset: (address.page - 1) * NOTES_PER_PAGE,
       limit: NOTES_PER_PAGE,
     }),
-    loadSidebarWithoutNote({ notebook, userId: user.id, sort: settings.treeSort, locale, filter: sidebarFilter, permission }),
+    loadSidebarWithoutNote({ notebook, userId: user.id, sort: settings.treeSort, locale, filter: sidebarFilter, permissions }),
   ]);
   const pages = Math.max(1, Math.ceil(list.total / NOTES_PER_PAGE));
   // A deletion or an old link can leave the requested page past the end; open the last page instead.

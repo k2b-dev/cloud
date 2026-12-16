@@ -37,6 +37,7 @@ import { cleanupCodeActivation } from "./activation-maintenance";
 import { codeAuthoringServices as code } from "./authoring";
 import { codeDeletionOutbox, codeOwnerDeletedOutbox } from "./lifecycle";
 import * as ownerTransport from "./owner-transport";
+import { createCodeResourceContext } from "./permissions";
 import * as runnerHosts from "./runner-jobs";
 
 import { type CodeRunWakeup, createCodeRunOutbox, createCodeScheduleReconciler } from "./scheduling-runtime";
@@ -316,7 +317,8 @@ suiteFor(
     setSystemTime();
   });
   async function approve(submission: CodeVersionSubmission) {
-    if (submission.status === "pending") await decideCodeVersion(submission.binding, { outcome: "approved" }, context(reviewer));
+    if (submission.status === "pending")
+      await decideCodeVersion(submission.binding, { outcome: "approved" }, createCodeResourceContext(context(reviewer)));
   }
   const proof = (ctx: ReturnType<typeof context>) => ({
     ...ctx,
@@ -332,25 +334,28 @@ suiteFor(
     },
   });
   async function activate(codeId: string, versionId: string, ctx = manager) {
-    const receipt = await activateCodeVersion({ codeId, versionId, activationId: crypto.randomUUID() }, ctx);
+    const receipt = await activateCodeVersion({ codeId, versionId, activationId: crypto.randomUUID() }, createCodeResourceContext(ctx));
     await processCodeActivation(receipt.id, {
       restoreAuthority: async () => ctx,
     });
-    expect(await readCodeActivation({ codeId, activationId: receipt.id }, ctx)).toMatchObject({ state: "active", failure: null });
+    expect(await readCodeActivation({ codeId, activationId: receipt.id }, createCodeResourceContext(ctx))).toMatchObject({
+      state: "active",
+      failure: null,
+    });
   }
   async function completed(codeId: string, runId: string, ctx = author) {
     const signal = AbortSignal.timeout(10_000);
     let lastState = "unobserved";
     while (!signal.aborted) {
       await runOutbox.reconcile();
-      const run = await readCodeRun({ codeId, runId, cursor: 0, offset: 0, length: 32768 }, ctx);
+      const run = await readCodeRun({ codeId, runId, cursor: 0, offset: 0, length: 32768 }, createCodeResourceContext(ctx));
       lastState = run.run.state;
       if (["succeeded", "failed", "cancelled", "skipped"].includes(run.run.state)) {
         const calls = [...(run.contents?.calls ?? [])];
         let cursor = run.contents?.nextCursor;
         while (cursor !== null && cursor !== undefined) {
           signal.throwIfAborted();
-          const page = await readCodeRun({ codeId, runId, cursor }, ctx);
+          const page = await readCodeRun({ codeId, runId, cursor }, createCodeResourceContext(ctx));
           calls.push(...(page.contents?.calls ?? []));
           cursor = page.contents?.nextCursor;
         }
@@ -384,7 +389,7 @@ suiteFor(
   test("Lea checks, Ben activates, both runners execute, the manager revokes and Mail deletion cleans up", async () => {
     const initialized = await code.init({ title: "Rechnungen", owner: { kind: "resource", ref: mailboxRef } }, manager);
     const codeId = initialized.config.codeId;
-    await addCodeShare(codeId, { type: "user", userId: lea.id }, "editor", manager);
+    await addCodeShare(codeId, { type: "user", userId: lea.id }, "editor", createCodeResourceContext(manager));
     const personal = await code.init({ title: "Mein Montagsentwurf" }, author);
     const personalId = personal.config.codeId;
     const personalFiles = source(
@@ -398,11 +403,11 @@ suiteFor(
         binding_revision: null,
         binding: { origin: "https://bank.example", pathPrefix: "/v1", headers: ["authorization"] },
       },
-      author,
+      createCodeResourceContext(author),
     );
     expect(JSON.stringify(secret)).not.toContain(secretValue);
-    expect(JSON.stringify(await code.secretList({ codeId, limit: 20 }, author))).not.toContain(secretValue);
-    const checked = await code.check({ codeId, files: creation, entry: "code.ts" }, author);
+    expect(JSON.stringify(await code.secretList({ codeId, limit: 20 }, createCodeResourceContext(author)))).not.toContain(secretValue);
+    const checked = await code.check({ codeId, files: creation, entry: "code.ts" }, createCodeResourceContext(author));
     expect(checked.result.ok).toBe(true);
     expect(checked.permissions).toContainEqual(
       expect.objectContaining({
@@ -420,11 +425,17 @@ suiteFor(
           `const target: string = String(Date.now()); await spaces.space(target).task.create({ columnId: "${columnId}", title: "Dynamisch", idempotencyKey: "dynamic" });`,
         ),
       },
-      author,
+      createCodeResourceContext(author),
     );
     expect(dynamic.result.ok).toBe(true);
-    const submitted = await code.submit({ codeId, entry: "code.ts", files: creation, baseVersionId: null }, author);
-    const personalVersion = await code.submit({ codeId: personalId, entry: "code.ts", files: personalFiles, baseVersionId: null }, author);
+    const submitted = await code.submit(
+      { codeId, entry: "code.ts", files: creation, baseVersionId: null },
+      createCodeResourceContext(author),
+    );
+    const personalVersion = await code.submit(
+      { codeId: personalId, entry: "code.ts", files: personalFiles, baseVersionId: null },
+      createCodeResourceContext(author),
+    );
     await approve(submitted.submission);
     await approve(personalVersion.submission);
     const browser = proof(manager);
@@ -433,7 +444,11 @@ suiteFor(
       authority: { ...browser.authority, actor: { kind: "user", user: ben, sessionKind: "app" } },
     };
     await expect(
-      activateCodeVersion({ codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() }, phone),
+      (async () =>
+        activateCodeVersion(
+          { codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() },
+          createCodeResourceContext(phone),
+        ))(),
     ).rejects.toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("phone") });
     expect(await sql`SELECT id FROM code.activations WHERE code_id=${codeId}`).toHaveLength(0);
     const account = (await findCode(codeId))!.serviceAccountId!;
@@ -513,7 +528,10 @@ suiteFor(
     expect(await sql<{ instance_id: string }[]>`SELECT instance_id FROM code.runner_instances ORDER BY instance_id`).toEqual(
       fleet.runners.map((runner) => ({ instance_id: runner.instanceId })).sort((a, b) => a.instance_id.localeCompare(b.instance_id)),
     );
-    const repeat = await code.run({ codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-repeat" }, author);
+    const repeat = await code.run(
+      { codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-repeat" },
+      createCodeResourceContext(author),
+    );
     expect((await completed(codeId, repeat.run.runId)).run.state).toBe("succeeded");
     expect(
       await sql`SELECT id FROM spaces.items WHERE space_id=${internalSpaceId}::uuid AND title='Rechnung 2026-025 prüfen'`,
@@ -521,7 +539,10 @@ suiteFor(
     expect(await sql`SELECT id FROM mail.drafts WHERE mailbox_id=${mailboxId}::uuid AND subject='Montagsbericht'`).toHaveLength(1);
 
     // The original literal version independently refuses an injected target.
-    const undeclared = await code.run({ codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-undeclared" }, author);
+    const undeclared = await code.run(
+      { codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-undeclared" },
+      createCodeResourceContext(author),
+    );
     fleet.foreignRuns.set(undeclared.run.runId, { target: { type: "spaces.space", id: foreignId }, status: 403 });
     const undeclaredResult = await completed(codeId, undeclared.run.runId);
     expect(undeclaredResult.run.state).toBe("failed");
@@ -544,7 +565,7 @@ suiteFor(
         ),
         baseVersionId: submitted.submission.version.id,
       },
-      author,
+      createCodeResourceContext(author),
     );
     const [dynamicEvidence] = await sql<
       { permissions: CodeCheckedVersionManifest["permissions"] }[]
@@ -554,7 +575,10 @@ suiteFor(
     );
     await approve(dynamicVersion.submission);
     await activate(codeId, dynamicVersion.submission.version.id, proof(manager));
-    const foreign = await code.run({ codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-foreign" }, author);
+    const foreign = await code.run(
+      { codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-foreign" },
+      createCodeResourceContext(author),
+    );
     fleet.foreignRuns.set(foreign.run.runId, { target: { type: "spaces.space", id: foreignId }, status: 200 });
     const foreignResult = await completed(codeId, foreign.run.runId);
     expect(foreignResult.run.state).toBe("failed");
@@ -565,11 +589,14 @@ suiteFor(
     // The new immutable version uses current resource rights within its declared scope.
     const updateVersion = await code.submit(
       { codeId, entry: "code.ts", files: update, baseVersionId: dynamicVersion.submission.version.id },
-      author,
+      createCodeResourceContext(author),
     );
     await approve(updateVersion.submission);
     await activate(codeId, updateVersion.submission.version.id, proof(manager));
-    const amended = await code.run({ codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-update" }, author);
+    const amended = await code.run(
+      { codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-update" },
+      createCodeResourceContext(author),
+    );
     expect((await completed(codeId, amended.run.runId)).run.state).toBe("succeeded");
     const [mandate] = await sql<
       { policy: unknown }[]
@@ -588,7 +615,10 @@ suiteFor(
     expect(await spaces.permission({ spaceId: internalSpaceId, subject: { type: "service_account", serviceAccountId: account } })).toBe(
       "none",
     );
-    const revoked = await code.run({ codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-revoked" }, author);
+    const revoked = await code.run(
+      { codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-revoked" },
+      createCodeResourceContext(author),
+    );
     const failed = await completed(codeId, revoked.run.runId);
     expect(failed.run.state).toBe("failed");
     expect(failed.calls[0]).toMatchObject({ state: "failed", result: { ok: false, error: { code: "not_found" } } });
@@ -729,16 +759,16 @@ suiteFor(
         binding_revision: null,
         binding: { origin: "https://bank.example", pathPrefix: "/v1", headers: ["authorization"] },
       },
-      author,
+      createCodeResourceContext(author),
     );
     const files = source(`await http.fetch("https://bank.example/v1/echo", { headers: { authorization: "Bearer " + secrets.BANK } });
 try { await http.fetch("https://bank.example/v1/error", { headers: { authorization: "Bearer " + secrets.BANK } }); } catch { /* The run handles the visible HTTP refusal. */ }`);
-    const checked = await code.check({ codeId, files, entry: "code.ts" }, author);
+    const checked = await code.check({ codeId, files, entry: "code.ts" }, createCodeResourceContext(author));
     if (!checked.result.ok || !checked.manifest) throw new Error("Secret acceptance source did not check");
     expect(checked.manifest.internet).toEqual(["https://bank.example"]);
     expect(checked.manifest.policyRows).toContain("internet");
     // The CLI/chat authoring service selects current bindings; C8 reruns the real checker.
-    const submitted = await code.submit({ codeId, entry: "code.ts", files, baseVersionId: null }, author);
+    const submitted = await code.submit({ codeId, entry: "code.ts", files, baseVersionId: null }, createCodeResourceContext(author));
     const { configured: _configured, ...binding } = stored.secret;
     const [version] = await sql<{ manifest: { secrets: unknown[]; internet: string[]; policyRows: string[] } }[]>`
       SELECT manifest FROM code.versions WHERE id=${submitted.submission.version.id}::uuid`;
@@ -748,7 +778,11 @@ try { await http.fetch("https://bank.example/v1/error", { headers: { authorizati
     expect(submitted.submission.status).toBe("pending");
     // Internet approval is required even for personal Code; activation must leave no state before approval.
     await expect(
-      activateCodeVersion({ codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() }, proof(author)),
+      (async () =>
+        activateCodeVersion(
+          { codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() },
+          createCodeResourceContext(proof(author)),
+        ))(),
     ).rejects.toMatchObject({ code: "code_approval_required" });
     expect(await sql`SELECT id FROM code.activations WHERE code_id=${codeId}`).toHaveLength(0);
     await approve(submitted.submission);
@@ -756,7 +790,10 @@ try { await http.fetch("https://bank.example/v1/error", { headers: { authorizati
     const [mandate] = await sql<{ policy: unknown }[]>`
       SELECT policy FROM auth.mandates WHERE workload_id=${submitted.submission.version.id} AND state='active'`;
     expect(mandate!.policy).toBeNull();
-    const requested = await code.run({ codeId, entrypoint: "monday", input: null, idempotencyKey: "c25-http" }, author);
+    const requested = await code.run(
+      { codeId, entrypoint: "monday", input: null, idempotencyKey: "c25-http" },
+      createCodeResourceContext(author),
+    );
     const result = await completed(codeId, requested.run.runId);
     expect(result.run.state).toBe("succeeded");
     expect(sentHttp).toEqual(["https://bank.example/v1/echo", "https://bank.example/v1/error"]);
@@ -783,7 +820,7 @@ try { await http.fetch("https://bank.example/v1/error", { headers: { authorizati
       fleet.responses,
       fleet.logs,
       messages,
-      await code.secretList({ codeId, limit: 20 }, author),
+      await code.secretList({ codeId, limit: 20 }, createCodeResourceContext(author)),
       storedRows,
       await sql`SELECT * FROM auth.mandates`,
       await sql`SELECT * FROM audit.events`,

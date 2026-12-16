@@ -1,11 +1,13 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { auth, expectUserBackedActor, getLocale, hasCredentialScope, ok } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import type { ServiceError } from "@k2b/stdlib";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
+import { venueAccessScopeFor } from "../access-control";
 import type { PublicStatus } from "../contracts";
 import { SHORT_ID_REGEX } from "../lib/short-id";
+import { resolveVenuePermissions } from "../permissions";
 import { venueService } from "../service";
 import { loadVenueSettingsContext } from "../service/settings-context";
 import type { VenueView, VenueWorkspaceProps } from "./_components/venue-workspace/types";
@@ -34,12 +36,14 @@ export const OVERVIEW_SHIFT_DAYS = 14;
  */
 export const loadVenueOverview = async <T extends AuthContext>(c: Context<T>): Promise<PageData<VenueOverviewProps>> => {
   const actor = expectUserBackedActor(c);
+  const scope = venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
+  if (!scope.ok) return { kind: "error", status: scope.error.status };
   const now = new Date();
   const query = (c.req.query("q") ?? "").trim().slice(0, 200);
   const page = Math.max(1, Math.min(1000, Number.parseInt(c.req.query("page") ?? "", 10) || 1));
   const [found, shifts] = await Promise.all([
     // one more than a page says whether another page follows
-    venueService.venues.discover(actor, { query, limit: OVERVIEW_VENUES + 1, offset: (page - 1) * OVERVIEW_VENUES }),
+    venueService.venues.discover(scope.data, { query, limit: OVERVIEW_VENUES + 1, offset: (page - 1) * OVERVIEW_VENUES }),
     venueService.myUpcomingShifts(actor, now, { days: OVERVIEW_SHIFT_DAYS, limit: OVERVIEW_SHIFTS }),
   ]);
   const venues = found.slice(0, OVERVIEW_VENUES);
@@ -108,7 +112,11 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
   if (!id) return { kind: "error", status: 404 };
   const url = new URL(c.req.raw.url);
   const user = expectUserBackedActor(c);
-  const venueResult = await venueService.venues.resolve(id, user, "read");
+  const scope = venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
+  if (!scope.ok) return { kind: "error", status: scope.error.status };
+  const resolvedPermissions = await resolveVenuePermissions(id, scope.data);
+  if (!resolvedPermissions.ok) return { kind: "error", status: resolvedPermissions.error.status };
+  const venueResult = await venueService.venues.read(resolvedPermissions.data);
   if (!venueResult.ok) return { kind: "error", status: venueResult.error.status };
   const venue = venueResult.data;
 
@@ -146,19 +154,24 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
   // leaves the rest of the view usable; the view says so and offers to retry.
   const loadPreview = async (): Promise<PublicStatus | null> => {
     try {
-      return await venueService.publicResources.projectPublicStatus(await venueService.status(venue, new Date(), true, getLocale(c)));
+      const status = await venueService.preview(venue, resolvedPermissions.data.permissions, new Date(), getLocale(c));
+      return status.ok ? await venueService.publicResources.projectPublicStatus(status.data) : null;
     } catch (error) {
       log.error("Venue public page preview failed", { venueId: venue.id, error: error instanceof Error ? error.message : String(error) });
       return null;
     }
   };
   const [internalDashboard, calendarUrl, accessEntries, publicPreview] = await Promise.all([
-    venueService.dashboard(venue, user, dashboardScope.options),
-    venueService.ical.getOrCreateToken(user.id).then(venueService.ical.url),
-    venue.permission === "admin" ? venueService.access.list(venue.id, venue.permission) : Promise.resolve([]),
+    venueService.dashboard(venue, resolvedPermissions.data.permissions, user, dashboardScope.options),
+    hasCredentialScope(auth.getAuthority(c), "venue", "write", "admin")
+      ? venueService.ical.getOrCreateToken(user.id).then(venueService.ical.url)
+      : Promise.resolve(""),
+    venue.permission === "admin" ? venueService.access.list(venue.id, resolvedPermissions.data.permissions) : Promise.resolve(ok([])),
     resolved.initialView === "public" ? loadPreview() : Promise.resolve(null),
   ]);
-  const dashboard = await venueService.publicResources.projectDashboard(internalDashboard);
+  if (!accessEntries.ok) return { kind: "error", status: accessEntries.error.status };
+  if (!internalDashboard.ok) return { kind: "error", status: internalDashboard.error.status };
+  const dashboard = await venueService.publicResources.projectDashboard(internalDashboard.data);
   // `?section=` marks one section in the Public page view; a deleted or unknown one marks nothing.
   const sectionParam = url.searchParams.get("section") ?? "";
   const initialSectionId =
@@ -175,7 +188,7 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
       dashboardSource: dashboardScope.source,
       userId: user.id,
       calendarUrl,
-      accessEntries,
+      accessEntries: accessEntries.data,
       // API keys live on the settings page now (settings.page.tsx).
       apiKeys: [],
       initialView: resolved.initialView,
@@ -203,14 +216,28 @@ export const loadVenueSettings = async <T extends AuthContext>(c: Context<T>): P
   if (requested !== undefined && (!tab || tab === "general"))
     return { kind: "redirect", to: `/app/venue/${encodeURIComponent(id)}/settings` };
   const user = expectUserBackedActor(c);
-  const resolved = await venueService.venues.resolve(id, user, "read");
+  const scope = venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
+  if (!scope.ok) return { kind: "error", status: scope.error.status };
+  const permissions = await resolveVenuePermissions(id, scope.data);
+  if (!permissions.ok) return { kind: "error", status: permissions.error.status };
+  const resolved = await venueService.venues.read(permissions.data);
   if (!resolved.ok) return { kind: "error", status: resolved.error.status };
   // Everyone else reads the venue where it works for them; the settings are the admins' own place.
   if (resolved.data.permission !== "admin") return { kind: "redirect", to: `/app/venue/${encodeURIComponent(id)}/shifts` };
   // the sidebar shows the same figures as on the venue's other pages
-  const [settings, facts] = await Promise.all([loadVenueSettingsContext(resolved.data), venueService.navFacts(resolved.data, user)]);
+  const [settings, facts] = await Promise.all([
+    loadVenueSettingsContext(resolved.data, permissions.data.permissions),
+    venueService.navFacts(resolved.data, permissions.data.permissions, user),
+  ]);
+  if (!settings.ok) return { kind: "error", status: settings.error.status };
+  if (!facts.ok) return { kind: "error", status: facts.error.status };
   return {
     kind: "ok",
-    props: { initial: settings, dashboard: { venue: settings.venue, ...facts }, tab: tab ?? "general", now: new Date().toISOString() },
+    props: {
+      initial: settings.data,
+      dashboard: { venue: settings.data.venue, ...facts.data },
+      tab: tab ?? "general",
+      now: new Date().toISOString(),
+    },
   };
 };

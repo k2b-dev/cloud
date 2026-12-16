@@ -14,10 +14,10 @@ import { loadMailboxListView, loadMailboxPageData, resolveWorkspaceRequest } fro
 import { anchor, planLargeMailbox, seedLargeMailbox } from "./large-mailbox";
 
 /**
- * The statements of one warm mailbox page load (see the test below); a new one needs a reason in its PR. 41 since the
- * rows name their assignees: one statement for all of a page's assignees, none on a page without any (#6133).
+ * A warm mailbox page reads both grant scopes together. One statement names all of a page's
+ * assignees, none on a page without any (#6133). A new statement needs a reason in its PR.
  */
-const PAGE_LOAD_STATEMENTS = 41;
+const PAGE_LOAD_STATEMENTS = 37;
 const suite = suiteFor("database", "nats", "valkey");
 const mailboxIds: string[] = [],
   accessIds: string[] = [],
@@ -295,7 +295,7 @@ suite("large mailbox fixture persistence", () => {
         // Includes folder resolution, authorization and the complete 50-row list projection.
         // Pin the service path independently of the browser fixture and transport middleware. One of them names the
         // rows' assignees, for all rows at once (#6133).
-        expect(statements).toHaveLength(21);
+        expect(statements).toHaveLength(19);
       }
     } finally {
       await meter.close();

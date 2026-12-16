@@ -348,9 +348,13 @@
 .cp-tact i {
   font-size: 14px;
 }
-.cp-link:hover,
-.cp-tact:hover {
-  text-decoration: underline;
+/* Shared Code links, including titles and the inline actions in the overview. */
+.cp :is(a[href], button.cp-link, button.cp-tact):is(:hover, :focus-visible):not([disabled]),
+.cp-clist a[href]:is(:hover, :focus-visible) {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  text-underline-offset: 3px;
 }
 .cp-tacts {
   display: inline-flex;
@@ -1887,11 +1891,8 @@ a.cp-rrow:hover {
 .cp-lead {
   display: flex;
   gap: 10px;
-  align-items: flex-start;
+  align-items: center;
   min-width: 0;
-}
-.cp-lead > [data-k2-part="Mark"] {
-  margin-top: -2px;
 }
 /* a Code on its way at the list's end: its mark's place (24 px, as `Mark` leads a table's cell) */
 .cp-lead > .cp-mk24 {
@@ -1899,7 +1900,6 @@ a.cp-rrow:hover {
   flex: none;
   width: 24px;
   height: 24px;
-  margin-top: -2px;
 }
 .cp-clist .cp-loading .cp-state::before {
   visibility: hidden;

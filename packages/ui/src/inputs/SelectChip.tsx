@@ -43,7 +43,8 @@ export type SelectChipProps<T extends string | number = string> = ValueFieldProp
 
 export function SelectChip<T extends string | number = string>(props: SelectChipProps<T>): JSX.Element {
   const selectMessages = useSelectMessages();
-  const meta = createFieldMeta(props.id);
+  const meta = createFieldMeta(props.id, "button");
+  const valueId = `${meta.controlId}-value`;
   const value = () => resolveMaybeAccessor(props.value)!;
   const selected = () => props.options.find((option) => option.value === value());
   const disabled = createMemo(() => Boolean(props.disabled || props.loading));
@@ -125,7 +126,7 @@ export function SelectChip<T extends string | number = string>(props: SelectChip
           label={triggerLabel()}
           size={props.iconOnly ? props.size : undefined}
           title={props.iconOnly ? triggerLabel() : undefined}
-          {...fieldControlAria(meta, props)}
+          {...fieldControlAria(meta, props, props.iconOnly || !(selected()?.label ?? props.placeholder) ? undefined : valueId)}
         >
           <Show
             when={selected()?.image}
@@ -134,7 +135,11 @@ export function SelectChip<T extends string | number = string>(props: SelectChip
             {(image) => <img src={image()} alt="" />}
           </Show>
           <Show when={!props.iconOnly}>
-            <span data-placeholder={selected() ? undefined : "true"} data-stable-width={props.stableWidth ? "true" : undefined}>
+            <span
+              id={valueId}
+              data-placeholder={selected() ? undefined : "true"}
+              data-stable-width={props.stableWidth ? "true" : undefined}
+            >
               <Show when={props.stableWidth} fallback={selected()?.label ?? props.placeholder ?? ""}>
                 <span>{selected()?.label ?? props.placeholder ?? ""}</span>
                 <For each={props.options}>{(option) => <span aria-hidden="true">{option.label}</span>}</For>

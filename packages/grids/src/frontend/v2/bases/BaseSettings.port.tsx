@@ -273,23 +273,25 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
 
   const access = () => (
     <>
-      {section(
-        <>
-          {t().whoHasAccess}
-          <em>{props.entries.length.toLocaleString(locale())}</em>
-        </>,
-        props.manages ? t().accessLead : t().onlyManagers,
-        <AccessList entries={props.entries} label={t().whoHasAccess} />,
-        {
-          end: (
-            <Show when={props.manages}>
-              <Button icon="users" onClick={props.onEditAccess}>
-                {t().editAccess}
-              </Button>
-            </Show>
-          ),
-        },
-      )}
+      <Show when={props.entries.length > 0}>
+        {section(
+          <>
+            {t().whoHasAccess}
+            <em>{props.entries.length.toLocaleString(locale())}</em>
+          </>,
+          props.manages ? t().accessLead : t().onlyManagers,
+          <AccessList entries={props.entries} label={t().whoHasAccess} />,
+          {
+            end: (
+              <Show when={props.manages}>
+                <Button icon="users" onClick={props.onEditAccess}>
+                  {t().editAccess}
+                </Button>
+              </Show>
+            ),
+          },
+        )}
+      </Show>
       {section(
         t().levels,
         undefined,

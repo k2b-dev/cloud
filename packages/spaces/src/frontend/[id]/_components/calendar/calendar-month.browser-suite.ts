@@ -692,19 +692,28 @@ describe(`Spaces month view in ${browserName}`, () => {
       try {
         // The Space opens its calendar next in the view it was left in (#1177): only a view that loaded counts.
         expect(await rememberedCalendarView(page)).toBe("month");
+        // The day on screen stays in the address throughout: on the phone the month grid that the compact month stands
+        // in for is hidden, and once reported its first loaded week, so the week opened two months early (#6321).
+        const day = new URL(page.url()).searchParams.get("cd");
+        expect(day).toBe("2026-10-09");
         await page
           .locator(".k2b-calendar-header")
           .getByRole("button", { name: /Month$/ })
           .click();
+        expect(new URL(page.url()).searchParams.get("cd")).toBe(day);
         await page.locator('[data-k2-part="Menu"]').getByText("Week", { exact: true }).click();
         // Whatever tells the reader, a toast or a dialog, is on screen before the picture.
         const dialog = page.getByRole("dialog").or(page.getByRole("alertdialog"));
         const toast = page.locator('[data-k2-part="Toast"]').filter({ hasText: "Could not refresh workspace view" });
         await toast.or(dialog).first().waitFor();
-        await shoot(page, `${name}-${view.width}-en-view-unavailable`);
         expect(await dialog.count()).toBe(0);
+        // The toast closes by itself after 5 s; the focus on its Try again holds it, as it holds it for a reader who
+        // goes there, so the steps below never race that timer (#6321: the phone's slower picture outlasted it).
+        await toast.getByRole("button", { name: "Try again", exact: true }).focus();
+        await shoot(page, `${name}-${view.width}-en-view-unavailable`);
         await toast.waitFor();
         expect(new URL(page.url()).searchParams.get("cv")).toBe("month");
+        expect(new URL(page.url()).searchParams.get("cd")).toBe(day);
         await page
           .locator(".k2b-calendar-header")
           .getByRole("button", { name: /Month$/ })
@@ -713,6 +722,7 @@ describe(`Spaces month view in ${browserName}`, () => {
         weekUnavailable = false;
         await toast.getByRole("button", { name: "Try again", exact: true }).click();
         await page.waitForURL(/cv=week/);
+        expect(new URL(page.url()).searchParams.get("cd")).toBe(day);
         await page.locator(".k2b-calendar-header").getByRole("button", { name: /Week$/ }).waitFor();
         await toast.waitFor({ state: "detached" });
         expect(await rememberedCalendarView(page)).toBe("week");
@@ -856,7 +866,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       // The quick create shows beside the day, but the focus stays in the grid.
       await page.locator(openPopover).waitFor();
       expect(await popoverState(page)).toEqual({ kind: "create", quiet: true });
-      expect(await quickCreateWhen(page)).toBe("Fri, Oct 16 · 09:00–10:00");
+      expect(await quickCreateWhen(page)).toBe("Fri, Oct 16");
       await shoot(page, "quiet-quick-create-en");
 
       // The arrows move the selection, and the quiet quick create follows it.
@@ -864,7 +874,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(await selectedDays(page)).toEqual(["2026-10-17"]);
       await page.keyboard.press("ArrowDown");
       expect(await selectedDays(page)).toEqual(["2026-10-24"]);
-      expect(await quickCreateWhen(page)).toBe("Sat, Oct 24 · 09:00–10:00");
+      expect(await quickCreateWhen(page)).toBe("Sat, Oct 24");
       await page.keyboard.press("Shift+ArrowLeft");
       await page.keyboard.press("Shift+ArrowLeft");
       expect(await selectedDays(page)).toEqual(["2026-10-22", "2026-10-23", "2026-10-24"]);
@@ -919,7 +929,12 @@ describe(`Spaces month view in ${browserName}`, () => {
       await clickDay(page, "2026-10-21");
       await popoverKind("create");
       await page.keyboard.type("new booth sign");
-      expect(await page.locator(openPopover).getByRole("textbox").inputValue()).toBe("new booth sign");
+      expect(
+        await page
+          .locator(openPopover)
+          .getByRole("textbox", { name: /^(Title|Titel)$/ })
+          .inputValue(),
+      ).toBe("new booth sign");
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => !document.querySelector(".k2b-calendar-popover:popover-open"));
 
@@ -950,6 +965,28 @@ describe(`Spaces month view in ${browserName}`, () => {
     }
   }, 60_000);
 
+  test("the first week keeps both grid lines and the detailed form inherits month times", async () => {
+    const page = await open(desktop);
+    try {
+      const firstWeek = page.locator('.k2b-calendar-month__day[data-month-top="true"]');
+      const lines = await firstWeek.evaluateAll((days) => days.map((day) => getComputedStyle(day).boxShadow));
+      expect(lines.length).toBeGreaterThanOrEqual(7);
+      for (const shadow of lines) expect(shadow.match(/inset/g)).toHaveLength(2);
+      await clickDay(page, "2026-10-14");
+      const quick = page.locator(openPopover);
+      await quick.getByLabel("Start time", { exact: true }).fill("07:15");
+      await quick.getByLabel("End", { exact: true }).fill("08:45");
+      await quick.getByRole("button", { name: "With details" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.waitFor();
+      const values = await dialogWhen(dialog);
+      expect(values).toContain("07:15");
+      expect(values).toContain("08:45");
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
   test("desktop: typing or Tab moves into the quiet quick create, Enter there saves, and a click elsewhere closes it", async () => {
     const page = await open(desktop);
     try {
@@ -959,15 +996,29 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(await focusedDay(page)).toBe("2026-10-14");
       await page.keyboard.type("Stand rehearsal");
       expect(await focusedDay(page)).toBe("INPUT");
-      expect(await page.locator(openPopover).getByRole("textbox").inputValue()).toBe("Stand rehearsal");
+      expect(
+        await page
+          .locator(openPopover)
+          .getByRole("textbox", { name: /^(Title|Titel)$/ })
+          .inputValue(),
+      ).toBe("Stand rehearsal");
       expect(await popoverState(page)).toEqual({ kind: "create", quiet: false });
-      await page.keyboard.press("Enter");
+      const popover = page.locator(openPopover);
+      const start = popover.getByLabel("Start time", { exact: true });
+      const end = popover.getByLabel("End", { exact: true });
+      await start.fill("14:15");
+      await end.focus();
+      await popover.getByRole("button", { name: "Create", exact: true }).click();
+      await popover.getByText("End time must be after start time").waitFor();
+      expect(created).toHaveLength(0);
+      await end.fill("15:45");
+      await end.press("Enter");
       await waitFor(() => created.length === 1, "the create request");
       expect(created[0]).toMatchObject({
         title: "Stand rehearsal",
         allDay: false,
-        startsAt: at(10, 14, "09:00"),
-        endsAt: at(10, 14, "10:00"),
+        startsAt: at(10, 14, "14:15"),
+        endsAt: at(10, 14, "15:45"),
       });
       await page.waitForFunction(() => !document.querySelector(".k2b-calendar-popover:popover-open"));
       expect(await focusedDay(page)).toBe("2026-10-14");
@@ -979,7 +1030,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       // A click on another day closes it and selects that day instead.
       await clickDay(page, "2026-10-27");
       expect(await selectedDays(page)).toEqual(["2026-10-27"]);
-      expect(await quickCreateWhen(page)).toBe("Tue, Oct 27 · 09:00–10:00");
+      expect(await quickCreateWhen(page)).toBe("Tue, Oct 27");
       // A click outside the grid closes it and leaves the focus where the click put it.
       await page.locator(".k2b-calendar-month__weekday").nth(2).click();
       await page.waitForFunction(() => !document.querySelector(".k2b-calendar-popover:popover-open"));
@@ -1000,7 +1051,12 @@ describe(`Spaces month view in ${browserName}`, () => {
       // Shift+N is New task with a deadline, but here it is the first letter of a title.
       await page.keyboard.press("Shift+N");
       await page.keyboard.type("achbereitung");
-      expect(await page.locator(openPopover).getByRole("textbox").inputValue()).toBe("Nachbereitung");
+      expect(
+        await page
+          .locator(openPopover)
+          .getByRole("textbox", { name: /^(Title|Titel)$/ })
+          .inputValue(),
+      ).toBe("Nachbereitung");
       expect(await quickCreateWhen(page)).toBe(when);
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => !document.querySelector(".k2b-calendar-popover:popover-open"));
@@ -1008,7 +1064,12 @@ describe(`Spaces month view in ${browserName}`, () => {
       await clickDay(page, "2026-10-21");
       await page.locator(openPopover).waitFor();
       await page.keyboard.type("jour fixe");
-      expect(await page.locator(openPopover).getByRole("textbox").inputValue()).toBe("jour fixe");
+      expect(
+        await page
+          .locator(openPopover)
+          .getByRole("textbox", { name: /^(Title|Titel)$/ })
+          .inputValue(),
+      ).toBe("jour fixe");
       // Once the quick create closed, J pages again.
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => !document.querySelector(".k2b-calendar-popover:popover-open"));
@@ -1140,6 +1201,10 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.locator(openPopover).waitFor();
       expect(await page.locator(`${openPopover} [role='radio'][aria-checked='true']`).innerText()).toBe("Task");
       expect(await quickCreateWhen(page)).toBe("due Wed, Oct 14");
+      const buttons = await page
+        .locator(`${openPopover} .sp-qc-foot button`)
+        .evaluateAll((nodes) => nodes.map((button) => button.getBoundingClientRect().top));
+      expect(Math.max(...buttons) - Math.min(...buttons)).toBeLessThanOrEqual(1);
       // The save answers only after the person moved on to another day: its late close leaves the focus there.
       const held = Promise.withResolvers<void>();
       let saving = false;

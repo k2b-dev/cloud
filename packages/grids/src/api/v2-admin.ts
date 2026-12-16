@@ -3,6 +3,7 @@ import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server
 import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { baseCaller } from "../v2/access";
 import { getBaseBackupUsage } from "../v2/bases";
 import { v } from "./validator";
 
@@ -32,14 +33,7 @@ export const createV2AdminApi = (deps: { requireAdmin?: MiddlewareHandler<AuthCo
       },
     }),
     v("param", z.object({ baseId: z.string().uuid() })),
-    async (c) =>
-      respond(
-        c,
-        await getBaseBackupUsage(c.req.valid("param").baseId, {
-          actor: c.get("actor"),
-          accessSubject: c.get("accessSubject"),
-        }),
-      ),
+    async (c) => respond(c, await getBaseBackupUsage(c.req.valid("param").baseId, baseCaller(auth.getAuthority(c)))),
   );
 
 export default createV2AdminApi();

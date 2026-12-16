@@ -58,6 +58,8 @@
 
   --k2b-surface-canvas: var(--k2b-neutral-50);
   --k2b-surface: #ffffff;
+  --k2b-secondary: #f0f2f5;
+  --k2b-secondary-hover: #e6eaf0;
   --k2b-surface-muted: var(--k2b-neutral-100);
   --k2b-surface-elevated: #ffffff;
   --k2b-text: var(--k2b-neutral-950);
@@ -447,6 +449,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
      content, and floating UI into one black plane. */
   --k2b-surface-canvas: #090d12;
   --k2b-surface: #11151b;
+  --k2b-secondary: #30333a;
+  --k2b-secondary-hover: #3e424b;
   --k2b-surface-muted: #20242a;
   --k2b-surface-elevated: #181d24;
   --k2b-text: var(--k2b-neutral-50);
@@ -2290,22 +2294,31 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   transition: none;
 }
 
-/* Secondary and subtle buttons are one look: white with the 1 px field edge.
-   Hover darkens the edge one step and the fill slightly, like a field; focus
-   is the shared ring with a gap. */
-.k2b-ui .k2b-button:is([data-variant="secondary"], [data-variant="subtle"]) {
+/* Secondary actions share the soft neutral fill of v2. Keep the 1px box for split buttons. */
+.k2b-ui .k2b-button[data-variant="secondary"] {
+  border-color: var(--k2b-secondary);
+  color: var(--k2b-text);
+  background: var(--k2b-secondary);
+}
+
+.k2b-ui .k2b-button[data-variant="secondary"]:not(:disabled, [aria-disabled="true"]):hover {
+  border-color: var(--k2b-secondary-hover);
+  background: var(--k2b-secondary-hover);
+}
+
+.k2b-ui .k2b-button[data-variant="subtle"] {
   border-color: var(--k2b-edge);
   color: var(--k2b-text);
   background: var(--k2b-surface);
 }
 
-.k2b-ui .k2b-button:is([data-variant="secondary"], [data-variant="subtle"]):not(:disabled, [aria-disabled="true"]):hover {
+.k2b-ui .k2b-button[data-variant="subtle"]:not(:disabled, [aria-disabled="true"]):hover {
   border-color: var(--k2b-edge-hover);
   color: var(--k2b-text);
   background: var(--k2b-edge-hover-bg);
 }
 
-.k2b-ui .k2b-button:is([data-variant="secondary"], [data-variant="subtle"]):is(:disabled, [aria-disabled="true"]) {
+.k2b-ui .k2b-button[data-variant="subtle"]:is(:disabled, [aria-disabled="true"]) {
   border-color: var(--k2b-border);
 }
 
@@ -5602,16 +5615,21 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   margin: 0;
 }
 
-/* One line with an ellipsis: a long name never wraps and moves the dialog's
-   content; the native hint shows the cut name. */
 .k2b-ui .k2b-panel-dialog__heading h2 {
   overflow: hidden;
   font-size: 1.25rem;
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.018em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+/* Leave room for the body even when the title is a long identifier. Media keeps its single floating line. */
+.k2b-ui .k2b-panel-dialog:not([data-media]) .k2b-panel-dialog__heading h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: anywhere;
 }
 
 .k2b-ui .k2b-panel-dialog__heading p {
@@ -12964,7 +12982,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 /* The title bar is the one tinted band of the window, as tall as the bar a minimized window becomes. */
 .k2b-ui .k2b-floating-window > header {
   display: flex;
-  height: 2.625rem;
+  height: 3.125rem;
   flex-shrink: 0;
   align-items: center;
   gap: 0.5rem;

@@ -1,6 +1,6 @@
 {
   "name": "@k2b/ui",
-  "version": "0.70.0",
+  "version": "0.74.0",
   "description": "Production-ready components for SolidJS applications.",
   "repository": {
     "type": "git",
@@ -12,7 +12,8 @@
   "type": "module",
   "types": "./dist/types/index.d.ts",
   "sideEffects": [
-    "./dist/*.css"
+    "./dist/*.css",
+    "./dist/elements.js"
   ],
   "exports": {
     ".": {
@@ -21,6 +22,14 @@
       "import": "./dist/ssr/index.js",
       "default": "./dist/ssr/index.js"
     },
+    "./elements": {
+      "types": "./dist/types/elements/index.d.ts",
+      "browser": "./dist/browser/elements/index.js",
+      "default": "./dist/ssr/elements/index.js"
+    },
+    "./elements.js": "./dist/elements.js",
+    "./elements.css": "./dist/elements.css",
+    "./html.css": "./dist/html.css",
     "./base.css": "./dist/base.css",
     "./global.css": "./dist/global.css",
     "./styles.css": "./dist/styles.css",
@@ -146,7 +155,7 @@
     "@fontsource/ibm-plex-mono": "5.3.0",
     "@fontsource/ibm-plex-sans": "5.3.0",
     "@fontsource/onest": "5.3.1",
-    "@k2b/stdlib": "0.40.0",
+    "@k2b/stdlib": "0.41.2",
     "@lezer/highlight": "1.2.5",
     "@lezer/markdown": "1.8.1",
     "@tabler/icons-webfont": "3.48.0",
@@ -159,7 +168,7 @@
     "qr-scanner": "1.4.2"
   },
   "peerDependencies": {
-    "@k2b/ssr": "^0.12.0 || ^0.13.0 || ^0.14.0 || ^0.15.0 || ^0.16.0 || ^0.17.0 || ^0.18.0 || ^0.19.0 || ^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0",
+    "@k2b/ssr": "^0.12.0 || ^0.13.0 || ^0.14.0 || ^0.15.0 || ^0.16.0 || ^0.17.0 || ^0.18.0 || ^0.19.0 || ^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 || ^0.25.0",
     "solid-js": "^1.9.10",
     "playwright": "^1.50.0"
   },
@@ -171,7 +180,7 @@
   "devDependencies": {
     "@babel/core": "8.1.0",
     "@babel/preset-typescript": "8.0.7",
-    "@k2b/ssr": "0.24.1",
+    "@k2b/ssr": "0.25.0",
     "@types/babel__core": "7.20.5",
     "@types/bun": "1.4.2",
     "axe-core": "4.14.0",

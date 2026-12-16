@@ -3,26 +3,46 @@ title: Cloud applications
 navTitle: Overview
 section: Start
 order: 10
-description: See what Cloud applications provide and where each application's responsibility begins.
+description: Choose an app for a task, find it in your installation and follow the steps in its guide.
 tags: [apps, products]
-updated: 2026-12-08
+updated: 2026-12-13
 ---
 
 # Cloud applications
 
-Cloud ships focused applications on the same platform contract available to
-standalone services. Each application owns its product behavior and data.
-Cloud supplies shared identity, access, navigation, operations, and other
-platform building blocks.
+## Start with a task
 
-This catalog answers three questions: what an application is for, which
-resources it owns, and which Cloud building blocks it uses.
+| Task | Where to start |
+| --- | --- |
+| Plan a project | [Create a board in Spaces](/en/apps/spaces#create-a-project-board) and assign yourself a task. |
+| Answer a request | In [Mail](/en/apps/mail#take-a-request-from-a-shared-inbox), pick a conversation from **Unassigned**. |
+| Write together | In [Notebooks](/en/apps/notebooks), choose **New notebook** and invite an editor. |
+| Organize records | In [Grids](/en/apps/grids), choose a base and open a table. |
+| Automate work | [Build a dashboard, schedule a report or handle an event](/en/code) with feat/code. |
+
+## Find an app in Cloud
+
+Use the app menu to open an installed app. Your account determines which
+apps and shared resources you see. If you can open Spaces but a particular
+board is missing, ask the person who manages that Space to check your access.
+
+From a terminal, use the [Cloud CLI](/en/docs/operations/cli-administration)
+with the profile for your installation. List the apps available to you, then
+open the help for one of them.
+
+```bash
+cld apps list --json
+cld spaces help
+```
+
+The first command returns the app list for your account. The second shows
+the Spaces commands and options. For example, [list your own tasks](/en/apps/spaces#check-your-tasks-from-the-terminal).
 
 ## Work
 
 | Application | Use it for |
 | --- | --- |
-| [Assistant](/en/apps/assistant) | Writing, rewriting, summarizing, and questions with configured AI models |
+| [Assistant](/en/apps/assistant) | Ask Gustav questions, summarize documents and work with files |
 | [Contacts](/en/apps/contacts) | Shared contact books, structured records, tags, notes, and hierarchy |
 | [Files](/en/apps/filesv2) | Browsing Cloud and FreeIPA storage, editing office documents, and downloading files directly |
 | [Grids](/en/apps/grids) | Bases of tables and records, with views, rules, finalization, and SQL reads |
@@ -79,5 +99,3 @@ These apps run separately and connect to your Cloud installations.
 | What can my installed CLI do? | `cld help` and `cld <module> help` |
 
 Installed applications depend on the deployment and the current user's access.
-Run `cld apps list --json` when a script needs the live list from the selected
-Cloud instance.

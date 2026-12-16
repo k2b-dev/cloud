@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { databaseSuite, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { testRequest } from "../permissions.test-fixture";
 import * as itemDependencies from "./item-dependencies";
 import * as items from "./items";
 import * as spaces from "./spaces";
@@ -65,7 +66,13 @@ suite("Spaces live updates", () => {
     // A refused change announces nothing.
     expect((await items.move({ id: created.data.id, columnId: board.columnId, afterItemId: created.data.id })).ok).toBe(false);
     expect((await items.setCompleted({ id: created.data.id, completed: true })).ok).toBe(true);
-    expect((await items.remove({ id: created.data.id })).ok).toBe(true);
+    expect(
+      await items.remove({ id: created.data.id, expectedSpaceId: board.id, access: testRequest(crypto.randomUUID()).authority }),
+    ).toMatchObject({
+      ok: false,
+      status: 403,
+    });
+    expect((await items.remove({ id: created.data.id, expectedSpaceId: board.id, access: testRequest(userId).authority })).ok).toBe(true);
 
     expect((await pendingFor(board.id)).slice(2)).toEqual([
       { type: "item.created", itemId },
@@ -77,7 +84,7 @@ suite("Spaces live updates", () => {
   test("completing, reopening, deleting, or transferring a blocker also announces the tasks it blocks", async () => {
     const board = await space("Live blockers");
     const target = await space("Live blockers target");
-    const actor = { subject: { type: "user" as const, userId }, resourceBoundSpaceId: null };
+    const actor = testRequest(userId);
     const wormhole = await wormholes.create({
       sourceSpaceId: board.id,
       data: { targetColumnId: target.columnId, color: "#6366f1" },
@@ -101,7 +108,7 @@ suite("Spaces live updates", () => {
     // Repeating the state changes no dependent.
     expect((await items.setCompleted({ id: blocker.id, completed: true })).ok).toBe(true);
     expect((await items.move({ id: blocker.id, columnId: board.columnId })).ok).toBe(true);
-    expect((await items.remove({ id: blocker.id })).ok).toBe(true);
+    expect((await items.remove({ id: blocker.id, expectedSpaceId: board.id, access: actor.authority })).ok).toBe(true);
     expect((await wormholes.transfer({ sourceSpaceId: board.id, itemId: transferred.id, wormholeId: wormholeRow!.id, actor })).ok).toBe(
       true,
     );
@@ -123,7 +130,7 @@ suite("Spaces live updates", () => {
   test("a transfer reaches both Spaces; a deleted Space is an access change", async () => {
     const source = await space("Live source");
     const target = await space("Live target");
-    const actor = { subject: { type: "user" as const, userId }, resourceBoundSpaceId: null };
+    const actor = testRequest(userId);
     const wormhole = await wormholes.create({
       sourceSpaceId: source.id,
       data: { targetColumnId: target.columnId, color: "#6366f1" },
@@ -137,6 +144,11 @@ suite("Spaces live updates", () => {
 
     const moved = await wormholes.transfer({ sourceSpaceId: source.id, itemId: created.data.id, wormholeId: wormholeRow!.id, actor });
     expect(moved.ok).toBe(true);
+    expect(await items.remove({ id: created.data.id, expectedSpaceId: source.id, access: actor.authority })).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+    expect((await items.get({ id: created.data.id }))?.spaceId).toBe(target.id);
     expect((await pendingFor(source.id)).slice(2)).toEqual([
       { type: "wormhole.created" },
       { type: "item.created", itemId },

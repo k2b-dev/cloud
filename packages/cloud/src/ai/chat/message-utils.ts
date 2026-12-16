@@ -294,7 +294,7 @@ export const latestUsageSnapshot = (messages: AiStoredMessage[]): AiLatestUsageS
   for (let i = messages.length - 1; i >= 0; i--) {
     const entry = messages[i];
     if (entry?.message.role !== "assistant") continue;
-    const request = entry?.loopAggregate?.turns.findLast((turn) => Boolean(turn.usage))?.usage ?? entry?.usage;
+    const request = entry?.loopAggregate?.turns.at(-1)?.usage ?? entry?.usage;
     if (request) {
       return {
         request,

@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { AccessSubject, RequestActor } from "@k2b/cloud/server";
-import { type ContactBook, contactsService } from "../service";
-import * as access from "../service/access";
+import * as cloudAccess from "@k2b/cloud/server";
+import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { createBookContext } from "../permissions.test-fixture";
+import type { ContactBook } from "../service";
+
+useUnitClients();
+
 import * as booksService from "../service/books";
 import * as contacts from "../service/contacts";
 import * as favorites from "../service/favorites";
@@ -56,47 +61,42 @@ const books: ContactBook[] = ["read", "write", "admin"].map((id) => ({
 
 afterEach(() => mock.restore());
 
-test("SSR forwards actor and accessSubject and preserves book order and permission groups", async () => {
-  const permission = spyOn(contactsService.book.permission, "forActor").mockImplementation(async ({ bookId }) => {
-    if (bookId === "admin") return "admin";
-    if (bookId === "write") return "write";
-    return "read";
-  });
-  // Public access alone reads the first book: it shows no access list there.
-  const member = spyOn(contactsService.book.permission, "memberForActor").mockImplementation(async ({ bookId }) =>
-    bookId === books[0]!.id ? "none" : "read",
-  );
-  const result = await loadContactBookPermissions({ books, actor, accessSubject });
-  expect(permission.mock.calls).toEqual(books.map((book) => [{ bookId: book.id, actor, accessSubject }]));
-  expect(member.mock.calls).toEqual(books.map((book) => [{ bookId: book.id, actor, accessSubject }]));
-  expect(result).toEqual({
-    entries: [
-      { book: books[0]!, permission: "read", member: "none" },
-      { book: books[1]!, permission: "write", member: "read" },
-      { book: books[2]!, permission: "admin", member: "read" },
-    ],
-    adminBookIds: ["admin"],
-    memberBookIds: [books[1]!.id, books[2]!.id],
-    writableBooks: [
-      { id: "write", name: "write" },
-      { id: "admin", name: "admin" },
-    ],
-  });
+test("SSR groups the permissions and membership visibility returned by the list query", () => {
+  const listed = books.map((book, index) => ({
+    ...book,
+    permission: index === 0 ? ("read" as const) : index === 1 ? ("write" as const) : ("admin" as const),
+    member: index !== 0,
+  }));
+  const result = loadContactBookPermissions({ books: listed });
+  expect(result.entries.map((entry) => entry.book.id)).toEqual(["read", "write", "admin"]);
+  expect(result.adminBookIds).toEqual(["admin"]);
+  expect(result.memberBookIds).toEqual(["write", "admin"]);
+  expect(result.writableBooks).toEqual([
+    { id: "write", name: "write" },
+    { id: "admin", name: "admin" },
+  ]);
 });
 
 test("SSR selection checks the shared permission before loading a contact outside the page", async () => {
-  spyOn(publicResources, "resolvePublicId").mockResolvedValue("internal-book");
+  spyOn(publicResources, "resolvePublicId").mockResolvedValue("11111111-1111-4111-8111-111111111111");
   spyOn(publicResources, "resolveBookPublicIds").mockResolvedValue(["internal-contact"]);
   spyOn(booksService, "get").mockResolvedValue(books[0]!);
-  const permission = spyOn(access, "getActorBookPermission").mockResolvedValue("none");
+  const permission = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["none"]);
   const get = spyOn(contacts, "get").mockResolvedValue(null);
-  const selection = { contacts: [], contactId: "Cont01", bookId: "Book01", actor, accessSubject };
+  const selection = {
+    contacts: [],
+    contactId: "Cont01",
+    resource: { bookId: "11111111-1111-4111-8111-111111111111", permissions: createBookContext({ actor, accessSubject }) },
+    actor,
+    accessSubject,
+  };
   expect(await resolveSelectedContact(selection)).toBeNull();
-  expect(permission).toHaveBeenCalledWith({ bookId: "internal-book", actor, accessSubject });
+  expect(permission).toHaveBeenCalledTimes(1);
   expect(get).not.toHaveBeenCalled();
-  permission.mockResolvedValue("read");
+  permission.mockResolvedValue(["read"]);
+  selection.resource.permissions = createBookContext({ actor, accessSubject });
   expect(await resolveSelectedContact(selection)).toBeNull();
-  expect(get).toHaveBeenCalledWith({ bookId: "internal-book", id: "internal-contact" });
+  expect(get).toHaveBeenCalledWith({ bookId: "11111111-1111-4111-8111-111111111111", id: "internal-contact" });
 });
 
 test("SSR favorite projection derives user identity from the actor and skips machine actors", async () => {

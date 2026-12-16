@@ -1,9 +1,10 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, jsonResponse, respond } from "@k2b/cloud/server";
+import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { baseCaller } from "../v2/access";
 import { readFile, uploadFile } from "../v2/files";
 import { fileResponse } from "./download-response";
 import { v } from "./validator";
@@ -14,7 +15,7 @@ const FileParam = TableParam.extend({ record: z.string().max(16), field: name })
 const UploadQuery = z.object({ field: name, name: z.string().min(1).max(1000) });
 const FileAnswer = z.object({ ref: z.string(), name: z.string(), type: z.string(), size: z.number() });
 
-const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+const caller = (c: Context<AuthContext>) => baseCaller(auth.getAuthority(c));
 
 /**
  * Files of a Grids v2 table's file fields, mounted at `/api/grids/bases/:id/tables/:table/files` behind the bases

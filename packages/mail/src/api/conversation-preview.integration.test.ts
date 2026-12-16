@@ -9,6 +9,7 @@ import { newShortId } from "../lib/short-id";
 import type { MailRequestContext } from "../service/auth";
 import { writeConversationAssignees } from "../service/collaboration";
 import { MAIL_CONVERSATION_PREVIEW_EXCERPT_MAX_LENGTH, MAIL_CONVERSATION_PREVIEW_NAME_MAX_LENGTH } from "../service/conversation-preview";
+import { migrateConversationSummaries } from "../service/conversation-summary-migrate";
 import { createMailbox } from "../service/mailboxes";
 import app from ".";
 
@@ -37,7 +38,7 @@ const userFor = (row: { id: string; uid: string }): User => ({
 
 suite("Mail conversation quick look", () => {
   const suffix = crypto.randomUUID().slice(0, 8);
-  const sessions = new Map<string, User>();
+  const tokens = new Map<string, User>();
   const userIds: string[] = [];
   const accountIds: string[] = [];
   const blobIds: string[] = [];
@@ -56,7 +57,7 @@ suite("Mail conversation quick look", () => {
     if (!row) throw new Error("Failed to create a test user");
     userIds.push(row.id);
     const user = userFor(row);
-    sessions.set(`${name}-session`, user);
+    tokens.set(`${name}-read`, user);
     return user;
   };
 
@@ -127,6 +128,7 @@ suite("Mail conversation quick look", () => {
       VALUES (${newShortId()}, ${mailboxId}::uuid, 'Offer', 'Mara Beispiel', now(), ${params.summary ?? null})
       RETURNING id, short_id
     `;
+    if (params.summary) await migrateConversationSummaries(sql);
     await sql.begin((tx) =>
       writeConversationAssignees(tx, { mailboxId, conversationId: conversation!.id, userIds: params.assigneeUserIds ?? [] }),
     );
@@ -166,9 +168,10 @@ suite("Mail conversation quick look", () => {
     owner = await insertUser("preview-owner", "Owner");
     assignee = await insertUser("preview-assignee", "Jonas Muster");
     await insertUser("preview-outsider", "Outsider");
+    tokens.set("preview-owner-unscoped", owner);
     verifyAccessToken = spyOn(oauthTokens, "verifyAccessToken").mockImplementation(async (token: string) => {
-      const user = sessions.get(token);
-      return user ? { kind: "user", payload: {}, user, scopes: [] } : null;
+      const user = tokens.get(token);
+      return user ? { kind: "user", payload: {}, user, scopes: token === "preview-owner-unscoped" ? [] : ["read"] } : null;
     });
 
     const ownerContext: MailRequestContext = {
@@ -227,7 +230,7 @@ suite("Mail conversation quick look", () => {
   });
 
   test("returns the newest message without quoted history and the conversation's facts", async () => {
-    const response = await preview("preview-owner-session", main.shortId);
+    const response = await preview("preview-owner-read", main.shortId);
     expect(response.status).toBe(200);
     expect((await response.json()) as MailConversationPreview).toEqual({
       conversationId: main.shortId,
@@ -252,7 +255,7 @@ suite("Mail conversation quick look", () => {
       from: { name: "Paul Probe", email: "paul@example.test" },
       plainText: "word ".repeat(10_000),
     });
-    const response = await preview("preview-owner-session", conversation.shortId);
+    const response = await preview("preview-owner-read", conversation.shortId);
     expect(response.status).toBe(200);
     const body = (await response.json()) as MailConversationPreview;
     expect(body.summary).toBe("Version 3 is ready. • Reply by Friday");
@@ -269,7 +272,7 @@ suite("Mail conversation quick look", () => {
       from: { name: "Lea Lorem", email: "lea@example.test" },
       html: '<p>Thanks for <a href="https://tracker.example.test/c">confirming</a>!</p><img src="https://images.example.test/p.png" alt="tracking">',
     });
-    const body = (await (await preview("preview-owner-session", conversation.shortId)).json()) as MailConversationPreview;
+    const body = (await (await preview("preview-owner-read", conversation.shortId)).json()) as MailConversationPreview;
     expect(body.latestMessage?.excerpt).toBe("Thanks for confirming!");
   });
 
@@ -282,7 +285,7 @@ suite("Mail conversation quick look", () => {
         from: { name: "Lea Lorem", email: "lea@example.test" },
         hydrationStatus,
       });
-      const body = (await (await preview("preview-owner-session", conversation.shortId)).json()) as MailConversationPreview;
+      const body = (await (await preview("preview-owner-read", conversation.shortId)).json()) as MailConversationPreview;
       return body.latestMessage && { excerpt: body.latestMessage.excerpt, body: body.latestMessage.body };
     };
     expect(await stateOf("headers")).toEqual({ excerpt: null, body: "syncing" });
@@ -299,7 +302,7 @@ suite("Mail conversation quick look", () => {
       plainText: "Hi",
       attachments: [`${"a".repeat(5_000)}.pdf`],
     });
-    const body = (await (await preview("preview-owner-session", conversation.shortId)).json()) as MailConversationPreview;
+    const body = (await (await preview("preview-owner-read", conversation.shortId)).json()) as MailConversationPreview;
     expect(body.latestMessage?.from?.name?.length).toBeLessThanOrEqual(MAIL_CONVERSATION_PREVIEW_NAME_MAX_LENGTH);
     expect(body.attachments.firstName?.length).toBeLessThanOrEqual(MAIL_CONVERSATION_PREVIEW_NAME_MAX_LENGTH);
     expect(body.attachments.firstName?.endsWith("…")).toBeTrue();
@@ -307,17 +310,21 @@ suite("Mail conversation quick look", () => {
 
   test("changes nothing: no read marking, revision, activity, hydration, or command", async () => {
     const before = await observableState(main.id);
-    for (let index = 0; index < 3; index += 1) expect((await preview("preview-owner-session", main.shortId)).status).toBe(200);
+    for (let index = 0; index < 3; index += 1) expect((await preview("preview-owner-read", main.shortId)).status).toBe(200);
     expect(await observableState(main.id)).toEqual(before);
     expect(before.flags).toEqual(["", ""]);
   });
 
   test("answers 404 alike for an unknown conversation and for a user without mailbox access", async () => {
-    const unknown = await preview("preview-owner-session", "Zz9Zz9");
-    const denied = await preview("preview-outsider-session", main.shortId);
+    const unknown = await preview("preview-owner-read", "Zz9Zz9");
+    const denied = await preview("preview-outsider-read", main.shortId);
     expect(unknown.status).toBe(404);
     expect(denied.status).toBe(404);
     expect(((await denied.json()) as { code: string }).code).toBe(((await unknown.json()) as { code: string }).code);
+  });
+
+  test("an unscoped user OAuth token cannot preview the owner's conversation", async () => {
+    expect((await preview("preview-owner-unscoped", main.shortId)).status).toBe(404);
   });
 
   test("lets agents read it through their grant and scopes like users", async () => {

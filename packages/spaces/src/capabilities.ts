@@ -22,7 +22,7 @@ import {
   type UniversalSearchInput,
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
-import { actorWorkload, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
+import { actorWorkload, authorizedId, createPermissionContext, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
 import { type AuditActor, audit, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
 import { get as settingsGet } from "@k2b/cloud/services/settings";
 import { normalizeTimeZone } from "@k2b/cloud/shared";
@@ -139,6 +139,7 @@ import {
   type SpaceItemTemplate,
   type TemplateDateRule,
 } from "./contracts";
+import { openSpace, type SpaceMinimum, type SpaceRequest, spaceRule } from "./permissions";
 import {
   describeTemplateDateRule,
   formatTemplateDate,
@@ -159,6 +160,7 @@ import {
 } from "./service/access";
 import * as activity from "./service/activity";
 import { spaceActivityRow } from "./service/activity-timeline";
+import { authorizedSpace } from "./service/authorized-space";
 import { CalendarSourceError, listSourceCalendars, readSourceEvents } from "./service/calendar-source";
 import type { CommentAuthor } from "./service/comments";
 import { localizeSpacesError, type SpacesMessages, spacesMessages } from "./service/messages";
@@ -331,30 +333,39 @@ const effectivePermission = (permission: Exclude<PermissionLevel, "none">, conte
     ? resolveSpaceApiKeyPermission(permission, context.actor.scopes)
     : permission;
 
-const requireSpaceUuid = async (spaceId: string, context: CapabilityExecutionContext, required: PermissionLevel = "read") => {
+type SpaceCapability = CapabilityExecutionContext & SpaceRequest;
+
+function withSpaceContext<I, O>(run: (input: I, context: SpaceCapability) => O) {
+  return (input: I, context: CapabilityExecutionContext) => {
+    const { authority, signal } = context;
+    if (!authority) throw new Error("Spaces capability authority is missing");
+    return run(input, { ...context, authority, permissions: createPermissionContext(authority, { signal }) });
+  };
+}
+
+const requireSpaceUuid = async <L extends SpaceMinimum>(spaceId: string, context: SpaceCapability, required: L) => {
   const scope = scopedSpaceId(context, required);
   if (!scope.ok) return scope;
   if (scope.data && scope.data !== spaceId) return capabilityFail(context, err.notFound("Space"), "spaceNotFound");
   const space = await spacesService.space.get({ id: spaceId });
   if (!space) return capabilityFail(context, err.notFound("Space"), "spaceNotFound");
-  const granted = await spacesService.space.permission.get({ spaceId, subject: context.accessSubject });
-  const permission = granted === "none" ? "none" : effectivePermission(granted, context);
-  if (permission === "none" || !hasPermission(permission, required)) return capabilityFail(context, err.notFound("Space"), "spaceNotFound");
+  const access = await openSpace(context.permissions, spaceId, required);
+  if (!access) return capabilityFail(context, err.notFound("Space"), "spaceNotFound");
   const [publicSpace] = await spacesPublicResources.projectSpaces([space]);
   return publicSpace
-    ? ok({ space: publicSpace, internalId: spaceId, permission })
+    ? ok({ space: publicSpace, internalId: access.spaceId, proof: access.proof, permission: access.permission })
     : capabilityFail(context, err.notFound("Space"), "spaceNotFound");
 };
 
-const requireSpace = async (shortId: string, context: CapabilityExecutionContext, required: PermissionLevel = "read") => {
+const requireSpace = async <L extends SpaceMinimum>(shortId: string, context: SpaceCapability, required: L) => {
   const spaceId = await spacesPublicResources.resolvePublicId("spaces", shortId);
   return spaceId ? requireSpaceUuid(spaceId, context, required) : capabilityFail(context, err.notFound("Space"), "spaceNotFound");
 };
 
-const requireItemUuid = async (
+const requireItemUuid = async <L extends SpaceMinimum>(
   internalId: string,
-  context: CapabilityExecutionContext,
-  required: PermissionLevel = "read",
+  context: SpaceCapability,
+  required: L,
   options: { in?: string; viewer?: ReactionViewer } = { in: context.target?.id },
 ) => {
   const item = await spacesService.item.get({ id: internalId, viewer: options.viewer });
@@ -368,7 +379,8 @@ const requireItemUuid = async (
     ? ok({
         item: publicItem,
         internalId,
-        internalSpaceId: item.spaceId,
+        internalSpaceId: access.data.internalId,
+        proof: access.data.proof,
         internalColumnId: item.columnId,
         space: access.data.space,
         permission: access.data.permission,
@@ -376,10 +388,10 @@ const requireItemUuid = async (
     : capabilityFail(context, err.notFound("Item"), "itemNotFound");
 };
 
-const requireItem = async (
+const requireItem = async <L extends SpaceMinimum>(
   itemId: string,
-  context: CapabilityExecutionContext,
-  required: PermissionLevel = "read",
+  context: SpaceCapability,
+  required: L,
   options: { in?: string; viewer?: ReactionViewer } = { in: context.target?.id },
 ) => {
   const internalId = await spacesPublicResources.resolvePublicId("items", itemId);
@@ -388,12 +400,12 @@ const requireItem = async (
     : capabilityFail(context, err.notFound("Item"), "itemNotFound");
 };
 
-export const runSpaceActivity = async (input: z.output<typeof ActivityInputSchema>, context: CapabilityExecutionContext) => {
+const readSpaceActivity = async (input: z.output<typeof ActivityInputSchema>, context: SpaceCapability) => {
   const container = input.container ?? input.space;
   if (!container) return fail(err.badInput("A container is required"));
-  const access = await requireSpace(container, context);
+  const access = await requireSpace(container, context, "read");
   if (!access.ok) return access;
-  const item = input.item ? await requireItem(input.item, context) : null;
+  const item = input.item ? await requireItem(input.item, context, "read") : null;
   if (item && (!item.ok || item.data.internalSpaceId !== access.data.internalId))
     return capabilityFail(context, err.notFound("Item"), "itemNotFound");
   try {
@@ -440,7 +452,7 @@ const isEvent = (item: SpaceItem): item is SpaceItem & { startsAt: string; endsA
 const reviewItemCreate = async (
   kind: "task" | "event",
   input: z.output<typeof TaskCreateInputSchema> | z.output<typeof EventCreateInputSchema>,
-  context: CapabilityExecutionContext,
+  context: SpaceCapability,
 ) => {
   const t = spacesMessages(context.locale);
   const access = await requireSpace(context.target?.id ?? "", context, "write");
@@ -515,7 +527,7 @@ const reviewItemCreate = async (
 const reviewTaskWork = async (
   operation: "claim" | "release" | "progress",
   input: { itemId: string; force?: boolean; content?: string },
-  context: CapabilityExecutionContext,
+  context: SpaceCapability,
 ) => {
   const t = spacesMessages(context.locale);
   const resolved = await requireItem(input.itemId, context, input.force ? "admin" : "write");
@@ -756,7 +768,7 @@ const commentRef = (
   icon: "ti ti-message",
 });
 
-const runSpaceSearch = async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
+const runSpaceSearch = async (input: UniversalSearchInput, context: SpaceCapability) => {
   const t = spacesMessages(context.locale);
   const scope = scopedSpaceId(context, "read");
   if (!scope.ok) return ok({ data: [] });
@@ -785,11 +797,7 @@ const runSpaceSearch = async (input: UniversalSearchInput, context: CapabilityEx
   return ok({ data });
 };
 
-const runItemSearch = async (
-  input: UniversalSearchInput,
-  context: CapabilityExecutionContext,
-  requiredLevel: "read" | "write" = "read",
-) => {
+const runItemSearch = async (input: UniversalSearchInput, context: SpaceCapability, requiredLevel: "read" | "write" = "read") => {
   const t = spacesMessages(context.locale);
   const scope = scopedSpaceId(context, requiredLevel);
   if (!scope.ok) return ok({ data: [] });
@@ -844,7 +852,7 @@ const runItemSearch = async (
   return ok({ data });
 };
 
-const runItemReferenceFind = async (input: z.infer<typeof ItemResourceReferenceFindInputSchema>, context: CapabilityExecutionContext) => {
+const runItemReferenceFind = async (input: z.infer<typeof ItemResourceReferenceFindInputSchema>, context: SpaceCapability) => {
   const t = spacesMessages(context.locale);
   const scope = scopedSpaceId(context, "read");
   if (!scope.ok) return scope;
@@ -885,7 +893,7 @@ const runItemReferenceFind = async (input: z.infer<typeof ItemResourceReferenceF
   return ok({ data: { items: data, truncated } });
 };
 
-const runSpaceList = async (input: z.infer<typeof SpaceListInputSchema>, context: CapabilityExecutionContext) => {
+const runSpaceList = async (input: z.infer<typeof SpaceListInputSchema>, context: SpaceCapability) => {
   const cursor = decodeSpacesCapabilityCursor(input.cursor, context.locale);
   if (!cursor.ok) return cursor;
   const scope = scopedSpaceId(context, input.minimumPermission);
@@ -921,10 +929,10 @@ const runSpaceList = async (input: z.infer<typeof SpaceListInputSchema>, context
   return result;
 };
 
-const runSpaceRead = async (input: z.infer<typeof SpaceReadInputSchema>, context: CapabilityExecutionContext) => {
-  const access = await requireSpace(input.id, context);
+const runSpaceRead = async (input: z.infer<typeof SpaceReadInputSchema>, context: SpaceCapability) => {
+  const access = await requireSpace(input.id, context, "read");
   if (!access.ok) return access;
-  const detail = await spacesService.space.getDetail({ id: access.data.internalId });
+  const detail = await authorizedSpace.detail(access.data.proof);
   if (!detail) return capabilityFail(context, err.notFound("Space"), "spaceNotFound");
   const [publicDetail] = await spacesPublicResources.projectSpaces([detail]);
   const [columns, tags] = await Promise.all([
@@ -958,7 +966,7 @@ const runSpaceRead = async (input: z.infer<typeof SpaceReadInputSchema>, context
   });
 };
 
-const runSpaceBrowse = async (input: z.infer<typeof SpaceListInputSchema>, context: CapabilityExecutionContext) => {
+const runSpaceBrowse = async (input: z.infer<typeof SpaceListInputSchema>, context: SpaceCapability) => {
   const result = await runSpaceList(input, context);
   return result.ok
     ? ok({
@@ -981,7 +989,7 @@ const isoTime = (value: string | null): string | null =>
   value && new Date(value.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00")).toISOString();
 
 /** Today's events and next deadlines of a person, across their Spaces or in one; the dashboard draws them as a tile. */
-const runSpacesToday = async (input: z.infer<typeof SpacesTodayInputSchema>, context: CapabilityExecutionContext) => {
+const runSpacesToday = async (input: z.infer<typeof SpacesTodayInputSchema>, context: SpaceCapability) => {
   const scope = scopedSpaceId(context, "read");
   if (!scope.ok) return scope;
   // The day is a person's: an account acting under its own grants has none.
@@ -989,16 +997,13 @@ const runSpacesToday = async (input: z.infer<typeof SpacesTodayInputSchema>, con
     return capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
   const spaceId = input.space ? await spacesPublicResources.resolvePublicId("spaces", input.space) : undefined;
   // An unknown Space and one the person may not read answer alike.
-  if (
-    input.space &&
-    !(spaceId && (await spacesService.space.permission.canAccess({ spaceId, subject: context.accessSubject, requiredLevel: "read" })))
-  )
-    return capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
+  const access = spaceId ? await context.permissions.require(spaceRule, spaceId, "read") : null;
+  if (input.space && !access?.ok) return capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
   const size = context.widget?.size;
   const dateConfig = await capabilityDateConfig(context);
   const snapshot = await spacesService.item.dashboardSnapshot({
     userId: context.user.id,
-    ...(spaceId ? { spaceId } : {}),
+    ...(access?.ok ? { spaceId: authorizedId(access.data, spaceRule, "read") } : {}),
     todoLimit: TODAY_ROWS[size ?? "large"],
     dateConfig,
   });
@@ -1038,7 +1043,7 @@ const runSpacesToday = async (input: z.infer<typeof SpacesTodayInputSchema>, con
 
 const workQueryContext = async (
   input: { spaceId?: string; cursor?: string; assignedTo: string },
-  context: CapabilityExecutionContext,
+  context: SpaceCapability,
   agenda = false,
 ) => {
   if (!agenda) {
@@ -1052,7 +1057,7 @@ const workQueryContext = async (
     return capabilityFail(context, err.forbidden("The me filter requires a user-backed actor"), "meFilterNeedsUser");
   const scope = scopedSpaceId(context, "read");
   if (!scope.ok) return scope;
-  const space = input.spaceId ? await requireSpace(input.spaceId, context) : null;
+  const space = input.spaceId ? await requireSpace(input.spaceId, context, "read") : null;
   if (space && !space.ok) return space;
   return ok({
     subject: context.accessSubject,
@@ -1062,7 +1067,7 @@ const workQueryContext = async (
   });
 };
 
-const runSpaceAssigneeList = async (input: z.infer<typeof SpaceAssigneeListInputSchema>, context: CapabilityExecutionContext) => {
+const runSpaceAssigneeList = async (input: z.infer<typeof SpaceAssigneeListInputSchema>, context: SpaceCapability) => {
   const access = await requireSpace(input.spaceId, context, "write");
   if (!access.ok) return access;
   const users = await spacesService.item.listAssignableUsers({
@@ -1083,12 +1088,12 @@ const runSpaceAssigneeList = async (input: z.infer<typeof SpaceAssigneeListInput
 
 type ItemListInput = z.infer<typeof TaskListInputSchema> | z.infer<typeof EventListInputSchema>;
 
-const runItemList = async (input: ItemListInput, context: CapabilityExecutionContext, kind: "task" | "event") => {
+const runItemList = async (input: ItemListInput, context: SpaceCapability, kind: "task" | "event") => {
   const cursor = decodeSpacesCapabilityCursor(input.cursor, context.locale);
   if (!cursor.ok) return cursor;
   if (input.assignedTo === "me" && !context.user)
     return capabilityFail(context, err.forbidden("The me filter requires a user-backed actor"), "meFilterNeedsUser");
-  const access = await requireSpace(input.spaceId, context);
+  const access = await requireSpace(input.spaceId, context, "read");
   if (!access.ok) return access;
   const [columnIds, tagIds] = await Promise.all([
     spacesPublicResources.resolveSpacePublicIds("columns", access.data.internalId, input.columnIds ?? []),
@@ -1179,7 +1184,7 @@ const runItemList = async (input: ItemListInput, context: CapabilityExecutionCon
   return result;
 };
 
-const runItemRead = async (input: z.infer<typeof ItemReadInputSchema>, context: CapabilityExecutionContext) => {
+const runItemRead = async (input: z.infer<typeof ItemReadInputSchema>, context: SpaceCapability) => {
   const resolved = await requireItem(input.id, context, "read", { viewer: reactionViewer(context), in: context.target?.id });
   if (!resolved.ok) return resolved;
   const data = isEvent(resolved.data.item)
@@ -1299,10 +1304,10 @@ const runItemRead = async (input: z.infer<typeof ItemReadInputSchema>, context: 
   return ok(result);
 };
 
-const runCommentList = async (input: z.infer<typeof CommentListInputSchema>, context: CapabilityExecutionContext) => {
+const runCommentList = async (input: z.infer<typeof CommentListInputSchema>, context: SpaceCapability) => {
   const cursor = decodeSpacesCapabilityCursor(input.cursor, context.locale);
   if (!cursor.ok) return cursor;
-  const resolved = await requireItem(input.itemId, context);
+  const resolved = await requireItem(input.itemId, context, "read");
   if (!resolved.ok) return resolved;
   const page = await spacesService.comment.list({
     itemId: resolved.data.internalId,
@@ -1323,7 +1328,7 @@ const runCommentList = async (input: z.infer<typeof CommentListInputSchema>, con
   );
 };
 
-const resolveComment = async (commentId: string, context: CapabilityExecutionContext, required: PermissionLevel = "read") => {
+const resolveComment = async (commentId: string, context: SpaceCapability, required: SpaceMinimum = "read") => {
   const internalId = await spacesPublicResources.resolvePublicId("comments", commentId);
   if (!internalId) return capabilityFail(context, err.notFound("Comment"), "commentNotFound");
   const comment = await spacesService.comment.get({ id: internalId, viewerUserId: context.user?.id ?? null });
@@ -1335,7 +1340,7 @@ const resolveComment = async (commentId: string, context: CapabilityExecutionCon
     : capabilityFail(context, err.notFound("Comment"), "commentNotFound");
 };
 
-const runCommentRead = async (input: z.infer<typeof CommentReadInputSchema>, context: CapabilityExecutionContext) => {
+const runCommentRead = async (input: z.infer<typeof CommentReadInputSchema>, context: SpaceCapability) => {
   const resolved = await resolveComment(input.id, context);
   if (!resolved.ok) return resolved;
   return ok({
@@ -1373,7 +1378,7 @@ const spaceActivityActor = (context: CapabilityExecutionContext) => {
   };
 };
 
-const actionAudit = (context: CapabilityExecutionContext, actionId: string, targetType: string, targetId: string) => ({
+const actionAudit = (context: SpaceCapability, actionId: string, targetType: string, targetId: string) => ({
   action: `spaces.capability.${actionId}`,
   actor: capabilityAuditActor(context),
   target: { type: targetType, id: targetId },
@@ -1444,12 +1449,7 @@ const ITEM_SUMMARY_FIELDS: Record<string, string> = {
   recurrence: "recurrence",
 };
 
-const itemUpdateSummary = (
-  before: SpaceItem,
-  after: SpaceItem,
-  input: Record<string, unknown>,
-  context: CapabilityExecutionContext,
-): string => {
+const itemUpdateSummary = (before: SpaceItem, after: SpaceItem, input: Record<string, unknown>, context: SpaceCapability): string => {
   const t = spacesMessages(context.locale);
   const fieldNames: Record<string, string> = {
     title: t.title,
@@ -1482,7 +1482,7 @@ const itemUpdateSummary = (
     : t.changedItemFields({ fields: formatSummaryList(localizedFields, context.locale), title: after.title });
 };
 
-const mutationError = <T>(result: Exclude<MutationResult<T>, { ok: true }>, context: CapabilityExecutionContext) => {
+const mutationError = <T>(result: Exclude<MutationResult<T>, { ok: true }>, context: SpaceCapability) => {
   const error = result.code
     ? { code: result.code, message: result.error, status: result.status }
     : result.status === 403
@@ -1497,11 +1497,7 @@ const mutationError = <T>(result: Exclude<MutationResult<T>, { ok: true }>, cont
   return fail(localizeSpacesError(error, context.locale));
 };
 
-const itemMutationResult = async (
-  result: MutationResult<SpaceItem>,
-  summary: (item: SpaceItem) => string,
-  context: CapabilityExecutionContext,
-) => {
+const itemMutationResult = async (result: MutationResult<SpaceItem>, summary: (item: SpaceItem) => string, context: SpaceCapability) => {
   if (!result.ok) return mutationError(result, context);
   const [item] = await spacesPublicResources.projectItems([result.data]);
   if (!item) return capabilityFail(context, err.internal("Failed to project Space item"), "operationFailed");
@@ -1513,7 +1509,7 @@ const itemMutationResult = async (
   });
 };
 
-const runItemReferenceList = async (input: z.infer<typeof ItemResourceReferenceListInputSchema>, context: CapabilityExecutionContext) => {
+const runItemReferenceList = async (input: z.infer<typeof ItemResourceReferenceListInputSchema>, context: SpaceCapability) => {
   const resolved = await requireItem(input.itemId, context, "read");
   if (!resolved.ok) return resolved;
   const data = await spacesService.item.references.list({ itemId: resolved.data.internalId });
@@ -1527,7 +1523,7 @@ const runItemReferenceList = async (input: z.infer<typeof ItemResourceReferenceL
   });
 };
 
-const runItemReferenceAdd = async (input: z.infer<typeof ItemResourceReferenceAddInputSchema>, context: CapabilityExecutionContext) =>
+const runItemReferenceAdd = async (input: z.infer<typeof ItemResourceReferenceAddInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "item.reference.add", "space_item", input.itemId), async () => {
     const resolved = await requireItem(input.itemId, context, "write");
     if (!resolved.ok) return resolved;
@@ -1551,7 +1547,7 @@ const runItemReferenceAdd = async (input: z.infer<typeof ItemResourceReferenceAd
     });
   });
 
-const runItemReferenceRemove = async (input: z.infer<typeof ItemResourceReferenceRemoveInputSchema>, context: CapabilityExecutionContext) =>
+const runItemReferenceRemove = async (input: z.infer<typeof ItemResourceReferenceRemoveInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "item.reference.remove", "space_item", input.itemId), async () => {
     const resolved = await requireItem(input.itemId, context, "write");
     if (!resolved.ok) return resolved;
@@ -1572,26 +1568,25 @@ const runItemReferenceRemove = async (input: z.infer<typeof ItemResourceReferenc
     });
   });
 
-const runItemTagsSet = async (input: z.infer<typeof ItemTagsSetInputSchema>, context: CapabilityExecutionContext) =>
+const runItemTagsSet = async (input: z.infer<typeof ItemTagsSetInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "item.tags.set", "space_item", input.itemId), async () => {
     const resolved = await requireItem(input.itemId, context, "write");
     if (!resolved.ok) return resolved;
     const tagIds = await spacesPublicResources.resolveSpacePublicIds("tags", resolved.data.internalSpaceId, input.tagIds);
     if (!tagIds) return capabilityFail(context, err.badInput("Unknown Space tag"), "unknownSpaceTag");
     return itemMutationResult(
-      await spacesService.item.update({
+      await authorizedSpace.updateItem(resolved.data.proof, {
         id: resolved.data.internalId,
         data: { tagIds },
         actor: spaceActivityActor(context),
-        access: { actor: context.actor, subject: context.accessSubject },
-        expectedSpaceId: resolved.data.internalSpaceId,
+        access: context.authority,
       }),
       (item) => tagSetSummary(resolved.data.item, item, context),
       context,
     );
   });
 
-const requireChecklistTask = async (itemId: string, context: CapabilityExecutionContext, permission: "read" | "write") => {
+const requireChecklistTask = async (itemId: string, context: SpaceCapability, permission: "read" | "write") => {
   const result = await requireItem(itemId, context, permission);
   if (!result.ok) return result;
   return isEvent(result.data.item) ? capabilityFail(context, err.badInput("Item is not a task"), "itemNotTask") : result;
@@ -1599,7 +1594,7 @@ const requireChecklistTask = async (itemId: string, context: CapabilityExecution
 
 const reviewChecklist = async (
   input: { itemId: string; entryId?: string; label?: string; completed?: boolean },
-  context: CapabilityExecutionContext,
+  context: SpaceCapability,
 ) => {
   const task = await requireChecklistTask(input.itemId, context, "write");
   if (!task.ok) return task;
@@ -1626,7 +1621,7 @@ const reviewChecklist = async (
   });
 };
 
-const runChecklistList = async (input: z.infer<typeof TaskChecklistListInputSchema>, context: CapabilityExecutionContext) => {
+const runChecklistList = async (input: z.infer<typeof TaskChecklistListInputSchema>, context: SpaceCapability) => {
   let offset: number;
   try {
     offset = decodeWorkCursor(input.cursor);
@@ -1645,7 +1640,7 @@ const runChecklistList = async (input: z.infer<typeof TaskChecklistListInputSche
   );
 };
 
-const runChecklistCreate = async (input: z.infer<typeof TaskChecklistCreateInputSchema>, context: CapabilityExecutionContext) =>
+const runChecklistCreate = async (input: z.infer<typeof TaskChecklistCreateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "task.checklist.create", "space_item", input.itemId), async () => {
     const task = await requireChecklistTask(input.itemId, context, "write");
     if (!task.ok) return task;
@@ -1663,7 +1658,7 @@ const runChecklistCreate = async (input: z.infer<typeof TaskChecklistCreateInput
       : mutationError(result, context);
   });
 
-const runChecklistUpdate = async (input: z.infer<typeof TaskChecklistUpdateInputSchema>, context: CapabilityExecutionContext) =>
+const runChecklistUpdate = async (input: z.infer<typeof TaskChecklistUpdateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "task.checklist.update", "space_item", input.itemId), async () => {
     const task = await requireChecklistTask(input.itemId, context, "write");
     if (!task.ok) return task;
@@ -1684,7 +1679,7 @@ const runChecklistUpdate = async (input: z.infer<typeof TaskChecklistUpdateInput
       : mutationError(result, context);
   });
 
-const runChecklistDelete = async (input: z.infer<typeof TaskChecklistDeleteInputSchema>, context: CapabilityExecutionContext) =>
+const runChecklistDelete = async (input: z.infer<typeof TaskChecklistDeleteInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "task.checklist.delete", "space_item", input.itemId), async () => {
     const task = await requireChecklistTask(input.itemId, context, "write");
     if (!task.ok) return task;
@@ -1700,7 +1695,7 @@ const runChecklistDelete = async (input: z.infer<typeof TaskChecklistDeleteInput
       : mutationError(result, context);
   });
 
-const runTaskDependencyList = async (input: z.infer<typeof TaskDependencyListInputSchema>, context: CapabilityExecutionContext) => {
+const runTaskDependencyList = async (input: z.infer<typeof TaskDependencyListInputSchema>, context: SpaceCapability) => {
   const resolved = await requireItem(input.itemId, context, "read");
   if (!resolved.ok) return resolved;
   if (isEvent(resolved.data.item)) return capabilityFail(context, err.badInput("Item is not a task"), "itemNotTask");
@@ -1717,7 +1712,7 @@ const runTaskDependencyList = async (input: z.infer<typeof TaskDependencyListInp
   });
 };
 
-const runTaskDependentList = async (input: z.infer<typeof TaskDependentListInputSchema>, context: CapabilityExecutionContext) => {
+const runTaskDependentList = async (input: z.infer<typeof TaskDependentListInputSchema>, context: SpaceCapability) => {
   const cursor = decodeSpacesCapabilityCursor(input.cursor, context.locale);
   if (!cursor.ok) return cursor;
   const resolved = await requireItem(input.itemId, context, "read");
@@ -1740,7 +1735,7 @@ const runTaskDependentList = async (input: z.infer<typeof TaskDependentListInput
   );
 };
 
-const runTaskDependencyAdd = async (input: z.infer<typeof TaskDependencyInputSchema>, context: CapabilityExecutionContext) =>
+const runTaskDependencyAdd = async (input: z.infer<typeof TaskDependencyInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "task.blocker.add", "space_item", input.itemId), async () => {
     const [resolved, blocker] = await Promise.all([
       requireItem(input.itemId, context, "write"),
@@ -1768,7 +1763,7 @@ const runTaskDependencyAdd = async (input: z.infer<typeof TaskDependencyInputSch
     });
   });
 
-const runTaskDependencyRemove = async (input: z.infer<typeof TaskDependencyInputSchema>, context: CapabilityExecutionContext) =>
+const runTaskDependencyRemove = async (input: z.infer<typeof TaskDependencyInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "task.blocker.remove", "space_item", input.itemId), async () => {
     const [resolved, blocker] = await Promise.all([
       requireItem(input.itemId, context, "write"),
@@ -1792,12 +1787,7 @@ const runTaskDependencyRemove = async (input: z.infer<typeof TaskDependencyInput
     });
   });
 
-const commentMutationResult = async (
-  result: MutationResult<SpaceComment>,
-  item: SpaceItem,
-  summary: string,
-  context: CapabilityExecutionContext,
-) => {
+const commentMutationResult = async (result: MutationResult<SpaceComment>, item: SpaceItem, summary: string, context: SpaceCapability) => {
   if (!result.ok) return mutationError(result, context);
   const [comment] = await spacesPublicResources.projectComments([result.data]);
   if (!comment) return capabilityFail(context, err.internal("Failed to project Space comment"), "operationFailed");
@@ -1819,7 +1809,7 @@ type TemplateFilled = {
 };
 
 /** Resolves a template and the person's zone; the template must belong to `internalSpaceId` and make items of `kind`. */
-const requireTemplate = async (templateId: string, context: CapabilityExecutionContext, required: PermissionLevel) => {
+const requireTemplate = async (templateId: string, context: SpaceCapability, required: SpaceMinimum) => {
   const internalId = await spacesPublicResources.resolvePublicId("templates", templateId);
   const template = internalId ? await spacesService.template.get({ id: internalId }) : null;
   if (!template) return capabilityFail(context, err.notFound("Template"), "templateNotFound");
@@ -1828,10 +1818,10 @@ const requireTemplate = async (templateId: string, context: CapabilityExecutionC
     return capabilityFail(context, err.notFound("Template"), "templateNotFound");
   const [publicTemplate] = await spacesPublicResources.projectTemplates([template]);
   if (!publicTemplate) return capabilityFail(context, err.notFound("Template"), "templateNotFound");
-  return ok({ template: publicTemplate, internal: template, space: access.data.space, internalSpaceId: template.spaceId });
+  return ok({ template: publicTemplate, internal: template, space: access.data.space, internalSpaceId: access.data.internalId });
 };
 
-const templateTimeZone = async (timeZone: string | undefined, context: CapabilityExecutionContext): Promise<Result<string>> => {
+const templateTimeZone = async (timeZone: string | undefined, context: SpaceCapability): Promise<Result<string>> => {
   if (timeZone === undefined) return ok((await capabilityDateConfig(context)).timeZone);
   return dates.isValidTimeZone(timeZone) ? ok(timeZone) : capabilityFail(context, err.badInput("Unknown time zone"), "unknownTimeZone");
 };
@@ -1841,7 +1831,7 @@ const fillFromTemplate = async (
   input: TemplateUse,
   kind: "task" | "event",
   internalSpaceId: string,
-  context: CapabilityExecutionContext,
+  context: SpaceCapability,
 ): Promise<Result<TemplateFilled | null>> => {
   if (!input.templateId) return ok(null);
   const resolved = await requireTemplate(input.templateId, context, "write");
@@ -1866,11 +1856,7 @@ const fillFromTemplate = async (
 const withoutUndefined = <T extends Record<string, unknown>>(value: T): Partial<T> =>
   Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as Partial<T>;
 
-const createdSummary = (
-  context: CapabilityExecutionContext,
-  space: string,
-  filled: TemplateFilled | null,
-): ((item: SpaceItem) => string) => {
+const createdSummary = (context: SpaceCapability, space: string, filled: TemplateFilled | null): ((item: SpaceItem) => string) => {
   const t = spacesMessages(context.locale);
   return (item) =>
     filled
@@ -1883,7 +1869,7 @@ const createdSummary = (
       : t.createdInSpace({ title: item.title, space });
 };
 
-const runTaskCreate = async (input: z.infer<typeof TaskCreateInputSchema>, context: CapabilityExecutionContext) =>
+const runTaskCreate = async (input: z.infer<typeof TaskCreateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "task.create", "space", context.target?.id ?? ""), async () => {
     const access = await requireSpace(context.target?.id ?? "", context, "write");
     if (!access.ok) return access;
@@ -1910,8 +1896,7 @@ const runTaskCreate = async (input: z.infer<typeof TaskCreateInputSchema>, conte
     const title = explicit.title ?? defaults.title;
     if (!title) return capabilityFail(context, err.badInput("Title required"), "templateTitleRequired");
     return itemMutationResult(
-      await spacesService.item.create({
-        spaceId: access.data.internalId,
+      await authorizedSpace.createItem(access.data.proof, {
         data: {
           ...defaults,
           ...withoutUndefined(explicit),
@@ -1921,7 +1906,7 @@ const runTaskCreate = async (input: z.infer<typeof TaskCreateInputSchema>, conte
           ...(context.idempotencyKey ? { requestKey: stableUuid(`spaces:task.create:${context.idempotencyKey}`) } : {}),
         },
         createdBy: context.user?.id ?? null,
-        access: { actor: context.actor, subject: context.accessSubject },
+        access: context.authority,
         actor: spaceActivityActor(context),
       }),
       createdSummary(context, access.data.space.name, filled.data),
@@ -1929,7 +1914,7 @@ const runTaskCreate = async (input: z.infer<typeof TaskCreateInputSchema>, conte
     );
   });
 
-const runTaskUpdate = async (input: z.infer<typeof TaskUpdateInputSchema>, context: CapabilityExecutionContext) =>
+const runTaskUpdate = async (input: z.infer<typeof TaskUpdateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "task.update", "space_item", input.itemId), async () => {
     const resolved = await requireItem(input.itemId, context, "write", { in: context.target?.id });
     if (!resolved.ok) return resolved;
@@ -1938,10 +1923,9 @@ const runTaskUpdate = async (input: z.infer<typeof TaskUpdateInputSchema>, conte
     const tagIds = await spacesPublicResources.resolveSpacePublicIds("tags", resolved.data.internalSpaceId, data.tagIds ?? []);
     if (!tagIds) return capabilityFail(context, err.badInput("Unknown Space tag"), "unknownSpaceTag");
     return itemMutationResult(
-      await spacesService.item.update({
+      await authorizedSpace.updateItem(resolved.data.proof, {
         id: resolved.data.internalId,
-        access: { actor: context.actor, subject: context.accessSubject },
-        expectedSpaceId: resolved.data.internalSpaceId,
+        access: context.authority,
         data: { ...data, ...(data.tagIds ? { tagIds } : {}) },
         actor: spaceActivityActor(context),
       }),
@@ -1950,7 +1934,7 @@ const runTaskUpdate = async (input: z.infer<typeof TaskUpdateInputSchema>, conte
     );
   });
 
-const runTaskSetCompleted = async (input: z.infer<typeof TaskSetCompletedInputSchema>, context: CapabilityExecutionContext) =>
+const runTaskSetCompleted = async (input: z.infer<typeof TaskSetCompletedInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "task.set-completed", "space_item", input.itemId), async () => {
     const resolved = await requireItem(input.itemId, context, "write");
     if (!resolved.ok) return resolved;
@@ -1974,7 +1958,7 @@ const runTaskSetCompleted = async (input: z.infer<typeof TaskSetCompletedInputSc
     );
   });
 
-const runEventCreate = async (input: z.infer<typeof EventCreateInputSchema>, context: CapabilityExecutionContext) =>
+const runEventCreate = async (input: z.infer<typeof EventCreateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "event.create", "space", context.target?.id ?? ""), async () => {
     const access = await requireSpace(context.target?.id ?? "", context, "write");
     if (!access.ok) return access;
@@ -1996,8 +1980,7 @@ const runEventCreate = async (input: z.infer<typeof EventCreateInputSchema>, con
       ? { startsAt: explicit.startsAt, endsAt: explicit.endsAt, allDay: explicit.allDay ?? false }
       : { startsAt: defaults.startsAt, endsAt: defaults.endsAt, allDay: explicit.allDay ?? defaults.allDay };
     return itemMutationResult(
-      await spacesService.item.create({
-        spaceId: access.data.internalId,
+      await authorizedSpace.createItem(access.data.proof, {
         data: {
           ...defaults,
           ...withoutUndefined(explicit),
@@ -2008,7 +1991,7 @@ const runEventCreate = async (input: z.infer<typeof EventCreateInputSchema>, con
           ...(context.idempotencyKey ? { requestKey: stableUuid(`spaces:event.create:${context.idempotencyKey}`) } : {}),
         },
         createdBy: context.user?.id ?? null,
-        access: { actor: context.actor, subject: context.accessSubject },
+        access: context.authority,
         actor: spaceActivityActor(context),
       }),
       createdSummary(context, access.data.space.name, filled.data),
@@ -2052,8 +2035,8 @@ const mapTemplate = (template: SpaceItemTemplate, timeZone: string, context: Cap
 
 const templateLinks = (spaceId: string) => [{ rel: "open" as const, href: `/app/spaces/${spaceId}` }];
 
-const runTemplateList = async (input: z.infer<typeof TemplateListInputSchema>, context: CapabilityExecutionContext) => {
-  const access = await requireSpace(input.spaceId, context);
+const runTemplateList = async (input: z.infer<typeof TemplateListInputSchema>, context: SpaceCapability) => {
+  const access = await requireSpace(input.spaceId, context, "read");
   if (!access.ok) return access;
   const timeZone = await templateTimeZone(input.timeZone, context);
   if (!timeZone.ok) return timeZone;
@@ -2071,7 +2054,7 @@ const runTemplateList = async (input: z.infer<typeof TemplateListInputSchema>, c
   });
 };
 
-const runTemplateRead = async (input: z.infer<typeof TemplateReadInputSchema>, context: CapabilityExecutionContext) => {
+const runTemplateRead = async (input: z.infer<typeof TemplateReadInputSchema>, context: SpaceCapability) => {
   const resolved = await requireTemplate(input.templateId, context, "read");
   if (!resolved.ok) return resolved;
   const timeZone = await templateTimeZone(input.timeZone, context);
@@ -2087,7 +2070,7 @@ const runTemplateRead = async (input: z.infer<typeof TemplateReadInputSchema>, c
 const templateMutationResult = async (
   result: MutationResult<SpaceItemTemplate>,
   summary: (template: SpaceItemTemplate) => string,
-  context: CapabilityExecutionContext,
+  context: SpaceCapability,
 ) => {
   if (!result.ok) return mutationError(result, context);
   const [template] = await spacesPublicResources.projectTemplates([result.data]);
@@ -2101,13 +2084,13 @@ const templateMutationResult = async (
   });
 };
 
-const templateInputTags = async (internalSpaceId: string, tagIds: string[] | undefined, context: CapabilityExecutionContext) => {
+const templateInputTags = async (internalSpaceId: string, tagIds: string[] | undefined, context: SpaceCapability) => {
   if (!tagIds) return ok(undefined);
   const resolved = await spacesPublicResources.resolveSpacePublicIds("tags", internalSpaceId, tagIds);
   return resolved ? ok(resolved) : capabilityFail(context, err.badInput("Unknown Space tag"), "unknownSpaceTag");
 };
 
-const runTemplateCreate = async (input: z.infer<typeof TemplateCreateInputSchema>, context: CapabilityExecutionContext) =>
+const runTemplateCreate = async (input: z.infer<typeof TemplateCreateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "template.create", "space", context.target?.id ?? ""), async () => {
     const access = await requireSpace(context.target?.id ?? "", context, "write");
     if (!access.ok) return access;
@@ -2125,7 +2108,7 @@ const runTemplateCreate = async (input: z.infer<typeof TemplateCreateInputSchema
     );
   });
 
-const runTemplateUpdate = async (input: z.infer<typeof TemplateUpdateInputSchema>, context: CapabilityExecutionContext) =>
+const runTemplateUpdate = async (input: z.infer<typeof TemplateUpdateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "template.update", "space_template", input.templateId), async () => {
     const resolved = await requireTemplate(input.templateId, context, "write");
     if (!resolved.ok) return resolved;
@@ -2139,7 +2122,7 @@ const runTemplateUpdate = async (input: z.infer<typeof TemplateUpdateInputSchema
     );
   });
 
-const runTemplateDelete = async (input: z.infer<typeof TemplateDeleteInputSchema>, context: CapabilityExecutionContext) =>
+const runTemplateDelete = async (input: z.infer<typeof TemplateDeleteInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "template.delete", "space_template", input.templateId), async () => {
     const resolved = await requireTemplate(input.templateId, context, "write");
     if (!resolved.ok) return resolved;
@@ -2155,7 +2138,7 @@ const runTemplateDelete = async (input: z.infer<typeof TemplateDeleteInputSchema
 
 const reviewTemplate = async (
   input: { templateId?: string; name?: string; dateRule?: TemplateDateRule; timeOfDay?: string | null },
-  context: CapabilityExecutionContext,
+  context: SpaceCapability,
   operation: "create" | "update" | "delete",
 ) => {
   const t = spacesMessages(context.locale);
@@ -2199,7 +2182,7 @@ const reviewTemplate = async (
   });
 };
 
-const runEventUpdate = async (input: z.infer<typeof EventUpdateInputSchema>, context: CapabilityExecutionContext) =>
+const runEventUpdate = async (input: z.infer<typeof EventUpdateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "event.update", "space_item", input.itemId), async () => {
     const resolved = await requireItem(input.itemId, context, "write");
     if (!resolved.ok) return resolved;
@@ -2208,10 +2191,9 @@ const runEventUpdate = async (input: z.infer<typeof EventUpdateInputSchema>, con
     const tagIds = await spacesPublicResources.resolveSpacePublicIds("tags", resolved.data.internalSpaceId, data.tagIds ?? []);
     if (!tagIds) return capabilityFail(context, err.badInput("Unknown Space tag"), "unknownSpaceTag");
     return itemMutationResult(
-      await spacesService.item.update({
+      await authorizedSpace.updateItem(resolved.data.proof, {
         id: resolved.data.internalId,
-        access: { actor: context.actor, subject: context.accessSubject },
-        expectedSpaceId: resolved.data.internalSpaceId,
+        access: context.authority,
         data: { ...data, ...(data.tagIds ? { tagIds } : {}) },
         actor: spaceActivityActor(context),
       }),
@@ -2220,11 +2202,15 @@ const runEventUpdate = async (input: z.infer<typeof EventUpdateInputSchema>, con
     );
   });
 
-const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, context: CapabilityExecutionContext) =>
+const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "item.delete", "space_item", input.itemId), async () => {
     const resolved = await requireItem(input.itemId, context, "write");
     if (!resolved.ok) return resolved;
-    const result = await spacesService.item.remove({ id: resolved.data.internalId, actor: spaceActivityActor(context) });
+    const result = await authorizedSpace.removeItem(resolved.data.proof, {
+      id: resolved.data.internalId,
+      access: context.authority,
+      actor: spaceActivityActor(context),
+    });
     return result.ok
       ? ok({
           data: { itemId: input.itemId, deleted: true as const },
@@ -2239,7 +2225,7 @@ const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, conte
   });
 
 /** Comments are written by the user behind the call or by a standalone or agent account under its own name. */
-const commentAuthor = (context: CapabilityExecutionContext): CommentAuthor | null => {
+const commentAuthor = (context: SpaceCapability): CommentAuthor | null => {
   if (context.user) return { kind: "user", id: context.user.id };
   return context.actor.kind === "service_account" && serviceAccountUsesOwnGrants(context.actor.serviceAccount.kind)
     ? { kind: "service_account", id: context.actor.serviceAccount.id }
@@ -2247,14 +2233,14 @@ const commentAuthor = (context: CapabilityExecutionContext): CommentAuthor | nul
 };
 
 /** Reads personalize reactions for the account behind the call, also for accounts that cannot react. */
-const reactionViewer = (context: CapabilityExecutionContext): ReactionViewer =>
+const reactionViewer = (context: SpaceCapability): ReactionViewer =>
   context.user
     ? { kind: "user", id: context.user.id }
     : context.actor.kind === "user"
       ? { kind: "user", id: context.actor.user.id }
       : { kind: "service_account", id: context.actor.serviceAccount.id };
 
-const runCommentCreate = async (input: z.infer<typeof CommentCreateInputSchema>, context: CapabilityExecutionContext) =>
+const runCommentCreate = async (input: z.infer<typeof CommentCreateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "comment.create", "space_item", input.itemId), async () => {
     const author = commentAuthor(context);
     if (!author) return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
@@ -2273,7 +2259,7 @@ const runCommentCreate = async (input: z.infer<typeof CommentCreateInputSchema>,
     );
   });
 
-const runCommentUpdate = async (input: z.infer<typeof CommentUpdateInputSchema>, context: CapabilityExecutionContext) =>
+const runCommentUpdate = async (input: z.infer<typeof CommentUpdateInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "comment.update", "space_comment", input.commentId), async () => {
     if (!context.user) return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
     const resolved = await resolveComment(input.commentId, context, "write");
@@ -2286,7 +2272,7 @@ const runCommentUpdate = async (input: z.infer<typeof CommentUpdateInputSchema>,
     );
   });
 
-const runCommentDelete = async (input: z.infer<typeof CommentDeleteInputSchema>, context: CapabilityExecutionContext) =>
+const runCommentDelete = async (input: z.infer<typeof CommentDeleteInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "comment.delete", "space_comment", input.commentId), async () => {
     if (!context.user) return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
     const resolved = await resolveComment(input.commentId, context, "write");
@@ -2302,7 +2288,7 @@ const runCommentDelete = async (input: z.infer<typeof CommentDeleteInputSchema>,
 
 const runCalendarInvitationPreview = async (
   input: z.infer<typeof CalendarInvitationPreviewCapabilityInputSchema>,
-  context: CapabilityExecutionContext,
+  context: SpaceCapability,
 ) => {
   const result = await spacesService.calendarInvitations.previewCalendarInvitation(input);
   if (!result.ok || !result.data.existing) {
@@ -2343,9 +2329,9 @@ const runCalendarInvitationPreview = async (
 
 const runCalendarInvitationResponsePrepare = async (
   input: z.infer<typeof CalendarInvitationResponsePrepareInputSchema>,
-  context: CapabilityExecutionContext,
+  context: SpaceCapability,
 ) => {
-  const result = await spacesService.calendarInvitations.prepareCalendarResponse({ input, subject: context.accessSubject });
+  const result = await spacesService.calendarInvitations.prepareCalendarResponse({ input, requestAccess: context });
   return result.ok
     ? ok({
         data: result.data,
@@ -2359,10 +2345,7 @@ const runCalendarInvitationResponsePrepare = async (
     : fail(localizeSpacesError(result.error, context.locale));
 };
 
-const calendarDestinationContext = async (
-  input: z.infer<typeof CalendarDestinationListInputSchema>,
-  context: CapabilityExecutionContext,
-) => {
+const calendarDestinationContext = async (input: z.infer<typeof CalendarDestinationListInputSchema>, context: SpaceCapability) => {
   const cursor = decodeSpacesCapabilityCursor(input.cursor, context.locale);
   if (!cursor.ok) return cursor;
   const scope = scopedSpaceId(context, "write");
@@ -2389,7 +2372,7 @@ const calendarDestinationContext = async (
 
 const runCalendarInvitationImport = async (
   input: z.infer<typeof CalendarInvitationImportCapabilityInputSchema>,
-  context: CapabilityExecutionContext,
+  context: SpaceCapability,
 ) =>
   audited(actionAudit(context, "calendar-invitation.import", "space", context.target?.id ?? ""), async () => {
     if (!context.user)
@@ -2399,7 +2382,7 @@ const runCalendarInvitationImport = async (
     const result = await spacesService.calendarInvitations.importCalendarInvitation({
       input: { ...input, spaceId: access.data.internalId },
       user: context.user,
-      subject: context.accessSubject,
+      requestAccess: context,
     });
     if (!result.ok) return fail(localizeSpacesError(result.error, context.locale));
     const item = await requireItemUuid(result.data.itemId, context, "read");
@@ -2428,15 +2411,15 @@ const runCalendarInvitationImport = async (
 
 const runCalendarInvitationResponseCommit = async (
   input: z.infer<typeof CalendarInvitationResponseCommitCapabilityInputSchema>,
-  context: CapabilityExecutionContext,
+  context: SpaceCapability,
 ) =>
   audited(actionAudit(context, "calendar-invitation.response.commit", "mail_draft", input.draftId), async () => {
     const source = await spacesService.calendarInvitations.getCalendarResponseCommitContext({
       input,
-      subject: context.accessSubject,
+      requestAccess: context,
     });
     if (!source.ok) return source;
-    const result = await spacesService.calendarInvitations.commitCalendarResponse({ input, subject: context.accessSubject });
+    const result = await spacesService.calendarInvitations.commitCalendarResponse({ input, requestAccess: context });
     return result.ok
       ? ok({
           data: result.data,
@@ -2452,7 +2435,7 @@ const runCalendarInvitationResponseCommit = async (
       : fail(localizeSpacesError(result.error, context.locale));
   });
 
-const runEventInvitationPrepare = async (input: z.infer<typeof EventInvitationPrepareInputSchema>, context: CapabilityExecutionContext) =>
+const runEventInvitationPrepare = async (input: z.infer<typeof EventInvitationPrepareInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "event.invitation.prepare", "space_item", input.itemId), async () => {
     if (!context.idempotencyKey)
       return capabilityFail(context, err.badInput("An idempotency key is required"), "genericIdempotencyKeyRequired");
@@ -2464,7 +2447,7 @@ const runEventInvitationPrepare = async (input: z.infer<typeof EventInvitationPr
       spaceId: resolved.data.internalSpaceId,
       itemId: resolved.data.internalId,
       deliveryId: eventInvitationIdempotencyId(context, context.idempotencyKey),
-      subject: context.accessSubject,
+      requestAccess: context,
     });
     return result.ok
       ? ok({
@@ -2476,21 +2459,21 @@ const runEventInvitationPrepare = async (input: z.infer<typeof EventInvitationPr
       : fail(localizeSpacesError(result.error, context.locale));
   });
 
-const runEventInvitationCommit = async (input: z.infer<typeof EventInvitationCommitInputSchema>, context: CapabilityExecutionContext) =>
+const runEventInvitationCommit = async (input: z.infer<typeof EventInvitationCommitInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "event.invitation.commit", "calendar_invitation_delivery", input.deliveryId), async () => {
     const delivery = await spacesService.calendarInvitations.getEventInvitationCommitContext({
       deliveryId: input.deliveryId,
-      subject: context.accessSubject,
+      requestAccess: context,
     });
-    if (!delivery.ok) return delivery;
+    if (!delivery.ok) return delivery.error.status === 404 ? capabilityFail(context, err.notFound("Item"), "itemNotFound") : delivery;
     const item = await requireItemUuid(delivery.data.itemId, context, "write");
     if (!item.ok) return item;
     const result = await spacesService.calendarInvitations.commitEventInvitationAttachment({
-      deliveryId: input.deliveryId,
-      subject: context.accessSubject,
+      ...delivery.data,
+      requestAccess: context,
     });
-    if (!result.ok) return fail(localizeSpacesError(result.error, context.locale));
-    const resolved = await requireItemUuid(result.data.itemId, context);
+    if (!result.ok) return capabilityFail(context, result.error, result.error.status === 404 ? "itemNotFound" : undefined);
+    const resolved = await requireItemUuid(result.data.itemId, context, "read");
     if (!resolved.ok) return resolved;
     return ok({
       data: { ...result.data, itemId: resolved.data.item.id },
@@ -2515,6 +2498,7 @@ const readableItem = async (input: ResourceReadableInput) => {
   return item?.space_id === containerId ? readableSpacePrincipals(containerId, input.principals) : [];
 };
 
+export const runSpaceActivity = withSpaceContext(readSpaceActivity);
 export const spacesCapabilities = defineCapabilities({
   events: spacesEvents,
   protocolVersion: 2,
@@ -2579,7 +2563,7 @@ export const spacesCapabilities = defineCapabilities({
       input: DiscussionContainersInputSchema,
       data: DiscussionContainersDataSchema,
       openWorld: false,
-      run: async (input, context) => {
+      run: withSpaceContext(async (input, context) => {
         let offset = 0;
         if (input.cursor) {
           try {
@@ -2613,7 +2597,7 @@ export const spacesCapabilities = defineCapabilities({
             next,
           },
         });
-      },
+      }),
     },
     "space.activity": {
       title: "Read item activity",
@@ -2631,15 +2615,15 @@ export const spacesCapabilities = defineCapabilities({
       input: ItemReadInputSchema,
       data: TaskWorkSchema,
       openWorld: false,
-      run: async (input, context) => {
-        const resolved = await requireItem(input.id, context);
+      run: withSpaceContext(async (input, context) => {
+        const resolved = await requireItem(input.id, context, "read");
         if (!resolved.ok) return resolved;
         return ok({
           data: await taskWork.read(resolved.data.internalId),
           refs: [itemRef(resolved.data.item, "task")],
           links: [{ rel: "open", href: buildSpaceItemHref(resolved.data.item.spaceId, resolved.data.item.id) }],
         });
-      },
+      }),
     },
     "space.search": {
       title: "Search spaces",
@@ -2652,7 +2636,7 @@ export const spacesCapabilities = defineCapabilities({
         tags: [{ tag: "space", title: "Spaces", description: "Show spaces only.", aliases: ["spaces"] }],
         lookup: true,
       },
-      run: async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
+      run: withSpaceContext(async (input: UniversalSearchInput, context: SpaceCapability) => {
         if (!input.refs) return runSpaceSearch(input, context);
         const lookup = { ...input, query: "", tags: [], scope: undefined, limit: input.refs.length };
         const [spaces, items] = await Promise.all([
@@ -2662,7 +2646,7 @@ export const spacesCapabilities = defineCapabilities({
         if (!spaces.ok) return spaces;
         if (!items.ok) return items;
         return ok({ data: [...spaces.data.data, ...items.data.data] });
-      },
+      }),
     },
     "item.search": {
       title: "Search Space items",
@@ -2680,7 +2664,7 @@ export const spacesCapabilities = defineCapabilities({
           { tag: "urgent", title: "Urgent", description: "Show urgent items only." },
         ],
       },
-      run: runItemSearch,
+      run: withSpaceContext(runItemSearch),
     },
     "item.link-candidate.search": {
       title: "Search writable Space items",
@@ -2689,7 +2673,7 @@ export const spacesCapabilities = defineCapabilities({
       input: ItemLinkCandidateSearchInputSchema,
       data: UniversalSearchDataSchema,
       openWorld: false,
-      run: (input, context) => runItemSearch({ ...input, tags: [] }, context, "write"),
+      run: withSpaceContext((input, context) => runItemSearch({ ...input, tags: [] }, context, "write")),
     },
     today: {
       title: "Today",
@@ -2704,7 +2688,7 @@ export const spacesCapabilities = defineCapabilities({
         suggest: true,
         settings: { space: { label: "Space" } },
       },
-      run: runSpacesToday,
+      run: withSpaceContext(runSpacesToday),
     },
     "task.focus": {
       title: "Find actionable tasks",
@@ -2713,10 +2697,10 @@ export const spacesCapabilities = defineCapabilities({
       input: TaskFocusInputSchema,
       data: TaskFocusDataSchema,
       openWorld: false,
-      run: async (input, context) => {
+      run: withSpaceContext(async (input, context) => {
         const access = await workQueryContext(input, context);
         return access.ok ? ok(await runTaskFocus(input, access.data)) : access;
-      },
+      }),
     },
     "calendar.list": {
       title: "List calendars",
@@ -2724,7 +2708,7 @@ export const spacesCapabilities = defineCapabilities({
       input: CalendarListInputSchema,
       data: CalendarListDataSchema,
       openWorld: false,
-      run: async (input, context) => {
+      run: withSpaceContext(async (input, context) => {
         const access = await workQueryContext({ assignedTo: "all" }, context, true);
         if (!access.ok) return access;
         try {
@@ -2734,7 +2718,7 @@ export const spacesCapabilities = defineCapabilities({
           if (error instanceof CalendarSourceError) return fail({ ...err.badInput("Invalid calendar cursor"), code: error.code });
           throw error;
         }
-      },
+      }),
     },
     "calendar.events": {
       title: "Read calendar items",
@@ -2743,7 +2727,7 @@ export const spacesCapabilities = defineCapabilities({
       input: CalendarEventsInputSchema,
       data: CalendarEventsDataSchema,
       openWorld: false,
-      run: async (input, context) => {
+      run: withSpaceContext(async (input, context) => {
         const access = await workQueryContext({ assignedTo: "all" }, context, true);
         if (!access.ok) return access;
         try {
@@ -2755,7 +2739,7 @@ export const spacesCapabilities = defineCapabilities({
             return fail({ ...err.badInput("Calendar expansion exceeded its complete-read budget"), code: "CALENDAR_READ_LIMIT" });
           throw error;
         }
-      },
+      }),
     },
     "event.agenda": {
       title: "Read calendar occurrences",
@@ -2764,7 +2748,7 @@ export const spacesCapabilities = defineCapabilities({
       input: EventAgendaInputSchema,
       data: EventAgendaDataSchema,
       openWorld: false,
-      run: async (input, context) => {
+      run: withSpaceContext(async (input, context) => {
         const access = await workQueryContext(input, context, true);
         if (!access.ok) return access;
         try {
@@ -2774,7 +2758,7 @@ export const spacesCapabilities = defineCapabilities({
           if (error instanceof CalendarReadLimitError) return fail(err.badInput(spacesMessages(context.locale).calendarReadLimit));
           throw error;
         }
-      },
+      }),
     },
     "space.browse": {
       title: "Browse Spaces",
@@ -2783,7 +2767,7 @@ export const spacesCapabilities = defineCapabilities({
       input: SpaceListInputSchema,
       data: SpaceBrowseDataSchema,
       openWorld: false,
-      run: runSpaceBrowse,
+      run: withSpaceContext(runSpaceBrowse),
     },
     "task.checklist.list": {
       title: "List task checklist",
@@ -2792,7 +2776,7 @@ export const spacesCapabilities = defineCapabilities({
       input: TaskChecklistListInputSchema,
       data: TaskChecklistListDataSchema,
       openWorld: false,
-      run: runChecklistList,
+      run: withSpaceContext(runChecklistList),
     },
     "space.list": {
       title: "List spaces",
@@ -2801,7 +2785,7 @@ export const spacesCapabilities = defineCapabilities({
       input: SpaceListInputSchema,
       data: SpaceListDataSchema,
       openWorld: false,
-      run: runSpaceList,
+      run: withSpaceContext(runSpaceList),
     },
     "space.read": {
       codeResourceTitle: async (tx: SQL, id: string) => {
@@ -2814,7 +2798,7 @@ export const spacesCapabilities = defineCapabilities({
       input: SpaceReadInputSchema,
       data: SpaceDetailDataSchema,
       openWorld: false,
-      run: runSpaceRead,
+      run: withSpaceContext(runSpaceRead),
     },
     "template.list": {
       title: "List templates",
@@ -2823,7 +2807,7 @@ export const spacesCapabilities = defineCapabilities({
       input: TemplateListInputSchema,
       data: TemplateListDataSchema,
       openWorld: false,
-      run: runTemplateList,
+      run: withSpaceContext(runTemplateList),
     },
     "template.read": {
       title: "Read template",
@@ -2832,7 +2816,7 @@ export const spacesCapabilities = defineCapabilities({
       input: TemplateReadInputSchema,
       data: TemplateDataSchema,
       openWorld: false,
-      run: runTemplateRead,
+      run: withSpaceContext(runTemplateRead),
     },
     "space.assignee.list": {
       title: "List assignable Space members",
@@ -2841,7 +2825,7 @@ export const spacesCapabilities = defineCapabilities({
       input: SpaceAssigneeListInputSchema,
       data: SpaceAssigneeListDataSchema,
       openWorld: false,
-      run: runSpaceAssigneeList,
+      run: withSpaceContext(runSpaceAssigneeList),
     },
     "task.list": {
       title: "List tasks",
@@ -2850,7 +2834,7 @@ export const spacesCapabilities = defineCapabilities({
       input: TaskListInputSchema,
       data: TaskListDataSchema,
       openWorld: false,
-      run: (input, context) => runItemList(input, context, "task"),
+      run: withSpaceContext((input, context) => runItemList(input, context, "task")),
     },
     "event.list": {
       title: "List events",
@@ -2859,7 +2843,7 @@ export const spacesCapabilities = defineCapabilities({
       input: EventListInputSchema,
       data: EventListDataSchema,
       openWorld: false,
-      run: (input, context) => runItemList(input, context, "event"),
+      run: withSpaceContext((input, context) => runItemList(input, context, "event")),
     },
     "item.read": {
       title: "Read Space item",
@@ -2868,7 +2852,7 @@ export const spacesCapabilities = defineCapabilities({
       input: ItemReadInputSchema,
       data: ItemReadDataSchema,
       openWorld: false,
-      run: runItemRead,
+      run: withSpaceContext(runItemRead),
     },
     "item.reference.find": {
       title: "Find items linked to a resource",
@@ -2877,7 +2861,7 @@ export const spacesCapabilities = defineCapabilities({
       input: ItemResourceReferenceFindInputSchema,
       data: ItemResourceReferenceFindDataSchema,
       openWorld: false,
-      run: runItemReferenceFind,
+      run: withSpaceContext(runItemReferenceFind),
     },
     "item.reference.list": {
       title: "List item resource links",
@@ -2886,7 +2870,7 @@ export const spacesCapabilities = defineCapabilities({
       input: ItemResourceReferenceListInputSchema,
       data: ItemResourceReferenceListDataSchema,
       openWorld: false,
-      run: runItemReferenceList,
+      run: withSpaceContext(runItemReferenceList),
     },
     "task.blocker.list": {
       title: "List task blockers",
@@ -2895,7 +2879,7 @@ export const spacesCapabilities = defineCapabilities({
       input: TaskDependencyListInputSchema,
       data: TaskDependencyListDataSchema,
       openWorld: false,
-      run: runTaskDependencyList,
+      run: withSpaceContext(runTaskDependencyList),
     },
     "task.blocks.list": {
       title: "List tasks blocked by a task",
@@ -2904,7 +2888,7 @@ export const spacesCapabilities = defineCapabilities({
       input: TaskDependentListInputSchema,
       data: TaskDependentListDataSchema,
       openWorld: false,
-      run: runTaskDependentList,
+      run: withSpaceContext(runTaskDependentList),
     },
     "comment.list": {
       title: "List comments",
@@ -2913,7 +2897,7 @@ export const spacesCapabilities = defineCapabilities({
       input: CommentListInputSchema,
       data: CommentListDataSchema,
       openWorld: false,
-      run: runCommentList,
+      run: withSpaceContext(runCommentList),
     },
     "comment.read": {
       title: "Read comment",
@@ -2921,7 +2905,7 @@ export const spacesCapabilities = defineCapabilities({
       input: CommentReadInputSchema,
       data: CommentDataSchema,
       openWorld: false,
-      run: runCommentRead,
+      run: withSpaceContext(runCommentRead),
     },
     "calendar-invitation.preview": {
       title: "Preview calendar invitation",
@@ -2930,7 +2914,7 @@ export const spacesCapabilities = defineCapabilities({
       input: CalendarInvitationPreviewCapabilityInputSchema,
       data: CalendarInvitationPreviewCapabilityDataSchema,
       openWorld: false,
-      run: runCalendarInvitationPreview,
+      run: withSpaceContext(runCalendarInvitationPreview),
     },
     "calendar-destination.list": {
       title: "List calendar destinations",
@@ -2939,7 +2923,7 @@ export const spacesCapabilities = defineCapabilities({
       input: CalendarDestinationListInputSchema,
       data: CalendarDestinationListDataSchema,
       openWorld: false,
-      run: calendarDestinationContext,
+      run: withSpaceContext(calendarDestinationContext),
     },
     "calendar-invitation.response.prepare": {
       title: "Prepare calendar response",
@@ -2948,7 +2932,7 @@ export const spacesCapabilities = defineCapabilities({
       input: CalendarInvitationResponsePrepareInputSchema,
       data: CalendarInvitationResponsePrepareDataSchema,
       openWorld: false,
-      run: runCalendarInvitationResponsePrepare,
+      run: withSpaceContext(runCalendarInvitationResponsePrepare),
     },
   },
   actions: {
@@ -2963,8 +2947,8 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: (input, context) => reviewTaskWork("claim", input, context),
-      run: async (input, context) =>
+      review: withSpaceContext((input, context) => reviewTaskWork("claim", input, context)),
+      run: withSpaceContext(async (input, context) =>
         audited(actionAudit(context, "task.claim", "space_item", input.itemId), async () => {
           const resolved = await requireItem(input.itemId, context, "write");
           if (!resolved.ok) return resolved;
@@ -2972,7 +2956,7 @@ export const spacesCapabilities = defineCapabilities({
             itemId: resolved.data.internalId,
             spaceId: resolved.data.internalSpaceId,
             actor: spaceActivityActor(context),
-            subject: context.accessSubject,
+            authority: context.authority,
             operation: "claim",
             ...{ claimId: input.claimId },
           });
@@ -2984,6 +2968,7 @@ export const spacesCapabilities = defineCapabilities({
               })
             : mutationError(result, context);
         }),
+      ),
     },
     "task.release": {
       target: "space",
@@ -2996,8 +2981,8 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: (input, context) => reviewTaskWork("release", input, context),
-      run: async (input, context) =>
+      review: withSpaceContext((input, context) => reviewTaskWork("release", input, context)),
+      run: withSpaceContext(async (input, context) =>
         audited(actionAudit(context, "task.release", "space_item", input.itemId), async () => {
           const resolved = await requireItem(input.itemId, context, "write");
           if (!resolved.ok) return resolved;
@@ -3005,7 +2990,7 @@ export const spacesCapabilities = defineCapabilities({
             itemId: resolved.data.internalId,
             spaceId: resolved.data.internalSpaceId,
             actor: spaceActivityActor(context),
-            subject: context.accessSubject,
+            authority: context.authority,
             operation: "release",
             ...{ claimId: input.claimId, force: input.force },
           });
@@ -3017,6 +3002,7 @@ export const spacesCapabilities = defineCapabilities({
               })
             : mutationError(result, context);
         }),
+      ),
     },
     "task.progress": {
       target: "space",
@@ -3029,8 +3015,8 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: (input, context) => reviewTaskWork("progress", input, context),
-      run: async (input, context) =>
+      review: withSpaceContext((input, context) => reviewTaskWork("progress", input, context)),
+      run: withSpaceContext(async (input, context) =>
         audited(actionAudit(context, "task.progress", "space_item", input.itemId), async () => {
           const resolved = await requireItem(input.itemId, context, "write");
           if (!resolved.ok) return resolved;
@@ -3038,7 +3024,7 @@ export const spacesCapabilities = defineCapabilities({
             itemId: resolved.data.internalId,
             spaceId: resolved.data.internalSpaceId,
             actor: spaceActivityActor(context),
-            subject: context.accessSubject,
+            authority: context.authority,
             operation: "progress",
             ...{ claimId: input.claimId, content: input.content },
           });
@@ -3050,6 +3036,7 @@ export const spacesCapabilities = defineCapabilities({
               })
             : mutationError(result, context);
         }),
+      ),
     },
     "task.checklist.create": {
       target: "space",
@@ -3061,8 +3048,8 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: reviewChecklist,
-      run: runChecklistCreate,
+      review: withSpaceContext(reviewChecklist),
+      run: withSpaceContext(runChecklistCreate),
     },
     "task.checklist.update": {
       target: "space",
@@ -3074,8 +3061,8 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: reviewChecklist,
-      run: runChecklistUpdate,
+      review: withSpaceContext(reviewChecklist),
+      run: withSpaceContext(runChecklistUpdate),
     },
     "task.checklist.delete": {
       target: "space",
@@ -3086,8 +3073,8 @@ export const spacesCapabilities = defineCapabilities({
       destructive: true,
       openWorld: false,
       idempotency: "required",
-      review: reviewChecklist,
-      run: runChecklistDelete,
+      review: withSpaceContext(reviewChecklist),
+      run: withSpaceContext(runChecklistDelete),
     },
     "item.reference.add": {
       target: "space",
@@ -3099,7 +3086,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       policy: { silent: "shared" },
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
@@ -3116,8 +3103,8 @@ export const spacesCapabilities = defineCapabilities({
             scope: spaceApprovalScope(resolved.data.item.spaceId),
           }),
         );
-      },
-      run: runItemReferenceAdd,
+      }),
+      run: withSpaceContext(runItemReferenceAdd),
     },
     "item.reference.remove": {
       target: "space",
@@ -3129,7 +3116,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
@@ -3142,8 +3129,8 @@ export const spacesCapabilities = defineCapabilities({
           links: [{ rel: "open" as const, href: buildSpaceItemHref(resolved.data.item.spaceId, input.itemId) }],
           approvalScope: spaceApprovalScope(resolved.data.item.spaceId),
         });
-      },
-      run: runItemReferenceRemove,
+      }),
+      run: withSpaceContext(runItemReferenceRemove),
     },
     "item.tags.set": {
       target: "space",
@@ -3155,7 +3142,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       policy: { silent: "shared" },
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
@@ -3169,8 +3156,8 @@ export const spacesCapabilities = defineCapabilities({
             scope: spaceApprovalScope(resolved.data.item.spaceId),
           }),
         );
-      },
-      run: runItemTagsSet,
+      }),
+      run: withSpaceContext(runItemTagsSet),
     },
     "task.blocker.add": {
       target: "space",
@@ -3182,7 +3169,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         const [resolved, blocker] = await Promise.all([
           requireItem(input.itemId, context, "write"),
@@ -3203,8 +3190,8 @@ export const spacesCapabilities = defineCapabilities({
           links: [{ rel: "open" as const, href: buildSpaceItemHref(resolved.data.item.spaceId, input.itemId) }],
           approvalScope: spaceApprovalScope(resolved.data.item.spaceId),
         });
-      },
-      run: runTaskDependencyAdd,
+      }),
+      run: withSpaceContext(runTaskDependencyAdd),
     },
     "task.blocker.remove": {
       target: "space",
@@ -3216,7 +3203,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         const [resolved, blocker] = await Promise.all([
           requireItem(input.itemId, context, "write"),
@@ -3237,8 +3224,8 @@ export const spacesCapabilities = defineCapabilities({
           links: [{ rel: "open" as const, href: buildSpaceItemHref(resolved.data.item.spaceId, input.itemId) }],
           approvalScope: spaceApprovalScope(resolved.data.item.spaceId),
         });
-      },
-      run: runTaskDependencyRemove,
+      }),
+      run: withSpaceContext(runTaskDependencyRemove),
     },
     "template.create": {
       target: "space",
@@ -3251,8 +3238,8 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: (input, context) => reviewTemplate(input, context, "create"),
-      run: runTemplateCreate,
+      review: withSpaceContext((input, context) => reviewTemplate(input, context, "create")),
+      run: withSpaceContext(runTemplateCreate),
     },
     "template.update": {
       target: "space",
@@ -3265,8 +3252,8 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: (input, context) => reviewTemplate(input, context, "update"),
-      run: runTemplateUpdate,
+      review: withSpaceContext((input, context) => reviewTemplate(input, context, "update")),
+      run: withSpaceContext(runTemplateUpdate),
     },
     "template.delete": {
       target: "space",
@@ -3277,8 +3264,8 @@ export const spacesCapabilities = defineCapabilities({
       destructive: true,
       openWorld: false,
       idempotency: "required",
-      review: (input, context) => reviewTemplate(input, context, "delete"),
-      run: runTemplateDelete,
+      review: withSpaceContext((input, context) => reviewTemplate(input, context, "delete")),
+      run: withSpaceContext(runTemplateDelete),
     },
     "task.create": {
       target: "space",
@@ -3291,8 +3278,8 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "required",
       policy: { silent: "shared" },
-      review: (input, context) => reviewItemCreate("task", input, context),
-      run: runTaskCreate,
+      review: withSpaceContext((input, context) => reviewItemCreate("task", input, context)),
+      run: withSpaceContext(runTaskCreate),
     },
     "task.update": {
       target: "space",
@@ -3305,7 +3292,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       policy: { silent: "shared" },
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
@@ -3360,8 +3347,8 @@ export const spacesCapabilities = defineCapabilities({
               : {}),
           }),
         );
-      },
-      run: runTaskUpdate,
+      }),
+      run: withSpaceContext(runTaskUpdate),
     },
     "task.set-completed": {
       target: "space",
@@ -3373,7 +3360,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
@@ -3393,8 +3380,8 @@ export const spacesCapabilities = defineCapabilities({
           links: [{ rel: "open" as const, href: buildSpaceItemHref(resolved.data.item.spaceId, input.itemId) }],
           approvalScope: spaceApprovalScope(resolved.data.item.spaceId),
         });
-      },
-      run: runTaskSetCompleted,
+      }),
+      run: withSpaceContext(runTaskSetCompleted),
     },
     "event.create": {
       target: "space",
@@ -3407,8 +3394,8 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "required",
       policy: { silent: "shared" },
-      review: (input, context) => reviewItemCreate("event", input, context),
-      run: runEventCreate,
+      review: withSpaceContext((input, context) => reviewItemCreate("event", input, context)),
+      run: withSpaceContext(runEventCreate),
     },
     "event.update": {
       target: "space",
@@ -3420,7 +3407,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
@@ -3481,8 +3468,8 @@ export const spacesCapabilities = defineCapabilities({
           links: [{ rel: "open" as const, href: buildSpaceItemHref(resolved.data.item.spaceId, input.itemId) }],
           approvalScope: spaceApprovalScope(resolved.data.item.spaceId),
         });
-      },
-      run: runEventUpdate,
+      }),
+      run: withSpaceContext(runEventUpdate),
     },
     "event.invitation.prepare": {
       target: "space",
@@ -3495,7 +3482,7 @@ export const spacesCapabilities = defineCapabilities({
       destructive: false,
       openWorld: false,
       idempotency: "required",
-      run: runEventInvitationPrepare,
+      run: withSpaceContext(runEventInvitationPrepare),
     },
     "event.invitation.commit": {
       target: "space",
@@ -3509,13 +3496,13 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         const delivery = await spacesService.calendarInvitations.getEventInvitationCommitContext({
           deliveryId: input.deliveryId,
-          subject: context.accessSubject,
+          requestAccess: context,
         });
-        if (!delivery.ok) return delivery;
+        if (!delivery.ok) return delivery.error.status === 404 ? capabilityFail(context, err.notFound("Item"), "itemNotFound") : delivery;
         const item = await requireItemUuid(delivery.data.itemId, context, "write");
         if (!item.ok) return item;
         return ok({
@@ -3527,8 +3514,8 @@ export const spacesCapabilities = defineCapabilities({
           links: [{ rel: "open" as const, href: buildSpaceItemHref(item.data.item.spaceId, item.data.item.id) }],
           approvalScope: spaceApprovalScope(item.data.item.spaceId),
         });
-      },
-      run: runEventInvitationCommit,
+      }),
+      run: withSpaceContext(runEventInvitationCommit),
     },
     "item.delete": {
       target: "space",
@@ -3539,7 +3526,7 @@ export const spacesCapabilities = defineCapabilities({
       destructive: true,
       openWorld: false,
       idempotency: "required",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
@@ -3551,8 +3538,8 @@ export const spacesCapabilities = defineCapabilities({
           details: [{ label: isEvent(resolved.data.item) ? t.event : t.task, value: resolved.data.item.title }],
           links: [{ rel: "open" as const, href: buildSpaceItemHref(resolved.data.item.spaceId, input.itemId) }],
         });
-      },
-      run: runItemDelete,
+      }),
+      run: withSpaceContext(runItemDelete),
     },
     "reaction.add": {
       target: "space",
@@ -3564,7 +3551,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "required",
       approval: "rememberable",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         if (!commentAuthor(context))
           return capabilityFail(context, err.forbidden("Reactions require a person or a standalone service account"), "reactionsNeedUser");
@@ -3579,8 +3566,8 @@ export const spacesCapabilities = defineCapabilities({
           links: [{ rel: "open" as const, href: buildSpaceItemHref(resolved.data.item.spaceId, input.itemId) }],
           approvalScope: itemApprovalScope(input.itemId),
         });
-      },
-      run: async (input, context) =>
+      }),
+      run: withSpaceContext(async (input, context) =>
         audited(actionAudit(context, "reaction.add", "space_item", input.itemId), async () => {
           const actor = commentAuthor(context);
           if (!actor)
@@ -3603,6 +3590,7 @@ export const spacesCapabilities = defineCapabilities({
             summary: spacesMessages(context.locale).addedReaction({ title: resolved.data.item.title }),
           });
         }),
+      ),
     },
     "reaction.remove": {
       target: "space",
@@ -3614,7 +3602,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "required",
       approval: "rememberable",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         if (!commentAuthor(context))
           return capabilityFail(context, err.forbidden("Reactions require a person or a standalone service account"), "reactionsNeedUser");
@@ -3629,8 +3617,8 @@ export const spacesCapabilities = defineCapabilities({
           links: [{ rel: "open" as const, href: buildSpaceItemHref(resolved.data.item.spaceId, input.itemId) }],
           approvalScope: itemApprovalScope(input.itemId),
         });
-      },
-      run: async (input, context) =>
+      }),
+      run: withSpaceContext(async (input, context) =>
         audited(actionAudit(context, "reaction.remove", "space_item", input.itemId), async () => {
           const actor = commentAuthor(context);
           if (!actor)
@@ -3653,6 +3641,7 @@ export const spacesCapabilities = defineCapabilities({
             summary: spacesMessages(context.locale).removedReaction({ title: resolved.data.item.title }),
           });
         }),
+      ),
     },
     "comment.create": {
       target: "space",
@@ -3664,7 +3653,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "required",
       policy: { silent: "shared" },
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         if (!commentAuthor(context))
           return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
@@ -3682,8 +3671,8 @@ export const spacesCapabilities = defineCapabilities({
             scope: itemApprovalScope(input.itemId),
           }),
         );
-      },
-      run: runCommentCreate,
+      }),
+      run: withSpaceContext(runCommentCreate),
     },
     "comment.update": {
       target: "space",
@@ -3695,7 +3684,7 @@ export const spacesCapabilities = defineCapabilities({
       destructive: true,
       openWorld: false,
       idempotency: "required",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         if (!context.user) return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
         const resolved = await resolveComment(input.commentId, context, "write");
@@ -3711,8 +3700,8 @@ export const spacesCapabilities = defineCapabilities({
           ],
           links: [{ rel: "open" as const, href: buildSpaceItemHref(resolved.data.item.spaceId, resolved.data.item.id) }],
         });
-      },
-      run: runCommentUpdate,
+      }),
+      run: withSpaceContext(runCommentUpdate),
     },
     "comment.delete": {
       target: "space",
@@ -3723,7 +3712,7 @@ export const spacesCapabilities = defineCapabilities({
       destructive: true,
       openWorld: false,
       idempotency: "required",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         if (!context.user) return capabilityFail(context, err.forbidden("Comments require a user-backed actor"), "commentsNeedUser");
         const resolved = await resolveComment(input.commentId, context, "write");
@@ -3738,8 +3727,8 @@ export const spacesCapabilities = defineCapabilities({
           ],
           links: [{ rel: "open" as const, href: buildSpaceItemHref(resolved.data.item.spaceId, resolved.data.item.id) }],
         });
-      },
-      run: runCommentDelete,
+      }),
+      run: withSpaceContext(runCommentDelete),
     },
     "calendar-invitation.import": {
       target: "space",
@@ -3753,7 +3742,7 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         if (!context.user)
           return capabilityFail(
@@ -3787,8 +3776,8 @@ export const spacesCapabilities = defineCapabilities({
           ],
           ...(preview.data.existing ? { links: [{ rel: "open" as const, href: preview.data.existing.href }] } : {}),
         });
-      },
-      run: runCalendarInvitationImport,
+      }),
+      run: withSpaceContext(runCalendarInvitationImport),
     },
     "calendar-invitation.response.commit": {
       code: false,
@@ -3801,11 +3790,11 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "rememberable",
-      review: async (input, context) => {
+      review: withSpaceContext(async (input, context) => {
         const t = spacesMessages(context.locale);
         const source = await spacesService.calendarInvitations.getCalendarResponseCommitContext({
           input,
-          subject: context.accessSubject,
+          requestAccess: context,
         });
         if (!source.ok) return source;
         const item = await requireItemUuid(source.data.itemId, context, "write");
@@ -3820,8 +3809,8 @@ export const spacesCapabilities = defineCapabilities({
           links: [{ rel: "open" as const, href: buildSpaceItemHref(item.data.item.spaceId, item.data.item.id) }],
           approvalScope: spaceApprovalScope(item.data.item.spaceId),
         });
-      },
-      run: runCalendarInvitationResponseCommit,
+      }),
+      run: withSpaceContext(runCalendarInvitationResponseCommit),
     },
   },
 });

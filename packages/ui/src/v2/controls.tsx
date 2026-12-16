@@ -17,7 +17,7 @@ import {
   useContext,
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
-import { formatDateInput, parseDateInput } from "../inputs/date-input";
+import { dateInputWeekday, formatDateInput, parseDateInput } from "../inputs/date-input";
 import { dateKey, isCalendarDay, isDateKey } from "../inputs/date-picker";
 import { useLocale } from "../intl/locale";
 import { addressKey, scanAddresses } from "./addresses";
@@ -741,7 +741,8 @@ const loadSelectLive = () =>
 const whenIdle = (run: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(run) : setTimeout(run, 200));
 
 /**
- * One value from a list: the round field shows it with a chevron, and the list opens below it with the keyboard,
+ * The field wraps a single chosen label beside the chevron. Addresses keep their start and domain.
+ * The list opens below the field with the keyboard,
  * typeahead and a check at the chosen option (the behaviour layer on the ui-sdk core). The list is at least as wide as
  * its field. The value reaches a form through core's form input: sent under the field's name, validated when the
  * field is required, put back by the form's reset, with a `change` event.
@@ -822,6 +823,7 @@ export const Select = (incoming: SelectProps) => {
             class="k2-input"
             data-k2-part="Select"
             data-select=""
+            data-multiple={props.multiple ? "" : undefined}
             data-slot="select-trigger"
             role="combobox"
             aria-haspopup="listbox"
@@ -1810,6 +1812,8 @@ export type DateInputProps = {
    * or when the field is left; text that is no date marks the field and applies nothing.
    */
   onInput?: (value: string) => void;
+  /** Show the short weekday beside a valid date. Editing and form submission stay numeric. */
+  weekday?: boolean;
   /** A quiet example date while the field is empty. */
   placeholder?: string;
   /** The name a form sends the date key under; the field's name by default. */
@@ -1848,6 +1852,13 @@ export const DateInput = (incoming: DateInputProps) => {
   createRenderEffect(() => setOwn(props.value));
   const [text, setText] = createSignal(shown(props.value));
   createRenderEffect(() => setText(shown(own())));
+  // Keep the weekday outside the editable value so focus and selection never rewrite the input.
+  const weekdayId = createUniqueId();
+  const weekday = createMemo(() => {
+    if (!props.weekday || !text().trim() || text() !== shown(own())) return;
+    const key = keyOf(own());
+    return key ? dateInputWeekday(key, locale()) : undefined;
+  });
   const [unreadable, setUnreadable] = createSignal(false);
   const [open, setOpen] = createSignal(false);
   let input: HTMLInputElement | undefined;
@@ -1884,6 +1895,7 @@ export const DateInput = (incoming: DateInputProps) => {
   });
   return (
     <span class="k2-input" data-k2-part="DateInput" data-invalid={invalid() ? "" : undefined}>
+      <Show when={weekday()}>{(day) => <span id={weekdayId}>{day()},</span>}</Show>
       <input
         ref={input}
         id={field?.control}
@@ -1894,7 +1906,7 @@ export const DateInput = (incoming: DateInputProps) => {
         placeholder={props.placeholder}
         aria-label={field?.label ? undefined : props.label}
         aria-invalid={invalid() ? "true" : undefined}
-        aria-describedby={field?.described}
+        aria-describedby={weekday() ? [field?.described, weekdayId].filter(Boolean).join(" ") : field?.described}
         title={unreadable() ? t().unreadable : undefined}
         required={field?.required || undefined}
         onInput={(event) => setText(event.currentTarget.value)}

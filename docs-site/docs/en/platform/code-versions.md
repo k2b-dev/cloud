@@ -174,6 +174,15 @@ manifest and full source difference. Existing approval surfaces show it as
 passive plain JSON; the Code administration surface can render its full file
 rows as `CodeDiff`.
 
+In **Administration → Code → Automations → Approvals**, choose open or decided versions.
+Typing filters the loaded rows. Submit the search to look beyond the current
+page by title, author, owner, application ID or version. Open a row to see
+what each access allows and where it applies. When the source location is
+known, the file and line open the corresponding code. Under **Code**, **Changes** compares
+the submission with its review baseline. A reviewer can request changes,
+reject the version or approve it. Revocation is a separate action on an
+approved version.
+
 `core.code.version.approve`, `core.code.version.reject` and
 `core.code.version.request_changes` (with the binding
 fields other than `codeId` in input and the Code as target) use that same platform request and current
@@ -338,6 +347,21 @@ comment count derives from the platform's complete-review content budget.
 `comments/delete` takes `{codeId,versionId,id}`; only its author may delete it.
 Creating or deleting comments and deciding share the Code row lock. Once a
 review is decided, expired, superseded or withdrawn, comments are frozen.
+
+When a previous version is running and the reviewer can both approve and
+activate, the review offers **Approve and update** by default. Clear the
+replacement option to approve only. First versions and paused automations
+still need separate activation. Other approval surfaces keep their existing
+behavior.
+
+`POST /api/code/admin/approve-and-update` accepts
+`{binding,replaceVersionId}`. Core checks the running version and both
+permissions. Only a fresh approval can start an activation. The response
+contains the decision in `submission` and whether Core queued the activation
+in `started`. The latter does not guarantee success. Core checks the expected
+predecessor again when queuing and before switching. A concurrent pause or
+version change prevents the switch. An activation failure leaves the approval
+in place. Check the activation status before trying again from the automation.
 
 `POST /api/code/admin/decide` accepts
 `{binding,approved,outcome?,comment?}`. When supplied, `outcome` must agree with

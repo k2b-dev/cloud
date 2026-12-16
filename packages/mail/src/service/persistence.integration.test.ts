@@ -8,6 +8,7 @@ import { mailCapabilities } from "../capabilities";
 import { ConversationGetDataSchema } from "../capability-contracts";
 import { unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess, listMailboxAccess, revokeMailboxAccess } from "./access";
 import { MAIL_ATTACHMENT_EXTRACTOR_VERSION } from "./attachment-extraction-contract";
 import type { MailRequestContext } from "./auth";
@@ -920,7 +921,7 @@ const draftModeTests = (draftEditMode: "shared" | "lock") => {
       const conversationCapability = mailCapabilities.queries["conversation.read"];
       return conversationCapability.run(
         { id: orderedConversation.id },
-        {
+        withAuthority({
           actor: context.actor,
           accessSubject: context.accessSubject,
           user: context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser,
@@ -928,7 +929,7 @@ const draftModeTests = (draftEditMode: "shared" | "lock") => {
           requestId: context.requestId ?? "mail-persistence-integration",
           origin: "app" as const,
           signal: AbortSignal.timeout(10_000),
-        },
+        }),
       );
     })({ id: await publicConversationId(orderedConversation!.id) });
     expect(capabilityResult.ok).toBe(true);

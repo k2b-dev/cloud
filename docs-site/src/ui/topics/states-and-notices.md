@@ -16,15 +16,15 @@ Every state keeps these rules:
 
 - **In place.** The state stands where the rows will stand. The head and the status row stay; only the place of the data changes.
 - **Reserve the result's shape.** Give `Loading` the expected `rows`, text `lines`, `lead`, and the same `action`, `end`, `time` and `marks` slots as the result. Reserve its group heads too. A `Table` takes `loading` and `empty` itself and keeps its head.
-- **A way out.** `Empty` names the one next deed ("Einlieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. A failed load has "Erneut versuchen" in two places: `Failed` where data never loaded, and a `Notice` beside content that stays.
-- **The right sentence.** "Heute ist noch nichts angekommen." is not "Keine Einlieferung an Tor 2.": say whether nothing exists or the filter found nothing.
+- **A way out.** `Empty` names the one next deed ("Lieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. A failed load has "Erneut versuchen" in two places: `Failed` where data never loaded, and a `Notice` beside content that stays.
+- **The right sentence.** "Heute ist noch nichts angekommen." is not "Keine Lieferung an Tor 2.": say whether nothing exists or the filter found nothing.
 
 ## Nothing selected, nothing to do
 
 Two placeholders look the same in every app, so a person knows them at once. Both stand in the middle of the whole free place, without a button.
 
 - **Nothing selected.** A detail column with nothing open shows the `click` sign in a grey circle and "Nichts ausgewählt" under it. `Workspace detail` draws it by itself: an app passes no `detailEmpty` text or icon. It passes them only where the column holds no choice of an entry, and says why at that place. `detailEmpty.hero` may still stand above it. With `detailEmpty.widen` the list takes the place instead, and no placeholder stands.
-- **Nothing to do.** A list of open work that is cleared, such as open cases or deliveries to check, shows `Done`: a check in a green circle and no words. Assistive technology hears "Nichts zu tun", or the sentence in `label`, such as "Alle Einlieferungen sind geprüft."
+- **Nothing to do.** A list of open work that is cleared, such as open cases or deliveries to check, shows `Done`: a check in a green circle and no words. Assistive technology hears "Nichts zu tun", or the sentence in `label`, such as "Alle Lieferungen sind geprüft."
 - **No screen between.** After a deed, the view goes straight to the next entry. When the last one is done, `Done` stands there at once. There is no screen such as "Erledigt – Nächster Fall".
 - **Not for other empty lists.** A list that is empty because nothing came yet, or because of a filter, is `Empty` with its sentence and its way out.
 
@@ -69,7 +69,15 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Empty
 
-Nothing to show (yet): a round sign, one sentence, the way out, and at most a second, quieter one after it.
+An `Empty` on its own in a pane centres the sign and message in the available
+space. Set `fill` when the state shares that space with other content. For a
+simple action such as clearing a search, put the action directly in the text.
+
+```tsx
+<Empty icon="filter-off" text="No matches." inlineAction={{ label: "Reset the active filters.", onClick: reset }} />
+```
+
+Keep a separate button for a primary action such as creating the first item.
 
 <Props of="Empty" />
 

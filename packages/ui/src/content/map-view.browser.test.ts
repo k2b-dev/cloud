@@ -27,6 +27,7 @@ type FixtureOptions = {
   polar?: boolean;
   dateline?: boolean;
   nearMe?: boolean;
+  footer?: boolean;
   tallTile?: boolean;
   growTile?: boolean;
   longCredit?: boolean;
@@ -76,6 +77,9 @@ function fixtureTree(
   return [
     createComponent(MapView, {
       height: 400,
+      footer: options.footer
+        ? ["14 km · 22 min", createComponent(Button, { children: "Open map", onClick: () => setSelectedId("a") })]
+        : undefined,
       ref: (handle) => {
         if (typeof window !== "undefined") window.mapHandle = handle;
       },
@@ -427,6 +431,7 @@ const server = Bun.serve({
       polar: url.searchParams.has("polar"),
       dateline: url.searchParams.has("dateline"),
       nearMe: url.searchParams.has("nearMe"),
+      footer: url.searchParams.has("footer"),
       tallTile: url.searchParams.has("tallTile"),
       growTile: url.searchParams.has("growTile"),
       longCredit: url.searchParams.has("longCredit"),
@@ -1367,6 +1372,33 @@ test("a missing glyph range produces visible retry instead of a silent fallback 
     expect(failedGlyphRequests).toBeGreaterThan(0);
     expect(await page.getByRole("button", { name: "Try again" }).isVisible()).toBe(true);
     expect(await page.locator(".k2b-map-view__pin").count()).toBeGreaterThan(0);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a footer action stays reachable below the provider credits and clear of the selected pin", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 800 }, reducedMotion: "reduce" });
+  try {
+    await page.goto(`${origin}/?footer&longCredit`);
+    await ready(page);
+    const footer = page.locator(".k2b-map-view__footer");
+    await footer.getByRole("button", { name: "Open map" }).click();
+    await page.locator(".k2b-map-view__info").getByText("Start").waitFor();
+    await settled(page);
+    const layout = await footer.evaluate((el) => {
+      const area = el.getBoundingClientRect();
+      const bounds = el.closest(".k2b-map-view")!.getBoundingClientRect();
+      const credit = document.querySelector(".k2b-map-view__attribution")!.getBoundingClientRect();
+      const pin = document.querySelector('.k2b-map-view__pin[data-id="a"]')!.getBoundingClientRect();
+      return {
+        bottom: bounds.bottom - area.bottom,
+        overflow: el.scrollWidth - el.clientWidth,
+        credits: credit.bottom <= area.top,
+        visible: pin.bottom <= area.top,
+      };
+    });
+    expect(layout).toEqual({ bottom: 0, overflow: 0, credits: true, visible: true });
   } finally {
     await page.close();
   }

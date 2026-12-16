@@ -17,7 +17,7 @@ export const composerInsertMessages = i18n.define({
     },
     de: {
       insertFromCloud: "Aus Cloud einfügen",
-      insertFromCloudHint: "Etwas aus deinen Apps suchen und einfügen",
+      insertFromCloudHint: "Inhalte aus den eigenen Apps suchen und einfügen",
       insertTag: ({ tag }) => `${tag} einfügen`,
       chooseFrom: ({ app }) => `Aus ${app} wählen`,
       tagFromApp: ({ tag, app }) => `${tag} aus ${app}`,

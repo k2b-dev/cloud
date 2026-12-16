@@ -13,6 +13,7 @@ import {
   err,
   fail,
   getLocale,
+  hasCredentialScope,
   jsonResponse,
   middleware,
   ok,
@@ -62,6 +63,7 @@ import {
   VenueTemplateSummarySchema,
 } from "../contracts";
 import { venueMessages } from "../messages";
+import { resolveVenuePermissions } from "../permissions";
 import { venueService } from "../service";
 import { listVenueApiKeys, loadVenueSettingsContext } from "../service/settings-context";
 import { notifyShiftCancelled } from "../shift-notices";
@@ -102,7 +104,6 @@ const VenueSettingsContextSchema = VenueDashboardSchema.pick({
   apiKeys: z.array(VenueApiKeySchema),
 });
 
-type VenueApiKey = z.infer<typeof VenueApiKeySchema>;
 type UserBackedActor = AuthContext["Variables"]["user"];
 
 const VENUE_APP_ID = "venue";
@@ -119,12 +120,15 @@ const requireUserBackedActor = (c: Context<AuthContext>) => {
   return ok(user);
 };
 
-const getVenueAccessSubject = (c: Context<AuthContext>) => venueAccessScopeFor(c.get("actor"), c.get("accessSubject"));
+const getVenueAccessSubject = (c: Context<AuthContext>) => venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
 
 const requireVenue = async (c: Context<AuthContext>, publicId: string, permission: PermissionLevel) => {
   const subject = getVenueAccessSubject(c);
   if (!subject.ok) return subject;
-  return venueService.venues.resolve(publicId, subject.data, permission);
+  const resolved = await resolveVenuePermissions(publicId, subject.data, permission);
+  if (!resolved.ok) return resolved;
+  const venue = await venueService.venues.read(resolved.data);
+  return venue.ok ? ok({ venue: venue.data, permissions: resolved.data.permissions, scope: subject.data }) : venue;
 };
 
 const resolveOwned = async (
@@ -155,7 +159,8 @@ root
 const CalendarLinkSchema = z.object({ href: z.string() });
 
 const calendarRoutes = new Hono<AuthContext>()
-  .get("/my", auth.requireRole("authenticated"), auth.requireOAuthScope("write", "admin"), async (c) => {
+  .get("/my", auth.requireRole("authenticated"), async (c) => {
+    if (!hasCredentialScope(auth.getAuthority(c), VENUE_APP_ID, "write", "admin")) return respond(c, fail(err.forbidden("Access denied")));
     const user = requireUserBackedActor(c);
     if (!user.ok) return respond(c, user);
     return respond(c, ok({ href: await venueService.ical.url(await venueService.ical.getOrCreateToken(user.data.id)) }));
@@ -261,9 +266,9 @@ const publicRoutes = new Hono<AuthContext>()
     v("param", PublicVenueParamSchema),
     v("json", FeedbackInputSchema),
     async (c) => {
-      const venue = await venueService.venues.getByShortId(c.req.valid("param").id);
-      if (!venue || !venue.publicEnabled) return respond(c, fail(err.notFound("Venue")));
-      const created = await venueService.feedback.create(venue.id, c.req.valid("json"));
+      const venueId = await venueService.publicResources.resolve("venues", c.req.valid("param").id);
+      if (!venueId) return respond(c, fail(err.notFound("Venue")));
+      const created = await venueService.feedback.create(venueId, c.req.valid("json"));
       return respond(
         c,
         await projectResult(created, async (entry) => (await venueService.publicResources.projectFeedbackEntries([entry]))[0]!),
@@ -326,16 +331,15 @@ const venueRoutes = new Hono<AuthContext>()
     },
   )
   .get("/:id/dashboard", v("param", VenueIdParamSchema), v("query", VenueDashboardQuerySchema), async (c) => {
-    const venue = await readVenue(c, c.req.valid("param").id);
+    const scope = getVenueAccessSubject(c);
+    if (!scope.ok) return respond(c, scope);
+    const resolved = await resolveVenuePermissions(c.req.valid("param").id, scope.data);
+    if (!resolved.ok) return respond(c, resolved);
+    const venue = await venueService.venues.read(resolved.data);
     if (!venue.ok) return respond(c, venue);
-    return respond(
-      c,
-      ok(
-        await venueService.publicResources.projectDashboard(
-          await venueService.dashboard(venue.data, getUserBackedActor(c), c.req.valid("query")),
-        ),
-      ),
-    );
+    const dashboard = await venueService.dashboard(venue.data, resolved.data.permissions, getUserBackedActor(c), c.req.valid("query"));
+    if (!dashboard.ok) return respond(c, dashboard);
+    return respond(c, ok(await venueService.publicResources.projectDashboard(dashboard.data)));
   })
   .get(
     "/:id/settings-context",
@@ -348,7 +352,7 @@ const venueRoutes = new Hono<AuthContext>()
     async (c) => {
       const venue = await readVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
-      return respond(c, ok(await loadVenueSettingsContext(venue.data)));
+      return respond(c, await loadVenueSettingsContext(venue.data.venue, venue.data.permissions));
     },
   )
   .get(
@@ -369,8 +373,8 @@ const venueRoutes = new Hono<AuthContext>()
       c.header("Cache-Control", "no-store");
       const venue = await adminVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
-      const status = await venueService.status(venue.data, new Date(), true, getLocale(c));
-      return respond(c, ok(await venueService.publicResources.projectPublicStatus(status)));
+      const status = await venueService.preview(venue.data.venue, venue.data.permissions, new Date(), getLocale(c));
+      return respond(c, await projectResult(status, venueService.publicResources.projectPublicStatus));
     },
   )
   .patch(
@@ -385,7 +389,7 @@ const venueRoutes = new Hono<AuthContext>()
     async (c) => {
       const venue = await adminVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
-      const updated = await venueService.venues.update(venue.data.id, c.req.valid("json"));
+      const updated = await venueService.venues.update(venue.data.venue.id, venue.data.permissions, c.req.valid("json"));
       return respond(c, await projectResult(updated, async (value) => (await venueService.publicResources.projectVenues([value]))[0]!));
     },
   )
@@ -405,38 +409,43 @@ const venueRoutes = new Hono<AuthContext>()
     async (c) => {
       const venue = await adminVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
-      return respondMessage(c, venueService.venues.delete(venue.data.id), "Venue deleted");
+      return respondMessage(c, venueService.venues.delete(venue.data.venue.id, venue.data.permissions), "Venue deleted");
     },
   )
   .get("/:id/access", v("param", VenueIdParamSchema), async (c) => {
     const venue = await adminVenue(c, c.req.valid("param").id);
     if (!venue.ok) return respond(c, venue);
-    return respond(c, ok({ entries: await venueService.access.list(venue.data.id, venue.data.permission) }));
+    return respond(
+      c,
+      await projectResult(await venueService.access.list(venue.data.venue.id, venue.data.permissions), async (entries) => ({ entries })),
+    );
   })
   .post("/:id/access", v("param", VenueIdParamSchema), v("json", GrantAccessSchema), async (c) => {
     const venue = await adminVenue(c, c.req.valid("param").id);
     if (!venue.ok) return respond(c, venue);
     const body = c.req.valid("json");
-    const subject = getVenueAccessSubject(c);
-    if (!subject.ok) return respond(c, subject);
-    return respond(c, () => venueService.access.grant(venue.data.id, body.principal, body.permission, subject.data), 201);
+    return respond(
+      c,
+      () => venueService.access.grant(venue.data.venue.id, venue.data.permissions, body.principal, body.permission, venue.data.scope),
+      201,
+    );
   })
   .patch("/:id/access/:accessId", v("param", AccessParamSchema), v("json", UpdateAccessSchema), async (c) => {
     const param = c.req.valid("param");
     const venue = await adminVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    const subject = getVenueAccessSubject(c);
-    if (!subject.ok) return respond(c, subject);
     const { permission } = c.req.valid("json");
-    return respond(c, () => venueService.access.update(venue.data.id, param.accessId, permission, subject.data, getLocale(c)));
+    return respond(c, () =>
+      venueService.access.update(venue.data.venue.id, venue.data.permissions, param.accessId, permission, venue.data.scope, getLocale(c)),
+    );
   })
   .delete("/:id/access/:accessId", v("param", AccessParamSchema), async (c) => {
     const param = c.req.valid("param");
     const venue = await adminVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    const subject = getVenueAccessSubject(c);
-    if (!subject.ok) return respond(c, subject);
-    return respond(c, () => venueService.access.revoke(venue.data.id, param.accessId, subject.data, getLocale(c)));
+    return respond(c, () =>
+      venueService.access.revoke(venue.data.venue.id, venue.data.permissions, param.accessId, venue.data.scope, getLocale(c)),
+    );
   })
   .get(
     "/:id/api-keys",
@@ -453,7 +462,10 @@ const venueRoutes = new Hono<AuthContext>()
     async (c) => {
       const venue = await adminVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
-      return respond(c, ok({ items: await listVenueApiKeys(venue.data.id) }));
+      return respond(
+        c,
+        await projectResult(await listVenueApiKeys(venue.data.venue.id, venue.data.permissions), async (items) => ({ items })),
+      );
     },
   )
   .post(
@@ -479,17 +491,15 @@ const venueRoutes = new Hono<AuthContext>()
       const venue = await adminVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
       const data = c.req.valid("json");
-      const subject = getVenueAccessSubject(c);
-      if (!subject.ok) return respond(c, subject);
 
       return respond(
         c,
         async () => {
           const serviceAccount = await serviceAccounts.createResourceBound({
-            name: `${venue.data.name} API key: ${data.name}`,
+            name: `${venue.data.venue.name} API key: ${data.name}`,
             appId: VENUE_APP_ID,
             resourceType: VENUE_RESOURCE_TYPE,
-            resourceId: venue.data.id,
+            resourceId: venue.data.venue.id,
             createdBy: user.data.id,
           });
           if (!serviceAccount.ok) return serviceAccount;
@@ -499,7 +509,13 @@ const venueRoutes = new Hono<AuthContext>()
           };
 
           const access = await venueService.access
-            .grant(venue.data.id, { type: "service_account", serviceAccountId: serviceAccount.data.id }, data.permission, subject.data)
+            .grant(
+              venue.data.venue.id,
+              venue.data.permissions,
+              { type: "service_account", serviceAccountId: serviceAccount.data.id },
+              data.permission,
+              venue.data.scope,
+            )
             .catch(async (error: unknown) => {
               await cleanupServiceAccount();
               throw error;
@@ -553,8 +569,9 @@ const venueRoutes = new Hono<AuthContext>()
       if (!venue.ok) return respond(c, venue);
 
       return respond(c, async () => {
-        const keys = await listVenueApiKeys(venue.data.id);
-        if (!keys.some((key) => key.id === param.credentialId)) return fail(err.notFound("API key"));
+        const keys = await listVenueApiKeys(venue.data.venue.id, venue.data.permissions);
+        if (!keys.ok) return keys;
+        if (!keys.data.some((key) => key.id === param.credentialId)) return fail(err.notFound("API key"));
         const revoked = await serviceAccountCredentials.revoke({ credentialId: param.credentialId, actor: user.data });
         if (!revoked.ok) return revoked;
         return ok({ message: "API key revoked." });
@@ -564,7 +581,7 @@ const venueRoutes = new Hono<AuthContext>()
   .post("/:id/opening-rules", v("param", VenueIdParamSchema), v("json", OpeningRuleInputSchema), async (c) => {
     const venue = await adminVenue(c, c.req.valid("param").id);
     if (!venue.ok) return respond(c, venue);
-    const created = await venueService.openingRules.create(venue.data.id, c.req.valid("json"));
+    const created = await venueService.openingRules.create(venue.data.venue.id, venue.data.permissions, c.req.valid("json"));
     return respond(
       c,
       await projectResult(created, async (value) => (await venueService.publicResources.projectOpeningRules([value]))[0]!),
@@ -575,41 +592,41 @@ const venueRoutes = new Hono<AuthContext>()
     const param = c.req.valid("param");
     const venue = await adminVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    const resource = await resolveOwned("openingRules", venue.data.id, param.resourceId);
+    const resource = await resolveOwned("openingRules", venue.data.venue.id, param.resourceId);
     if (!resource.ok) return respond(c, resource);
-    const updated = await venueService.openingRules.update(venue.data.id, resource.data, c.req.valid("json"));
+    const updated = await venueService.openingRules.update(venue.data.venue.id, venue.data.permissions, resource.data, c.req.valid("json"));
     return respond(c, await projectResult(updated, async (value) => (await venueService.publicResources.projectOpeningRules([value]))[0]!));
   })
   .delete("/:id/opening-rules/:resourceId", v("param", ResourceParamSchema), async (c) => {
     const param = c.req.valid("param");
     const venue = await adminVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    const resource = await resolveOwned("openingRules", venue.data.id, param.resourceId);
+    const resource = await resolveOwned("openingRules", venue.data.venue.id, param.resourceId);
     if (!resource.ok) return respond(c, resource);
-    return respond(c, () => venueService.openingRules.delete(venue.data.id, resource.data));
+    return respond(c, () => venueService.openingRules.delete(venue.data.venue.id, venue.data.permissions, resource.data));
   })
   .post("/:id/overrides", v("param", VenueIdParamSchema), v("json", DateOverrideInputSchema), async (c) => {
     const venue = await adminVenue(c, c.req.valid("param").id);
     if (!venue.ok) return respond(c, venue);
-    const saved = await venueService.overrides.upsert(venue.data.id, c.req.valid("json"));
+    const saved = await venueService.overrides.upsert(venue.data.venue.id, venue.data.permissions, c.req.valid("json"));
     return respond(c, await projectResult(saved, async (value) => (await venueService.publicResources.projectOverrides([value]))[0]!), 201);
   })
   .patch("/:id/overrides/:resourceId", v("param", ResourceParamSchema), v("json", DateOverrideInputSchema), async (c) => {
     const param = c.req.valid("param");
     const venue = await adminVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    const resource = await resolveOwned("overrides", venue.data.id, param.resourceId);
+    const resource = await resolveOwned("overrides", venue.data.venue.id, param.resourceId);
     if (!resource.ok) return respond(c, resource);
-    const updated = await venueService.overrides.update(venue.data.id, resource.data, c.req.valid("json"));
+    const updated = await venueService.overrides.update(venue.data.venue.id, venue.data.permissions, resource.data, c.req.valid("json"));
     return respond(c, await projectResult(updated, async (value) => (await venueService.publicResources.projectOverrides([value]))[0]!));
   })
   .delete("/:id/overrides/:resourceId", v("param", ResourceParamSchema), async (c) => {
     const param = c.req.valid("param");
     const venue = await adminVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    const resource = await resolveOwned("overrides", venue.data.id, param.resourceId);
+    const resource = await resolveOwned("overrides", venue.data.venue.id, param.resourceId);
     if (!resource.ok) return respond(c, resource);
-    return respond(c, () => venueService.overrides.delete(venue.data.id, resource.data));
+    return respond(c, () => venueService.overrides.delete(venue.data.venue.id, venue.data.permissions, resource.data));
   })
   .post(
     "/:id/templates",
@@ -625,7 +642,7 @@ const venueRoutes = new Hono<AuthContext>()
     async (c) => {
       const venue = await adminVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
-      const created = await venueService.templates.create(venue.data.id, c.req.valid("json"));
+      const created = await venueService.templates.create(venue.data.venue.id, venue.data.permissions, c.req.valid("json"));
       return respond(
         c,
         await projectResult(created, async (value) => (await venueService.publicResources.projectTemplates([value]))[0]!),
@@ -652,7 +669,7 @@ const venueRoutes = new Hono<AuthContext>()
     async (c) => {
       const venue = await adminVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
-      const created = await venueService.templates.createMany(venue.data.id, c.req.valid("json").templates);
+      const created = await venueService.templates.createMany(venue.data.venue.id, venue.data.permissions, c.req.valid("json").templates);
       return respond(c, await projectResult(created, (values) => venueService.publicResources.projectTemplates(values)), 201);
     },
   )
@@ -675,9 +692,9 @@ const venueRoutes = new Hono<AuthContext>()
       const param = c.req.valid("param");
       const venue = await adminVenue(c, param.id);
       if (!venue.ok) return respond(c, venue);
-      const resource = await resolveOwned("templates", venue.data.id, param.resourceId);
+      const resource = await resolveOwned("templates", venue.data.venue.id, param.resourceId);
       if (!resource.ok) return respond(c, resource);
-      const updated = await venueService.templates.update(venue.data.id, resource.data, c.req.valid("json"));
+      const updated = await venueService.templates.update(venue.data.venue.id, venue.data.permissions, resource.data, c.req.valid("json"));
       return respond(c, await projectResult(updated, async (value) => (await venueService.publicResources.projectTemplates([value]))[0]!));
     },
   )
@@ -685,9 +702,9 @@ const venueRoutes = new Hono<AuthContext>()
     const param = c.req.valid("param");
     const venue = await adminVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    const resource = await resolveOwned("templates", venue.data.id, param.resourceId);
+    const resource = await resolveOwned("templates", venue.data.venue.id, param.resourceId);
     if (!resource.ok) return respond(c, resource);
-    return respond(c, () => venueService.templates.delete(venue.data.id, resource.data));
+    return respond(c, () => venueService.templates.delete(venue.data.venue.id, venue.data.permissions, resource.data));
   })
   .post("/:id/templates/:templateId/signup", v("param", TemplateParamSchema), v("json", TemplateSignupInputSchema), async (c) => {
     const user = requireUserBackedActor(c);
@@ -695,10 +712,16 @@ const venueRoutes = new Hono<AuthContext>()
     const param = c.req.valid("param");
     const venue = await writeVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    if (venue.data.signupMode === "free") return respond(c, fail(err.badInput("Shift signup is disabled for this venue")));
-    const template = await resolveOwned("templates", venue.data.id, param.templateId);
+    if (venue.data.venue.signupMode === "free") return respond(c, fail(err.badInput("Shift signup is disabled for this venue")));
+    const template = await resolveOwned("templates", venue.data.venue.id, param.templateId);
     if (!template.ok) return respond(c, template);
-    const created = await venueService.assignments.signupTemplate(venue.data, template.data, c.req.valid("json"), user.data);
+    const created = await venueService.assignments.signupTemplate(
+      venue.data.venue,
+      venue.data.permissions,
+      template.data,
+      c.req.valid("json"),
+      user.data,
+    );
     return respond(
       c,
       await projectResult(created, async (value) => (await venueService.publicResources.projectAssignments([value]))[0]!),
@@ -711,11 +734,18 @@ const venueRoutes = new Hono<AuthContext>()
     const param = c.req.valid("param");
     const venue = await writeVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    if (venue.data.signupMode === "free") return respond(c, fail(err.badInput("Shift signup is disabled for this venue")));
-    const template = await resolveOwned("templates", venue.data.id, param.templateId);
+    if (venue.data.venue.signupMode === "free") return respond(c, fail(err.badInput("Shift signup is disabled for this venue")));
+    const template = await resolveOwned("templates", venue.data.venue.id, param.templateId);
     if (!template.ok) return respond(c, template);
     const body = c.req.valid("json");
-    const created = await venueService.assignments.signupTemplateWeeks(venue.data, template.data, body.date, body.weeks, user.data);
+    const created = await venueService.assignments.signupTemplateWeeks(
+      venue.data.venue,
+      venue.data.permissions,
+      template.data,
+      body.date,
+      body.weeks,
+      user.data,
+    );
     return respond(c, await projectResult(created, (values) => venueService.publicResources.projectAssignments(values)), 201);
   })
   .post("/:id/free-signup", v("param", VenueIdParamSchema), v("json", FreeSignupInputSchema), async (c) => {
@@ -723,8 +753,8 @@ const venueRoutes = new Hono<AuthContext>()
     if (!user.ok) return respond(c, user);
     const venue = await writeVenue(c, c.req.valid("param").id);
     if (!venue.ok) return respond(c, venue);
-    if (venue.data.signupMode === "templates") return respond(c, fail(err.badInput("Free signup is disabled for this venue")));
-    const created = await venueService.assignments.signupFree(venue.data.id, c.req.valid("json"), user.data);
+    if (venue.data.venue.signupMode === "templates") return respond(c, fail(err.badInput("Free signup is disabled for this venue")));
+    const created = await venueService.assignments.signupFree(venue.data.venue.id, venue.data.permissions, c.req.valid("json"), user.data);
     return respond(
       c,
       await projectResult(created, async (value) => (await venueService.publicResources.projectAssignments([value]))[0]!),
@@ -737,12 +767,11 @@ const venueRoutes = new Hono<AuthContext>()
     const param = c.req.valid("param");
     const venue = await readVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    const assignment = await resolveOwned("assignments", venue.data.id, param.assignmentId);
+    const assignment = await resolveOwned("assignments", venue.data.venue.id, param.assignmentId);
     if (!assignment.ok) return respond(c, assignment);
-    const canAdmin = hasAdminPermission(venue.data.permission);
-    const cancelled = await venueService.assignments.cancel(venue.data.id, assignment.data, user.data, canAdmin);
+    const cancelled = await venueService.assignments.cancel(venue.data.venue.id, venue.data.permissions, assignment.data, user.data);
     if (!cancelled.ok) return respond(c, cancelled);
-    await notifyShiftCancelled({ venue: venue.data, cancelled: cancelled.data, actor: user.data });
+    await notifyShiftCancelled({ venue: venue.data.venue, cancelled: cancelled.data, actor: user.data });
     return respond(c, ok());
   })
   .post(
@@ -767,7 +796,7 @@ const venueRoutes = new Hono<AuthContext>()
     async (c) => {
       const venue = await adminVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
-      const created = await venueService.sections.create(venue.data.id, c.req.valid("json"), getLocale(c));
+      const created = await venueService.sections.create(venue.data.venue.id, venue.data.permissions, c.req.valid("json"), getLocale(c));
       return respond(
         c,
         await projectResult(created, async (value) => (await venueService.publicResources.projectSections([value]))[0]!),
@@ -796,7 +825,7 @@ const venueRoutes = new Hono<AuthContext>()
       if (!venue.ok) return respond(c, venue);
       const ids = await venueService.publicResources.resolveMany("sections", c.req.valid("json").sectionIds);
       if (!ids) return respond(c, fail(err.notFound("Public section")));
-      const reordered = await venueService.sections.reorder(venue.data.id, ids);
+      const reordered = await venueService.sections.reorder(venue.data.venue.id, venue.data.permissions, ids);
       return respond(c, await projectResult(reordered, (values) => venueService.publicResources.projectSections(values)));
     },
   )
@@ -824,9 +853,15 @@ const venueRoutes = new Hono<AuthContext>()
       const param = c.req.valid("param");
       const venue = await adminVenue(c, param.id);
       if (!venue.ok) return respond(c, venue);
-      const resource = await resolveOwned("sections", venue.data.id, param.resourceId);
+      const resource = await resolveOwned("sections", venue.data.venue.id, param.resourceId);
       if (!resource.ok) return respond(c, resource);
-      const updated = await venueService.sections.update(venue.data.id, resource.data, c.req.valid("json"), getLocale(c));
+      const updated = await venueService.sections.update(
+        venue.data.venue.id,
+        venue.data.permissions,
+        resource.data,
+        c.req.valid("json"),
+        getLocale(c),
+      );
       return respond(c, await projectResult(updated, async (value) => (await venueService.publicResources.projectSections([value]))[0]!));
     },
   )
@@ -834,12 +869,10 @@ const venueRoutes = new Hono<AuthContext>()
     const param = c.req.valid("param");
     const venue = await adminVenue(c, param.id);
     if (!venue.ok) return respond(c, venue);
-    const resource = await resolveOwned("sections", venue.data.id, param.resourceId);
+    const resource = await resolveOwned("sections", venue.data.venue.id, param.resourceId);
     if (!resource.ok) return respond(c, resource);
-    return respond(c, () => venueService.sections.delete(venue.data.id, resource.data));
+    return respond(c, () => venueService.sections.delete(venue.data.venue.id, venue.data.permissions, resource.data));
   });
-
-const hasAdminPermission = (permission: PermissionLevel | undefined): boolean => permission === "admin";
 
 const app = root
   .route("/calendar", calendarRoutes)

@@ -6,11 +6,8 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-toast-action.client";
 
-// A toast that reports, or reports a success, wears the floating bars' surface and ink (approved mockup
-// cloud/toast-app-colour v2, #5589): the page's primary under white words and signs, in both themes (rule
-// bar-primary-blue of 06.12.). An error toast keeps its own look (n950, the theme's strongest ink) and red sign in
-// every app colour, so a failure never looks like a success. Read from painted colours against a floating bar on the
-// same page, never from numbers in this test.
+// A toast always uses the light surface and its inks. Check the actual paint, including a dark page,
+// beside a floating bar, whose own primary surface must stay independent of the toast.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
@@ -89,7 +86,7 @@ const readToasts = async (page: Page) => {
     const colour = (variable: string) => {
       const probe = document.createElement("span");
       probe.style.color = `var(${variable})`;
-      document.body.append(probe);
+      document.querySelector(".k2-toasts")!.append(probe);
       const value = rgb(getComputedStyle(probe).color).join(",");
       probe.remove();
       return value;
@@ -116,8 +113,9 @@ const readToasts = async (page: Page) => {
       bar: { surface: rgb(getComputedStyle(bar).backgroundColor).join(","), ink: rgb(getComputedStyle(bar).color).join(",") },
       primary: colour("--k2-primary"),
       n950: colour("--k2-n950"),
-      page: colour("--k2-surface"),
-      badDot: colour("--k2-bad-dot"),
+      bad: colour("--k2-bad"),
+      ok: colour("--k2-ok"),
+      report: colour("--k2-muted"),
     };
   });
   await page.evaluate((ids) => {
@@ -129,7 +127,7 @@ const readToasts = async (page: Page) => {
 
 for (const width of [1440, 390])
   for (const theme of ["light", "dark"] as const)
-    test(`${width} ${theme}: a success or report toast takes the floating bars' surface and ink in every app colour, an error toast keeps its own`, async () => {
+    test(`${width} ${theme}: each toast keeps a white surface, readable words and a distinct sign in every app colour`, async () => {
       await open(width, theme, async (page) => {
         for (const app of apps) {
           await page.evaluate((colour) => document.body.style.setProperty("--k2-app", colour), app);
@@ -140,37 +138,24 @@ for (const width of [1440, 390])
             types: ["default", "error", "success"],
           });
           for (const toast of found.toasts) {
-            if (toast.type === "error") {
-              // as before #5589: n950 under the page's light words, the red sign
-              expect({ app, surface: toast.surface, inks: toast.inks }).toEqual({
-                app,
-                surface: found.n950,
-                inks: [found.page, found.page, found.badDot],
-              });
-              continue;
-            }
-            // the same surface and ink as the floating bar on the same page, words 4.5:1 and the sign 3:1
-            expect({ app, type: toast.type, surface: toast.surface, inks: [...new Set(toast.inks)] }).toEqual({
-              app,
-              type: toast.type,
-              surface: found.bar.surface,
-              inks: [found.bar.ink],
-            });
+            const sign = toast.type === "error" ? found.bad : toast.type === "success" ? found.ok : found.report;
+            const inks = toast.type === "success" ? [found.n950, sign] : [found.n950, found.n950, sign];
+            expect({ app, surface: toast.surface, inks: toast.inks }).toEqual({ app, surface: "255,255,255", inks });
             expect({ app, type: toast.type, words: toast.words >= 4.5, marks: toast.marks >= 3 }).toEqual({
               app,
               type: toast.type,
               words: true,
               marks: true,
             });
-            // white words and sign on the page's primary, in both themes and whatever the app's colour
-            expect({ app, ink: found.bar.ink, surface: toast.surface }).toEqual({ app, ink: "255,255,255", surface: found.primary });
+            // Floating bars still use the primary colour.
+            expect({ app, ink: found.bar.ink, surface: found.bar.surface }).toEqual({ app, ink: "255,255,255", surface: found.primary });
           }
         }
       });
     }, 60_000);
 
 for (const theme of ["light", "dark"] as const)
-  test(`1440 ${theme}: a toast in the bars' colours reached with F6 shows its focus ring, off its surface, also in a blue app`, async () => {
+  test(`1440 ${theme}: a toast reached with F6 shows its focus ring, off its surface, also in a blue app`, async () => {
     await open(1440, theme, async (page) => {
       for (const app of ["#2563eb", "#0f766e"]) {
         await page.evaluate((colour) => document.body.style.setProperty("--k2-app", colour), app);

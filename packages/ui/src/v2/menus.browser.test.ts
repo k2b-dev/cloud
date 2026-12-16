@@ -9,7 +9,7 @@ import { heights } from "./tokens";
 
 // Menu, Popover and Toast of v2 in a real engine, with v2.css: the shapes of the mockup (entries of 32 px in a menu
 // of at least 232 px, lined up with the end of a button on the right, a line before the dangerous deed; a panel of
-// 280 px; a toast at the bottom in the middle), and what the behaviour layer promises through them: keys, submenus to
+// 280 px; a toast at the bottom right), and what the behaviour layer promises through them: keys, submenus to
 // the side, a context menu at the pointer, ticks that update in place, a hint on hover, Undo, Escape and focus return.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -850,7 +850,7 @@ test("tip: hovering the button shows its hint above it after a moment; the butto
   });
 });
 
-test("toast: at the bottom in the middle with Undo; Undo runs and closes it", async () => {
+test("toast: at the bottom right with Undo; Undo runs and closes it", async () => {
   await withPage(async (page) => {
     // the toaster loads with the first toast, so before it there is no region and no open popover: a page that lets an
     // open popover take Escape first still gets it
@@ -871,9 +871,9 @@ test("toast: at the bottom in the middle with Undo; Undo runs and closes it", as
     await toast.waitFor();
     await settled(page);
     const t = await box(toast);
-    expect(Math.abs(t.x + t.width / 2 - 720)).toBeLessThanOrEqual(1);
+    expect(Math.round(t.x + t.width)).toBe(1440 - 16);
     expect(Math.round(900 - (t.y + t.height))).toBe(16);
-    expect(t.height).toBe(44);
+    expect(t.height).toBe(54);
     expect(await toast.locator(".k2-toast-text").textContent()).toBe("Auftrag gespeichert");
     // the page's one region is the Workspace's, also for a toast asked for above the Workspace (no region of its own)
     expect(
@@ -970,7 +970,7 @@ test("dark: the menu is the dark surface with the dark hairline", async () => {
         return [style.backgroundColor, style.borderTopColor];
       });
       expect(look[0]).not.toBe("rgb(255, 255, 255)");
-      expect(look[1]).not.toBe("rgb(228, 228, 231)");
+      expect(look[1]).not.toBe("rgb(232, 234, 237)");
     },
     { theme: "dark" },
   );

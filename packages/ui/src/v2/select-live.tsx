@@ -72,6 +72,7 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
         class="k2-input"
         data-k2-part="Select"
         data-select=""
+        data-multiple={props.select.multiple ? "" : undefined}
         data-invalid={field?.invalid ? "" : undefined}
         data-disabled={props.select.disabled ? "" : undefined}
         aria-labelledby={field?.label}

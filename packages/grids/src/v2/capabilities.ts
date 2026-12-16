@@ -1,5 +1,7 @@
 import { sql } from "@k2b/cloud";
 import {
+  ASSISTANT_PLACE_CONTEXT_MAX_BYTES,
+  AssistantPlaceSchema,
   type CapabilityExecutionContext,
   CloudResourceReaderViewSchema,
   CODE_LIST_MAX_ITEMS,
@@ -12,8 +14,8 @@ import { z } from "zod";
 import type { Row } from "../engine/base";
 import { v2Paths } from "../frontend/v2/paths";
 import { gridsActionReview } from "../integrity-review";
-import { basePermission, listV2BaseManagers, lookupManagedV2Bases, managedV2Bases } from "./access";
-import { openBase } from "./bases";
+import { baseCaller, listV2BaseManagers, lookupManagedV2Bases, managedV2Bases, requireBase } from "./access";
+import { getBase, openBase } from "./bases";
 import { RecordFilterSchema } from "./record-filter";
 import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, recordPage, updateRecord } from "./records";
 
@@ -36,13 +38,14 @@ const runV2BaseRead = async (input: z.infer<typeof V2BaseReadInputSchema>, conte
     { id: string; name: string }[]
   >`SELECT id, name FROM grids.bases WHERE id = ${input.id}::uuid AND deleted_at IS NULL`;
   if (!base) return missing();
-  const permission = await basePermission(base.id, { actor: context.actor, accessSubject: context.accessSubject });
-  if (permission === "none") return missing();
+  const access = await requireBase(base.id, callerOf(context), "read");
+  if (!access?.id) return missing();
+  const { id, permission } = access;
   return ok({
-    data: { id: base.id, name: base.name, view: { title: base.name, permission } },
+    data: { id, name: base.name, view: { title: base.name, permission } },
     summary: base.name,
-    refs: [{ type: "grids.base", id: base.id }],
-    links: [{ rel: "open" as const, href: v2Paths.base(base.id) }],
+    refs: [{ type: "grids.base", id }],
+    links: [{ rel: "open" as const, href: v2Paths.base(id) }],
   });
 };
 
@@ -53,6 +56,7 @@ export const v2CapabilityTypes = {
     description: "A Grids base with its tables.",
     icon: "ti ti-table",
     reader: "base.read",
+    assistant: { provider: "base.context", tools: [], skills: [] },
     access: {
       managers: (input: { id: string; afterId?: string; userId?: string; limit: number }, context: { signal: AbortSignal }) =>
         listV2BaseManagers(input, context.signal),
@@ -62,6 +66,33 @@ export const v2CapabilityTypes = {
 } as const;
 
 export const v2CapabilityQueries = {
+  "base.context": {
+    title: "Current Grids base",
+    description: "Table names and row counts in this base. Read individual rows with records.list.",
+    target: "base",
+    input: z.object({}).strict(),
+    data: AssistantPlaceSchema,
+    code: false as const,
+    openWorld: false,
+    run: async (_input: Record<string, never>, context: CapabilityExecutionContext) => {
+      const result = await getBase(context.target?.id ?? "", callerOf(context), { activity: false });
+      if (!result.ok) return result;
+      const base = result.data;
+      // Only the catalogue, never cell contents, query text or the people who last edited a row.
+      const tables: string[] = [];
+      const encoder = new TextEncoder();
+      const header = `Grids · ${base.tables.length} tables · Use records.list with table from this base. The result includes matching and total counts.`;
+      let remaining = ASSISTANT_PLACE_CONTEXT_MAX_BYTES - encoder.encode(header + "\n…").length;
+      for (const { name, label, records } of base.tables) {
+        const line = JSON.stringify({ table: name, label, records });
+        remaining -= encoder.encode(line).length + 1;
+        if (remaining < 0) break;
+        tables.push(line);
+      }
+      if (tables.length < base.tables.length) tables.push("…");
+      return ok({ data: { title: base.name.slice(0, 200), context: [header, ...tables].join("\n"), tools: [], skills: [] } });
+    },
+  },
   "code.owner.lookup": {
     title: "Find a managed Code owner",
     description: "Match an exact base ID or case-insensitive exact base name among bases the caller manages.",
@@ -198,7 +229,7 @@ const V2RecordFinalizeInputSchema = z
   })
   .strict();
 
-const callerOf = (context: CapabilityExecutionContext) => ({ actor: context.actor, accessSubject: context.accessSubject });
+const callerOf = (context: CapabilityExecutionContext) => baseCaller(context.authority);
 const de = (context: CapabilityExecutionContext) => context.locale?.startsWith("de") ?? false;
 
 /** The services' refusal as a capability error: the stable code and message, never the record a 409 carries. */
@@ -221,12 +252,13 @@ async function writeReview(
   title: (label: string) => { en: string; de: string },
   proposal: unknown,
 ) {
-  const opened = await openBase(context.target?.id ?? "", callerOf(context), "write");
+  const id = context.target?.id ?? "";
+  const opened = await openBase(id, callerOf(context), "write");
   if (!opened.ok) return opened;
   const t = opened.data.schema.tables.find((entry) => entry.name === table);
   if (!t) return fail(err.notFound("Table"));
   const words = title(t.label || t.name);
-  return ok(gridsActionReview(context, de(context) ? words.de : words.en, proposal, `v2:${context.target?.id}:${table}`));
+  return ok(gridsActionReview(context, de(context) ? words.de : words.en, proposal, `v2:${id}:${table}`));
 }
 
 export const v2RecordQueries = {

@@ -1,4 +1,4 @@
-import { type AuthContext, getLocale, getTimeZone, hasPermission } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, getTimeZone, hasPermission } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import type { Context } from "hono";
 import { ssr } from "../../../config";
@@ -6,6 +6,7 @@ import type { GridsBase, Row } from "../../../engine/base";
 import type { Table } from "../../../engine/model";
 import { cursorOf, PAGE_MAX, type PageCursor, tablePage } from "../../../engine/page";
 import type { BaseCaller } from "../../../v2/access";
+import { baseCaller } from "../../../v2/access";
 import { getBase, openEngine, type V2Base } from "../../../v2/bases";
 import { people } from "../../../v2/people";
 import { readTableViews } from "../../../v2/views";
@@ -68,10 +69,11 @@ const PAGE_PARAMS = ["view", "art", "woche", "nach", "stand"];
 export async function resolveView<E extends AuthContext>(c: Context<E>): Promise<OpenedView | Response | null> {
   const baseId = c.req.param("baseId") ?? "";
   if (!UUID.test(baseId)) return null;
-  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   // getBase checks Read; the engine is only used once it did
-  const [base, engine] = await Promise.all([getBase(baseId, caller), openEngine(baseId)]);
+  const base = await getBase(baseId, caller);
   if (!base.ok) return ssr.error(c, base.error.status);
+  const engine = await openEngine(base.data.id);
   if (!engine.ok) return ssr.error(c, engine.error.status);
   const table = engine.data.schema.tables.find((entry) => entry.name === c.req.param("tableId"));
   if (!table) return ssr.error(c, 404);

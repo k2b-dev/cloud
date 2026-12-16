@@ -7,11 +7,11 @@ const AT = "2026-11-17T16:42:07Z";
 const plan = [
   { label: "Beleg lesen", icon: "ti ti-file-text", description: "Liest Text und Positionen aus dem PDF." },
   {
-    label: "Einlieferer suchen",
+    label: "Kunde suchen",
     icon: "ti ti-user-search",
     description: "Sucht die Firma im Adressbuch, erst nach Kundennummer, dann nach Name.",
   },
-  { label: "Daten erfassen", icon: "ti ti-table-plus", description: "Legt die Positionen im Lager an." },
+  { label: "Daten erfassen", icon: "ti ti-table-plus", description: "Legt die Positionen im Projekt an." },
 ];
 const step = (i: number, status: RunStepEntry["status"], message?: string): RunStepEntry => ({
   kind: "step",
@@ -49,10 +49,10 @@ const failed: RunLogProps = {
   duration: 8000,
   entries: [
     step(0, "succeeded"),
-    step(1, "failed", "Kein Einlieferer mit Kundennummer K-20418 im Adressbuch. Prüfe die Kundennummer und wiederhole den Lauf."),
+    step(1, "failed", "Kein Kunde mit Kundennummer K-20418 im Adressbuch. Prüfe die Kundennummer und wiederhole den Lauf."),
     step(2, "pending"),
     ...logs,
-    { kind: "log", id: "log-4", at: "2026-11-17T16:42:13Z", level: "error", text: "Kein Einlieferer mit K-20418 im Adressbuch" },
+    { kind: "log", id: "log-4", at: "2026-11-17T16:42:13Z", level: "error", text: "Kein Kunde mit K-20418 im Adressbuch" },
   ],
   actions,
 };
@@ -100,7 +100,7 @@ export const runLogExamples: readonly { id: string; title: string; props: RunLog
     title: "Fertig · übersprungen",
     props: {
       ...succeeded,
-      entries: [step(0, "succeeded"), step(1, "skipped", "Einlieferer stand schon am Beleg"), step(2, "succeeded"), ...logs],
+      entries: [step(0, "succeeded"), step(1, "skipped", "Kunde stand schon am Beleg"), step(2, "succeeded"), ...logs],
     },
     primary: "ai",
   },

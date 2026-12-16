@@ -17,7 +17,7 @@ import {
 import { session } from "../packages/cloud/src/services/session";
 import { buildProjectedUser } from "../packages/cloud/src/services/session/user";
 import * as settings from "../packages/cloud/src/services/settings";
-import { suiteFor } from "../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor } from "../scripts/fixtures/test-infra";
 
 const token = `cld_${"a".repeat(24)}_${"b".repeat(64)}`;
 const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
@@ -42,7 +42,10 @@ const mounted = (core: AppRegistryEntry) => {
 };
 
 suiteFor("database", "valkey")("Core Skills broker mount order", () => {
-  beforeAll(async () => migrateCloudAi());
+  beforeAll(async () => {
+    await initializeTestPlatform("core");
+    await migrateCloudAi();
+  });
 
   test("non-user reads reach real app/resource checks while management and chat guards stay intact", async () => {
     setSystemTime(new Date("2026-10-22T12:00:00Z"));
@@ -253,7 +256,7 @@ suiteFor("database", "valkey")("Core Skills broker mount order", () => {
       create.mockClear();
       const denied = await router.request("/api/ai/skills", { headers, method: "POST", body: JSON.stringify(content) });
       expect(denied.status).toBe(403);
-      expect(await denied.json()).toMatchObject({ code: "app_access_denied", app: "core" });
+      expect(await denied.json()).toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("scope") });
       expect(create).not.toHaveBeenCalled();
       core = { ...core, access: { kind: "roles", roles: ["admin"], publicRoutes: ["/api/ai/skills", "/api/ai/skills/*"] } };
       const userDenied = await router.request("/api/ai/skills", { headers: browserHeaders, method: "POST", body: JSON.stringify(content) });

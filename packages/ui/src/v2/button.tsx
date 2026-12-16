@@ -48,7 +48,7 @@ type ButtonBase = {
    */
   failed?: string | false | ((error: Error) => string);
   /**
-   * The weight of the action: `primary` filled blue (one per page), `secondary` framed (default), `ghost` without a
+   * The weight of the action: `primary` filled blue (one per page), `secondary` softly filled (default), `ghost` without a
    * frame, `text` a quiet text button in a head or at the end of a row, `ai` filled plum for a deed the assistant
    * does with the person ("Untersuchen" on a failed run), which is not the page's one primary action and may stand
    * beside it. The plum already says "the assistant", so its words are the verb alone, never the assistant's name
@@ -391,13 +391,14 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
           </span>
         </Show>
         {/* the tip stands at the end of the page (PageLayer), never inside the button or its name */}
-        <Show when={reason() !== undefined && box()}>
+        {/* The tip's layer and cleanup keep the element even after the reason goes away. */}
+        <Show when={reason() !== undefined && box()} keyed>
           {(at) => {
             setAsked();
             loadTip();
             return (
               <Show when={reasonTip()}>
-                {(tip) => <Dynamic component={tip()} box={at()} reason={reason() ?? ""} asked={asked() === reason()} alone />}
+                {(tip) => <Dynamic component={tip()} box={at} reason={reason() ?? ""} asked={asked() === reason()} alone />}
               </Show>
             );
           }}

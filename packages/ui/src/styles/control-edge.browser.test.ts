@@ -522,6 +522,10 @@ describe("filters, secondary buttons, and clickable cards in the browser", () =>
             edge: (state) => (state === "focus" ? tokens.focus : state === "hover" ? hoverEdge : rest),
             fill: (state) => (state === "hover" ? hover : fill),
           });
+          const secondary = (state: string) => {
+            if (theme === "dark") return state === "hover" ? "rgba(62, 66, 75, 1)" : "rgba(48, 51, 58, 1)";
+            return state === "hover" ? "rgba(230, 234, 240, 1)" : "rgba(240, 242, 245, 1)";
+          };
           const bordered = (color: string, hoverEdge = color): Expect => ({
             border: 1,
             ring: false,
@@ -538,7 +542,7 @@ describe("filters, secondary buttons, and clickable cards in the browser", () =>
             chip: [".k2b-filter-chip", filter(tokens.edge, tokens.surface, tokens.hover, tokens.edgeHover)],
             "chip-active": [".k2b-filter-chip", selected],
             "toggle-active": [".k2b-filter-chip", selected],
-            secondary: [".k2b-button", bordered(tokens.edge, tokens.edgeHover)],
+            secondary: [".k2b-button", { border: 1, ring: false, edge: secondary, fill: secondary }],
             subtle: [".k2b-button", bordered(tokens.edge, tokens.edgeHover)],
             card: [".k2b-paper", bordered(tokens.cardBorder)],
             segment: ['.k2b-segmented-control__option:not([aria-checked="true"])', member(tokens.trayHover)],

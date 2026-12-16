@@ -38,7 +38,7 @@ const mapViewMessages = i18n.define({
       reload: "Seite neu laden",
       noWebgl: "Dieser Browser kann das Kartenbild nicht zeigen, die Pins bleiben.",
       noWebglShort: "Kein Kartenbild in diesem Browser",
-      ownLocation: "Dein Standort",
+      ownLocation: "Eigener Standort",
       canvasTitle: "Karte. Pfeiltasten verschieben sie.",
       gestureWindows: "Strg + Scrollen zoomt die Karte",
       gestureMac: "⌘ + Scrollen zoomt die Karte",

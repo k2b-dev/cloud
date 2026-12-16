@@ -23,10 +23,10 @@ const messages = /* @__PURE__ */ i18n.define({
     },
     de: {
       noImageInput: ({ model }) =>
-        `${model} kann keine Bilder ansehen. Wähle ein Modell, das Bilder versteht, oder sende die Nachricht ohne das Bild.`,
+        `${model} kann keine Bilder ansehen. Ein Modell mit Bildunterstützung wählen oder die Nachricht ohne das Bild senden.`,
       noImageAttachments: ({ model }) =>
-        `${model} kann das angehängte Bild nicht ansehen. Wähle ein Modell, das Bilder versteht, oder entferne das Bild. Deine Administration kann auch ein Bildmodell einrichten, das hier hilft.`,
-      chooseImageModel: "Wähle ein Modell, das Bilder versteht.",
+        `${model} kann das angehängte Bild nicht ansehen. Ein Modell mit Bildunterstützung wählen oder das Bild entfernen. Die Administration kann auch ein zusätzliches Bildmodell einrichten.`,
+      chooseImageModel: "Ein Modell mit Bildunterstützung wählen.",
     },
   },
 });

@@ -5,7 +5,7 @@ section: Platform services
 order: 963
 description: Switch an approved Code version on with its current account rights and a durable version entry.
 tags: [code, identity, permissions]
-updated: 2026-11-18
+updated: 2026-12-11
 ---
 
 # Activate a Code version
@@ -65,6 +65,11 @@ returns a conflict. After a terminal failure, resolve the cause and start with
 a new UUID. Status reads require access to the Code; mutation routes retain the
 credential's write scope.
 
+The preview waits at most one second for the owner's application. Shared Code
+editors can still read an unnamed preview when that application is slow. A
+viewer whose access depends on managing the owner receives HTTP 503 with
+`code_owner_unavailable` and can try again when the application responds.
+
 `/api/code/review` returns the `review` contract of
 [Code versions](/en/docs/platform/code-versions) for the person who edits the
 Code, without the `path` and `line` of comments: the browser shows a decision,
@@ -100,6 +105,11 @@ shared within the batch. Readers see no editor
 review messages or mutation controls. Page links use the same current member and Code-permission check as other
 Code reads; a shared chat reference grants no Code access.
 
+Core projects the whole batch's current grants in one SQL statement, then asks
+owner providers where needed. It loads full Code and version data only for
+admitted IDs. Under an invocation, the batch still uses at most one child-owner
+query and defers other owners to the next request.
+
 A view shares the result by Code and version. On `code-versions`, the event's
 `codeId` selects only that Code's displayed versions for one covering batch.
 An omitted ID or resync rechecks all displayed versions. `knownPages` lets the
@@ -131,9 +141,9 @@ app also returns `appName`, which names its service account, or `null` when
 the registry does not know the app. For resource Code, `page` is the
 Code page its owner's app declares in `code.pages`, or `null`. Its `place`
 names the Code's own place with `title`, `typeTitle` and `href`, read once
-through the owner app's reader with the requesting person's own rights. When
-that person may not read the place, or the reader fails or does not answer
-within one second, `place` is `null` and clients name it by type and ID, as
+through the owner app's reader with the requesting person's own rights. For a
+shared editor who cannot read the place, or whose owner reader fails or takes
+longer than one second, `place` is `null`; clients name it by type and ID, as
 they name a target. Preview never shows the title the Code's account stored.
 Preview asks no target application anything, and asks no application to plan,
 inspect or grant access. The Code page's dialog starts the same durable
@@ -153,8 +163,9 @@ than a target's permission decision.
 | `cancelled` | The attempt ended without switching versions. |
 | `active` | The version entry and active version committed together. |
 
-Enqueue and cancellation record intent without waiting for an owner provider.
-The worker checks current owner authority and approval before switching.
+Enqueue and cancellation resolve current Code access before recording intent.
+The worker resolves access again for its run and checks owner authority and
+approval before switching.
 Credential expiration or revocation stops the attempt. Core stores only
 revocation coordinates and scopes, never the original cookie or bearer token.
 A failure or cancellation leaves the previous version and ordinary target
@@ -231,9 +242,11 @@ and grants no permissions.
 
 Core's `code/index.ts` exports `codeActivationContracts`, `CodeActivation`,
 `CodeActivationState`, `CodeActivationFailure`, `CodeActivationPreview` and
-their schemas. CLI and UI use `activateCodeVersion`, `previewCodeActivation`,
-`readCodeActivation` and `cancelCodeActivation` with `CodeContext`.
-`processCodeActivation` is the trusted worker entry point;
+their schemas. Core's CLI and UI create a `CodeResourceContext` for each request.
+`activateCodeVersion`, `previewCodeActivation`, `readCodeActivation` and
+`cancelCodeActivation` each check their own rule for the requested Code ID.
+The worker `processCodeActivation` restores authority and checks access in a
+fresh context for each attempt.
 `cleanupCodeActivation` drains old version entries. Applications use the public
 [normal share contract](/en/docs/identity/authorization#code-with-access),
 without Code adapters or activation proofs.

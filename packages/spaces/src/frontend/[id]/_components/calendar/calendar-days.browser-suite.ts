@@ -688,6 +688,10 @@ describe(`Spaces day and week views in ${browserName}`, () => {
 
   test(`[${calendarDaysGroups.dayLayout}] show the days down the page from 06:00, with the night of the day before folded and empty days merged`, async () => {
     const page = await open(desktop);
+    const unused = await page
+      .locator(".k2b-calendar-days__track")
+      .evaluate((track) => track.closest(".k2b-calendar-days__scroll")!.clientWidth - track.getBoundingClientRect().width);
+    expect(Math.abs(unused)).toBeLessThanOrEqual(1);
     // Today opens with now in view, below today's heading.
     const heading = page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-days__head");
     expect(await heading.textContent()).toContain("Heute");
@@ -1674,6 +1678,26 @@ describe(`Spaces day and week views in ${browserName}`, () => {
 
     const year = await open(desktop, { href: hrefOf(TODAY, "year"), ready: ".k2b-calendar-header__today" });
     try {
+      const colours = await year.locator('.k2b-calendar-year__day[data-today="true"]:not([data-outside])').evaluate((day) => {
+        const month = day.closest(".k2b-calendar-year__month")!;
+        const token = (name: string) => {
+          const sample = document.createElement("span");
+          sample.style.backgroundColor = `var(${name})`;
+          month.append(sample);
+          const value = getComputedStyle(sample).backgroundColor;
+          sample.remove();
+          return value;
+        };
+        return {
+          day: getComputedStyle(day).backgroundColor,
+          month: getComputedStyle(month).backgroundColor,
+          todayTint: token("--k2-blue-tint"),
+          surface: token("--sp-cal-n25"),
+        };
+      });
+      expect(colours.day).toBe(colours.todayTint);
+      expect(colours.month).toBe(colours.surface);
+      expect(colours.day).not.toBe(colours.month);
       await runCommand(year, "spaces.calendar.new-event");
       await year.getByRole("dialog").waitFor();
     } finally {

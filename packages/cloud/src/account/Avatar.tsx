@@ -11,8 +11,6 @@ export type CloudAvatarProps = Omit<AvatarProps, "name" | "src" | "shape" | "ico
   kind?: CloudAvatarKind;
 };
 
-const avatarSource = cloudAvatarSource;
-
 export { cloudAvatarSource };
 
 const KIND_ICON: Record<CloudAvatarKind, string | undefined> = {

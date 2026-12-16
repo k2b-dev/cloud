@@ -15,6 +15,7 @@ import { requireCodeRunFence } from "./bridge";
 import { checkCodeEventBeforeRun } from "./event-access";
 import { closeCodeOutput, openCodeOutput, persistCodeOutput, renewCodeOutput } from "./output";
 import { checkCodeOwnerBeforeRun } from "./owner-check";
+import { type CodeResourceContext, requireCodeEdit } from "./permissions";
 import {
   CODE_RUN_HEARTBEAT_MS,
   CODE_RUN_LEASE_MS,
@@ -27,7 +28,7 @@ import {
   type CodeStartResult,
 } from "./scheduling-contracts";
 import { codeSettings } from "./settings";
-import { findCode, insertCodeRun, lockCodeForEdit } from "./store";
+import { findCode, insertCodeRun, lockCode } from "./store";
 import { CodeVersionError, requireCodeVersionApproval } from "./versions";
 
 export async function readCodeRunLimits(): Promise<CodeRunLimits> {
@@ -42,14 +43,19 @@ export async function readCodeRunLimits(): Promise<CodeRunLimits> {
 type ScheduledTick = Omit<CodeScheduleTick, "versionId"> & { versionId?: string; cron?: string; at?: string; timeZone?: string };
 
 async function enqueue(
-  input: { codeId: string; entrypoint: string; requestKey: string; input: unknown; rerunOf?: string; tick?: ScheduledTick },
+  input: {
+    codeId: string;
+    entrypoint: string;
+    requestKey: string;
+    input: unknown;
+    rerunOf?: string;
+    tick?: ScheduledTick;
+    initiator?: { userId: string; requestId?: string };
+  },
   db: SQL,
-  context?: CodeContext,
 ): Promise<CodeStartResult | null> {
   await db`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
-  if (!context) await db`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
-  const code = context ? await lockCodeForEdit(input.codeId, context, db) : await findCode(input.codeId, db);
-  if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  const code = await lockCode(input.codeId, db);
   const requestDigest = approvalArgsDigest({
     entrypoint: input.entrypoint,
     input: input.input,
@@ -150,8 +156,8 @@ async function enqueue(
     await db`INSERT INTO code.run_requests(code_id,request_key,run_id) VALUES(${code.id},${`historical:rerun:${runId}`},${runId}::uuid)`;
   if (entry.kind === "schedule")
     await db`UPDATE code.runs SET schedule_key=${input.entrypoint},scheduled_at=${scheduledAt} WHERE id=${runId}::uuid`;
-  if (input.rerunOf && context)
-    await db`UPDATE code.runs SET rerun_of=${input.rerunOf}::uuid,rerun_by=${codePerson(context, true).id}::uuid WHERE id=${runId}::uuid`;
+  if (input.rerunOf && input.initiator)
+    await db`UPDATE code.runs SET rerun_of=${input.rerunOf}::uuid,rerun_by=${input.initiator.userId}::uuid WHERE id=${runId}::uuid`;
   if (input.tick) {
     // Schedule identity deliberately excludes version: activating a new version cannot overlap the old tick.
     const scheduleKey = input.entrypoint;
@@ -169,14 +175,14 @@ async function enqueue(
   }
   await db`INSERT INTO code.run_requests(code_id,request_key,run_id,request_digest,tick_at)
     VALUES(${code.id},${input.requestKey},${runId}::uuid,${requestDigest},${input.tick?.slot ?? null})`;
-  if (context)
+  if (input.initiator)
     await audit.record(
       {
         action: "core.code.run.started",
         outcome: "allowed",
-        actor: { userId: codePerson(context, true).id },
+        actor: { userId: input.initiator.userId },
         target: { type: "code", id: code.id },
-        requestId: context.requestId,
+        requestId: input.initiator.requestId,
         metadata: { runId, versionId: code.activeVersionId, ...(input.rerunOf ? { rerunOf: input.rerunOf } : {}) },
       },
       db,
@@ -184,10 +190,13 @@ async function enqueue(
   return { runId, duplicate: false };
 }
 /** Permission-aware manual start/rerun for CLI, chat and resource pages. Rerun uses a NEW request key. */
-export async function startCodeRun(request: CodeStartRequest, context: CodeContext): Promise<CodeStartResult> {
+export async function startCodeRun(request: CodeStartRequest, context: CodeResourceContext): Promise<CodeStartResult> {
   const input = CodeStartRequestSchema.parse(request);
-  codePerson(context, true);
-  const result = await sql.begin((db) => enqueue({ ...input, requestKey: `manual:${input.idempotencyKey}` }, db, context));
+  const person = codePerson(context, true);
+  await requireCodeEdit(input.codeId, context);
+  const result = await sql.begin((db) =>
+    enqueue({ ...input, requestKey: `manual:${input.idempotencyKey}`, initiator: { userId: person.id, requestId: context.requestId } }, db),
+  );
   aiLive.wake();
   if (!result) throw new Error("Manual admission returned no run");
   return result;

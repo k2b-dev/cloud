@@ -19,7 +19,7 @@ export const codeRuntimeMessages = i18n.define({
       phase_busy: "Wartet auf laufende Ausführung",
       phase_waiting_for_user: "Wartet auf Freigabe",
       identityTimeout:
-        "Der Identitätsdienst hat nicht rechtzeitig geantwortet. Prüfe, ob dieser Aufruf schon gestartet ist, bevor du ihn erneut ausführst.",
+        "Der Identitätsdienst hat nicht rechtzeitig geantwortet. Vor einer erneuten Ausführung prüfen, ob dieser Aufruf schon gestartet ist.",
     },
   },
 });

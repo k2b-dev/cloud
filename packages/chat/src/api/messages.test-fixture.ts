@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
-import { type AuthContext, createAccess } from "@k2b/cloud/server";
+import { type AuthContext, createAccess, type PermissionLevel } from "@k2b/cloud/server";
 import { accounts, serviceAccountCredentials, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
+import { type ChatContext, conversationPermissions, readConversation } from "../service/access";
 import "../../../../scripts/fixtures/authorization-preload";
 import { migrate } from "../migrate";
 import type { ChatRequestContext } from "../request-context";
@@ -15,6 +16,13 @@ import { CreateOutcomeSchema } from "../service/contracts";
 import chatApi from ".";
 
 export type Person = { id: string; name: string; headers: Record<string, string>; context: ChatRequestContext };
+/** Fixtures that append domain rows use the same admission as a real entry. */
+export const authorizedConversation = async (
+  input: ChatContext & { conversationId: string; required: Exclude<PermissionLevel, "none"> },
+  db: typeof sql = sql,
+) => {
+  return readConversation({ ...input, permissions: conversationPermissions(input, db) }, db);
+};
 export const messageFixtures = () => {
   const server = new Hono<AuthContext>().route("/api/chat", chatApi);
   const users: string[] = [];
@@ -46,6 +54,12 @@ export const messageFixtures = () => {
       headers: { cookie },
       context: {
         caller: { cookie },
+        authority: {
+          actor: { kind: "user", user },
+          accessSubject: { type: "user", userId: row.id },
+          credentialKind: "session",
+          scopes: [],
+        },
         credentialPrincipal: `user:${row.id}`,
         actor: { kind: "user", user },
         accessSubject: { type: "user", userId: row.id },
@@ -53,7 +67,7 @@ export const messageFixtures = () => {
       },
     };
   };
-  const credential = async (delegated?: Person) => {
+  const credential = async (delegated?: Person, scopes = ["openid", "read"]) => {
     const [row] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
       VALUES (${`Chat messages ${crypto.randomUUID()}`}, ${delegated ? "user_delegated" : "standalone"}, ${delegated?.id ?? null}::uuid) RETURNING id`;
     if (!row) throw new Error("Missing fixture account");
@@ -61,7 +75,7 @@ export const messageFixtures = () => {
     const token = await serviceAccountCredentials.createApiToken({
       serviceAccountId: row.id,
       name: "messages test",
-      scopes: ["openid", "read"],
+      scopes,
     });
     if (!token.ok) throw new Error(token.error.message);
     return { authorization: `Bearer ${token.data.token}` };

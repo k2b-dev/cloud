@@ -50,7 +50,7 @@ describe("DetailPresence", () => {
       () => createComponent(DetailPresence, { people: [people[2]!], note: "Whoever opens the note appears here." }),
       "de",
     );
-    expect(text(html)).toContain("Gerade hier Nur du");
+    expect(text(html)).toContain("Gerade hier Nur das eigene Konto");
     expect(text(html)).toContain("Whoever opens the note appears here.");
   });
   test("loading, offline, and unavailable keep the same two lines without live dots", () => {

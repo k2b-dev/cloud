@@ -179,6 +179,7 @@ const foreignVariables = new Set([
   "--scale-x",
   "--rotate",
   "--k2-stack-column",
+  "--k2-stack-rail", // the document toast and upload rail, when a workspace shares a page with it
   "--k2-stack-tray",
   "--k2-stack-toasts",
   "--k2-tray-panned",
@@ -336,16 +337,16 @@ test("an empty state's sign has a tone for wrong and for waiting, in the tints o
 });
 
 test("the floating bars take the primary under white ink only where the browser has @scope, never the app's colour", () => {
-  // @k2b/ui's own bars, an app's floating toolbar (`k2-floatbar`) and a toast that is no error alike
-  const list = '.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])';
+  // @k2b/ui's own bars, an app's floating toolbar (`k2-floatbar`)
+  const list = ".k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar";
   // outside a scope the bar is the page's: its surface and words, so plain v2 buttons read on it (no @scope); this is
   // also the plain bar an app may choose (`k2-floatbar-plain`), which no scope of the bars' colours starts on
   const plain = declarations(`.k2-ui :is(${list})`);
   expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-surface)", "var(--k2-text)"]);
-  const scoped = list.replace(".k2-floatbar,", ".k2-floatbar:not(.k2-floatbar-plain),");
+  const scoped = list.replace(".k2-floatbar", ".k2-floatbar:not(.k2-floatbar-plain)");
   // the scope's root by each bar's class (see the test below)
   const scopeRoot =
-    ':scope.k2-selbar.k2-selbar, :scope.k2-unsaved.k2-unsaved, :scope.k2-actionbar.k2-actionbar, :scope.k2-floatbar.k2-floatbar, :scope.k2-toast:not([data-type="error"])';
+    ":scope.k2-selbar.k2-selbar, :scope.k2-unsaved.k2-unsaved, :scope.k2-actionbar.k2-actionbar, :scope.k2-floatbar.k2-floatbar";
   // in the bars' scope one surface and one ink for light and dark: the page's primary under white
   const inScope: string[] = [];
   root.walkAtRules("scope", (scope) => {

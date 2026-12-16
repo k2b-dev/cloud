@@ -225,7 +225,7 @@ const paths = (fixture: Fixture) => ({
  * member or column. Every page pays the signed-in person and the shell's screen preferences, and once the ids of the
  * Spaces the person reaches (1), which the overview's work, activity and sidebar filter by; a Space page also its
  * sidebar (2: the shown Spaces with the count for "+n more", and "My work"; before 4, with every Space), its
- * permission, detail, projections and the people it can assign. The board reads all its columns in one batch: one
+ * permission (one statement shared by membership and wormhole checks), detail, projections and the people it can assign. The board reads all its columns in one batch: one
  * count, one windowed page read and one hydration of 6, so 8 lists cost what 1 does (before: 8 per column, up to twice
  * that filtered). A filter that leaves a list empty skips its hydration. A Space page no longer reads a pulse (1 less
  * on every Space view, 28.11.): the views dropped the stat strip and the description above them, so nothing shows it.
@@ -240,20 +240,20 @@ const STATEMENTS = {
   home: 8,
   "home today": 8,
   "home upcoming": 8,
-  list: 40,
-  table: 39,
-  kanban: 39,
-  "kanban filtered": 39,
-  "kanban one column": 36,
-  "kanban one column filtered": 27,
-  month: 36,
-  week: 36,
-  day: 46,
-  "list with item": 56,
+  list: 35,
+  table: 34,
+  kanban: 34,
+  "kanban filtered": 34,
+  "kanban one column": 31,
+  "kanban one column filtered": 22,
+  month: 31,
+  week: 31,
+  day: 41,
+  "list with item": 51,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
-  settings: 28,
+  settings: 25,
   // Only Integrations reads destination columns: fixed for 6 or 100 reachable Spaces.
-  "settings integrations": 34,
+  "settings integrations": 29,
   calendar: 9,
   "calendar month": 9,
   // The account admin field removes two group-mapping reads from the administration's first view (17 → 15).
@@ -282,6 +282,8 @@ const CALENDAR_PAGES = {
  * (840,552 B with four weeks of whole entries; 143,769 B when the stand-in read only the first 100 entries). Its month
  * carries of a crowded day only what the cell draws and counts the rest for "+N" (#6092, FIRST_PICTURES); before, worst:
  * calendar month 316,271 B.
+ * ShellRuntime carries the server's renderedTimeZone to avoid a redundant reload on a first visit.
+ * Its key and UTC value cost exactly 37 B per page in Seroval, independent of the number of items.
  * The shell no longer serializes the removed Help prop: each page carries 21 B less.
  * The v2 frame entry takes no app id (the layout's mark names the cookie it kept): each page carries 20 B less (#5104).
  * The admin bar gained its "Sign-in" group (People, Groups, and Settings in the place of "Sign-in & security"): the
@@ -299,45 +301,45 @@ const CALENDAR_PAGES = {
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
-    home: 11_401,
-    "home today": 10_551,
-    "home upcoming": 16_269,
-    list: 31_670,
-    table: 31_095,
-    kanban: 28_102,
-    "kanban filtered": 20_735,
-    "kanban one column": 7_084,
-    "kanban one column filtered": 6_062,
-    month: 22_368,
-    week: 13_085,
-    day: 11_686,
-    "list with item": 37_867,
-    settings: 7_486,
-    "settings integrations": 9_413,
-    calendar: 9_749,
-    "calendar month": 16_283,
-    admin: 7_022,
+    home: 11_438,
+    "home today": 10_588,
+    "home upcoming": 16_306,
+    list: 31_707,
+    table: 31_132,
+    kanban: 28_139,
+    "kanban filtered": 20_772,
+    "kanban one column": 7_121,
+    "kanban one column filtered": 6_099,
+    month: 22_405,
+    week: 13_122,
+    day: 11_723,
+    "list with item": 37_904,
+    settings: 7_523,
+    "settings integrations": 9_450,
+    calendar: 9_786,
+    "calendar month": 16_320,
+    admin: 7_059,
   },
   worst: {
-    home: 60_757,
-    "home today": 26_669,
-    "home upcoming": 26_986,
-    list: 50_773,
-    table: 50_660,
-    kanban: 48_097,
-    "kanban filtered": 41_583,
-    "kanban one column": 10_883,
-    "kanban one column filtered": 9_558,
-    month: 188_831,
-    week: 106_551,
-    day: 36_732,
-    "list with item": 102_013,
-    settings: 31_694,
+    home: 60_794,
+    "home today": 26_706,
+    "home upcoming": 27_023,
+    list: 50_810,
+    table: 50_697,
+    kanban: 48_134,
+    "kanban filtered": 41_620,
+    "kanban one column": 10_920,
+    "kanban one column filtered": 9_595,
+    month: 188_868,
+    week: 106_588,
+    day: 36_769,
+    "list with item": 102_050,
+    settings: 31_731,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
-    "settings integrations": 40_267,
-    calendar: 179_129,
-    "calendar month": 138_919,
-    admin: 74_132,
+    "settings integrations": 40_304,
+    calendar: 179_166,
+    "calendar month": 138_956,
+    admin: 74_169,
   },
 };
 

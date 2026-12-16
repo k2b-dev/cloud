@@ -79,6 +79,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - Takes little room; `placeholder` says what to pick.
 - An option that cannot be chosen now is `disabled`; so is the whole select while it cannot be changed.
 - `multiple` for a set of options in a column of settings, such as the fields a finalised record needs: the field stays one line with the chosen words, and the list stays open while a person picks. Values that people type or order are `TagsInput`.
+- A single selected label wraps so you can read the words that distinguish similar choices.
 - A long address, such as a sender, keeps its start and its domain and gives way in the middle; the whole address is its hint.
 
 ## Parts
@@ -191,6 +192,8 @@ A chosen suggestion goes in through the handle's `replace(from, to, text)`: the 
 
 A day, typed as the person reads it ("24.11.2026", also "heute" or "+3"), or picked from the calendar its symbol opens. The form gets the date key; text that is no date marks the field and keeps the form from sending.
 
+Set `weekday` to show the short weekday alongside the date, for example “Mi., 16.12.2026” in German. Only the date is editable. The form still sends `2026-12-16`.
+
 <Props of="DateInput" />
 
 ### TimeInput
@@ -232,6 +235,8 @@ A Field's `error` describes each option, marks its input invalid, and turns chec
 ### SegmentedControl
 
 A few short values side by side on one grey track, as tall as a field, one of which is chosen: the format of an image, a unit, a size. It chooses a value and never switches between views, which is `Tabs`. It is one radio group with one Tab stop on the chosen value; the arrows move and choose. The chosen value is lifted on the surface with a control's edge, and every value keeps its weight and width, so choosing moves nothing. It is as wide as its values. Directly in a column it stands on the text edge; in a `Field` the field's label names it and its `name` is sent with the form.
+
+When every option has an `href`, the values are links and the current value carries `aria-current`. With `disabled`, the links keep their names and selection but have no destination and leave the tab order.
 
 <Props of="SegmentedControl" />
 

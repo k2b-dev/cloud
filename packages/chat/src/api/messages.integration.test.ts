@@ -1,16 +1,19 @@
 import { afterEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
 import { env } from "@k2b/cloud/config";
+import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { app } from "../config";
-import { requireConversation } from "../service/access";
+import { resolveConversation } from "../conversation-entry";
+import { readConversation } from "../service/access";
 import { ChangesPageSchema, MemberPageSchema, MessagePageSchema, MessageViewSchema } from "../service/contracts";
 import { chatLiveUpdates } from "../service/live-updates";
 import { appendMessage, type MessageRow, projectMessage } from "../service/message-store";
 import { messages } from "../service/messages";
+import { value } from "../service/transaction-failure";
 import { messagePreview } from "../system-messages";
-import { messageFixtures, type Person } from "./messages.test-fixture";
+import { authorizedConversation, messageFixtures, type Person } from "./messages.test-fixture";
 
 setDefaultTimeout(120_000);
 const waitFor = async <T>(name: string, operation: Promise<T>): Promise<T> => {
@@ -49,7 +52,7 @@ suite("chat messages", () => {
   const fill = async (person: Person, shortId: string, count: number) => {
     await sql.begin(async (db) => {
       await db`SELECT id FROM chat.conversations WHERE short_id = ${shortId} FOR UPDATE`;
-      const allowed = await requireConversation({ ...person.context, conversationId: shortId, required: "write" }, db);
+      const allowed = await authorizedConversation({ ...person.context, conversationId: shortId, required: "write" }, db);
       if (!allowed.ok) throw new Error(allowed.error.message);
       for (let i = 0; i < count; i++)
         await appendMessage(db, allowed.data, person.context, { kind: "text", clientId: `fixture-${i}`, body: `Message ${i}` });
@@ -68,25 +71,53 @@ suite("chat messages", () => {
       await app.settings.get("chat.discoverable_authenticated");
       const statements = await meter.during(async () => {
         const result = await messages.send({
-          ...owner.context,
-          conversationId: chat.shortId,
+          ...value(await resolveConversation({ ...owner.context, conversationId: chat.shortId })),
           input: { clientId: "metered", body: "A metered message" },
         });
         expect(result.ok).toBeTrue();
       });
-      expect(statements).toHaveLength(24);
+      expect(statements).toHaveLength(23);
+      // Admission precedes rate limiting. The transaction reads the grants again after acquiring the lock.
+      expect(statements.filter((statement) => statement.startsWith("SELECT s.position"))).toHaveLength(1);
+      expect(
+        statements.filter((statement) =>
+          statement.startsWith("SELECT c.*, grants.member, grants.discovery FROM chat.conversations c CROSS JOIN LATERAL"),
+        ),
+      ).toHaveLength(1);
       expect(statements.filter((statement) => statement.includes("FROM settings.entries"))).toEqual([]);
     } finally {
       await meter.close();
     }
   });
 
-  test("cold-cache permission checks finish using their reserved transaction", async () => {
+  test("a sender who loses Write while waiting for the row lock cannot append", async () => {
+    const owner = await f.person();
+    const writer = await f.person();
+    const chat = await f.fixture(owner, [{ person: writer, permission: "write" }]);
+    const [result] = await inLockOrder(
+      async (db) => {
+        await db`SELECT id FROM chat.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
+        await db`UPDATE auth.access SET permission='read' WHERE id = ${chat.entries.get(writer.id)!}::uuid`;
+      },
+      [
+        async () =>
+          messages.send({
+            ...value(await resolveConversation({ ...writer.context, conversationId: chat.shortId })),
+            input: { clientId: "revoked", body: "No longer allowed" },
+          }),
+      ],
+    );
+    expect(result).toMatchObject({ ok: false, error: { status: 403 } });
+    expect(await sql`SELECT id FROM chat.messages WHERE conversation_id = ${chat.id}::uuid`).toHaveLength(0);
+  });
+
+  test("an admitted snapshot needs no spare connection or settings cache inside its transaction", async () => {
     const owner = await f.person();
     const chat = await f.fixture(owner);
     const holders: Awaited<ReturnType<typeof sql.reserve>>[] = [];
     let open = false;
-    let lookup: ReturnType<typeof requireConversation> | undefined;
+    const admission = value(await resolveConversation({ ...owner.context, conversationId: chat.shortId }));
+    let lookup: ReturnType<typeof readConversation> | undefined;
     try {
       // Leave no spare global connection: a transaction must not borrow another on a cache miss.
       for (let i = 0; i < env.CLOUD_DATABASE_POOL_MAX; i++) holders.push(await sql.reserve());
@@ -96,7 +127,7 @@ suite("chat messages", () => {
       await db`SET LOCAL statement_timeout = 5000`;
       await db`SET LOCAL lock_timeout = 5000`;
       await redis.del("settings:chat.discoverable_authenticated");
-      lookup = requireConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
+      lookup = readConversation({ ...admission, required: "write" }, db);
       expect((await waitFor("Cold-cache permission lookup on its reserved transaction", lookup)).ok).toBeTrue();
     } finally {
       try {
@@ -166,7 +197,7 @@ suite("chat messages", () => {
       await db`SET LOCAL statement_timeout = 5000`;
       await db`SET LOCAL lock_timeout = 5000`;
       await db`SELECT id FROM chat.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
-      const allowed = await requireConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
+      const allowed = await authorizedConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
       if (!allowed.ok) throw new Error(allowed.error.message);
       await appendMessage(db, allowed.data, owner.context, { kind: "text", clientId: "held", body: "First" });
       firstAppended.resolve();
@@ -202,7 +233,7 @@ suite("chat messages", () => {
 
   test("50 concurrent retries create one row and return one ID", async () => {
     const person = await f.person();
-    const owner = { ...person, headers: await f.credential(person) };
+    const owner = { ...person, headers: await f.credential(person, ["openid", "read", "write"]) };
     const chat = await f.fixture(owner);
     const responses = await Promise.all(Array.from({ length: 50 }, (_, i) => send(owner, chat.shortId, "shared", `Body ${i}`)));
     // Limits run before the lock, so retries racing the first send may spend the budget and get 429.
@@ -401,7 +432,7 @@ suite("chat messages", () => {
     await expect(
       sql.begin(async (db) => {
         await db`SELECT id FROM chat.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
-        const allowed = await requireConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
+        const allowed = await authorizedConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
         if (!allowed.ok) throw new Error(allowed.error.message);
         await appendMessage(db, allowed.data, owner.context, { kind: "text", clientId: "rollback", body: "Rollback" });
         throw new Error("deliberate rollback");
@@ -512,7 +543,7 @@ suite("chat messages", () => {
           expect((await f.request(headers, `/${chat.shortId}${suffix}`)).status).toBe(permission === "none" ? 404 : 200);
         }
         const posted = await f.request(headers, `/${chat.shortId}/messages`, "POST", { clientId: "new", body: "Delegated body" });
-        expect(posted.status).toBe(permission === "none" ? 404 : permission === "read" ? 403 : 201);
+        expect(posted.status).toBe(delegated ? 403 : permission === "none" ? 404 : permission === "read" ? 403 : 201);
         if (posted.ok) {
           const message = MessageViewSchema.parse(await posted.json());
           expect(message.author).toEqual({ type: "user", id: caller.id, name: caller.name });
@@ -529,7 +560,7 @@ suite("chat messages", () => {
     const headers = await f.credential();
     for (const suffix of ["/messages", `/messages/${anchor.id}`, "/changes?afterRev=0"])
       expect((await f.request(headers, `/${chat.shortId}${suffix}`)).status).toBe(404);
-    expect((await f.request(headers, `/${chat.shortId}/messages`, "POST", { clientId: "sa", body: "Hello" })).status).toBe(404);
+    expect((await f.request(headers, `/${chat.shortId}/messages`, "POST", { clientId: "sa", body: "Hello" })).status).toBe(403);
   });
 
   test("11th send to one chat is limited; retries bypass the limit and add no outbox rows", async () => {
@@ -554,7 +585,7 @@ suite("chat messages", () => {
 
   test("61st send across chats is limited by the person's minute budget", async () => {
     const person = await f.person();
-    const owner = { ...person, headers: await f.credential(person) };
+    const owner = { ...person, headers: await f.credential(person, ["openid", "read", "write"]) };
     const chats = [];
     for (let i = 0; i < 7; i++) chats.push(await f.fixture(owner));
     freezeAtWindowStart();

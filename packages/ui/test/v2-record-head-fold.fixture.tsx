@@ -3,6 +3,7 @@ import { Button, List, Menu, menuPanel, Pane, RecordHead, Row, Workspace } from 
 export type FoldFixtureProps = {
   /** The record's name: short, or long enough that its deeds no longer fit beside it. */
   name: string;
+  meta?: string;
   /** The record is a detail with its way back, as on a list's page. */
   back?: boolean;
   /** The deeds without a menu of their own: the head and its line each show a "…" of their own for what folds. */
@@ -24,7 +25,7 @@ export const Fixture = (props: FoldFixtureProps) => (
         <RecordHead
           mark={{ icon: "alert-triangle", color: "#b45309" }}
           name={props.name}
-          meta="Gateway · seit 09:12"
+          meta={props.meta ?? "Gateway · seit 09:12"}
           facts={[{ label: "Stand", value: "offen" }]}
           actions={
             <>

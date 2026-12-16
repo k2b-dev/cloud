@@ -50,12 +50,12 @@ export const list = async (config: { bookId: string }): Promise<ContactTag[]> =>
   return rows.map(mapTag);
 };
 
-export const get = async (config: { id: string }): Promise<ContactTag | null> => {
+export const get = async (config: { id: string; bookId: string }): Promise<ContactTag | null> => {
   if (!isUuid(config.id)) return null;
   const [row] = await sql<DbTag[]>`
     SELECT id, book_id, name, color, created_at, updated_at
     FROM contacts.tags
-    WHERE id = ${config.id}::uuid
+    WHERE id = ${config.id}::uuid AND book_id = ${config.bookId}::uuid
   `;
   return row ? mapTag(row) : null;
 };

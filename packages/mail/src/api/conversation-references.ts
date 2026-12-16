@@ -1,5 +1,5 @@
 import { auth, v } from "@k2b/cloud/server";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { z } from "zod";
 import {
   conversationReferencePreviewInputSchema,
@@ -7,23 +7,19 @@ import {
   putConversationReferenceConfigurationSchema,
   ResourceShortIdSchema,
 } from "../contracts";
-import { conversationReferences, type MailRequestContext } from "../service";
+import { conversationReferences } from "../service";
 import {
   internalMailboxId,
   internalParams,
   type MailApiContext,
   mailboxParamSchema,
+  requestContext,
   resolveMailboxResourceParam,
   respondPublic,
 } from "./public-resource-boundary";
 
 const conversationParamSchema = mailboxParamSchema.extend({ conversationId: ResourceShortIdSchema });
 const referenceLookupSchema = z.object({ value: z.string().trim().min(1).max(160) });
-const requestContext = (c: Context<MailApiContext>): MailRequestContext => ({
-  actor: c.get("actor"),
-  accessSubject: c.get("accessSubject"),
-  requestId: c.req.header("x-request-id") ?? null,
-});
 
 const resolveConversationParam = resolveMailboxResourceParam("conversations", "conversationId", "Conversation");
 

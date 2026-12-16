@@ -5,7 +5,7 @@ section: Work
 order: 105
 description: Shared contact books with structured records, tags, notes, hierarchy, and access control.
 tags: [contacts, address-books, cli]
-updated: 2026-11-15
+updated: 2026-12-14
 ---
 
 # Contacts
@@ -33,7 +33,9 @@ Select a contact to open its page beside the list, or as a full page on a
 phone. Contact points, addresses, relationships, and notes have their own
 sections; less frequent details sit under **More about …**. Links, reloads,
 and browser back navigation preserve the selected contact. Closing it gives
-the list the full content area again.
+the list the full content area again. If you go back to a contact while a
+search is still running, the list returns to the search saved with that
+contact in your browser history.
 
 ## Discuss an address book or contact
 

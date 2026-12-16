@@ -15,10 +15,11 @@ const assets = Bun.serve({
   },
 });
 afterAll(() => assets.stop(true));
-// the starter loads the faces of the published version it pins; here it runs on this checkout's sheets and preset
-const starter = readFileSync(join(kit, "starter.html"), "utf8")
-  .replaceAll("https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/", assets.url.href)
-  .replace(`${assets.url.href}plex.css`, `${assets.url.href}onest.css`);
+// the starter loads the sheets of the published version it pins; here it runs on this checkout's sheets
+const starter = readFileSync(join(kit, "starter.html"), "utf8").replaceAll(
+  "https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/",
+  assets.url.href,
+);
 const root = mkdtempSync(join(tmpdir(), "k2-shoot-"));
 
 const shoot = async (name: string, addition = "", states = "default", widths = "390,1440") => {

@@ -306,40 +306,40 @@ const CommandMenuDemo = () => {
       label: "Abholung bestätigen",
       description: "Termin für die Abholung",
       icon: "ti ti-truck",
-      text: "Wir holen das Stück wie besprochen am Freitagvormittag ab.",
+      text: "Wir holen das Gerät wie besprochen am Freitagvormittag ab.",
     },
     {
-      group: "Marktplätze",
-      label: "Marktpreis prüfen",
+      group: "Kataloge",
+      label: "Katalogpreis prüfen",
       description: "Preis zur Artikelnummer im Text",
       image: letterMark("T", "#0f766e"),
-      keywords: ["trödelplatz", "preis"],
+      keywords: ["katalog", "preis"],
       // The callback gets the composer's text, inserts at its caret like typing, and says what happened.
       onSelect: async ({ text, insert, signal, success, error }) => {
         const article = /Art\.\s*(\d+)/.exec(text)?.[1];
         if (!article) return error("Keine Artikelnummer im Text");
         await wait(signal);
-        insert(`Vergleichbare Stücke erzielen derzeit 240–280 € (Art. ${article}).`);
-        success(`Marktpreis für Art. ${article} eingefügt`);
+        insert(`Vergleichbare Geräte kosten derzeit 240–280 € (Art. ${article}).`);
+        success(`Katalogpreis für Art. ${article} eingefügt`);
       },
     },
     {
-      group: "Marktplätze",
-      label: "Bei Kunstbörse einstellen",
+      group: "Kataloge",
+      label: "Im Kundenportal veröffentlichen",
       description: "Entwurf mit Text und Fotos",
       image: letterMark("K", "#7c3aed"),
       // A rejection shows in red with Retry, which runs the command again.
       onSelect: async ({ signal }) => {
         await wait(signal);
-        throw new Error("Kunstbörse ist gerade nicht erreichbar");
+        throw new Error("Das Kundenportal ist gerade nicht erreichbar");
       },
     },
     {
-      group: "Marktplätze",
-      label: "Bei Antikmarkt einstellen",
+      group: "Kataloge",
+      label: "Im App-Katalog veröffentlichen",
       description: "Entwurf mit Text und Fotos",
       image: { light: letterMark("A", "#18181b"), dark: letterMark("A", "#f4f4f5", "#18181b") },
-      onSelect: () => note("Entwurf bei Antikmarkt"),
+      onSelect: () => note("Entwurf im App-Katalog"),
     },
     {
       group: "Aktionen",
@@ -392,12 +392,10 @@ const CommandMenuDemo = () => {
       },
     },
   ];
-  // Templates only where the slash starts the text; markets first when the text names an article; actions everywhere.
+  // Templates only where the slash starts the text; catalogs first when the text names an article; actions everywhere.
   const commands = ({ atStart, text }: CommandContext) => {
     const shown = entries.filter((entry) => atStart || entry.group !== "Vorlagen");
-    return /Art\.\s*\d+/.test(text)
-      ? shown.toSorted((a, b) => Number(b.group === "Marktplätze") - Number(a.group === "Marktplätze"))
-      : shown;
+    return /Art\.\s*\d+/.test(text) ? shown.toSorted((a, b) => Number(b.group === "Kataloge") - Number(a.group === "Kataloge")) : shown;
   };
   return (
     <DemoCard
@@ -406,18 +404,18 @@ const CommandMenuDemo = () => {
         { kind: "component", name: "CommandMenu", from: "@k2b/ui" },
         { kind: "component", name: "SlashCommands", from: "@k2b/ui" },
       ]}
-      description="One list of commands for `/` in the text and the “+” button, docked above the composer at its full width. Entries carry an icon or a logo and a quiet description; a callback gets the composer's text and inserts at its caret, an asynchronous one shows its progress on its row, and what a command reports takes the list's place as a short green or red line. The entries are a function of the context: templates only at the start of the text, actions everywhere, and markets first while the text names an article. Type “/zuw ⏎ val ⏎” to assign Valentin and see the confirmation, “/bet” for a person and then a role, “/preis” with and without an article number, or “/kunst” for a failure with Retry."
+      description="One list of commands for `/` in the text and the “+” button, docked above the composer at its full width. Entries carry an icon or a logo and a quiet description; a callback gets the composer's text and inserts at its caret, an asynchronous one shows its progress on its row, and what a command reports takes the list's place as a short green or red line. The entries are a function of the context: templates only at the start of the text, actions everywhere, and catalogs first while the text names an article. Type “/zuw ⏎ val ⏎” to assign Valentin and see the confirmation, “/bet” for a person and then a role, “/preis” with and without an article number, or “/kundenportal” for a failure with Retry."
       code={`const entries: CommandItem[] = [
   { group: "Vorlagen", label: "Fotos erbeten", icon: "ti ti-photo", text: "Könnten Sie uns noch zwei Fotos schicken?" },
   {
-    group: "Marktplätze",
-    label: "Marktpreis prüfen",
-    image: "/logos/troedelplatz.svg",
+    group: "Kataloge",
+    label: "Katalogpreis prüfen",
+    icon: "ti ti-book",
     onSelect: async ({ text, insert, signal, success, error }) => {
       const article = /Art\\.\\s*(\\d+)/.exec(text)?.[1];
       if (!article) return error("Keine Artikelnummer im Text");
       insert(await priceHint(article, { signal })); // a rejection shows in red with Retry
-      success("Marktpreis eingefügt");
+      success("Katalogpreis eingefügt");
     },
   },
   {

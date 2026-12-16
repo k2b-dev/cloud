@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../scripts/fixtures/test-short-id";
+import { venueTestPermissions } from "./permissions.test-fixture";
 import "../../../scripts/fixtures/authorization-preload";
 import apiRoutes from "./api";
 import type { PublicSection, PublicStatus, ShiftAssignment, ShiftTemplate, VenueDashboard } from "./contracts";
@@ -150,8 +151,12 @@ suite("Venue sections and feedback say what they do", () => {
     });
 
     // Capabilities read shifts through the summary, which builds the same window.
-    const venue = await venueService.venues.get(row!.venue_id);
-    const summaries = await venueService.shifts.listSummary(venue!, { startDate: "2025-10-13", days: 14 });
+    const permissions = venueTestPermissions(admin.id);
+    const venue = await venueService.venues.read({ id: row!.venue_id, permissions });
+    if (!venue.ok) throw new Error(venue.error.message);
+    const result = await venueService.shifts.listSummary(venue.data, permissions, { startDate: "2025-10-13", days: 14 });
+    if (!result.ok) throw new Error(result.error.message);
+    const summaries = result.data;
     expect(summaries.find((slot) => slot.template.title === "Late close" && slot.date === "2025-10-26")).toMatchObject({
       assignedCount: 1,
       full: true,

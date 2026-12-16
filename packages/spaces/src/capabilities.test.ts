@@ -25,6 +25,7 @@ import {
 import { resolveCapabilityResourceReader } from "@k2b/cloud/contracts/capabilities";
 import { audit } from "@k2b/cloud/services";
 import * as settings from "@k2b/cloud/services/settings";
+import * as grants from "@/service/space-grants";
 import { decodeSpacesCapabilityCursor, spacesCapabilities } from "./capabilities";
 import {
   CalendarDestinationListInputSchema,
@@ -49,6 +50,7 @@ import {
   TemplateUpdateInputSchema,
 } from "./capability-contracts";
 import type { SpaceAssignableUser, SpaceComment, SpaceItem, SpaceItemTemplate, SpaceTag } from "./contracts";
+import { withAuthority } from "./permissions.test-fixture";
 import { spacesService } from "./service";
 import { type ResourceTable, spacesPublicResources } from "./service/public-resources";
 
@@ -141,7 +143,7 @@ const user = {
   managesGroupIds: [],
 } satisfies User;
 
-const userContext = {
+const userContext = withAuthority({
   actor: { kind: "user", user },
   accessSubject: { type: "user", userId },
   user,
@@ -150,9 +152,9 @@ const userContext = {
   origin: "assistant",
   target: { type: "spaces.space", id: spaceId },
   signal: new AbortController().signal,
-} satisfies CapabilityExecutionContext;
+} satisfies CapabilityExecutionContext);
 
-const serviceAccountContext = {
+const serviceAccountContext = withAuthority({
   actor: {
     kind: "service_account",
     serviceAccount: {
@@ -177,7 +179,7 @@ const serviceAccountContext = {
   origin: "assistant",
   target: { type: "spaces.space", id: spaceId },
   signal: new AbortController().signal,
-} satisfies CapabilityExecutionContext;
+} satisfies CapabilityExecutionContext);
 
 const space = {
   id: spaceUuid,
@@ -301,9 +303,38 @@ test("compact Space browsing preserves effective permission without administrati
   expect(result.data.data[0]).not.toHaveProperty("color");
 });
 
+test("a Space lookup finishes before grants are resolved and a later entry checks again", async () => {
+  const started = Promise.withResolvers<void>();
+  const lookup = Promise.withResolvers<typeof space>();
+  spyOn(spacesService.space, "get").mockImplementation(async () => {
+    started.resolve();
+    return lookup.promise;
+  });
+  const permission = spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
+  const detail = spyOn(spacesService.space, "getDetail").mockResolvedValue({
+    ...space,
+    columns: [],
+    virtualColumns: [],
+    tags: [],
+    templates: [],
+  });
+  const read = () => spacesCapabilities.queries["space.read"].run({ id: spaceId }, userContext);
+  const pending = read();
+  await started.promise;
+  expect(permission).not.toHaveBeenCalled();
+  permission.mockResolvedValue(["none", "none"]);
+  lookup.resolve(space);
+  expect(await pending).toMatchObject({ ok: false, error: { status: 404 } });
+  expect(detail).not.toHaveBeenCalled();
+  permission.mockResolvedValue(["read", "read"]);
+  expect((await read()).ok).toBe(true);
+  expect(detail).toHaveBeenCalledWith({ id: spaceUuid });
+  expect(permission).toHaveBeenCalledTimes(2);
+});
+
 test("checklist list projects only label and checkmark and rejects events", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   const get = spyOn(spacesService.item, "get").mockResolvedValue(task);
   const list = spyOn(spacesService.item.checklist, "list").mockResolvedValue([
     { id: "Chk001", label: "Review", completed: false, createdAt, updatedAt: createdAt },
@@ -320,7 +351,7 @@ test("checklist list projects only label and checkmark and rejects events", asyn
 
 test("full item pages fit the envelope and expose inactivity plus readable columns", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   spyOn(spacesService.column, "list").mockResolvedValue({
     items: [{ id: columnUuid, spaceId: spaceUuid, name: "In progress", color: null, isDone: false, rank: "1" }],
     page: 1,
@@ -354,7 +385,7 @@ test.each(["UTC", "Europe/Berlin"])(
     setSystemTime(new Date("2026-10-09T08:00:00Z"));
     spyOn(settings, "get").mockResolvedValue(timeZone);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
     spyOn(spacesService.column, "list").mockResolvedValue({ items: [], page: 1, perPage: 100, total: 0, hasNext: false });
     const past = { ...task, deadline: "2026-10-08T15:00:00Z" };
     const list = spyOn(spacesService.item, "listFiltered").mockResolvedValue({
@@ -382,7 +413,7 @@ test("checklist changes keep task ownership and reject read-only actors before w
   spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
   spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  const permission = spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  const permission = spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   spyOn(spacesService.item, "get").mockResolvedValue(task);
   const create = spyOn(spacesService.item.checklist, "create").mockResolvedValue({
     ok: true,
@@ -392,7 +423,7 @@ test("checklist changes keep task ownership and reject read-only actors before w
   const input = TaskChecklistCreateInputSchema.parse({ itemId, label: "Review" });
   expect((await action.run(input, userContext)).ok).toBeFalse();
   expect(create).not.toHaveBeenCalled();
-  permission.mockResolvedValue("write");
+  permission.mockResolvedValue(["write", "write"]);
   const result = await action.run(input, userContext);
   expect(result.ok).toBeTrue();
   if (!result.ok) return;
@@ -404,7 +435,7 @@ test("checklist changes keep task ownership and reject read-only actors before w
 
 test("task list fits escaped maximum previews without skipping rows", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   spyOn(spacesService.column, "list").mockResolvedValue({ items: [], page: 1, perPage: 100, total: 0, hasNext: false });
   spyOn(spacesService.item, "listFiltered").mockResolvedValue({
     items: Array.from({ length: 100 }, () => ({
@@ -438,7 +469,7 @@ test("item.read and reaction actions bound reactor names within the result budge
   spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
   spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   spyOn(spacesService.item.attachments, "list").mockResolvedValue([]);
   // Profile names may hold 5,000 bytes; three of them on each of 20 emoji exceed the budget unbounded.
   const people = Array.from({ length: 3 }, () => ({ kind: "user" as const, id: userId, displayName: "\u0001".repeat(5000) }));
@@ -465,7 +496,7 @@ test("item.read and reaction actions bound reactor names within the result budge
 
 test("item.read of a fully populated task keeps reaction counts within the result budget", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue({ ...space, name: "\u0001".repeat(100) });
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   const escaped = (length: number) => "\u0001".repeat(length);
   const people = Array.from({ length: 3 }, () => ({ kind: "user" as const, id: userId, displayName: escaped(200) }));
   spyOn(spacesService.item, "get").mockResolvedValue({
@@ -488,7 +519,7 @@ test("item.read of a fully populated task keeps reaction counts within the resul
 
 test.each(["task.list", "event.list"] as const)("%s keeps a full page of maximum reactions within the result budget", async (id) => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   spyOn(spacesService.column, "list").mockResolvedValue({ items: [], page: 1, perPage: 100, total: 0, hasNext: false });
   const people = Array.from({ length: 3 }, () => ({ kind: "user" as const, id: userId, displayName: "\u0001".repeat(200) }));
   spyOn(spacesService.item, "listFiltered").mockResolvedValue({
@@ -514,7 +545,7 @@ test.each(["task.list", "event.list"] as const)("%s keeps a full page of maximum
 
 test.each(["task.list", "event.list"] as const)("%s reports total assignees independently of the relation preview", async (id) => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   spyOn(spacesService.column, "list").mockResolvedValue({ items: [], page: 1, perPage: 100, total: 0, hasNext: false });
   const item = id === "task.list" ? task : event;
   spyOn(spacesService.item, "listFiltered").mockResolvedValue({
@@ -552,7 +583,7 @@ test.each(["task.list", "event.list"] as const)("%s reports total assignees inde
 
 test("blocker add returns a readable blocker ref matching its declared result schema", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   spyOn(spacesService.item, "get").mockImplementation(async ({ id }) => (id === blockerUuid ? { ...task, id: blockerUuid } : task));
   const dependency = { blocker: { id: blockerUuid, spaceId: spaceUuid, title: task.title, completedAt: null }, createdAt };
   const add = spyOn(spacesService.item.dependencies, "add").mockResolvedValue({ ok: true, data: dependency });
@@ -584,7 +615,7 @@ test.each([
   const item = { ...task, description: "d".repeat(5000) };
   spyOn(spacesService.item, "get").mockResolvedValue(item);
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   spyOn(spacesService.space, "list").mockResolvedValue({ items: [space], page: 1, perPage: 25, total: 1, hasNext: false });
   spyOn(spacesService.item, "searchAcross").mockResolvedValue([{ item, space }]);
   spyOn(spacesService.item.references, "findItemIds").mockResolvedValue([itemUuid]);
@@ -615,7 +646,7 @@ test.each([
 ] as const)("%s with a full description returns a valid reference preview", async (id, run) => {
   const item = { ...(id.startsWith("event.") ? event : task), description: "d".repeat(5000) };
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   spyOn(spacesService.item, "get").mockResolvedValue(item);
   spyOn(spacesService.item, "create").mockResolvedValue({ ok: true, data: item });
   spyOn(spacesService.item, "update").mockResolvedValue({ ok: true, data: item });
@@ -629,7 +660,7 @@ test.each([
 
 test("item reference listing keeps all links within the result reference limit", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   spyOn(spacesService.item, "get").mockResolvedValue(task);
   const references = Array.from({ length: 100 }, (_, index) => ({
     ref: { type: "mail.conversation", id: `Conv${index.toString().padStart(2, "0")}` },
@@ -650,7 +681,7 @@ test("item reference listing keeps all links within the result reference limit",
 
 test("tasks blocked by one task paginate within the declared result schema", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   spyOn(spacesService.item, "get").mockResolvedValue(task);
   const dependent = { dependent: { id: itemUuid, spaceId: spaceUuid, title: task.title, completedAt: null }, createdAt };
   spyOn(spacesService.item.dependencies, "listBlocks").mockResolvedValue(Array.from({ length: 101 }, () => dependent));
@@ -679,7 +710,7 @@ test("tasks blocked by one task paginate within the declared result schema", asy
 
 test("checklist delete review resolves the label within the current task", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   spyOn(spacesService.item, "get").mockResolvedValue(task);
   spyOn(spacesService.item.checklist, "list").mockResolvedValue([
     { id: "Chk001", label: "Current label", completed: false, createdAt, updatedAt: createdAt },
@@ -992,7 +1023,7 @@ describe("spaces capabilities", () => {
 
   test("exposes bounded assignable members through the existing write boundary", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     const listAssignable = spyOn(spacesService.item, "listAssignableUsers").mockResolvedValue([
       {
         id: userId,
@@ -1121,7 +1152,7 @@ describe("spaces capabilities", () => {
   test("prepares a draft invitation only after current event write access is rechecked", async () => {
     spyOn(spacesService.item, "get").mockResolvedValue(event);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     const prepare = spyOn(spacesService.calendarInvitations, "prepareEventInvitationAttachment").mockResolvedValue({
       ok: true,
       data: {
@@ -1154,7 +1185,7 @@ describe("spaces capabilities", () => {
       expect.objectContaining({
         spaceId: spaceUuid,
         itemId: itemUuid,
-        subject: userContext.accessSubject,
+        requestAccess: expect.objectContaining({ authority: userContext.authority }),
         deliveryId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       }),
     );
@@ -1173,7 +1204,7 @@ describe("spaces capabilities", () => {
   test("does not treat caller-provided Mail identifiers as Space authorization", async () => {
     spyOn(spacesService.item, "get").mockResolvedValue(event);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("none");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["none", "none"]);
     spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
     const prepare = spyOn(spacesService.calendarInvitations, "prepareEventInvitationAttachment");
     const context = { ...userContext, idempotencyKey: "foreign-mail-identifiers" } satisfies CapabilityExecutionContext;
@@ -1255,7 +1286,7 @@ describe("spaces capabilities", () => {
 
   test("projects Space detail tags without leaking internal IDs", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.space, "getDetail").mockResolvedValue({
       ...space,
       columns: [{ id: columnUuid, spaceId: spaceUuid, name: "Todo", color: null, rank: "1024", isDone: false }],
@@ -1275,7 +1306,7 @@ describe("spaces capabilities", () => {
   test("includes bounded authenticated attachment links when reading a task", async () => {
     spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
     const listAttachments = spyOn(spacesService.item.attachments, "list").mockResolvedValue([
       {
         id: attachmentId,
@@ -1324,7 +1355,7 @@ describe("spaces capabilities", () => {
     });
     spyOn(spacesService.item, "get").mockResolvedValue(event);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
 
     const result = await spacesCapabilities.actions["calendar-invitation.response.commit"].review!(
       {
@@ -1349,7 +1380,7 @@ describe("spaces capabilities", () => {
     test(`review resolves a selected ${serviceAccountKind} beyond the first directory page`, async () => {
       spyOn(spacesService.item, "get").mockResolvedValue(task);
       spyOn(spacesService.space, "get").mockResolvedValue(space);
-      spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+      spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
       const selected = {
         id: serviceAccountId,
         kind: "service_account" as const,
@@ -1385,7 +1416,7 @@ describe("spaces capabilities", () => {
   test("review never labels an unavailable assignee with a raw UUID", async () => {
     spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.item, "listAssignableUsers").mockResolvedValue([]);
     const result = await spacesCapabilities.actions["task.update"].review({ itemId, assigneeIds: [serviceAccountId] }, userContext);
     expect(result).toMatchObject({
@@ -1401,7 +1432,7 @@ describe("spaces capabilities", () => {
   test("shows task text and deadlines directly in the action review", async () => {
     spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
 
     const result = await spacesCapabilities.actions["task.update"].review(
       {
@@ -1447,7 +1478,7 @@ describe("spaces capabilities", () => {
     expect(manifest.actions.find((action) => action.localId === "task.create")?.approval).toBe("rememberable");
     expect(manifest.actions.find((action) => action.localId === "task.update")?.approval).toBe("rememberable");
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     for (const locale of ["en", "de-CH"]) {
       const plain = await spacesCapabilities.actions["task.create"].review({ columnId, title: "Task {title}" }, { ...userContext, locale });
       expect(plain).toMatchObject({ ok: true, data: { scope: `space:${spaceId}`, slots: { item: { title: "Task {title}" } } } });
@@ -1483,7 +1514,7 @@ describe("spaces capabilities", () => {
     const title = "👨‍👩‍👧 Fam\u00adily";
     const description = "First line\r\nFamily 👨‍👩‍👧 and soft\u00adhyphen";
     spyOn(spacesService.space, "get").mockResolvedValue({ ...space, name: title });
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.item, "get").mockResolvedValue({ ...task, title });
     for (const reviewed of [
       await spacesCapabilities.actions["task.create"].review({ columnId, title, description }, userContext),
@@ -1505,7 +1536,7 @@ describe("spaces capabilities", () => {
 
   test("explicit policies admit plain creation and links but ask for templates and assignees", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.item, "get").mockResolvedValue(task);
     for (const name of ["task.create", "event.create", "task.update", "item.reference.add"] as const) {
       expect(spacesCapabilities.actions[name].policy).toEqual({ silent: "shared" });
@@ -1556,7 +1587,7 @@ describe("spaces capabilities", () => {
     });
     expect(reviewText(link)).toContain("Incoming mail");
     expect(link.ok && "ask" in link.data).toBeFalse();
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
     expect((await create({ columnId: "Col001", title: "Prepare launch" }, userContext)).ok).toBeFalse();
     expect((await spacesCapabilities.actions["event.create"].review!(eventInput, userContext)).ok).toBeFalse();
     expect((await spacesCapabilities.actions["task.update"].review!({ itemId, description: "New" }, userContext)).ok).toBeFalse();
@@ -1573,7 +1604,7 @@ describe("spaces capabilities", () => {
   test("claiming, releasing, and noting task work can be remembered for the Space, a forced release cannot", async () => {
     spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("admin");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["admin", "admin"]);
     const claimId = "99999999-9999-4999-8999-999999999999";
     expect(await spacesCapabilities.actions["task.claim"].review!({ itemId, claimId }, userContext)).toMatchObject({
       ok: true,
@@ -1597,7 +1628,7 @@ describe("spaces capabilities", () => {
   test("shared tag and comment reviews retain complete content, scopes and access checks", async () => {
     spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    const permission = spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    const permission = spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.space, "getDetail").mockResolvedValue({ ...space, columns: [], virtualColumns: [], tags: [tag], templates: [] });
     for (const locale of ["en", "de"] as const) {
       const tags = await spacesCapabilities.actions["item.tags.set"].review!({ itemId, tagIds: [tagId] }, { ...userContext, locale });
@@ -1617,7 +1648,7 @@ describe("spaces capabilities", () => {
         expect("ask" in review.data).toBe(false);
       }
     }
-    permission.mockResolvedValue("read");
+    permission.mockResolvedValue(["read", "read"]);
     expect((await spacesCapabilities.actions["item.tags.set"].review!({ itemId, tagIds: [] }, userContext)).ok).toBe(false);
     expect((await spacesCapabilities.actions["comment.create"].review!({ itemId, content: "Denied" }, userContext)).ok).toBe(false);
   });
@@ -1628,7 +1659,7 @@ describe("spaces capabilities", () => {
     ]);
     const getItem = spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    const permission = spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    const permission = spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.space, "getDetail").mockResolvedValue({ ...space, columns: [], virtualColumns: [], tags: [tag], templates: [] });
     spyOn(spacesService.comment, "get").mockResolvedValue(comment);
     spyOn(spacesService.calendarInvitations, "getEventInvitationCommitContext").mockResolvedValue({
@@ -1719,7 +1750,7 @@ describe("spaces capabilities", () => {
         userContext,
       ),
     );
-    permission.mockResolvedValue("admin");
+    permission.mockResolvedValue(["admin", "admin"]);
     spyOn(spacesService.template, "get").mockResolvedValue(weeklyTemplate);
     results.push(
       await spacesCapabilities.actions["template.create"].review!(
@@ -1750,7 +1781,7 @@ describe("spaces capabilities", () => {
 
   test("reviews an existing calendar import and names its authorized event in the preview", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.item, "get").mockResolvedValue(event);
     spyOn(spacesService.calendarInvitations, "previewCalendarInvitation").mockResolvedValue({
       ok: true,
@@ -1865,7 +1896,7 @@ describe("spaces capabilities", () => {
   test("rejects task-event cross-kind updates before mutation and audits the denial", async () => {
     spyOn(spacesService.item, "get").mockResolvedValue(event);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     const update = spyOn(spacesService.item, "update");
     const recordDenied = spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
 
@@ -1878,7 +1909,7 @@ describe("spaces capabilities", () => {
 
   test("creates a task through the existing service and audits the side effect", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     const create = spyOn(spacesService.item, "create").mockResolvedValue({ ok: true, data: task });
     const recordAllowed = spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
 
@@ -1889,7 +1920,7 @@ describe("spaces capabilities", () => {
       data: { columnId: columnUuid, title: task.title, priority: "high", tagIds: [] },
       createdBy: userId,
       actor: { kind: "user", id: userId },
-      access: { actor: userContext.actor, subject: userContext.accessSubject },
+      access: userContext.authority,
     });
     expect(result).toMatchObject({
       ok: true,
@@ -1907,7 +1938,7 @@ describe("spaces capabilities", () => {
 
   test("creates a task without columnId in the Space's first open column", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     const firstOpen = spyOn(spacesService.column, "firstOpen").mockResolvedValue({
       id: columnUuid,
       spaceId: spaceUuid,
@@ -1937,7 +1968,7 @@ describe("spaces capabilities", () => {
 
   test("refuses a task without columnId in a Space without an open column, before approval and before writing", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.column, "firstOpen").mockResolvedValue(null);
     const create = spyOn(spacesService.item, "create");
     spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
@@ -1963,7 +1994,7 @@ describe("spaces capabilities", () => {
 
   test("lists templates with proposals in the person's zone", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
     spyOn(spacesService.template, "list").mockResolvedValue([weeklyTemplate]);
 
     const result = await spacesCapabilities.queries["template.list"].run(
@@ -1996,7 +2027,7 @@ describe("spaces capabilities", () => {
 
   test("creates a task from a template for a chosen date; explicit fields win", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.template, "get").mockResolvedValue(weeklyTemplate);
     spyOn(spacesService.template, "draft").mockImplementation(async (params) => {
       expect(params).toMatchObject({ date: "2026-10-14", timeZone: "Europe/Berlin" });
@@ -2044,7 +2075,7 @@ describe("spaces capabilities", () => {
       },
       createdBy: userId,
       actor: { kind: "user", id: userId },
-      access: { actor: userContext.actor, subject: userContext.accessSubject },
+      access: userContext.authority,
     });
     expect(result).toMatchObject({
       ok: true,
@@ -2054,7 +2085,7 @@ describe("spaces capabilities", () => {
 
   test("an explicit deadline names the day the template text and the summary use", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.template, "get").mockResolvedValue(weeklyTemplate);
     const draft = spyOn(spacesService.template, "draft");
     const create = spyOn(spacesService.item, "create").mockResolvedValue({ ok: true, data: { ...task, title: "Weekly report 43" } });
@@ -2083,7 +2114,7 @@ describe("spaces capabilities", () => {
 
   test("creates events from a template: its proposal, an explicit range, and all-day bounds", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     const standup: SpaceItemTemplate = {
       ...weeklyTemplate,
       kind: "event",
@@ -2165,7 +2196,7 @@ describe("spaces capabilities", () => {
   test("writers and write-scoped agents change templates; read-only actors cannot", async () => {
     spyOn(settings, "get").mockResolvedValue("Europe/Berlin");
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    const permission = spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    const permission = spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.template, "get").mockResolvedValue(weeklyTemplate);
     const create = spyOn(spacesService.template, "create").mockResolvedValue({ ok: true, data: weeklyTemplate });
     const update = spyOn(spacesService.template, "update").mockResolvedValue({ ok: true, data: weeklyTemplate });
@@ -2173,7 +2204,7 @@ describe("spaces capabilities", () => {
     spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
     spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
     const agentId = crypto.randomUUID();
-    const writeKey = {
+    const writeKey = withAuthority({
       ...serviceAccountContext,
       actor: {
         ...serviceAccountContext.actor,
@@ -2188,7 +2219,7 @@ describe("spaces capabilities", () => {
         scopes: ["read", "write"],
       },
       accessSubject: { type: "service_account" as const, serviceAccountId: agentId },
-    };
+    });
     const createInput = TemplateCreateInputSchema.parse({ kind: "task", name: "Weekly", icon: "ti ti-report", tagIds: [tagId] });
     const updateInput = TemplateUpdateInputSchema.parse({ templateId, name: "Status report", icon: null });
     const attempt = async (context: CapabilityExecutionContext) => [
@@ -2197,7 +2228,7 @@ describe("spaces capabilities", () => {
       (await spacesCapabilities.actions["template.delete"].run({ templateId }, context)).ok,
     ];
 
-    permission.mockResolvedValue("read");
+    permission.mockResolvedValue(["read", "read"]);
     for (const context of [userContext, writeKey]) {
       expect(await attempt(context)).toEqual([false, false, false]);
       expect((await spacesCapabilities.actions["template.create"].review!(createInput, context)).ok).toBeFalse();
@@ -2205,8 +2236,8 @@ describe("spaces capabilities", () => {
       expect((await spacesCapabilities.actions["template.delete"].review!({ templateId }, context)).ok).toBeFalse();
     }
     // A read-scoped credential cannot mutate even when its account has admin access.
-    permission.mockResolvedValue("admin");
-    const readKey = { ...writeKey, actor: { ...writeKey.actor, scopes: ["read"] } };
+    permission.mockResolvedValue(["admin", "admin"]);
+    const readKey = withAuthority({ ...writeKey, actor: { ...writeKey.actor, scopes: ["read"] } });
     expect(await attempt(readKey)).toEqual([false, false, false]);
     expect((await spacesCapabilities.actions["template.create"].review!(createInput, readKey)).ok).toBeFalse();
     expect((await spacesCapabilities.actions["template.update"].review!(updateInput, readKey)).ok).toBeFalse();
@@ -2215,14 +2246,14 @@ describe("spaces capabilities", () => {
     expect(update).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
 
-    permission.mockResolvedValue("write");
+    permission.mockResolvedValue(["write", "write"]);
     for (const context of [userContext, writeKey]) {
       expect(await attempt(context)).toEqual([true, true, true]);
       expect((await spacesCapabilities.actions["template.create"].review!(createInput, context)).ok).toBeTrue();
       expect((await spacesCapabilities.actions["template.update"].review!(updateInput, context)).ok).toBeTrue();
       expect((await spacesCapabilities.actions["template.delete"].review!({ templateId }, context)).ok).toBeTrue();
     }
-    permission.mockResolvedValue("admin");
+    permission.mockResolvedValue(["admin", "admin"]);
     expect(await attempt(userContext)).toEqual([true, true, true]);
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ spaceId: spaceUuid, data: expect.objectContaining({ tagIds: [tagUuid], icon: "ti ti-report" }) }),
@@ -2239,7 +2270,7 @@ describe("spaces capabilities", () => {
 
   test("template changes and reviews reject a template outside the target Space", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue({ ...space, id: otherSpaceUuid });
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("admin");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["admin", "admin"]);
     spyOn(spacesService.template, "get").mockResolvedValue({ ...weeklyTemplate, spaceId: otherSpaceUuid });
     const update = spyOn(spacesService.template, "update");
     spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
@@ -2258,7 +2289,7 @@ describe("spaces capabilities", () => {
 
   test("refuses templates of another kind or Space and ambiguous dates", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     const getTemplate = spyOn(spacesService.template, "get").mockResolvedValue(weeklyTemplate);
     const create = spyOn(spacesService.item, "create");
     spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
@@ -2295,7 +2326,7 @@ describe("spaces capabilities", () => {
 
   test("writes the originating request id into every capability audit row", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.item, "create").mockResolvedValue({ ok: true, data: task });
     const recordAllowed = spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
 
@@ -2306,7 +2337,7 @@ describe("spaces capabilities", () => {
 
   test("creates events through the plain item boundary; retry safety is platform-owned", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     const create = spyOn(spacesService.item, "create").mockResolvedValue({ ok: true, data: event });
     spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
 
@@ -2322,7 +2353,7 @@ describe("spaces capabilities", () => {
   test("sets item tags through the existing item update boundary", async () => {
     spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     const update = spyOn(spacesService.item, "update").mockResolvedValue({ ok: true, data: { ...task, tags: [tag] } });
     spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
 
@@ -2332,7 +2363,7 @@ describe("spaces capabilities", () => {
       id: itemUuid,
       data: { tagIds: [tagUuid] },
       actor: { kind: "user", id: userId },
-      access: { actor: userContext.actor, subject: userContext.accessSubject },
+      access: userContext.authority,
       expectedSpaceId: spaceUuid,
     });
     expect(result).toMatchObject({
@@ -2351,7 +2382,7 @@ describe("spaces capabilities", () => {
   test("summarizes removal of a resource link without exposing its identifier", async () => {
     spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.item.references, "remove").mockResolvedValue(true);
     spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
 
@@ -2365,7 +2396,7 @@ describe("spaces capabilities", () => {
 
   test("summarizes calendar imports and responses by their visible outcome", async () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.item, "get").mockResolvedValue(event);
     spyOn(spacesService.calendarInvitations, "importCalendarInvitation").mockResolvedValue({
       ok: true,
@@ -2416,7 +2447,7 @@ describe("spaces capabilities", () => {
     spyOn(spacesService.comment, "get").mockResolvedValue({ ...comment, canEdit: false, canDelete: false });
     spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
 
     const result = await spacesCapabilities.queries["comment.read"].run({ id: commentId }, serviceAccountContext);
 
@@ -2446,7 +2477,7 @@ describe("spaces capabilities", () => {
     spyOn(spacesService.comment, "get").mockResolvedValue(comment);
     spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.comment, "remove").mockResolvedValue({
       ok: false,
       error: "Comments can only be deleted within 10 minutes",
@@ -2540,7 +2571,7 @@ test.each(["en", "de"])("task.update exposes refused claim-holder removal as CON
   spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
   spyOn(spacesService.space, "get").mockResolvedValue(space);
   spyOn(spacesService.item, "get").mockResolvedValue(task);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   const message = "Task is claimed; release its current claim before changing ownership or completing it";
   const update = spyOn(spacesService.item, "update").mockResolvedValue({ ok: false, status: 409, error: message });
   expect(await spacesCapabilities.actions["task.update"].run({ itemId, assigneeIds: [] }, { ...userContext, locale })).toMatchObject({
@@ -2564,7 +2595,7 @@ test("work capabilities enforce grants and resource binding before touching work
   spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
   spyOn(spacesService.space, "get").mockResolvedValue(space);
   spyOn(spacesService.item, "get").mockResolvedValue(task);
-  const permission = spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  const permission = spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   const change = spyOn(spacesService.item.work, "change").mockResolvedValue({
     ok: true,
     data: { claim: null, progress: null, result: null },
@@ -2572,7 +2603,7 @@ test("work capabilities enforce grants and resource binding before touching work
   const input = { itemId, content: "Verified tests; next run should review docs." };
   expect((await spacesCapabilities.actions["task.progress"].run(input, serviceAccountContext)).ok).toBe(false);
   expect(change).not.toHaveBeenCalled();
-  const writable = { ...serviceAccountContext, actor: { ...serviceAccountContext.actor, scopes: ["write"] } };
+  const writable = withAuthority({ ...serviceAccountContext, actor: { ...serviceAccountContext.actor, scopes: ["write"] } });
   expect(await spacesCapabilities.actions["task.progress"].run(input, writable)).toMatchObject({
     ok: true,
     data: { refs: [{ type: "spaces.item", id: itemId, title: task.title }] },
@@ -2580,7 +2611,7 @@ test("work capabilities enforce grants and resource binding before touching work
   expect(change).toHaveBeenLastCalledWith(
     expect.objectContaining({
       actor: { kind: "service_account", id: serviceAccountId },
-      subject: writable.accessSubject,
+      authority: writable.authority,
       itemId: itemUuid,
       spaceId: spaceUuid,
       content: input.content,
@@ -2595,7 +2626,7 @@ test("work capabilities enforce grants and resource binding before touching work
       })
     ).ok,
   ).toBe(false);
-  permission.mockResolvedValue("read");
+  permission.mockResolvedValue(["read", "read"]);
   expect((await spacesCapabilities.actions["task.progress"].run(input, userContext)).ok).toBe(false);
   expect(change).not.toHaveBeenCalled();
   expect(
@@ -2603,7 +2634,7 @@ test("work capabilities enforce grants and resource binding before touching work
   ).toBe(false);
   expect(change).not.toHaveBeenCalled();
   // Claims coordinate work and do not lock it: any writer may take one over.
-  permission.mockResolvedValue("write");
+  permission.mockResolvedValue(["write", "write"]);
   const observed = crypto.randomUUID();
   expect(await spacesCapabilities.actions["task.release"].run({ itemId, claimId: observed, force: true }, userContext)).toMatchObject({
     ok: true,
@@ -2617,14 +2648,14 @@ test("agent service accounts claim, progress and comment through their direct gr
   spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
   spyOn(spacesService.space, "get").mockResolvedValue(space);
   spyOn(spacesService.item, "get").mockResolvedValue(task);
-  const permission = spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  const permission = spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   const change = spyOn(spacesService.item.work, "change").mockResolvedValue({
     ok: true,
     data: { claim: null, progress: null, result: null },
   });
   const createComment = spyOn(spacesService.comment, "create").mockResolvedValue({ ok: true, data: { ...comment, userId: null } });
   const agentId = crypto.randomUUID();
-  const agent = {
+  const agent = withAuthority({
     ...serviceAccountContext,
     actor: {
       ...serviceAccountContext.actor,
@@ -2639,30 +2670,30 @@ test("agent service accounts claim, progress and comment through their direct gr
       scopes: ["read", "write"],
     },
     accessSubject: { type: "service_account" as const, serviceAccountId: agentId },
-  };
+  });
   const claimId = crypto.randomUUID();
 
   expect((await spacesCapabilities.actions["task.claim"].run({ itemId, claimId }, agent)).ok).toBe(true);
   expect(change).toHaveBeenLastCalledWith(
-    expect.objectContaining({ actor: { kind: "service_account", id: agentId }, subject: agent.accessSubject }),
+    expect.objectContaining({ actor: { kind: "service_account", id: agentId }, authority: agent.authority }),
   );
   expect((await spacesCapabilities.actions["task.progress"].run({ itemId, claimId, content: "Halfway there." }, agent)).ok).toBe(true);
   expect((await spacesCapabilities.actions["comment.create"].run({ itemId, content: "Picked this up." }, agent)).ok).toBe(true);
   expect(createComment).toHaveBeenLastCalledWith(expect.objectContaining({ author: { kind: "service_account", id: agentId } }));
-  expect(permission).toHaveBeenCalledWith({ spaceId: spaceUuid, subject: agent.accessSubject });
+  expect(permission).toHaveBeenCalledWith(agent.accessSubject, [spaceUuid], expect.anything());
 
   change.mockClear();
   createComment.mockClear();
   // Scopes cap the grant, and without a grant nothing is reachable.
-  const readOnly = { ...agent, actor: { ...agent.actor, scopes: ["read"] } };
-  permission.mockResolvedValue("admin");
+  const readOnly = withAuthority({ ...agent, actor: { ...agent.actor, scopes: ["read"] } });
+  permission.mockResolvedValue(["admin", "admin"]);
   spyOn(spacesService.item.attachments, "list").mockResolvedValue([]);
   spyOn(spacesService.column, "get").mockResolvedValue(null);
   const read = await spacesCapabilities.queries["item.read"].run({ id: itemId }, readOnly);
   expect(read.ok && read.data.data.container.permission).toBe("read");
   expect((await spacesCapabilities.actions["task.claim"].run({ itemId, claimId }, readOnly)).ok).toBe(false);
   expect((await spacesCapabilities.actions["comment.create"].run({ itemId, content: "No." }, readOnly)).ok).toBe(false);
-  permission.mockResolvedValue("none");
+  permission.mockResolvedValue(["none", "none"]);
   expect((await spacesCapabilities.actions["task.claim"].run({ itemId, claimId }, agent)).ok).toBe(false);
   expect((await spacesCapabilities.actions["comment.create"].run({ itemId, content: "No." }, agent)).ok).toBe(false);
   expect(change).not.toHaveBeenCalled();
@@ -2685,14 +2716,14 @@ test("work results preserve full escaped content within the capability envelope"
 
 test("item search confines results to an authorized Space context", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  const permission = spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  const permission = spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   const search = spyOn(spacesService.item, "searchAcross").mockResolvedValue([]);
   const input = { query: "Ship", tags: [], limit: 5, scope: { type: "spaces.space", id: spaceId } };
   expect((await spacesCapabilities.queries["item.search"].run(input, userContext)).ok).toBe(true);
   expect(search.mock.calls[0]?.[0].boundSpaceId).toBe(spaceUuid);
-  permission.mockResolvedValue("none");
+  permission.mockResolvedValue(["none", "none"]);
   expect((await spacesCapabilities.queries["item.search"].run(input, userContext)).ok).toBe(false);
-  permission.mockResolvedValue("admin");
+  permission.mockResolvedValue(["admin", "admin"]);
   expect(
     (await spacesCapabilities.queries["item.search"].run({ ...input, scope: { ...input.scope, id: otherSpaceId } }, serviceAccountContext))
       .ok,
@@ -2702,7 +2733,7 @@ test("item search confines results to an authorized Space context", async () => 
 
 test("every declared Type has a reader open-link case or an explicit reason", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   spyOn(spacesService.space, "getDetail").mockResolvedValue({ ...space, columns: [], virtualColumns: [], tags: [], templates: [] });
   spyOn(spacesService.item, "get").mockResolvedValue(task);
   spyOn(spacesService.item.attachments, "list").mockResolvedValue([]);
@@ -2731,7 +2762,7 @@ test("reaction actions enforce write permission, use actor identity and preserve
     ...task,
     reactions: [{ emoji: "👍", count: 1, own: true, people: [] }],
   });
-  const permission = spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  const permission = spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   const add = spyOn(spacesService.item.reactions, "add").mockResolvedValue({ ok: true, data: { reactions: [] } });
   const remove = spyOn(spacesService.item.reactions, "remove").mockResolvedValue({ ok: true, data: { reactions: [] } });
   const input = { itemId, emoji: "👍🏽" };
@@ -2741,7 +2772,7 @@ test("reaction actions enforce write permission, use actor identity and preserve
   }
   expect(add).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
-  permission.mockResolvedValue("write");
+  permission.mockResolvedValue(["write", "write"]);
   expect((await spacesCapabilities.actions["reaction.add"].run(input, userContext)).ok).toBe(true);
   expect(add).toHaveBeenLastCalledWith({
     itemId: itemUuid,
@@ -2749,7 +2780,7 @@ test("reaction actions enforce write permission, use actor identity and preserve
     emoji: input.emoji,
     actor: { kind: "user", id: userId },
   });
-  const agent = {
+  const agent = withAuthority({
     ...serviceAccountContext,
     actor: {
       ...serviceAccountContext.actor,
@@ -2762,7 +2793,7 @@ test("reaction actions enforce write permission, use actor identity and preserve
         resourceId: null,
       },
     },
-  };
+  });
   expect((await spacesCapabilities.actions["reaction.remove"].run(input, agent)).ok).toBe(true);
   expect(remove).toHaveBeenLastCalledWith({
     itemId: itemUuid,
@@ -2772,7 +2803,7 @@ test("reaction actions enforce write permission, use actor identity and preserve
   });
   expect((await spacesCapabilities.actions["reaction.add"].run(input, serviceAccountContext)).ok).toBe(false);
   // A delegated call uses the person even though its access principal is an account.
-  const delegated = { ...agent, actor: { ...agent.actor, delegatedUser: user }, user };
+  const delegated = withAuthority({ ...agent, actor: { ...agent.actor, delegatedUser: user }, user });
   expect((await spacesCapabilities.actions["reaction.add"].run(input, delegated)).ok).toBe(true);
   expect(add).toHaveBeenLastCalledWith({
     itemId: itemUuid,
@@ -2810,7 +2841,7 @@ for (const [locale, taskContext, eventContext, due, done] of [
     setSystemTime(new Date("2026-10-24T12:00:00Z"));
     spyOn(settings, "get").mockResolvedValue("America/Los_Angeles");
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
     const get = spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.item.attachments, "list").mockResolvedValue([]);
     const column = spyOn(spacesService.column, "get").mockResolvedValue({
@@ -2868,7 +2899,7 @@ for (const [locale, taskContext, eventContext, due, done] of [
 
 test("space.activity bounds escaped actor labels and resumes without dropping bucket positions", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   const rows = Array.from({ length: 100 }, (_, index) => ({
     id: String(index + 1),
     cursor: `position-${index + 1}`,
@@ -2902,7 +2933,7 @@ test("space.activity bounds escaped actor labels and resumes without dropping bu
 
 test("space.activity stops before listing when the owning reader denies the container", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("none");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["none", "none"]);
   const list = spyOn(spacesService.activity, "list").mockResolvedValue({ items: [], nextCursor: null });
   const operation = spacesCapabilities.queries["space.activity"];
   const result = await operation.run(operation.input.parse({ space: spaceId }), userContext);
@@ -2925,7 +2956,7 @@ for (const permission of ["read", "write", "admin", "none"] as const) {
     spyOn(settings, "get").mockResolvedValue("UTC");
     spyOn(spacesService.space, "get").mockResolvedValue(space);
     spyOn(spacesService.space, "getDetail").mockResolvedValue({ ...space, columns: [], virtualColumns: [], tags: [], templates: [] });
-    spyOn(spacesService.space.permission, "get").mockResolvedValue(permission);
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue([permission, permission]);
     spyOn(spacesService.item, "get").mockResolvedValue(task);
     spyOn(spacesService.item.attachments, "list").mockResolvedValue([]);
     spyOn(spacesService.column, "get").mockResolvedValue(null);
@@ -2941,7 +2972,7 @@ for (const permission of ["read", "write", "admin", "none"] as const) {
 
 test("activity accepts the shared container and published space alias and rejects ambiguity", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
   const list = spyOn(spacesService.activity, "list").mockResolvedValue({ items: [], nextCursor: null });
   const operation = spacesCapabilities.queries["space.activity"];
   for (const input of [{ space: spaceId }, { container: spaceId }, { container: spaceId, space: spaceId }]) {
@@ -3014,7 +3045,7 @@ test("Space actions declare a fixed container and flat tools lift it out of doma
 test("task run and review reject an item outside the declared Space despite write access", async () => {
   spyOn(spacesService.item, "get").mockResolvedValue({ ...task, spaceId: otherSpaceUuid });
   spyOn(spacesService.space, "get").mockResolvedValue({ ...space, id: otherSpaceUuid });
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
   const update = spyOn(spacesService.item, "update");
   const input = { itemId, title: "Changed" };
@@ -3034,13 +3065,32 @@ test("a blocker must lie in the declared Space too", async () => {
     id === itemUuid ? task : { ...task, id: blockerUuid, spaceId: otherSpaceUuid },
   );
   spyOn(spacesService.space, "get").mockImplementation(async ({ id }) => ({ ...space, id }));
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
   const add = spyOn(spacesService.item.dependencies, "add");
   const input = { itemId, blockerItemId: blockerId };
   expect((await spacesCapabilities.actions["task.blocker.add"].run(input, userContext)).ok).toBe(false);
   expect((await spacesCapabilities.actions["task.blocker.add"].review!(input, userContext)).ok).toBe(false);
   expect(add).not.toHaveBeenCalled();
+});
+
+test("invitation review and execution conceal denied access with the localized item error", async () => {
+  spyOn(spacesService.calendarInvitations, "getEventInvitationCommitContext").mockResolvedValue({
+    ok: false,
+    error: { code: "NOT_FOUND", status: 404, message: "Event not found" },
+  });
+  spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
+  const action = spacesCapabilities.actions["event.invitation.commit"];
+  const input = { deliveryId: "99999999-9999-4999-8999-999999999999" };
+  for (const [locale, message] of [
+    ["en", "Item not found"],
+    ["de", "Der Eintrag wurde nicht gefunden"],
+  ] as const) {
+    const context = { ...serviceAccountContext, locale };
+    const hidden = { ok: false, error: { code: "NOT_FOUND", status: 404, message } } as const;
+    expect(await action.review(input, context)).toEqual(hidden);
+    expect(await action.run(input, context)).toEqual(hidden);
+  }
 });
 
 test("invitation commit checks its Space before recording a draft", async () => {
@@ -3050,7 +3100,7 @@ test("invitation commit checks its Space before recording a draft", async () => 
   });
   spyOn(spacesService.item, "get").mockResolvedValue({ ...event, spaceId: otherSpaceUuid });
   spyOn(spacesService.space, "get").mockResolvedValue({ ...space, id: otherSpaceUuid });
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
   const commit = spyOn(spacesService.calendarInvitations, "commitEventInvitationAttachment");
   expect((await spacesCapabilities.actions["event.invitation.commit"].run({ deliveryId: "delivery" }, userContext)).ok).toBe(false);
@@ -3060,7 +3110,7 @@ test("invitation commit checks its Space before recording a draft", async () => 
 test("task edits carry deltas and title preconditions and preserve the conflict code", async () => {
   spyOn(spacesService.item, "get").mockResolvedValue(task);
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
   const update = spyOn(spacesService.item, "update").mockResolvedValue({
     ok: false,
@@ -3076,7 +3126,7 @@ test("task edits carry deltas and title preconditions and preserve the conflict 
   expect(update).toHaveBeenCalledWith(
     expect.objectContaining({
       data: { title: "Next", expectedTitle: task.title, addAssigneeIds: [userId] },
-      access: { actor: userContext.actor, subject: userContext.accessSubject },
+      access: userContext.authority,
     }),
   );
   expect(
@@ -3086,7 +3136,7 @@ test("task edits carry deltas and title preconditions and preserve the conflict 
 
 test("task and event create keep separate capability idempotency scopes", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
   const create = spyOn(spacesService.item, "create").mockResolvedValue({ ok: true, data: task });
   const context = { ...userContext, idempotencyKey: "one-key-two-actions" };
@@ -3103,7 +3153,7 @@ test("task and event create keep separate capability idempotency scopes", async 
 
 test("creation reviews preserve every supplied domain field and bound compact previews", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
-  spyOn(spacesService.space.permission, "get").mockResolvedValue("write");
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
   spyOn(spacesService.space, "getDetail").mockResolvedValue({ ...space, columns: [], virtualColumns: [], tags: [], templates: [] });
   spyOn(spacesService.item, "listAssignableUsers").mockResolvedValue([
     { id: userId, kind: "user", uid: "spaces-user", displayName: "Spaces User", avatarHash: null },
@@ -3158,7 +3208,7 @@ for (const [locale, deadline, assignees, done] of [
     setSystemTime(new Date("2026-10-24T12:00:00Z"));
     spyOn(settings, "get").mockResolvedValue("America/Los_Angeles");
     spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(spacesService.space.permission, "get").mockResolvedValue("read");
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["read", "read"]);
     spyOn(spacesService.item.attachments, "list").mockResolvedValue([]);
     const get = spyOn(spacesService.item, "get").mockResolvedValue({
       ...task,

@@ -14,7 +14,7 @@ import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "../v2/access";
+import { baseCaller, grantBaseAccess, listBaseAccess, memberBase, requireBase, revokeBaseAccess, updateBaseAccess } from "../v2/access";
 import { createBase, deleteBase, getBase, isBaseIcon, listBases, restoreBackup, updateBase } from "../v2/bases";
 import { BASE_CREATE_MS } from "../v2/create-budget";
 import { setGroups } from "../v2/tables";
@@ -124,7 +124,7 @@ const v2BasesApi = new Hono<AuthContext>()
     v("query", z.object({ limit: z.coerce.number().int().min(1).max(1000).optional(), after: z.string().uuid().optional() })),
     async (c) => {
       const query = c.req.valid("query");
-      return respond(c, await listBases({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, query));
+      return respond(c, await listBases(baseCaller(auth.getAuthority(c)), query));
     },
   )
   .post(
@@ -147,7 +147,7 @@ const v2BasesApi = new Hono<AuthContext>()
       try {
         const created = await createBase(
           input,
-          { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c), timeZone: getTimeZone(c) },
+          { ...baseCaller(auth.getAuthority(c)), locale: getLocale(c), timeZone: getTimeZone(c) },
           { signal: c.req.raw.signal },
         );
         // The base and its manager grant must exist before Core can authorize the owner.
@@ -181,7 +181,7 @@ const v2BasesApi = new Hono<AuthContext>()
     }),
     v("param", Id),
     async (c) => {
-      const base = await getBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+      const base = await getBase(c.req.valid("param").id, baseCaller(auth.getAuthority(c)));
       if (!base.ok) return respond(c, base);
       if (base.data.permission !== "admin") return respond(c, fail(err.forbidden("Manage required.")));
       setRequestTimeout(c, BASE_CREATE_MS / 1000);
@@ -207,11 +207,7 @@ const v2BasesApi = new Hono<AuthContext>()
     }),
     v("param", Id),
     v("query", z.object({ since: z.string().datetime({ offset: true }).optional() })),
-    async (c) =>
-      respond(
-        c,
-        await getBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.valid("query")),
-      ),
+    async (c) => respond(c, await getBase(c.req.valid("param").id, baseCaller(auth.getAuthority(c)), c.req.valid("query"))),
   )
   .patch(
     "/:id",
@@ -222,11 +218,7 @@ const v2BasesApi = new Hono<AuthContext>()
     }),
     v("param", Id),
     v("json", IdentitySchema),
-    async (c) =>
-      respond(
-        c,
-        await updateBase(c.req.valid("param").id, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      ),
+    async (c) => respond(c, await updateBase(c.req.valid("param").id, c.req.valid("json"), baseCaller(auth.getAuthority(c)))),
   )
   .delete(
     "/:id",
@@ -236,7 +228,7 @@ const v2BasesApi = new Hono<AuthContext>()
       responses: { 200: jsonResponse(z.null(), "Moved to trash"), ...errors },
     }),
     v("param", Id),
-    async (c) => respond(c, await deleteBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+    async (c) => respond(c, await deleteBase(c.req.valid("param").id, baseCaller(auth.getAuthority(c)))),
   )
   .put(
     "/:id/groups",
@@ -250,11 +242,7 @@ const v2BasesApi = new Hono<AuthContext>()
     }),
     v("param", Id),
     v("json", GroupsSchema),
-    async (c) =>
-      respond(
-        c,
-        await setGroups(c.req.valid("param").id, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      ),
+    async (c) => respond(c, await setGroups(c.req.valid("param").id, c.req.valid("json"), baseCaller(auth.getAuthority(c)))),
   )
   .post(
     "/:id/restore",
@@ -272,11 +260,7 @@ const v2BasesApi = new Hono<AuthContext>()
     }),
     v("param", Id),
     v("json", z.object({ version: z.number().int().min(0), before: z.number().int().min(1) }).strict()),
-    async (c) =>
-      respond(
-        c,
-        await restoreBackup(c.req.valid("param").id, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      ),
+    async (c) => respond(c, await restoreBackup(c.req.valid("param").id, c.req.valid("json"), baseCaller(auth.getAuthority(c)))),
   )
   .get(
     "/:id/access",
@@ -287,10 +271,11 @@ const v2BasesApi = new Hono<AuthContext>()
     }),
     v("param", Id),
     async (c) => {
-      const caller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+      const caller = baseCaller(auth.getAuthority(c));
       const { id } = c.req.valid("param");
-      if ((await baseMemberPermission(id, caller)) === "none") return respond(c, fail(err.notFound("Base")));
-      return respond(c, ok(await listBaseAccess(id)));
+      const access = await requireBase(id, caller, "read", undefined, memberBase);
+      if (!access?.id) return respond(c, fail(err.notFound("Base")));
+      return respond(c, ok(await listBaseAccess(access.id)));
     },
   )
   .post(
@@ -310,7 +295,7 @@ const v2BasesApi = new Hono<AuthContext>()
           baseId: c.req.valid("param").id,
           principal: body.principal,
           permission: body.permission,
-          caller: { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+          caller: { ...baseCaller(auth.getAuthority(c)), locale: getLocale(c) },
         }),
       );
     },
@@ -332,7 +317,7 @@ const v2BasesApi = new Hono<AuthContext>()
           baseId: id,
           accessId,
           permission: c.req.valid("json").permission,
-          caller: { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+          caller: { ...baseCaller(auth.getAuthority(c)), locale: getLocale(c) },
         }),
       );
     },
@@ -352,7 +337,7 @@ const v2BasesApi = new Hono<AuthContext>()
         await revokeBaseAccess({
           baseId: id,
           accessId,
-          caller: { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+          caller: { ...baseCaller(auth.getAuthority(c)), locale: getLocale(c) },
         }),
       );
     },

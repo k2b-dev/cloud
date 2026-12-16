@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { createAccess } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { resolveConversation } from "../conversation-entry";
 import { migrate } from "../migrate";
 import { chatService } from "../service";
 import {
@@ -13,6 +14,7 @@ import {
   ReactionsSchema,
   ThreadSchema,
 } from "../service/contracts";
+import { value } from "../service/transaction-failure";
 import { messageFixtures, type Person } from "./messages.test-fixture";
 
 setDefaultTimeout(30_000);
@@ -55,7 +57,9 @@ suiteFor(
     const chat = await f.fixture(owner, [{ person: reader, permission: "read" }]);
     const sent = await send(owner, chat.shortId);
     expect(sent.reactions).toEqual([]);
-    const before = await chatService.conversations.get({ ...owner.context, conversationId: chat.shortId });
+    const before = await chatService.conversations.get({
+      ...value(await resolveConversation({ ...owner.context, conversationId: chat.shortId })),
+    });
     const participants = await sql`SELECT * FROM chat.participants WHERE conversation_id = ${chat.id}::uuid ORDER BY principal_id`;
     const outbox = () => sql<{ ordering_key: string; payload: unknown; seq: string }[]>`SELECT ordering_key, payload, seq FROM events.outbox
       WHERE app_id = 'chat' AND ordering_key IN (${"c:" + chat.shortId}, ${"l:" + chat.shortId}, ${"p:" + reader.id}) ORDER BY seq`;
@@ -100,7 +104,9 @@ suiteFor(
       body: "ignored",
     });
     expect(MessageViewSchema.parse(await retry.json()).reactions).toEqual([{ emoji: "👍", count: 1, own: false }]);
-    const after = await chatService.conversations.get({ ...owner.context, conversationId: chat.shortId });
+    const after = await chatService.conversations.get({
+      ...value(await resolveConversation({ ...owner.context, conversationId: chat.shortId })),
+    });
     expect(before.ok && after.ok && { ...after.data, rev: before.data.rev }).toEqual(before.ok && before.data);
     expect(await sql`SELECT * FROM chat.participants WHERE conversation_id = ${chat.id}::uuid ORDER BY principal_id`).toEqual(participants);
     expect((await set(reader, chat.shortId, sent.id, "👍", false)).status).toBe(204);
@@ -122,6 +128,7 @@ suiteFor(
       expect((await set(owner, chat.shortId, message.id, emoji)).status).toBe(400);
     expect((await set(stranger, chat.shortId, message.id)).status).toBe(404);
     expect((await set(owner, other.shortId, message.id)).status).toBe(404);
+    expect((await set(reader, chat.shortId, message.id)).status).toBe(204);
     await sql`DELETE FROM auth.access WHERE id = ${chat.entries.get(reader.id)!}::uuid`;
     expect((await set(reader, chat.shortId, message.id)).status).toBe(404);
     expect((await f.request(reader.headers, path(chat.shortId, message.id))).status).toBe(404);
@@ -135,7 +142,7 @@ suiteFor(
         (await f.request(systemOwner.headers, path(created.shortId, system!.short_id, method === "GET" ? undefined : "👍"), method)).status,
       ).toBe(404);
     }
-    expect((await set(owner, chat.shortId, message.id)).status).toBe(204);
+    expect((await set(owner, chat.shortId, message.id)).status).toBe(403);
     const [target] = await sql<{ id: string }[]>`SELECT id FROM chat.messages WHERE short_id = ${message.id}`;
     await sql`DELETE FROM chat.messages WHERE short_id = ${message.id}`;
     expect(
@@ -223,12 +230,12 @@ suiteFor(
 
   test("person and message budgets return stable 409 codes and stay correct under concurrency", async () => {
     const people = await Promise.all(Array.from({ length: 4 }, (_, i) => f.person(`Reactor ${i}`)));
-    const owner = people[0]!;
+    const author = await f.person();
     const chat = await f.fixture(
-      owner,
-      people.slice(1).map((person) => ({ person, permission: "read" as const })),
+      author,
+      people.map((person) => ({ person, permission: "read" as const })),
     );
-    const message = await send(owner, chat.shortId);
+    const message = await send(author, chat.shortId);
     const emojis = Array.from({ length: 51 }, (_, i) => String.fromCodePoint(0x1f600 + i));
     for (let i = 0; i < 50; i++) {
       const person = people[Math.floor(i / 20)]!;
@@ -236,15 +243,15 @@ suiteFor(
       expect((await set(person, chat.shortId, message.id, emojis[i]!)).status).toBe(204);
     }
     await f.resetSendLimits(people, chat.shortId);
-    const personal = await set(owner, chat.shortId, message.id, emojis[20]!);
+    const personal = await set(people[0]!, chat.shortId, message.id, emojis[20]!);
     expect(personal.status).toBe(409);
     expect(await personal.json()).toMatchObject({ code: "REACTION_PERSON_LIMIT" });
     const total = await set(people[3]!, chat.shortId, message.id, emojis[50]!);
     expect(total.status).toBe(409);
     expect(await total.json()).toMatchObject({ code: "REACTION_MESSAGE_LIMIT" });
     expect((await set(people[3]!, chat.shortId, message.id, emojis[0]!)).status).toBe(204);
-    expect((await set(owner, chat.shortId, message.id, emojis[0]!)).status).toBe(204);
-    expect((await list(owner, chat.shortId, message.id)).items).toHaveLength(50);
+    expect((await set(people[0]!, chat.shortId, message.id, emojis[0]!)).status).toBe(204);
+    expect((await list(author, chat.shortId, message.id)).items).toHaveLength(50);
     expect((await set(people[2]!, chat.shortId, message.id, emojis[49]!, false)).status).toBe(204);
     await f.resetSendLimits(people, chat.shortId);
     const results = await Promise.all([
@@ -252,7 +259,7 @@ suiteFor(
       set(people[3]!, chat.shortId, message.id, emojis[50]!),
     ]);
     expect(results.map((response) => response.status).sort()).toEqual([204, 409]);
-    expect((await list(owner, chat.shortId, message.id)).items).toHaveLength(50);
+    expect((await list(author, chat.shortId, message.id)).items).toHaveLength(50);
   });
 
   test("inherits named/archived thread visibility and keeps reactions after leaving; migration is repeatable", async () => {
@@ -263,22 +270,23 @@ suiteFor(
     const message = await send(owner, chat.shortId, { thread: thread.id });
     expect((await set(reader, chat.shortId, message.id)).status).toBe(204);
     expect((await f.request(owner.headers, `/${chat.shortId}/threads/${thread.id}`, "PATCH", { archived: true })).status).toBe(200);
-    expect((await set(owner, chat.shortId, message.id, "❤️")).status).toBe(204);
+    expect((await set(reader, chat.shortId, message.id, "❤️")).status).toBe(204);
     expect((await f.request(reader.headers, `/${chat.shortId}/leave`, "POST", {})).status).toBe(200);
     expect((await set(reader, chat.shortId, message.id)).status).toBe(404);
     await migrate();
     expect(await list(owner, chat.shortId, message.id)).toEqual({
       items: [
         { emoji: "👍", count: 1, own: false, people: ["Lea"] },
-        { emoji: "❤️", count: 1, own: true, people: ["Ana"] },
+        { emoji: "❤️", count: 1, own: false, people: ["Lea"] },
       ],
     });
   });
 
   test("people are newest first, capped at ten names, and reaction writes share send rate limits", async () => {
     const owner = await f.person("Ana");
-    const chat = await f.fixture(owner);
-    const message = await send(owner, chat.shortId);
+    const author = await f.person();
+    const chat = await f.fixture(owner, [{ person: author, permission: "write" }]);
+    const message = await send(author, chat.shortId);
     for (let i = 0; i < 12; i++) {
       const person = await f.person(`Person ${i}`);
       const access = await createAccess({ principal: { type: "user", userId: person.id }, permission: "read" });

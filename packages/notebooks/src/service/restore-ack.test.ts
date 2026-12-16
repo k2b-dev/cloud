@@ -115,7 +115,12 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
   Object.assign(fixtureSql, { begin: fixtureBegin });
   // The platform client is mockable; the real service keeps its transaction ordering.
   mock.module("@k2b/cloud", () => ({ lazySync: () => () => ({}), sql: fixtureSql }));
-  mock.module("@k2b/cloud/server", () => ({ REQUEST_IDLE_TIMEOUT_MAX_SECONDS: 240 }));
+  mock.module("@k2b/cloud/server", () => ({
+    REQUEST_IDLE_TIMEOUT_MAX_SECONDS: 240,
+    authorizedId() {
+      throw new Error("Unexpected permission check during restore");
+    },
+  }));
   mock.module("@k2b/cloud/services", () => ({
     withoutRequestSql: <T>(run: () => T): T => run(),
     logger: () => ({ debug() {}, info() {}, warn() {}, error() {} }),

@@ -127,6 +127,16 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
         return new Response(file, { headers: { "Access-Control-Allow-Origin": "*", "Content-Type": file.type } });
       }
       const path = url.pathname.slice(`/code/${codeId}`.length) || "/";
+      if (path === "/upload") {
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        return Response.json({
+          size: bytes.length,
+          first: bytes[0],
+          last: bytes.at(-1),
+          csrf: request.headers.get("X-Code-CSRF") === csrf,
+          type: request.headers.get("content-type"),
+        });
+      }
       state.seen.push({
         method: request.method,
         path: path + url.search,
@@ -201,7 +211,7 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
   });
   const origin = `http://127.0.0.1:${server.port}`;
   const url = (file: string) => `${origin}/public/code-kit/${file}`;
-  kit = { origin, css: url(files.css) };
+  kit = { origin, css: url(files.css), html: url(files.html), elements: url(files.elements), script: url(files.script) };
   browser = await launchBrowser();
 }, 120_000);
 afterAll(async () => {
@@ -855,3 +865,60 @@ test("with a script grant the page's scripts run, and the label outside the fram
     await page.close();
   }
 }, 20_000);
+
+test("the built HTML kit styles native buttons and upgrades fields only with a script grant", async () => {
+  state.pages.set("POST", "<title>Saved</title><p>Saved</p>");
+  const body = `<form method="post" action="./save"><label class="k2-field">Note<input class="k2-input"></label><k2-select name="place" label="Place"><option selected>North</option></k2-select><button class="k2-btn" data-variant="primary">Save</button></form>`;
+  for (const scripts of [true, false]) {
+    state.scripts = scripts;
+    const { page, frame } = await open(body);
+    try {
+      expect(
+        await frame()
+          .locator("form > button")
+          .evaluate((el) => getComputedStyle(el).height),
+      ).toBe("36px");
+      expect(
+        await frame()
+          .locator("form > label")
+          .evaluate((el) => getComputedStyle(el).alignSelf),
+      ).toBe("stretch");
+      expect(await frame().evaluate(() => !!customElements.get("k2-select"))).toBe(scripts);
+      expect(await frame().evaluate(() => new FormData(document.forms[0]!).get("place"))).toBe(scripts ? "North" : null);
+      await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
+      await frame().waitForFunction(() => document.documentElement.classList.contains("dark"));
+      if (scripts) {
+        await frame().click("form > button");
+        await page.waitForFunction(() => document.querySelector("iframe")?.title === "Saved");
+        expect(state.seen.find((seen) => seen.method === "POST")?.body).toBe("place=North");
+      }
+      expect(state.leaks).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+}, 30000);
+
+test("a page sends one selected file through its own fetch proxy without converting binary to text", async () => {
+  const { page, frame } = await open(`<title>Upload</title><p id="out"></p><script type="module">
+ const bytes = new Uint8Array(70000);
+ bytes[0]=255; bytes[69999]=128;
+ const file=new File([bytes],"image.png",{type:"image/png"});
+ const form=new FormData();form.append("file",file);
+ const result=[];
+ for(const body of [file,form]){
+ const res=await fetch("./upload",{method:"POST",body});
+ result.push(await res.json());
+ }
+ form.append("extra","do not silently discard");
+ result.push(await fetch("./upload",{method:"POST",body:form}).then(()=>"sent",e=>e.name));
+ document.getElementById("out").textContent=JSON.stringify(result);
+ </script>`);
+  try {
+    await frame().waitForFunction(() => document.getElementById("out")?.textContent !== "");
+    const expected = { size: 70000, first: 255, last: 128, csrf: true, type: "application/octet-stream" };
+    expect(JSON.parse((await frame().textContent("#out"))!)).toEqual([expected, expected, "TypeError"]);
+  } finally {
+    await page.close();
+  }
+}, 20000);

@@ -89,13 +89,25 @@ afterAll(async () => {
   shell?.stop();
 });
 
-const load = async (path: string, width: number, height: number) => {
+const load = async (path: string, width: number, height: number, ask = false) => {
   const phone = width < 600;
   const context = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, colorScheme: "light" });
   await context.addInitScript(pinPageClock, harness.now().getTime());
   await context.addCookies([{ url: harness.url, name: "theme", value: "light" }]);
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
+  if (ask) {
+    await page.addInitScript(() => {
+      if (!("PushManager" in window)) Object.defineProperty(window, "PushManager", { value: class {} });
+      if (!("Notification" in window)) Object.defineProperty(window, "Notification", { value: class {} });
+      let permission: NotificationPermission = "default";
+      Object.defineProperty(Notification, "permission", { configurable: true, get: () => permission });
+      Notification.requestPermission = async () => {
+        permission = "denied";
+        return permission;
+      };
+    });
+  }
   const errors = pageErrors(page);
   try {
     await page.goto(new URL(path, harness.url).href);
@@ -107,11 +119,11 @@ const load = async (path: string, width: number, height: number) => {
       () => errors,
     );
     await page.evaluate(
-      ({ props }) => {
+      ({ props, ask }) => {
         document.getElementById("root")!.replaceChildren();
-        return window.mountChat(props, "en", "v2");
+        return window.mountChat(ask ? { ...props, deviceNotice: { kind: "ask" } } : props, ask ? "de" : "en", "v2");
       },
-      { props: propsFor(path) },
+      { props: propsFor(path), ask },
     );
     await settled(page);
     return { page, errors, close: () => context.close() };
@@ -131,6 +143,37 @@ for (const [width, height] of [
   [1440, 900],
   [390, 844],
 ] as const) {
+  test(`the device offer wraps beside its dismissal at ${width} px`, async () => {
+    const { page, close } = await load("/app/chat", width, height, true);
+    try {
+      const offer = page.getByRole("button", { name: "Benachrichtigungen auf diesem Gerät einschalten" });
+      await offer.waitFor();
+      const dismiss = page.getByRole("button", { name: "Nicht jetzt" });
+      const action = await offer.getByText("Gerät einschalten").evaluate((el) => getComputedStyle(el).textDecorationLine);
+      expect(action).toBe("underline");
+      expect(await offer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const a = (await offer.boundingBox())!;
+      const b = (await dismiss.boundingBox())!;
+      expect(a.x + a.width <= b.x + 1 || a.y + a.height <= b.y + 1).toBe(true);
+      await dismiss.click();
+      await offer.waitFor({ state: "detached" });
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  test(`the device offer requests permission from the keyboard at ${width} px`, async () => {
+    const { page, close } = await load("/app/chat", width, height, true);
+    try {
+      const offer = page.getByRole("button", { name: "Benachrichtigungen auf diesem Gerät einschalten" });
+      await offer.press(width === 390 ? "Space" : "Enter");
+      await offer.waitFor({ state: "detached" });
+      expect(await page.evaluate(() => Notification.permission)).toBe("denied");
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
   test(`the list and the open chat keep the v2 rules at ${width} px`, async () => {
     const { page, errors, close } = await load(`/app/chat/c/${open}`, width, height);
     try {
@@ -151,6 +194,23 @@ for (const [width, height] of [
     }
   }, 60_000);
 }
+
+test("the first search loads its results without losing the field or the query", async () => {
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const field = page.getByPlaceholder("Search", { exact: true }).first();
+    await field.fill("Werkstatt");
+    await page.getByText("Search results", { exact: true }).first().waitFor();
+    await page.getByText("Werkstatt Nord", { exact: true }).first().waitFor();
+    expect(await field.inputValue()).toBe("Werkstatt");
+    expect(await field.evaluate((input) => document.activeElement === input)).toBe(true);
+    await field.fill("");
+    await page.getByText("Lieferung KW 49", { exact: true }).first().waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
 
 test("a chat opens from the list in place and the list stays", async () => {
   const { page, errors, close } = await load("/app/chat", 1440, 900);

@@ -5,6 +5,8 @@ import { join, relative } from "node:path";
 // The closing contacts-feedback-books slice must empty this list.
 const PENDING = new Set(["BookSettingsForm.tsx", "create-book.ts", "DeleteBookButton.tsx", "BookActions.tsx"]);
 const ALLOWED = [
+  { file: "contact-outcome.ts", key: "contactCreated", reason: "a different document now shows the saved contact" },
+  { file: "ContactsBulkActions.tsx", key: "tagsAddedToContacts", reason: "the selection clears after tagging" },
   { file: "ContactsBulkActions.tsx", key: "contactsMoved", reason: "contacts left the view" },
   { file: "ContactsBulkActions.tsx", key: "contactsDeleted", reason: "contacts left the view" },
   { file: "ContactUpsertForm.tsx", key: "contactDeleted", reason: "contact left the view" },

@@ -7,14 +7,15 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { testUuid } from "../integration-test-utils";
 import type { BaseCaller } from "./access";
-import { grantBaseAccess } from "./access";
+import { grantBaseAccess, revokeBaseAccess } from "./access";
+import { testCaller } from "./access.test-fixture";
 import { createBase, deleteBase } from "./bases";
-import { readFile, uploadFile } from "./files";
+import { FILE_CHUNK, readFile, uploadFile } from "./files";
 import { createRecord, getRecord, updateRecord } from "./records";
 import { addTable, changeFields } from "./tables";
 
 // Files of Grids v2 on rsql: a file larger than one rsql request goes in blocks and comes back byte for byte through
-// the record that names it; Write uploads, Read downloads; a download costs Postgres its permission check (DATA-13).
+// the record that names it; Write uploads, Read downloads; a download rechecks Read before each block.
 
 const baseTest = testFor("database", "valkey", "rsql");
 
@@ -38,7 +39,12 @@ const person = (id: string, name: string): { user: User; caller: BaseCaller } =>
     managesGroupIds: [],
     ipa: null,
   };
-  return { user, caller: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id }, locale: "de" } };
+  return {
+    user,
+    get caller() {
+      return { ...testCaller({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } }), locale: "de" };
+    },
+  };
 };
 
 const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
@@ -97,13 +103,13 @@ describe("Grids v2 files", () => {
     const bytes = Uint8Array.from({ length: 2.5 * 1024 * 1024 }, (_, index) => (index * 31 + (index >> 12)) % 256);
     const file = must(
       await uploadFile(
-        base.id,
+        base.id.toUpperCase(),
         { table: "belege", field: "scan", name: "scan.pdf", type: "application/pdf", body: new Response(bytes).body },
         anna.caller,
       ),
     );
-    const record = must(await createRecord(base.id, "belege", { titel: "Taxi", scan: file.ref }, anna.caller)).record;
-    must(
+    const record = must(await createRecord(base.id.toUpperCase(), "belege", { titel: "Taxi", scan: file.ref }, anna.caller)).record;
+    const grant = must(
       await grantBaseAccess({ baseId: base.id, principal: { type: "user", userId: ben.user.id }, permission: "read", caller: anna.caller }),
     );
 
@@ -156,14 +162,37 @@ describe("Grids v2 files", () => {
     );
     expect(large.ok ? 200 : [large.error.status, large.error.code]).toEqual([413, "FILE_TOO_LARGE"]);
 
-    // Postgres per download (DATA-13): the permission check alone, however many blocks the file has.
+    const input = { table: "belege", record: String(record.id), field: "scan" };
     const meter = await meterSql();
     try {
-      expect(
-        await meter.during(() => readFile(base.id, { table: "belege", record: String(record.id), field: "scan" }, ben.caller)),
-      ).toHaveLength(1);
+      const upload = await meter.during(async () => {
+        must(
+          await uploadFile(base.id, { ...input, name: "test.pdf", type: "application/pdf", body: new Response(bytes).body }, anna.caller),
+        );
+      });
+      expect(upload).toHaveLength(2);
+      const downloaded = await meter.during(async () => {
+        const file = must(await readFile(base.id, input, ben.caller));
+        expect((await new Response(file.stream()).arrayBuffer()).byteLength).toBe(bytes.length);
+      });
+      expect(downloaded).toHaveLength(1 + Math.ceil(bytes.length / FILE_CHUNK));
     } finally {
       await meter.close();
     }
+    const reader = must(await readFile(base.id, input, ben.caller))
+      .stream()
+      .getReader();
+    const caller = ben.caller;
+    if (!("authority" in caller) || caller.authority.accessSubject.type !== "user") throw new Error("Expected a user");
+    const pending = readFile(base.id, input, caller);
+    caller.authority.accessSubject.userId = anna.user.id;
+    const redirected = must(await pending)
+      .stream()
+      .getReader();
+    expect((await reader.read()).done).toBe(false);
+    expect((await redirected.read()).done).toBe(false);
+    must(await revokeBaseAccess({ baseId: base.id, accessId: grant.id, caller: anna.caller }));
+    await expect(reader.read()).rejects.toThrow("File access revoked");
+    await expect(redirected.read()).rejects.toThrow("File access revoked");
   });
 });

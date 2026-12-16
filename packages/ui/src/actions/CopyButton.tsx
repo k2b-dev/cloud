@@ -1,5 +1,6 @@
 import { copyToClipboard } from "@k2b/stdlib/browser";
 import { createSignal, type JSX, onCleanup, splitProps } from "solid-js";
+import { toast } from "../feedback/toast";
 import { useUiMessages } from "../intl/messages";
 import { Button, type ButtonProps } from "./Button";
 
@@ -62,9 +63,12 @@ export function CopyButton(props: CopyButtonProps): JSX.Element {
     try {
       await copyText(local.text ?? local.value ?? "", local.onCopyError);
     } catch {
+      setCopied(false);
+      if (!local.onCopyError) toast.error(messages().notCopied);
       return;
     }
     setCopied(true);
+    if (iconOnly() && !local.onCopied) toast.success(messages().copied);
     local.onCopied?.();
     if (resetTimer) clearTimeout(resetTimer);
     resetTimer = setTimeout(() => setCopied(false), local.resetAfter ?? 2000);
@@ -79,7 +83,7 @@ export function CopyButton(props: CopyButtonProps): JSX.Element {
   const hiddenLabel = () => (copied() ? copyLabel() : copiedLabel());
   const announcement = () => (
     <span class="k2b-sr-only" aria-live="polite">
-      {copied() ? visibleLabel() : ""}
+      {copied() && (!iconOnly() || local.onCopied) ? visibleLabel() : ""}
     </span>
   );
   const button = (tooltip?: string) => (

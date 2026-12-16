@@ -935,6 +935,53 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
     20_000,
   );
 
+  test("a page cut off by teardown reports the delayed context setup and the pending step", async () => {
+    const subject = await launchBrowser();
+    try {
+      const raw = (await subject.newContext()).browser();
+      if (!raw) throw new Error("Expected a browser context");
+      const prepared = await raw.newContext();
+      raw.newContext = async () => prepared;
+      const install = prepared.addInitScript.bind(prepared);
+      let scripts = 0;
+      prepared.addInitScript = async (...args) => {
+        const installed = await install(...args);
+        // Delay the last init reply, as in the #6316 reproduction.
+        if (++scripts === 2) await Bun.sleep(50);
+        return installed;
+      };
+      const newPage = prepared.newPage.bind(prepared);
+      const disconnected = Promise.withResolvers<void>();
+      raw.once("disconnected", () => disconnected.resolve());
+      prepared.newPage = async () => {
+        await disconnected.promise;
+        return newPage();
+      };
+      const context = await subject.newContext();
+      const opening = context.newPage().catch((reason: unknown) => reason);
+      // Bun runs afterAll while the timed-out test is still awaiting its page.
+      const report = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await subject.close();
+        expect(report).toHaveBeenCalledWith(
+          expect.stringMatching(/context.newPage pending for \d+ ms[\s\S]*browser disconnected at \d+ ms/),
+        );
+      } finally {
+        report.mockRestore();
+      }
+      const error = await opening;
+      if (!(error instanceof Error)) throw new Error("Expected the interrupted opening to fail");
+      expect(error.message).toMatch(/context.newPage pending for \d+ ms/);
+      expect(error.message).toMatch(/browser.newContext took \d+ ms/);
+      const delay = /context.addInitScript\(ownerlessGuard\) took (\d+) ms/.exec(error.message);
+      expect(Number(delay?.[1])).toBeGreaterThanOrEqual(40);
+      expect(error.message).toContain("browser.close called");
+      expect(error.message).toContain("context closed");
+    } finally {
+      await subject.close();
+    }
+  }, 30_000);
+
   test("an unresponsive browser opening keeps one reason and never starts another opening", async () => {
     const subject = await launchBrowser();
     const context = await subject.newContext();

@@ -8,14 +8,14 @@ import {
   type CodeContext,
   CodeOwnerUnavailableError,
   codePageOwnerPersonName,
-  codePermission,
   codePerson,
   isCodePageMember,
   readCodeOwner,
 } from "./access";
 import type { Code } from "./contracts";
 import { describeCodePages } from "./page-links";
-import { type CodeRow, mapCode } from "./store";
+import { type CodeProjectionCandidate, codeProjectionGrants, codeProjectionPermission } from "./projection-access";
+import { type CodeRow, codeRowOwner, mapCode } from "./store";
 import {
   CODE_USAGE_CHECKS_MAX,
   CODE_USAGE_CODES_MAX,
@@ -40,6 +40,7 @@ const clip = (value: string) => value.slice(0, 200);
 type Ref = { type: string; id: string };
 /** An app-wide Query input field that names a resource of the asked type (`inputRefs`, a type reader's `id`). */
 export type CodeUsageInputField = { capability: string; field: string };
+type CodeUsageCandidate = CodeProjectionCandidate & { last_called_at: Date };
 export type CodeUsageRow = CodeRow & { manifest: unknown; owner_name: string | null; last_called_at: Date };
 
 /** The input fields of the app's Queries that name a resource of `type`. */
@@ -57,16 +58,19 @@ export const codeUsageInputFields = (inputRefs: Readonly<Record<string, Readonly
  */
 export const findCodeUsage = async (
   input: { ref: Ref; fields: readonly CodeUsageInputField[]; since: Date },
+  context: CodeContext,
   db: SQL = sql,
-): Promise<CodeUsageRow[]> => {
+): Promise<CodeUsageCandidate[]> => {
   const { ref, since } = input;
-  return db<CodeUsageRow[]>`SELECT c.*, v.manifest, COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name, hit.last_called_at
+  return db<
+    CodeUsageCandidate[]
+  >`SELECT c.id,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,grants.*,hit.last_called_at
     FROM (SELECT * FROM code.codes cc WHERE (state='active' OR (state='paused' AND pause_reason='manual')) AND active_version_id IS NOT NULL
       -- The most recently run Codes first (one probe of runs_code_history each), so a busy installation drops idle ones.
       ORDER BY (SELECT max(r.created_at) FROM code.runs r WHERE r.code_id=cc.id) DESC NULLS LAST, id
       LIMIT ${CODE_USAGE_CODES_MAX}) c
     JOIN code.versions v ON v.id=c.active_version_id AND v.code_id=c.id
-    LEFT JOIN auth.users u ON c.owner_kind='person' AND u.id=c.owner_user_id
+    CROSS JOIN LATERAL (${codeProjectionGrants(context)}) grants
     CROSS JOIN LATERAL (
       SELECT max(k.ended_at) AS last_called_at FROM code.runs r JOIN code.calls k ON k.run_id=r.id
       -- created_at bounds the runs_code_history range: a run lasts minutes, so a day of margin keeps every match.
@@ -86,6 +90,15 @@ export const findCodeUsage = async (
     WHERE hit.last_called_at IS NOT NULL
     ORDER BY hit.last_called_at DESC, c.id`;
 };
+
+/** Only admitted candidates load titles, manifests and personal owner names. */
+async function loadCodeUsage(ids: readonly string[]): Promise<Omit<CodeUsageRow, "last_called_at">[]> {
+  if (!ids.length) return [];
+  return sql<Omit<CodeUsageRow, "last_called_at">[]>`SELECT c.*,v.manifest,COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name
+    FROM code.codes c JOIN code.versions v ON v.id=c.active_version_id AND v.code_id=c.id
+    LEFT JOIN auth.users u ON c.owner_kind='person' AND u.id=c.owner_user_id
+    WHERE c.id=ANY(${sql.array([...ids], "text")}::text[])`;
+}
 
 /** Ask the type's reader as the person, like the route read check: refused → forbidden, no answer → unavailable. */
 const readFacts = async (ref: Ref, context: CodeContext) => {
@@ -135,7 +148,7 @@ const ownerName = async (
 const usageItem = async (
   code: Code,
   row: CodeUsageRow,
-  permission: NonNullable<Awaited<ReturnType<typeof codePermission>>>,
+  permission: NonNullable<Awaited<ReturnType<typeof codeProjectionPermission>>>,
   context: CodeContext,
   readOwner: () => ReturnType<typeof readCodeOwner>,
 ): Promise<CodeUsageItem> => {
@@ -157,50 +170,70 @@ const usageItem = async (
 
 /**
  * K1/F4: the Code pages and automations that read one resource in the last thirty days, for a member who may read the
- * resource. Named are only Codes the person may open (`codePermission`, as for reading the Code); every other match
+ * resource. Named are only Codes the person may open (as for reading the Code); every other match
  * is counted in `others` without a name. No per-person or per-call counts. Matching is one statement
  * (`findCodeUsage`); permissions are checked newest first, a few at once, until the item limit is full.
  */
 export async function readCodeUsage(
   input: { ref: Ref; now?: Date },
   context: CodeContext,
-  deps: { find?: typeof findCodeUsage; permission?: typeof codePermission } = {},
+  deps: { find?: typeof findCodeUsage; permission?: typeof codeProjectionPermission; load?: typeof loadCodeUsage } = {},
 ): Promise<CodeUsage> {
   if (!isCodePageMember(context.authority)) throw new CodeUsageForbidden("Members only.");
   const facts = await readFacts(input.ref, context);
   context.signal?.throwIfAborted();
   const since = new Date((input.now ?? new Date()).getTime() - CODE_USAGE_WINDOW_DAYS * 86_400_000);
-  const rows = await (deps.find ?? findCodeUsage)({
-    ref: input.ref,
-    fields: codeUsageInputFields(facts.inputRefs, input.ref.type),
-    since,
-  });
-  const permissionOf = deps.permission ?? codePermission;
-  const user = codePerson(context);
-  const items: CodeUsageItem[] = [];
+  const rows = await (deps.find ?? findCodeUsage)(
+    {
+      ref: input.ref,
+      fields: codeUsageInputFields(facts.inputRefs, input.ref.type),
+      since,
+    },
+    context,
+  );
+  const permissionOf = deps.permission ?? codeProjectionPermission;
+  codePerson(context);
+  const admitted: { row: CodeUsageCandidate; permission: "reader" | "editor"; readOwner: () => ReturnType<typeof readCodeOwner> }[] = [];
   // At most CODE_USAGE_CHECKS_MAX permission checks per request; the unchecked rest only counts in `others` (F4).
   const checked = rows.slice(0, CODE_USAGE_CHECKS_MAX);
-  for (let start = 0; start < checked.length && items.length < CODE_USAGE_ITEMS_MAX; start += PERMISSION_CONCURRENCY) {
+  for (let start = 0; start < checked.length && admitted.length < CODE_USAGE_ITEMS_MAX; start += PERMISSION_CONCURRENCY) {
     context.signal?.throwIfAborted();
     const chunk = await Promise.all(
       checked.slice(start, start + PERMISSION_CONCURRENCY).map(async (row) => {
-        const code = mapCode(row, user);
+        const owner = codeRowOwner(row);
+        if (!owner) return null;
+        const code = { id: row.id, owner };
         // One owner read per Code: the permission check and the owner's name ask the same provider.
         let ownerRead: ReturnType<typeof readCodeOwner> | undefined;
         const readOwner = () => {
           ownerRead ??= readCodeOwner(code.owner, context);
           return ownerRead;
         };
-        const permission = await permissionOf(code, context, sql, "read", readOwner).catch((error: unknown) => {
+        const permission = await permissionOf(code, context, row, readOwner).catch((error: unknown) => {
           // An owner that cannot answer opens nothing new; existing grants were already kept by the check itself.
           if (error instanceof CodeOwnerUnavailableError) return null;
           throw error;
         });
-        return permission ? await usageItem(code, row, permission, context, readOwner) : null;
+        return permission ? { row, permission, readOwner } : null;
       }),
     );
-    for (const item of chunk) if (item) items.push(item);
+    for (const item of chunk) if (item) admitted.push(item);
   }
-  const named = items.slice(0, CODE_USAGE_ITEMS_MAX);
+  const selected = admitted.slice(0, CODE_USAGE_ITEMS_MAX);
+  const loaded = await (deps.load ?? loadCodeUsage)(selected.map(({ row }) => row.id));
+  const byId = new Map(loaded.map((row) => [row.id, row]));
+  const named: CodeUsageItem[] = [];
+  for (let start = 0; start < selected.length; start += PERMISSION_CONCURRENCY) {
+    context.signal?.throwIfAborted();
+    const chunk = await Promise.all(
+      selected.slice(start, start + PERMISSION_CONCURRENCY).map(async (item) => {
+        const row = byId.get(item.row.id);
+        return row
+          ? usageItem(mapCode(row), { ...row, last_called_at: item.row.last_called_at }, item.permission, context, item.readOwner)
+          : null;
+      }),
+    );
+    for (const item of chunk) if (item) named.push(item);
+  }
   return { items: named, others: rows.length - named.length, since: since.toISOString() };
 }

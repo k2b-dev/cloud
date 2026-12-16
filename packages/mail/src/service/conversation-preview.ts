@@ -140,7 +140,7 @@ export const getConversationPreview = async (params: {
   const [row] = await sql<PreviewRow[]>`
     SELECT
       c.id,
-      LEFT(c.summary, ${SOURCE_SUMMARY_MAX_LENGTH}) AS summary,
+      LEFT(entry.body_markdown, ${SOURCE_SUMMARY_MAX_LENGTH}) AS summary,
       (SELECT string_agg(COALESCE(NULLIF(u.display_name, ''), u.uid, account.name), ', ' ORDER BY a.assigned_at, a.principal_id)
         FROM mail.conversation_assignees a LEFT JOIN auth.users u ON u.id = a.user_id LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id WHERE a.conversation_id = c.id) AS assignee_name,
       (SELECT COUNT(*)::int FROM mail.conversation_messages count_cm WHERE count_cm.conversation_id = c.id) AS message_count,
@@ -161,6 +161,7 @@ export const getConversationPreview = async (params: {
       ) AS attachment_count,
       first_attachment.filename AS first_attachment_name
     FROM mail.conversations c
+    LEFT JOIN mail.conversation_comments entry ON entry.id=c.summary_entry_id AND entry.conversation_id=c.id
     -- Only the newest message's id here: Postgres evaluates select-list expressions on every
     -- row before the top-1 sort, which would decompress every body of a long conversation.
     LEFT JOIN LATERAL (

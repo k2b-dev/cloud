@@ -187,7 +187,7 @@ describe("App access through real browser controls and same-origin transport", (
         expect(await heights()).toEqual([36, 36, 36]);
         expect(await row(page, "Buchhaltung").getByText("Gruppe · 4 Personen", { exact: true }).count()).toBe(1);
         expect(await row(page, "Monatsabschluss").getByText("Agent", { exact: true }).count()).toBe(1);
-        expect(await row(page, "Anna Muster").getByText("Person · du", { exact: true }).count()).toBe(1);
+        expect(await row(page, "Anna Muster").getByText("Person · eigenes Konto", { exact: true }).count()).toBe(1);
         const geometry = await row(page, "Buchhaltung").evaluate((element) => {
           const avatar = element.children[0]!.getBoundingClientRect();
           const name = element.children[1]!.getBoundingClientRect();
@@ -328,7 +328,7 @@ describe("App access through real browser controls and same-origin transport", (
       await page.getByRole("button", { name: "Erneut laden", exact: true }).waitFor();
       expect(
         await page
-          .getByText("Die Änderung konnte nicht bestätigt werden. Lade die Liste vor einem neuen Versuch erneut.", { exact: false })
+          .getByText("Die Änderung konnte nicht bestätigt werden. Vor einem neuen Versuch die Liste neu laden.", { exact: false })
           .count(),
       ).toBeGreaterThan(0);
       // An uncertain write has no row retry until a successful canonical reload unblocks editing.
@@ -422,7 +422,7 @@ describe("App access through real browser controls and same-origin transport", (
       await changeLevel(page, "Anna Muster", "Nutzen");
       const dialog = page.getByRole("alertdialog", { name: "Eigenen Zugriff ändern?", exact: true });
       await dialog.waitFor();
-      expect(await dialog.textContent()).toContain("Du kannst Rechnungen weiter nutzen, aber diese Liste nicht mehr ändern.");
+      expect(await dialog.textContent()).toContain("Das eigene Konto kann Rechnungen weiter nutzen, aber diese Liste nicht mehr ändern.");
       expect(await dialog.getByRole("button", { name: "Ändern", exact: true }).count()).toBe(1);
       await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
       await dialog.waitFor({ state: "hidden" });
@@ -460,7 +460,7 @@ describe("App access through real browser controls and same-origin transport", (
       await page.getByRole("heading", { name: "Rechnungen · Zugriff", exact: true }).waitFor();
       expect(await page.getByRole("link", { name: "Zurück zu Apps", exact: true }).getAttribute("href")).toBe("/admin/apps");
       expect(await page.locator('a[href="/admin/apps"][aria-current="page"]').count()).toBe(1);
-      await page.getByText("Du bearbeitest den Zugriff als Cloud-Admin.", { exact: false }).waitFor();
+      await page.getByText("Der Zugriff wird hier als Cloud-Admin bearbeitet.", { exact: false }).waitFor();
       expect(await page.getByText("Niemand verwaltet den Zugriff.", { exact: false }).count()).toBe(0);
       await changeLevel(page);
       await row(page, "Buchhaltung").getByText("Gespeichert", { exact: true }).waitFor();
@@ -527,7 +527,7 @@ describe("App access through real browser controls and same-origin transport", (
     test(`${width}px: denial exposes only the app and managers, no request control or domain content`, async () => {
       const { page, transport, errors } = await open(width, "denied-admin");
       try {
-        const heading = page.getByRole("heading", { name: "Rechnungen ist für dich nicht freigegeben", exact: true });
+        const heading = page.getByRole("heading", { name: "Rechnungen ist für dieses Konto nicht freigegeben", exact: true });
         await heading.waitFor();
         expect(await heading.evaluate((element) => getComputedStyle(element).fontSize)).toBe("22px");
         const geometry = await heading.evaluate((element) => {
@@ -598,7 +598,7 @@ test("a forbidden initial management read is a terminal visible state without an
     transport.readDenied = true;
   });
   try {
-    await page.getByRole("alert").getByText("Du darfst diese Liste nicht verwalten.", { exact: true }).waitFor();
+    await page.getByRole("alert").getByText("Keine Berechtigung, diese Liste zu verwalten.", { exact: true }).waitFor();
     expect(await page.getByRole("button", { name: "Erneut laden", exact: true }).count()).toBe(0);
     expect(transport.requests).toHaveLength(1);
   } finally {
@@ -638,7 +638,7 @@ for (const width of [390, 768, 1440]) {
       await settled(page);
       await dialog
         .getByText(
-          "Danach kannst du Rechnungen nicht mehr öffnen und diese Liste nicht mehr ändern. Eva Beispiel verwaltet den Zugriff weiter.",
+          "Danach kann das eigene Konto Rechnungen nicht mehr öffnen und diese Liste nicht mehr ändern. Eva Beispiel verwaltet den Zugriff weiter.",
           { exact: true },
         )
         .waitFor();
@@ -659,7 +659,7 @@ for (const width of [390, 768, 1440]) {
       await dialog.waitFor({ state: "hidden" });
       expect(posts(transport)).toHaveLength(0);
       await page.goto(`${fixture.url}?state=denied&theme=dark`);
-      const heading = page.getByRole("heading", { name: "Rechnungen ist für dich nicht freigegeben", exact: true });
+      const heading = page.getByRole("heading", { name: "Rechnungen ist für dieses Konto nicht freigegeben", exact: true });
       await heading.waitFor();
       await settled(page);
       await expectDarkForeground(heading);
@@ -678,7 +678,7 @@ for (const width of [390, 768, 1440]) {
 test("bootstrap shows the inherited signed-in grant, dismisses its notice and handles an empty principal search", async () => {
   const { page, transport, errors } = await open(768, "inherited");
   try {
-    const notice = page.getByText("Bisher nutzten alle angemeldeten Personen Rechnungen. Das bleibt so, bis du es änderst.", {
+    const notice = page.getByText("Bisher nutzten alle angemeldeten Personen Rechnungen. Das bleibt bis zur nächsten Änderung so.", {
       exact: true,
     });
     await notice.waitFor();
@@ -713,10 +713,14 @@ test("bootstrap shows the inherited signed-in grant, dismisses its notice and ha
 for (const [mode, heading, explanation] of [
   [
     "denied-fixed",
-    "Rechnungen ist für dich nicht freigegeben",
-    "Rechnungen nutzen nur Cloud-Admins. Wenn du die App brauchst, wende dich an die Cloud-Verwaltung.",
+    "Rechnungen ist für dieses Konto nicht freigegeben",
+    "Rechnungen nutzen nur Cloud-Admins. Bei Bedarf die Cloud-Verwaltung kontaktieren.",
   ],
-  ["denied-revoked", "Dein Zugriff auf Rechnungen wurde entfernt", "Du hattest bis eben Zugriff. Wenn das ein Versehen ist, frag:"],
+  [
+    "denied-revoked",
+    "Der Zugriff dieses Kontos auf Rechnungen wurde entfernt",
+    "Das Konto hatte bis eben Zugriff. Bei einem Versehen helfen:",
+  ],
 ] as const) {
   test(`${mode}: exact recovery wording and no request or domain controls`, async () => {
     const { page, transport, errors } = await open(768, mode, undefined, { theme: "dark" });

@@ -95,7 +95,6 @@ const server = Bun.serve({
   hostname: "127.0.0.1",
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === "/harness.js") return new Response(harness, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
     if (url.pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     if (url.pathname === "/api/mail/mailboxes/Box001/details") {
       await detailsGate;
@@ -115,7 +114,7 @@ const server = Bun.serve({
     return new Response(
       '<!doctype html><html class="light" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
         '<link rel="stylesheet" href="/styles.css"><style>#root{position:fixed;inset:0;display:flex}</style></head>' +
-        '<body class="k2b-ui" style="margin:0"><div id="root"></div><script src="/harness.js"></script></body></html>',
+        '<body class="k2b-ui" style="margin:0"><div id="root"></div></body></html>',
       { headers: { "Content-Type": "text/html" } },
     );
   },
@@ -162,6 +161,8 @@ const load = async (
     window.Date = FixedDate as DateConstructor;
   });
   await page.goto(server.url.href);
+  // Mount from the compiled fixture, independent of a second network request during browser startup.
+  await page.addScriptTag({ content: harness });
   if (options.theme === "dark") await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
   await page.evaluate((harnessOptions: MailboxDetailsHarnessOptions) => window.mountMailboxDetails(harnessOptions), {
     locale: options.locale ?? "en",

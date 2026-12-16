@@ -116,30 +116,41 @@ export const hasPersonalCode = async (invoke: CodeQueryInvoke, userId: string): 
   return result.data.data.items.length > 0;
 };
 
+/** Core returns only Code the caller may see. The rows already identify the batch for the overview statistics. */
+export const loadCodeItems = async (invoke: CodeQueryInvoke, owner: CodeOwnerFilter, cursor?: string) => {
+  const listed = await invoke(query("code.list", { owner, limit: CODE_SUMMARY_LIMIT, ...(cursor ? { cursor } : {}) }), CodeListSchema);
+  if (!listed.ok) throw new CodeSummaryError(listed.error.message);
+  return listed.data.data;
+};
+
+export const loadCodeSchedule = async (invoke: CodeQueryInvoke, code: z.infer<typeof CodeItemSchema>) => {
+  const [automations, proposedTiming] = await Promise.all([
+    invoke(query("code.automation.list", { codeId: code.id }), AutomationListSchema).catch(() => null),
+    code.state === "draft" ? loadProposedTiming(invoke, code.id) : undefined,
+  ]);
+  return {
+    ...(automations?.ok ? { automations: automations.data.data.items, removedTargets: automations.data.data.removedTargets } : {}),
+    ...(proposedTiming ? { proposedTiming } : {}),
+  };
+};
+
 /**
  * One page of Code for one owner, each with its newest run and its automations. Core lists only Code the person may read, so a
  * resource without readable Code yields no items. Run lookups are bounded by the page size and run in parallel.
  */
 export const loadCodeSummaries = async (invoke: CodeQueryInvoke, owner: CodeOwnerFilter, cursor?: string): Promise<CodeSummaryPage> => {
-  const listed = await invoke(query("code.list", { owner, limit: CODE_SUMMARY_LIMIT, ...(cursor ? { cursor } : {}) }), CodeListSchema);
-  if (!listed.ok) throw new CodeSummaryError(listed.error.message);
+  const listed = await loadCodeItems(invoke, owner, cursor);
   const items = await Promise.all(
-    listed.data.data.items.map(async (code): Promise<CodeSummary> => {
-      const [runs, automations, proposedTiming] = await Promise.all([
+    listed.items.map(async (code): Promise<CodeSummary> => {
+      const [runs, schedule] = await Promise.all([
         invoke(query("code.run.list", { codeId: code.id, limit: 1 }), RunListSchema),
-        invoke(query("code.automation.list", { codeId: code.id }), AutomationListSchema).catch(() => null),
-        code.state === "draft" ? loadProposedTiming(invoke, code.id) : Promise.resolve(undefined),
+        loadCodeSchedule(invoke, code),
       ]);
       // A missing run history does not hide the Code; it shows that its last run is unknown.
-      return {
-        ...code,
-        lastRun: runs.ok ? (runs.data.data.items[0] ?? null) : undefined,
-        ...(automations?.ok ? { automations: automations.data.data.items, removedTargets: automations.data.data.removedTargets } : {}),
-        ...(proposedTiming ? { proposedTiming } : {}),
-      };
+      return { ...code, ...schedule, lastRun: runs.ok ? (runs.data.data.items[0] ?? null) : undefined };
     }),
   );
-  return { items, nextCursor: listed.data.data.nextCursor };
+  return { items, nextCursor: listed.nextCursor };
 };
 
 export type CodeStatusTone = "success" | "warning" | "danger" | "neutral";

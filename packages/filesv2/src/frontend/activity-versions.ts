@@ -6,6 +6,17 @@ import { apiFailure } from "./file-preview";
 import type { ActivityVersion, FullSide } from "./history-actions";
 import { restoreVersion } from "./history-api";
 
+/** Only a completed content change with this exact revision can stand for the current file. */
+export function isCurrentChange(change: ActivityEntry, file: FileEntry) {
+  return (
+    !!file.revision &&
+    change.state === "done" &&
+    ["file.create", "file.upload", "file.overwrite", "file.edit", "version.restore"].includes(change.action) &&
+    change.after.visibility === "full" &&
+    change.after.revision === file.revision
+  );
+}
+
 /** Exact version IDs and the current revision are evidence; timestamps and revision strings are not version IDs. */
 export function activityVersion(entry: ActivityEntry, file: FileEntry, versions: readonly FileVersion[]): ActivityVersion | null {
   const ordered = [...versions].sort((a, b) => a.created.localeCompare(b.created));

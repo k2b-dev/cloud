@@ -145,6 +145,8 @@ suiteFor("database", "valkey")("Venue page loads", () => {
         .use("*", async (c, next) => {
           c.set("actor", { kind: "user", user: member });
           c.set("accessSubject", { type: "user", userId: member.id });
+          c.set("credentialKind", "session");
+          c.set("credentialScopes", []);
           await next();
         })
         .get(pattern, async (c) => {
@@ -178,12 +180,12 @@ suiteFor("database", "valkey")("Venue page loads", () => {
     const pinned: Record<keyof typeof pages, number> = {
       overview: 4,
       busyOverview: 4,
-      shifts: 22,
-      myShifts: 22,
-      feedback: 24,
-      public: 29,
-      settings: 16,
-      access: 16,
+      shifts: 21,
+      myShifts: 21,
+      feedback: 23,
+      public: 28,
+      settings: 15,
+      access: 15,
     };
     for (const [name, page] of Object.entries(pages)) {
       expect({ name, kind: (page.result as { kind?: string } | undefined)?.kind }).toEqual({ name, kind: "ok" });

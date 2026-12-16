@@ -5,7 +5,7 @@ section: Frontend
 order: 840
 description: Add browser interactivity to server-rendered pages without turning the whole page into a client application.
 tags: [islands, hydration, solidjs]
-updated: 2026-12-02
+updated: 2026-12-15
 ---
 
 # Islands
@@ -81,6 +81,10 @@ with "Retry". Make
 only the parts with browser behavior islands, such as a table whose rows open
 on a press or a sidebar entry with `onClick`; a Workspace inside an island
 still attaches itself, but its frame then loads with the island.
+
+If the browser still marks a server-rendered link as active when the island
+loads, the island waits for the press to end before replacing the link.
+The browser handles the click, so releasing outside the link cancels it.
 
 Text a person typed into a text field (`<textarea>`, or `<input>` of type
 text, search, email, url, or tel) before the island mounted moves to the same

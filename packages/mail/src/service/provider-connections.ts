@@ -1,10 +1,11 @@
 import { sql } from "@k2b/cloud";
+import { actorCredentialScopeCeiling } from "@k2b/cloud/server";
 import { audit, decryptSecret, encryptSecret, isUniqueViolation, logger } from "@k2b/cloud/services";
 import { err, fail, isServiceError, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { ConnectorKind, ConnectorVerification, ProviderConnection, ProviderConnectionInput, ProviderSecret } from "../contracts";
 import { parseProviderLimitSnapshot, providerSecretSchema } from "../contracts";
-import { requireMailboxPermission } from "./access";
-import { auditActorFromRequest, type MailRequestContext, permissionFromScopes } from "./auth";
+import { requireMailboxPermission, withOneAccessRead } from "./access";
+import { auditActorFromRequest, type MailRequestContext } from "./auth";
 import { imapSmtpConnector } from "./connectors";
 import { storedJmapDetection, withJmapDetection } from "./connectors/connection-verification";
 import { EndpointPolicyError } from "./connectors/endpoint-policy";
@@ -160,7 +161,7 @@ const normalizeProviderError = (error: unknown, secrets: readonly string[] = [])
 
 const requireCredentialAdminScope = (context: MailRequestContext): Result<void> => {
   if (context.actor.kind !== "service_account") return ok();
-  return permissionFromScopes(context.actor.scopes) === "admin"
+  return actorCredentialScopeCeiling(context.actor, "mail") === "admin"
     ? ok()
     : fail(err.forbidden("Provider connection changes require admin scope"));
 };
@@ -189,7 +190,9 @@ export const verifyProviderConnection = async (input: ProviderConnectionInput): 
   }
 };
 
-export const createProviderConnection = async (params: {
+export const createProviderConnection = async ({
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   input: ProviderConnectionInput;
@@ -206,7 +209,7 @@ export const createProviderConnection = async (params: {
 
   try {
     const barrier = await withMailboxProviderOperationBarrier(params.mailboxId, [], async (assertLeaseActive) => {
-      const currentAccess = await authorizeMailbox(params.context, params.mailboxId);
+      const currentAccess = await authorizeMailbox(withOneAccessRead(params.context), params.mailboxId);
       if (!currentAccess.ok) return currentAccess;
       await assertLeaseActive();
       const { result: verification, jmap } = await withJmapDetection(params.input.imap.host, () => verifyProviderConnection(params.input));
@@ -316,7 +319,9 @@ export const listProviderConnections = async (context: MailRequestContext, mailb
   return ok(rows.map(mapConnection));
 };
 
-export const refreshProviderConnectionLimits = async (params: {
+export const refreshProviderConnectionLimits = async ({
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   connectionId: string;
@@ -334,6 +339,9 @@ export const refreshProviderConnectionLimits = async (params: {
   try {
     const resourceIds = await listConnectionRemoteResourceIds(params.connectionId);
     const barrier = await withMailboxProviderOperationBarrier(params.mailboxId, resourceIds, async (assertLeaseActive) => {
+      const latest = await getProviderConnection(withOneAccessRead(params.context), params.connectionId);
+      if (!latest.ok) return latest;
+      if (latest.data.mailboxId !== params.mailboxId || latest.data.status === "revoked") return fail(err.notFound("Provider connection"));
       const runtime = await loadProviderConnectionRuntimeSnapshot(params.connectionId);
       await assertLeaseActive();
       const { result: limits, jmap } = await withJmapDetection(
@@ -464,7 +472,9 @@ export const getProviderConnection = async (context: MailRequestContext, connect
   return allowed.ok ? ok(mapConnection(row)) : allowed;
 };
 
-export const replaceProviderConnection = async (params: {
+export const replaceProviderConnection = async ({
+  ...params
+}: {
   context: MailRequestContext;
   connectionId: string;
   input: ProviderConnectionInput;
@@ -488,7 +498,7 @@ export const replaceProviderConnection = async (params: {
       const latest = await loadConnectionRow(params.connectionId);
       if (!latest) return fail(err.notFound("Provider connection"));
       if (latest.status === "revoked") return fail(err.badInput("Revoked provider connections cannot be replaced"));
-      const currentAccess = await authorizeMailbox(params.context, latest.owner_mailbox_id);
+      const currentAccess = await authorizeMailbox(withOneAccessRead(params.context), latest.owner_mailbox_id);
       if (!currentAccess.ok) return currentAccess;
       if (!sameResourceIds(resourceIds, await listConnectionRemoteResourceIds(params.connectionId))) {
         return fail(err.conflict("Provider bindings changed before credential verification; retry the operation"));

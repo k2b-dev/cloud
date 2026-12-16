@@ -24,7 +24,10 @@ export async function codeVersionCardTransport(authority: RequestAuthority) {
   const signer = { key: pair.privateKey, kid, issuer, signUntil: new Date(Date.now() + 60_000) };
   const core = compileCapabilities("core", {
     protocolVersion: 2,
-    queries: { "code.version.cards": aiCapabilities.queries["code.version.cards"] },
+    queries: {
+      "code.version.cards": aiCapabilities.queries["code.version.cards"],
+      "code.attention.list": aiCapabilities.queries["code.attention.list"],
+    },
   });
   const resource = compileCapabilities("example", {
     protocolVersion: 2,
@@ -114,7 +117,7 @@ export async function codeVersionCardTransport(authority: RequestAuthority) {
     const request = input instanceof Request ? input : new Request(input, init);
     const card = new URL(request.url).hostname === "core.test";
     const compiled = card ? core : resource;
-    const localId = card ? "code.version.cards" : "item.read";
+    const localId = decodeURIComponent(new URL(request.url).pathname.split("/").at(-1)!);
     const operation = compiled.queries.get(localId)!;
     const claims = await verify(request.headers.get("authorization")!.slice(7), {
       targetAppId: card ? "core" : "example",
@@ -153,7 +156,7 @@ export async function codeVersionCardTransport(authority: RequestAuthority) {
       },
     });
     const serialized = serializeCapabilityProviderResult(result);
-    if (card && result.ok)
+    if (card && localId === "code.version.cards" && result.ok)
       responses.push({ bytes: Buffer.byteLength(serialized.body), data: codeVersionCardsContract.data.parse(result.data.data) });
     return new Response(serialized.body, { status: serialized.status, headers: { "content-type": "application/json" } });
   }

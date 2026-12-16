@@ -8,6 +8,7 @@ import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address
 import { tinyJpeg, tinyPng, withCameraMetadata } from "../../../../scripts/fixtures/image-metadata";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import * as attachmentContent from "../service/attachment-content";
 import {
   AttachmentViewSchema,
   ChangesPageSchema,
@@ -67,6 +68,23 @@ suite("Chat message attachments", () => {
   };
   const download = (person: Person, conversation: string, attachment: string) =>
     f.request(person.headers, `/${conversation}/attachments/${attachment}`);
+  test("a revoked reader cannot fetch another attachment chunk", async () => {
+    const owner = await f.person();
+    const reader = await f.person();
+    const chat = await f.fixture(owner, [{ person: reader, permission: "read" }]);
+    const file = await uploaded(
+      owner,
+      chat.shortId,
+      new File([new Uint8Array(512 * 1024)], "two.bin", { type: "application/octet-stream" }),
+    );
+    await send(owner, chat.shortId, { attachments: [file.id] });
+    const response = await download(reader, chat.shortId, file.id);
+    expect(response.status).toBe(200);
+    const stream = response.body!.getReader();
+    expect((await stream.read()).done).toBeFalse();
+    await sql`DELETE FROM chat.conversation_access WHERE access_id=${chat.entries.get(reader.id)}::uuid`;
+    await expect(stream.read()).rejects.toThrow("no longer available");
+  });
   const resetUpload = async (person: Person) => {
     const bucket = Math.floor(Date.now() / 60_000);
     await redis.send(
@@ -81,6 +99,20 @@ suite("Chat message attachments", () => {
     reader?.mockRestore();
     reader = undefined;
     if (readerKeys.length) await redis.send("DEL", readerKeys.splice(0));
+  });
+
+  test("a conversation removed during upload preparation stays a missing conversation", async () => {
+    const owner = await f.person();
+    const chat = await f.fixture(owner);
+    const prepare = spyOn(attachmentContent, "prepareAttachmentContent").mockImplementation(async (content, mimeType) => {
+      await sql`DELETE FROM chat.conversations WHERE id = ${chat.id}::uuid`;
+      return { content, mimeType, kind: "file", width: null, height: null };
+    });
+    try {
+      expect((await upload(owner, chat.shortId)).status).toBe(404);
+    } finally {
+      prepare.mockRestore();
+    }
   });
 
   test("upload requires write access, bounds request and file sizes, and accepts exactly one file", async () => {

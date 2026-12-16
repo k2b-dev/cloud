@@ -29,6 +29,8 @@ export type MapViewFrameProps = {
   fit?: MapViewFit;
   selectedId?: string;
   attribution?: JSX.Element;
+  /** A short caption and optional action at the bottom, separate from the provider attribution. */
+  footer?: JSX.Element;
   class?: string;
 };
 export type MapViewSnapshot = { data: Blob; width: number; height: number };

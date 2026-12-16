@@ -79,7 +79,7 @@ Avoid for: A continuous time axis
 - `layout` ("columns" | "rows" | "grouped" | "stacked" | "nested"): Signed rows diverge around zero. Ordered categories, references, colorByBar, showValues and axis settings keep the original row drawing; otherwise nonnegative rows rank descending. Share, limit and tone require nonnegative values.
 
 ```json
-{"kind":"bar","title":"Orders by collection","layout":"rows","data":[{"label":"Furniture","value":84},{"label":"Lighting","value":62},{"label":"Pictures","value":39}]}
+{"kind":"bar","title":"Orders by category","layout":"rows","data":[{"label":"Computers","value":84},{"label":"Displays","value":62},{"label":"Network equipment","value":39}]}
 ```
 
 ## bar (layout "nested")
@@ -118,7 +118,7 @@ Avoid for: Negative segments
 - `rows` ({ group?, label, values }[]): Nonnegative aligned segment values, with optional group headings.
 
 ```json
-{"kind":"hbar","title":"Orders by category and channel","series":["Q1","Q2","Q3"],"rows":[{"group":"Store","label":"Furniture","values":[35,36,50]},{"group":"Store","label":"Lighting","values":[49,46,47]},{"group":"Web","label":"Furniture","values":[50,43,39]}]}
+{"kind":"hbar","title":"Orders by category and channel","series":["Q1","Q2","Q3"],"rows":[{"group":"Store","label":"Computers","values":[35,36,50]},{"group":"Store","label":"Displays","values":[49,46,47]},{"group":"Web","label":"Computers","values":[50,43,39]}]}
 ```
 
 ## funnel
@@ -329,7 +329,7 @@ Avoid for: Negative values or precise comparisons between similar values.
 - `legend` (boolean): Group color meanings; true by default.
 
 ```json
-{"kind":"treemap","title":"Inventory by category","groups":["Furniture","Lights","Art"],"data":[{"label":"Cabinets","group":"Furniture","value":24000},{"label":"Tables","group":"Furniture","value":16000},{"label":"Chairs","group":"Furniture","value":11000}]}
+{"kind":"treemap","title":"Inventory by category","groups":["Computers","Displays","Networking"],"data":[{"label":"Laptops","group":"Computers","value":24000},{"label":"Desktops","group":"Computers","value":16000},{"label":"Workstations","group":"Computers","value":11000}]}
 ```
 
 ## pareto

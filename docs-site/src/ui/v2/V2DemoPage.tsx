@@ -21,7 +21,7 @@ export const DEMO_LOCALE = "de";
 export type V2Screen = {
   title: string;
   description: string;
-  mockup: string;
+  mockup?: string;
   /** The one colour of the app (`--k2-app`); v2 derives its ink and tint in each theme. */
   app?: string;
   /** The platform's bar on the phone, as the mockup draws it: the app with its switcher, or the way back to a list. */
@@ -79,18 +79,16 @@ export const v2Screens = {
   },
   record: {
     title: "Kundenakte · Überblick",
-    description:
-      "One customer record of a consuming app: the identity in the head, tabs, a pinned note, three statements, what is due, the latest deliveries, the contact history and the info column with its map.",
+    description: "A service desk shows a customer’s open requests, equipment installations, contact history and location.",
     mockup: "akte.html",
     phone: { back: "Kunden" },
     rail: kundenRail,
     render: () => <RecordScreen />,
   },
   deliveries: {
-    title: "Kundenakte · Einlieferungen",
+    title: "Kundenakte · Serviceanfragen",
     description:
-      "The tab Einlieferungen of the same record: every delivery in its own framed group with a tinted head and no line inside; the latest two open with their way, run-out days and returns, the older ones folded.",
-    mockup: "akte-einlieferungen.html",
+      "A service desk groups requests by customer. The latest two show installation progress, milestones and costs. Older requests start collapsed.",
     phone: { back: "Kunden" },
     rail: kundenRail,
     render: () => <DeliveriesScreen />,
@@ -134,11 +132,11 @@ export const v2Screens = {
   articles: {
     title: "Filtern · Artikel",
     description:
-      "The articles of a consuming app, filtered by readable statements: fixed values with counts, a price range, a consignor that loads while you type, sort and group in words, and views saved „für mich“ (the store for everyone is locked for this person). Each statement opens its editor; „+ Filter“ adds one; the address holds everything.",
+      "An IT equipment catalog, filtered by readable statements: fixed values with counts, a price range, a supplier that loads while you type, sort and group in words, and views saved „für mich“ (the store for everyone is locked for this person). Each statement opens its editor; „+ Filter“ adds one; the address holds everything.",
     mockup: "ui-v2-filter-konzept v4 (Bilder 01–09, 13–15)",
     app: "#2563eb",
     phone: { app: "Artikel" },
-    query: "?status=consigned,photographed&category=furniture,clocks&price=500..&sort=price.desc&group=location",
+    query: "?status=received,verified&category=computers,displays&price=500..&sort=price.desc&group=location",
     render: (search) => <FilterScreen list="articles" search={search} />,
   },
   logs: {
@@ -289,7 +287,13 @@ export const V2DemoScreens = (props: { names: readonly V2ScreenName[] }) => {
             <section class="ui-v2-demo__screen" aria-label={screen.title}>
               <h3>{screen.title}</h3>
               <p>
-                {screen.description} Mockup: <code>{screen.mockup}</code>. <a href={src}>Open the screen on its own</a>.
+                {screen.description}{" "}
+                {screen.mockup && (
+                  <>
+                    Mockup: <code>{screen.mockup}</code>.{" "}
+                  </>
+                )}
+                <a href={src}>Open the screen on its own</a>.
               </p>
               <iframe
                 id={frame(name)}

@@ -63,6 +63,8 @@ describe("CodeProject head", () => {
     const routes = data.state.kind === "ready" ? (data.state.automations ?? []).filter((a) => a.kind === "route" && !a.isNew).length : 0;
     const markup = html({ data: ready({ fileCount: 7 }) });
     expect(tabs(markup).map((tab) => tab.label)).toEqual(["Übersicht", "Läufe", `Routen ${routes}`, "Dateien 7", "Rechte"]);
+    // Label and count share one text run, so the underline also covers the space.
+    expect(markup.replace(/<!--.*?-->/g, "")).toContain('<span class="cp-tab-label">Dateien <span class="cp-c">7</span></span>');
     expect(openTab(markup)).toBe("Übersicht");
     expect(tabs(markup)[2]?.href).toBe("/app/mail/Mb4kd2/code?tab=routes");
     expect(tabs(markup)[4]?.href).toBe("/app/mail/Mb4kd2/code?tab=rights");
@@ -174,7 +176,7 @@ describe("CodeProject head", () => {
   test("names the place under the title, or whose Code it is", () => {
     expect(words(html({ data: ready() }))).toContain("Postfach info@moebel-beispiel.de");
     const personal = ready({}, { owner: { kind: "person", ref: null, title: "Angebote nachfassen", typeTitle: null, runsAs: null } });
-    expect(words(html({ data: personal }))).toContain("Dein Code");
+    expect(words(html({ data: personal }))).toContain("Eigener Code");
     const shared = { ...personal, owner: { ...personal.owner, runsAs: { name: "Ana Roth" } } };
     expect(words(html({ data: shared }))).toContain("Code von Ana Roth");
   });
@@ -316,8 +318,8 @@ describe("a resource's Code the person may not see (mockup v4 noAccessPage)", ()
     expect(seen).toContain("Postfach Kontakt");
     expect(seen).toContain("Seiten 1");
     expect(seen).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
-    expect(seen).toContain("Wer info@moebel-beispiel.de verwaltet, kann dir Bearbeiten geben.");
-    expect(seen).toContain("Seiten, die du öffnen kannst 1");
+    expect(seen).toContain("Wer info@moebel-beispiel.de verwaltet, kann das Recht „Bearbeiten“ erteilen.");
+    expect(seen).toContain("Verfügbare Seiten 1");
     expect(seen).toContain("Rückruf bestätigen /rueckruf Öffnen");
     expect(markup).toContain('href="/code/c_3mfa/rueckruf"');
     // Nothing else of the Code: no route of a page they may not open, no tabs, no automations, no Gustav.
@@ -545,7 +547,7 @@ describe("Files: all versions in the switcher", () => {
     expect(rows[0]).toContain("Bereit, noch aus");
     expect(rows[1]).toContain("Eingeschaltet");
     expect(markup).not.toContain('aria-current="true"');
-    expect(words(versionsPart(markup))).toContain("Wähle eine Version.");
+    expect(words(versionsPart(markup))).toContain("Eine Version auswählen");
     expect(versionsPart(markup)).toContain('data-detail-default=""');
     expect(markup).not.toContain("data-step=");
     // No v1 boxes: no islands, no master-detail of the old page.

@@ -111,6 +111,29 @@ const open = async (options: BrowserContextOptions) => {
 };
 
 for (const [device, options] of devices) {
+  test(`${device}: empty results for a long file name keep the name and the way back in view`, async () => {
+    const { context, tab, errors } = await open(options);
+    try {
+      // The name must also survive the message formatting literally, including the replacement token $&.
+      const query = "Kundenrechnungen".repeat(10) + "_$&.pdf";
+      await tab.route("**/api/filesv2/bases/demo/search?**", (route) =>
+        route.fulfill({ json: { ...demoDirectory(), items: [], next: null, query, scope: "tree", total: 0, truncated: false } }),
+      );
+      await search(tab, query);
+      const empty = tab.locator(".filesv2-history-placeholder");
+      const title = empty.locator(".k2b-placeholder__title");
+      await title.waitFor();
+      expect(await title.textContent()).toContain(query);
+      expect(await empty.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await empty.getByRole("button", { name: "Suche leeren" }).press("Enter");
+      await tab.waitForURL((url) => !url.searchParams.has("q"));
+      expect(await tab.locator(FIELD).inputValue()).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+
   test(`${device}: words typed after emptying a search stay when the folder arrives`, async () => {
     const { context, tab, errors, answers } = await open(options);
     try {

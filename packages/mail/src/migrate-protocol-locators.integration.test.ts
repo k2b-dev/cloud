@@ -171,6 +171,7 @@ suite("mail protocol locator schema", () => {
           { version: 3, name: "suggestions_per_author" },
           { version: 4, name: "one_reply_draft" },
           { version: 5, name: "rules_retired" },
+          { version: 6, name: "summary_entries" },
         ]);
         await tx`INSERT INTO mail.remote_message_refs (folder_id, message_id, uid_validity, uid) VALUES (${folder}::uuid, ${message}::uuid, 10, 44)`;
         expect(

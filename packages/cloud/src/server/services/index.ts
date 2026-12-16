@@ -51,3 +51,4 @@ export { crypto, err, fail, isServiceError, ok, okMany, paginate, password, svg,
 export const images = { generateFallback: _svg.generateAvatar, parseWebpDataUrl: _svg.parseWebpDataUrl };
 export const generatePassword = _password.random;
 export { accessRevision } from "./access-revision";
+export { type PermissionSet, requirePermission, resolvePermissionSet } from "./permission-set";

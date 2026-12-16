@@ -135,6 +135,25 @@ describe("Reactions", () => {
     }, 30_000);
   }
 
+  test("own messages show other people's reactions without a picker or toggle", async () => {
+    const chat = harness.addChat({ members: [viewer, nora], name: "IT", count: 4, end: new Date(chatTestNow.getTime() - 3_600_000) });
+    const own = harness.props({ chat }).open!.page.items.at(-1)!;
+    const { page, errors } = await load(desktop, chat);
+    try {
+      const row = message(page, "Already done.");
+      await row.waitFor();
+      harness.react(chat, own.id, nora.id, "🎉");
+      await row.locator(".k2b-reaction-bar").waitFor();
+      expect(await row.locator("[aria-pressed]").count()).toBe(0);
+      const menu = await openMenu(page, false, row);
+      expect(await menu.getByRole("menuitem", { name: t.addReaction }).count()).toBe(0);
+      expect(harness.reactionRequests.filter((request) => request.method !== "GET")).toHaveLength(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
   test("a failed reaction goes back and says so", async () => {
     const { chat, last } = seed();
     harness.react(chat, last.id, nora.id, "👀");

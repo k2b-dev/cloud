@@ -156,7 +156,7 @@ suite("Mail command state filtering and keyset pagination", () => {
       kind: "user",
       payload: {},
       user: context.actor.user,
-      scopes: [],
+      scopes: ["read"],
     });
     const request = (query: string) =>
       api.request(`/mailboxes/${required(mailbox).short_id}/commands${query}`, {

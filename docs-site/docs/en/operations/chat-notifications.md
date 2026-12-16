@@ -15,6 +15,10 @@ Configure the installation's public origin and HTTPS, deploy Core and Chat
 with the same platform contract, and register a browser endpoint before testing.
 An unsupported Badging API does not prevent notifications.
 
+In the chat list, select the underlined **turn on notifications** in the device
+prompt to request browser permission. **Not now** dismisses the prompt on this
+device only.
+
 ## Choose notification content
 
 The administrator setting `chat.push_preview` defaults to `true`. It includes

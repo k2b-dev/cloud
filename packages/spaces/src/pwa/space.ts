@@ -1,10 +1,9 @@
-import type { AccessSubject } from "@k2b/cloud/contracts";
-import { hasPermission, type RequestActor } from "@k2b/cloud/server";
+import { hasPermission, type PermissionContext } from "@k2b/cloud/server";
 import type { DateContext } from "@k2b/stdlib";
 import { z } from "zod";
 import type { ItemFilter, SpaceItem, SpaceItemAssignee, SpaceItemTemplate } from "@/contracts";
 import { SIDEBAR_SPACES } from "@/frontend/[id]/_components/sidebar/spaces-navigation";
-import { getActorsSpacePermissions } from "@/service/access";
+import { openSpace } from "@/permissions";
 import { spacesService } from "@/service/index";
 import { loadSpacesSidebar } from "@/service/overview";
 import { resolvePublicId, resolveSpacePublicIds, spacesPublicResources } from "@/service/public-resources";
@@ -69,16 +68,16 @@ export const parsePwaGroupPage = (url: URL) => ({
   page: positive.parse(url.searchParams.get("page")),
 });
 
-type Reader = { actor: RequestActor; subject: AccessSubject; userId: string; dateConfig: DateContext };
+type Reader = { permissions: PermissionContext; userId: string; dateConfig: DateContext };
 type Resolved = { spaceId: string; canWrite: boolean };
 
 /** The Space a public ID names when the reader may read it, with the same permission check as the API; null otherwise. */
 const resolveReadable = async (spaceShortId: string, reader: Reader): Promise<Resolved | null> => {
   const spaceId = await resolvePublicId("spaces", spaceShortId);
   if (!spaceId) return null;
-  const [permission = "none"] = await getActorsSpacePermissions(spaceId, [{ actor: reader.actor, subject: reader.subject }]);
-  if (!hasPermission(permission, "read")) return null;
-  return { spaceId, canWrite: hasPermission(permission, "write") };
+  const access = await openSpace(reader.permissions, spaceId, "read");
+  if (!access) return null;
+  return { spaceId: access.spaceId, canWrite: hasPermission(access.permission, "write") };
 };
 
 /** One status's page as the web board reads it, narrowed by the list's filter; a done status keeps every task. */

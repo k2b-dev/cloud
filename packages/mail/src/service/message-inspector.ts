@@ -1,8 +1,9 @@
 import { sql } from "@k2b/cloud";
+import { authorizedId } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import { type MessageInspector, type MessageSourcePreview, messageInspectorSchema, messageSourcePreviewSchema } from "../contracts";
-import { requireMailboxAccess, requireVisibleMessages } from "./access";
+import { admitConversations, conversationRule, requireVisibleMessages, withOneAccessRead } from "./access";
 import type { MailRequestContext } from "./auth";
 import { mailingListMetadata } from "./list-subscriptions";
 import { getStoredBlob, readStoredBlobPrefix } from "./message-blobs";
@@ -214,15 +215,17 @@ const requireMessageRead = async (
   mailboxId: string,
   messageId: string,
 ): Promise<Result<InspectorMessageRow>> => {
-  const access = await requireMailboxAccess(context, mailboxId, "read");
+  const access = await admitConversations(context, mailboxId, "read");
   if (!access.ok) return access;
-  const visible = await requireVisibleMessages(access.data, [messageId]);
+  const visible = await requireVisibleMessages(access.data.access, [messageId]);
   if (!visible.ok) return visible;
-  const message = await loadMessage(mailboxId, messageId);
+  const message = await loadMessage(authorizedId(access.data.proof, conversationRule, "read"), messageId);
   return message ? ok(message) : fail(err.notFound("Message"));
 };
 
-export const inspectMessage = async (params: {
+export const inspectMessage = async ({
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   messageId: string;
@@ -306,8 +309,6 @@ export const inspectMessage = async (params: {
     try {
       const prefix = await readStoredBlobPrefix(message.source_blob_id, MESSAGE_HEADER_LIMIT_BYTES);
       parsedHeaders = parseMessageHeaderBlock(prefix.bytes);
-      const currentAccess = await requireMessageRead(params.context, params.mailboxId, params.messageId);
-      if (!currentAccess.ok) return currentAccess;
     } catch (error) {
       warnings.push(error instanceof Error ? `Stored source could not be read: ${error.message}` : "Stored source could not be read.");
     }
@@ -334,7 +335,7 @@ export const inspectMessage = async (params: {
     warnings.push("The stored source hash does not match the message source hash.");
   }
 
-  const currentAccess = await requireMessageRead(params.context, params.mailboxId, params.messageId);
+  const currentAccess = await requireMessageRead(withOneAccessRead(params.context), params.mailboxId, params.messageId);
   if (!currentAccess.ok) return currentAccess;
 
   const protocolFacts = parseMessageProtocolFacts(parseJsonObject(message.protocol_facts));
@@ -411,7 +412,9 @@ export const inspectMessage = async (params: {
   return parsed.success ? ok(parsed.data) : fail(err.internal("Message inspection data is invalid"));
 };
 
-export const previewMessageSource = async (params: {
+export const previewMessageSource = async ({
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   messageId: string;
@@ -430,7 +433,7 @@ export const previewMessageSource = async (params: {
   } catch {
     return fail(err.notFound("Exact message source"));
   }
-  const currentAccess = await requireMessageRead(params.context, params.mailboxId, params.messageId);
+  const currentAccess = await requireMessageRead(withOneAccessRead(params.context), params.mailboxId, params.messageId);
   if (!currentAccess.ok) return currentAccess;
 
   const parsed = internalMessageSourcePreviewSchema.safeParse({
@@ -448,7 +451,9 @@ export type MessageSourceDownload = AttachmentDownload & {
   messageId: string;
 };
 
-export const openMessageSource = async (params: {
+export const openMessageSource = async ({
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   messageId: string;
@@ -489,5 +494,16 @@ export const openMessageSource = async (params: {
     });
   } catch {
     return fail(err.notFound("Exact message source"));
+  }
+};
+
+export const recheckMessageSource = async (
+  params: { context: MailRequestContext; mailboxId: string; messageId: string },
+  expectedBlobId: string,
+  last: boolean,
+) => {
+  const current = await openMessageSource({ ...params, context: withOneAccessRead(params.context), assess: last });
+  if (!current.ok || current.data.blobId !== expectedBlobId) {
+    throw Object.assign(new Error("Message source access was revoked during transfer"), { code: "ACCESS_REVOKED" });
   }
 };

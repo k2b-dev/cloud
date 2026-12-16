@@ -18,11 +18,11 @@ test("resource service-account venue lists fail closed without a valid binding",
   });
   try {
     const page = { limit: 100 };
-    expect(await venueService.venues.list({ subject, serviceAccountScopes: ["read"] }, page)).toEqual([]);
-    expect(await venueService.venues.discover({ subject, serviceAccountScopes: ["read"] })).toEqual([]);
-    expect(
-      await venueService.venues.list({ subject, serviceAccountResourceId: "not-a-venue", serviceAccountScopes: ["read"] }, page),
-    ).toEqual([]);
+    expect(await venueService.venues.list({ subject, credentialCeiling: "read" }, page)).toEqual([]);
+    expect(await venueService.venues.discover({ subject, credentialCeiling: "read" })).toEqual([]);
+    expect(await venueService.venues.list({ subject, serviceAccountResourceId: "not-a-venue", credentialCeiling: "read" }, page)).toEqual(
+      [],
+    );
   } finally {
     lookup.mockRestore();
   }
