@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { clickhouseAdminQuery as admin } from "../../../../scripts/fixtures/test-clickhouse";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { userScope, withAuthority } from "../service/access.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { pulseCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
@@ -95,7 +96,7 @@ suite("SQL HTTP and agent capability share the base read boundary", () => {
     >`INSERT INTO auth.access(service_account_id,permission) VALUES(${account.id}::uuid,'read') RETURNING id`;
     await sql`INSERT INTO pulse.base_access(base_id,access_id) VALUES(${base.id}::uuid,${access!.id}::uuid)`;
     await grantUser(base, person.id, "read");
-    const context: CapabilityExecutionContext = {
+    const context: CapabilityExecutionContext = withAuthority({
       actor: {
         kind: "service_account",
         scopes: ["read"],
@@ -119,7 +120,7 @@ suite("SQL HTTP and agent capability share the base read boundary", () => {
       requestId: "pulse-sql-api-attack-fixture",
       origin: "http",
       signal: new AbortController().signal,
-    };
+    });
     const scrubbed = (value: unknown) => {
       const text = JSON.stringify(value);
       for (const secret of [base.database, base.readUser, other.database, other.readUser, fixtureConnection().password])
@@ -285,7 +286,7 @@ suite("SQL HTTP and agent capability share the base read boundary", () => {
         { source: sourceId, before, midnight },
       );
       const usage = await sqlAdmission.usage(base.id);
-      const counted = await listSources(base.id, { id: person.id }, { now: new Date("2099-06-01T12:00:00.000Z") });
+      const counted = await listSources(base.id, userScope(person.id), { now: new Date("2099-06-01T12:00:00.000Z") });
       // today's counts and the input per hour of the last 24, oldest first: 21:59 UTC is 15 hours before 12:00, 22:00
       // is 14 (a sample, an event and a state in each); the source without values draws a flat line. One assertion:
       // Bun's toMatchObject writes its matchers into the object it checked, so a second one would see those.
@@ -304,7 +305,7 @@ suite("SQL HTTP and agent capability share the base read boundary", () => {
       expect(await sqlAdmission.usage(base.id)).toEqual(usage);
       // A same-slot read uses the cached aggregate even while SQL is busy.
       held = await sqlAdmission.acquire({ baseId: base.id, runId: crypto.randomUUID(), quota: 600, countQuota: false });
-      expect(await listSources(base.id, { id: person.id }, { now: new Date("2099-06-01T12:01:00.000Z") })).toEqual(counted);
+      expect(await listSources(base.id, userScope(person.id), { now: new Date("2099-06-01T12:01:00.000Z") })).toEqual(counted);
     } finally {
       await held?.release();
       await cleanupFixtureBase(base);

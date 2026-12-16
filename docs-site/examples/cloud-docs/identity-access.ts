@@ -10,15 +10,13 @@ import {
   fail,
   getEffectivePermissions,
   getLocale,
+  grantRule,
   ok,
+  type PermissionContext,
   type PermissionLevel,
-  type PermissionSet,
-  type RequestActor,
   type ResourceAccessAdapter,
   type Result,
   readCodeOwnerAccount,
-  requirePermission,
-  resolvePermissionSet,
 } from "@k2b/cloud/server";
 import { type ServiceAccountCredential, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { type Context, Hono } from "hono";
@@ -93,33 +91,18 @@ export const provisionItemServiceAccount = async (input: {
   return serviceAccount;
 };
 
-export const requireItemPermission = async (input: {
-  itemId: string;
-  required: PermissionLevel;
-  actor: RequestActor;
-  accessSubject: AccessSubject;
-  access: Pick<ResourceAccessAdapter, "list">;
-}): Promise<Result<PermissionSet<"item">>> => {
-  const resourceCredential = input.actor.kind === "service_account" && input.actor.delegatedUser === null ? input.actor : null;
+const item = grantRule({
+  name: "inventory.item",
+  binding: ({ actor }, id) =>
+    actor.kind === "service_account" &&
+    actor.serviceAccount.appId === "inventory" &&
+    actor.serviceAccount.resourceType === "item" &&
+    actor.serviceAccount.resourceId === id,
+  accessIds: (id) => sql`SELECT access_id FROM inventory.item_access WHERE item_id = ${id}::uuid`,
+});
 
-  if (
-    resourceCredential &&
-    resourceCredential.serviceAccount.kind === "resource_bound" &&
-    (resourceCredential.serviceAccount.appId !== "inventory" ||
-      resourceCredential.serviceAccount.resourceType !== "item" ||
-      resourceCredential.serviceAccount.resourceId !== input.itemId)
-  ) {
-    return fail(err.forbidden("Access denied"));
-  }
-
-  const entries = await input.access.list(input.itemId);
-  const resolved = await resolvePermissionSet(
-    { accessSubject: input.accessSubject, ceiling: resourceCredential ? permissionFromScopes(resourceCredential.scopes) : "admin" },
-    { item: entries.map((entry) => entry.id) },
-  );
-  const allowed = requirePermission(resolved, "item", input.required);
-  return allowed.ok ? ok(resolved) : allowed;
-};
+export const requireItemPermission = (permissions: PermissionContext, id: string, required: Exclude<PermissionLevel, "none">) =>
+  permissions.require(item, id, required, err.forbidden("Access denied"));
 
 export const createItemApiKey = async (input: {
   itemId: string;

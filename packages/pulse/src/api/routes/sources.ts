@@ -71,14 +71,16 @@ const routes = new Hono<AuthContext>()
     async (c) => {
       const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
       if (!baseId.ok) return respond(c, baseId.result);
-      const gate = await pulseService.base.access.require(baseId.value, requestAccessScope(c), "write");
+      const scope = requestAccessScope(c);
+      const gate = await pulseService.base.access.ingest(baseId.value, scope);
       if (!gate.ok) return respond(c, gate);
-      const sourceId = await requireBaseResourceParam(c.req.param("sourceId"), "source ID", "sources", baseId.value);
+      const sourceId = await requireBaseResourceParam(c.req.param("sourceId"), "source ID", "sources", gate.data);
       if (!sourceId.ok) return respond(c, sourceId.result);
       return respondIngest(
         c,
         await pulseService.ingest.batch({
-          baseId: baseId.value,
+          baseId: gate.data,
+          scope,
           sourceId: sourceId.value,
           batch: c.req.valid("json"),
           idempotencyKey: c.req.header("idempotency-key"),

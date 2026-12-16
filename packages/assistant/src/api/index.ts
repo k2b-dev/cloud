@@ -167,7 +167,7 @@ const app = new Hono<AuthContext>()
     },
   )
   .get("/workspace/projects/:projectId/context", async (c) => {
-    const snapshot = await loadAssistantProjectContextSnapshot(auth.getAuthority(c), c.req.param("projectId")!);
+    const snapshot = await loadAssistantProjectContextSnapshot(auth.getAuthority(c), c.req.param("projectId")!, c.req.raw.signal);
     return snapshot ? respond(c, ok(snapshot)) : respond(c, fail(err.notFound("Project")));
   });
 

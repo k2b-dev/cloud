@@ -17,6 +17,7 @@ const projectShortId = "pRk234";
 const authenticate: MiddlewareHandler<AuthContext> = async (c, next) => {
   const user = { id: userId, roles: ["user"] } as AuthContext["Variables"]["user"];
   c.set("actor", { kind: "user", user });
+  c.set("credentialKind", "session");
   c.set("accessSubject", { type: "user", userId });
   c.set("user", user);
   await next();

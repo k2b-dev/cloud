@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
 import { type FetchMinute, SOURCE_HOUR_MINUTES } from "../contracts";
-import { type AccessScope, requireBaseAccess } from "./access-control";
+import { type AccessScope, authorizeBase, baseIdFor } from "./access-control";
 
 /**
  * The last `minutes` minutes of each given source's fetches, one slot per minute, oldest first: "ok" when every fetch
@@ -39,11 +39,11 @@ export const sourceHour = async (params: {
   user: AccessScope;
   now?: Date;
 }): Promise<Result<FetchMinute[]>> => {
-  const access = await requireBaseAccess(params.baseId, params.user, "read");
+  const access = await authorizeBase(params.baseId, params.user, "read");
   if (!access.ok) return fail(access.error);
   // the source must belong to the base the access was checked for
   const [source] = await sql<{ id: string }[]>`
-    SELECT id FROM pulse.sources WHERE id = ${params.sourceId}::uuid AND base_id = ${params.baseId}::uuid AND NOT deleted`;
+    SELECT id FROM pulse.sources WHERE id = ${params.sourceId}::uuid AND base_id = ${baseIdFor(access.data, "read")}::uuid AND NOT deleted`;
   if (!source) return fail(err.notFound("Source"));
   const minutes = await fetchMinutes([params.sourceId], params.now ?? new Date(), SOURCE_HOUR_MINUTES);
   return ok(minutes.get(params.sourceId) ?? Array.from({ length: SOURCE_HOUR_MINUTES }, (): FetchMinute => ({ slot: "none", values: 0 })));

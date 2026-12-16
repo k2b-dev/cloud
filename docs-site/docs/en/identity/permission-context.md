@@ -5,7 +5,7 @@ section: Identity and access
 order: 344
 description: Share permission decisions within one entry and pass resource-specific proofs to private operations.
 tags: [identity, access, permissions, services]
-updated: 2026-12-12
+updated: 2026-12-16
 ---
 
 # Resolve resource permissions
@@ -246,8 +246,5 @@ persist them or place them in process caches, queue payloads or workflow state.
 Live paths retain the [existing authorization and SQL
 budget](/en/docs/automation/live-updates#keep-the-database-out-of-the-live-path).
 
-Existing `PermissionSet`, `resolvePermissionSet` and `requirePermission`
-exports remain supported during migration. Their reference is in
-[Resource authorization](/en/docs/identity/authorization); migrate one complete
-entry path at a time using [Adopt permission
-contexts](/en/docs/operations/permission-set-upgrade).
+See [Adopt permission contexts](/en/docs/operations/permission-set-upgrade)
+for migration from the removed snapshot API.

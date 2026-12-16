@@ -10,7 +10,7 @@ import { baseStoreStatus, insertBaseStore } from "../store/base-status";
 import { BaseOperationSuperseded, baseStore } from "../store/base-store";
 import { verifyBaseCheckpoint } from "../store/maintenance";
 import { requireStoreAdmin, type StoreIdentity } from "../store/service";
-import { type AccessScope, requireBaseAccess } from "./access-control";
+import { type AccessScope, authorizeBase, baseIdFor } from "./access-control";
 import { submitBaseLifecycleJob } from "./base-lifecycle";
 import { readBasePolicy } from "./base-policy";
 import { iso } from "./telemetry-values";
@@ -30,23 +30,25 @@ const publicBase = async (id: string) => {
   return row;
 };
 export const retryBase = async (baseId: string, scope: AccessScope): Promise<Result<void>> => {
-  const access = await requireBaseAccess(baseId, scope, "admin");
+  const access = await authorizeBase(baseId, scope, "admin");
   if (!access.ok) return access;
-  return retryInternal(baseId, scope);
+  return retryInternal(baseIdFor(access.data, "admin"), scope);
 };
 const retryInternal = async (baseId: string, scope?: AccessScope): Promise<Result<void>> => {
   const policy = await readBasePolicy();
   const result = await sql.begin(async (tx) => {
     const [base] = await tx<{ short_id: string }[]>`SELECT short_id FROM pulse.bases WHERE id=${baseId}::uuid FOR UPDATE`;
     if (!base) return fail(err.notFound("Pulse base"));
+    let target = baseId;
     if (scope) {
-      const access = await requireBaseAccess(baseId, scope, "admin", tx);
+      const access = await authorizeBase(baseId, scope, "admin", tx);
       if (!access.ok) return access;
+      target = baseIdFor(access.data, "admin");
     }
-    const [existing] = await tx`SELECT state FROM pulse.base_stores WHERE base_id=${baseId}::uuid`;
+    const [existing] = await tx`SELECT state FROM pulse.base_stores WHERE base_id=${target}::uuid`;
     if (existing && existing.state !== "failed") return fail(err.conflict("Pulse base has no failed operation"));
-    await insertBaseStore(baseId, policy, tx);
-    await tx`UPDATE pulse.base_stores SET state=CASE operation WHEN 'delete' THEN 'deleting' WHEN 'clear' THEN 'clearing' ELSE 'provisioning' END,attempts=0,last_error=NULL,last_error_at=NULL,updated_at=now() WHERE base_id=${baseId}::uuid`;
+    await insertBaseStore(target, policy, tx);
+    await tx`UPDATE pulse.base_stores SET state=CASE operation WHEN 'delete' THEN 'deleting' WHEN 'clear' THEN 'clearing' ELSE 'provisioning' END,attempts=0,last_error=NULL,last_error_at=NULL,updated_at=now() WHERE base_id=${target}::uuid`;
     return ok(base.short_id);
   });
   if (!result.ok) return result;

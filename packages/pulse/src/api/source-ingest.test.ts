@@ -15,6 +15,7 @@ const app = new Hono<AuthContext>()
   .use("*", async (c, next) => {
     c.set("actor", identity.actor);
     c.set("accessSubject", identity.accessSubject);
+    c.set("credentialKind", "session");
     await next();
   })
   .route("/api/pulse", sourceRoutes);
@@ -34,7 +35,7 @@ for (const outcome of outcomes) {
   test(`CLI source ingest route answers ${status} with the writer's headers and HTTP quota bytes`, async () => {
     const base = spyOn(resources, "resolvePublicId").mockResolvedValue(baseId);
     const source = spyOn(resources, "resolveBasePublicId").mockResolvedValue(sourceId);
-    const access = spyOn(pulseService.base.access, "require").mockResolvedValue(ok("admin"));
+    const access = spyOn(pulseService.base.access, "ingest").mockResolvedValue(ok(baseId));
     const ingest = spyOn(pulseService.ingest, "batch").mockResolvedValue(outcome);
     try {
       const body = ' { "metrics": [{"name":"ä", "value":1}] } ';
@@ -45,10 +46,11 @@ for (const outcome of outcomes) {
       });
       expect(response.status).toBe(status);
       expect(base).toHaveBeenCalledWith("bases", "Base01");
-      expect(access).toHaveBeenCalledWith(baseId, { id: userId }, "write");
+      expect(access).toHaveBeenCalledWith(baseId, expect.objectContaining({ id: userId }));
       expect(source).toHaveBeenCalledWith("sources", baseId, "Src001");
       expect(ingest).toHaveBeenCalledWith({
         baseId,
+        scope: access.mock.calls[0]![1],
         sourceId,
         batch: { metrics: [{ name: "ä", value: 1 }] },
         idempotencyKey: "retry-this-batch",
@@ -71,7 +73,7 @@ for (const outcome of outcomes) {
 test("source ingest refuses missing write access before resolving the source or calling the writer", async () => {
   const base = spyOn(resources, "resolvePublicId").mockResolvedValue(baseId);
   const source = spyOn(resources, "resolveBasePublicId").mockResolvedValue(sourceId);
-  const access = spyOn(pulseService.base.access, "require").mockResolvedValue(fail(err.forbidden("Access denied")));
+  const access = spyOn(pulseService.base.access, "ingest").mockResolvedValue(fail(err.forbidden("Access denied")));
   const ingest = spyOn(pulseService.ingest, "batch");
   try {
     const response = await app.request(path, {
@@ -93,7 +95,7 @@ test("source ingest refuses missing write access before resolving the source or 
 test("source ingest parses public IDs and refuses a source outside the base", async () => {
   const base = spyOn(resources, "resolvePublicId").mockResolvedValue(baseId);
   const source = spyOn(resources, "resolveBasePublicId").mockResolvedValue(null);
-  const access = spyOn(pulseService.base.access, "require").mockResolvedValue(ok("admin"));
+  const access = spyOn(pulseService.base.access, "ingest").mockResolvedValue(ok(baseId));
   const ingest = spyOn(pulseService.ingest, "batch");
   const request = { method: "POST", headers: { "content-type": "application/json" }, body: '{"events":[{"kind":"refused"}]}' };
   try {

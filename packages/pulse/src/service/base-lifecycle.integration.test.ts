@@ -19,6 +19,7 @@ import {
 import { clickhouseQuery } from "../store/client";
 import { MaintenanceBusy } from "../store/maintenance-query";
 import { quoteIdentifier as q } from "../store/validation";
+import { userScope } from "./access.test-fixture";
 import { requireBaseActive, requireBaseWritable } from "./access-control";
 import { createBaseLifecycle } from "./base-lifecycle";
 import { ingestBatch } from "./ingest-writer";
@@ -44,7 +45,7 @@ const sourceKeyFixture = async () => {
   return {
     baseId: base.id,
     sourceId,
-    user,
+    user: userScope(user.id),
     cleanup: async () => {
       await sql`DELETE FROM auth.service_accounts WHERE app_id='pulse' AND resource_type='pulse_source' AND resource_id=${shortId}`;
       await cleanupFixtureBase(base);
@@ -119,7 +120,7 @@ suite("Pulse per-base store lifecycle", () => {
       await f.cleanup();
     }
   }, 30000);
-  test.each(["clearing", "deleting", "source removed"])(
+  test.each(["clearing", "deleting", "source removed", "admin demotion"])(
     "a key created during %s is revoked by the locked post-check",
     async (state) => {
       const f = await sourceKeyFixture();
@@ -130,6 +131,7 @@ suite("Pulse per-base store lifecycle", () => {
         if (result.ok) {
           credentialId = result.data.credential.id;
           if (state === "source removed") await sql`UPDATE pulse.sources SET deleted=true WHERE id=${f.sourceId}::uuid`;
+          else if (state === "admin demotion") await sql`UPDATE auth.access SET permission='read' WHERE user_id=${f.user.id}::uuid`;
           else await sql`UPDATE pulse.base_stores SET state=${state} WHERE base_id=${f.baseId}::uuid`;
         }
         return result;
@@ -139,7 +141,7 @@ suite("Pulse per-base store lifecycle", () => {
           await createSourceApiKey({ baseId: f.baseId, sourceId: f.sourceId, user: f.user, name: "Racing key", permission: "write" }),
         ).toMatchObject({
           ok: false,
-          error: { status: state === "source removed" ? 404 : 409 },
+          error: { status: state === "admin demotion" ? 403 : state === "source removed" ? 404 : 409 },
         });
         expect(credentialId).toBeDefined();
         expect(await sql<{ status: string }[]>`SELECT status FROM auth.service_account_credentials WHERE id=${credentialId}::uuid`).toEqual(
@@ -204,7 +206,7 @@ suite("Pulse per-base store lifecycle", () => {
         expect((await ingestBatch({ baseId: base.id, sourceId: crypto.randomUUID(), batch: { events: [{ kind: "refused" }] } })).ok).toBe(
           false,
         );
-        expect((await createSource({ baseId: base.id, user: { id: user!.id }, name: "Refused", kind: "http_ingest" })).ok).toBe(false);
+        expect((await createSource({ baseId: base.id, user: userScope(user!.id), name: "Refused", kind: "http_ingest" })).ok).toBe(false);
       }
     } finally {
       await cleanupFixtureBase(base);

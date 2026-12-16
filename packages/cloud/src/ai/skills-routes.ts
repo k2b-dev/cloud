@@ -164,7 +164,7 @@ const buildAiSkillsRoutes = (dependencies: AiSkillsRouteDependencies = {}) =>
         }),
       ),
       async (c) => {
-        const subject = resourceSubject(c),
+        const subject = aiProjects.context(auth.getAuthority(c), c.req.raw.signal),
           query = c.req.valid("query");
         const project = await aiProjects.getByShortId(c.req.param("projectId")!, subject, query.available === "true" ? "admin" : "read");
         const result = project
@@ -189,7 +189,7 @@ const buildAiSkillsRoutes = (dependencies: AiSkillsRouteDependencies = {}) =>
         : respond(c, fail(err.notFound("Skill")));
     })
     .put("/:skillId/projects/:projectId", v("json", z.object({ linked: z.boolean() }).strict()), async (c) => {
-      const subject = resourceSubject(c);
+      const subject = aiProjects.context(auth.getAuthority(c), c.req.raw.signal);
       const [skill, project] = await Promise.all([
         aiSkills.getByShortId(c.req.param("skillId")!, subject, "admin", appAccessAuthority(c)),
         aiProjects.getByShortId(c.req.param("projectId")!, subject, "admin"),

@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { clickhouseAdminQuery as admin } from "../../../../scripts/fixtures/test-clickhouse";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { withAuthority } from "./access.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import pulseApi from "../api";
 import { schemaReadQuery } from "../capabilities-schema";
@@ -134,7 +135,7 @@ suite("Pulse data catalog reads only the base read views", () => {
         data: { metrics: { items: [{ samples: [{ ts: "2026-10-17T10:59:00.000Z", value: 42.5, dimensions: { host: "a" } }] }] } },
       });
 
-      const context: CapabilityExecutionContext = {
+      const context: CapabilityExecutionContext = withAuthority({
         ...reader,
         user: null,
         locale: "en",
@@ -142,18 +143,21 @@ suite("Pulse data catalog reads only the base read views", () => {
         target: { type: "pulse.base", id: base.shortId },
         origin: "http",
         signal: new AbortController().signal,
-      };
+      });
       const stateRead = await schemaReadQuery.run({ kind: "door" }, context);
       expect(stateRead).toMatchObject({
         ok: true,
         data: { data: { states: { items: [{ key: "door", samples: [{ variantKey: "front", value: "open", valueTruncated: false }] }] } } },
       });
 
-      // Equal refusals for a base without a grant, an unknown base and a reader without access.
+      // Missing authority, a mismatched identity and an actual stranger all fail closed.
+      const strangerContext = { ...context, ...adminFixtureIdentity(stranger!.id, false) };
       for (const denied of [
         await schemaReadQuery.run({}, { ...context, target: { type: "pulse.base", id: other.shortId } }),
         await schemaReadQuery.run({}, { ...context, target: undefined }),
-        await schemaReadQuery.run({}, { ...context, ...adminFixtureIdentity(stranger!.id, false) }),
+        await schemaReadQuery.run({}, { ...context, authority: undefined }),
+        await schemaReadQuery.run({}, strangerContext),
+        await schemaReadQuery.run({}, withAuthority(strangerContext)),
       ])
         expect(denied).toMatchObject({ ok: false, error: { code: "NO_READ_ACCESS", status: 403 } });
 

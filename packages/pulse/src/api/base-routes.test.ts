@@ -15,6 +15,7 @@ const app = new Hono<AuthContext>()
   .use("*", async (c, next) => {
     c.set("actor", identity.actor);
     c.set("accessSubject", identity.accessSubject);
+    c.set("credentialKind", "session");
     await next();
   })
   .route("/api/pulse", baseRoutes);

@@ -5,6 +5,8 @@ import type { ServiceAccount } from "../services/service-accounts";
 import {
   type AiResourceContext,
   AiResourceCredentialError,
+  aiPermissions,
+  aiResourceEntry,
   aiResourcePermissionCap,
   capAiResourcePermission,
   requireAiResourceCreation,
@@ -69,7 +71,7 @@ test("a credential cannot authorize another account's grants", () => {
   expect(aiResourcePermissionCap({ ...subject, accessSubject: { type: "user", userId: "owner" } })).toBe("none");
 });
 
-test("user and delegated-user contexts keep user grants without machine scope caps", () => {
+test("delegated-user credentials can lower the user grant", () => {
   const user: User = {
     id: "owner",
     uid: "owner",
@@ -100,8 +102,22 @@ test("user and delegated-user contexts keep user grants without machine scope ca
     },
   ];
   for (const context of contexts) {
-    expect(capAiResourcePermission("admin", context)).toBe("admin");
+    expect(capAiResourcePermission("admin", context)).toBe(context.actor.kind === "user" ? "admin" : "read");
     expect(capAiResourcePermission("none", context)).toBe("none");
-    expect(() => requireAiResourceCreation(context)).not.toThrow();
+    if (context.actor.kind === "user") expect(() => requireAiResourceCreation(context)).not.toThrow();
+    else expect(() => requireAiResourceCreation(context)).toThrow(AiResourceCredentialError);
   }
+});
+
+test("an entry freezes its identity and copied subjects do not inherit decisions", () => {
+  const original = machine("standalone", ["read"]);
+  const entry = aiResourceEntry(original);
+  if (original.actor.kind !== "service_account" || entry.actor.kind !== "service_account") throw new Error("Missing machine");
+  original.actor.scopes.push("admin");
+  expect(aiResourcePermissionCap(entry)).toBe("read");
+  expect(Object.isFrozen(entry.actor.scopes)).toBe(true);
+  expect(Object.isFrozen(entry.accessSubject)).toBe(true);
+  expect(aiPermissions(entry)).toBe(aiPermissions(entry));
+  const changed = { ...entry, ...machine("agent", ["write"]) };
+  expect(aiPermissions(changed)).not.toBe(aiPermissions(entry));
 });

@@ -5,6 +5,7 @@ import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { pulseCapabilities } from "./capabilities";
 import { newShortId } from "./lib/short-id";
 import { migrate } from "./migrate";
+import { withAuthority } from "./service/access.test-fixture";
 import { seedActiveBaseStore } from "./service/base-store.test-fixture";
 import { adminFixtureIdentity } from "./store/admin-identity.test-fixture";
 
@@ -22,7 +23,7 @@ suiteFor("database")("saved query capability permissions, review, and retries", 
       VALUES(${baseId}::uuid,${baseRef},'Capability queries','2026-10-20T10:00:00Z','2026-10-20T10:00:00Z')`;
     await seedActiveBaseStore(baseId);
     await sql`INSERT INTO pulse.base_access(base_id,access_id) VALUES(${baseId}::uuid,${grant!.id}::uuid)`;
-    const context: CapabilityExecutionContext = {
+    const context: CapabilityExecutionContext = withAuthority({
       ...adminFixtureIdentity(user!.id, false),
       user: null,
       locale: "en",
@@ -31,7 +32,7 @@ suiteFor("database")("saved query capability permissions, review, and retries", 
       origin: "http",
       signal: new AbortController().signal,
       idempotencyKey: "create-query",
-    };
+    });
     await sql`INSERT INTO pulse.bases(id,short_id,name) VALUES(${otherBaseId}::uuid,${otherBaseRef},'Other base')`;
     await seedActiveBaseStore(otherBaseId);
     await sql`INSERT INTO pulse.base_access(base_id,access_id) VALUES(${otherBaseId}::uuid,${grant!.id}::uuid)`;

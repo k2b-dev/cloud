@@ -1,6 +1,7 @@
-import { type AuthContext, expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import type { Context } from "hono";
+import { requestAccessScope } from "../api/shared";
 import { ssr } from "../config";
 import { pulseMessages } from "../messages";
 import { baseNav } from "../service/base-nav";
@@ -16,7 +17,7 @@ export const baseError = async <T extends AuthContext>(c: Context<T>, status: Pa
   const { t } = pulseMessages.resolve([getLocale(c)]);
   if (status !== 403) return ssr.error(c, status, { action: { label: t.backToPulse, href: "/app/pulse" } });
   // the bases the person can open, in the sidebar's one bounded statement; the refused base is not among them
-  const nav = await baseNav(expectUserBackedActor(c));
+  const nav = await baseNav(requestAccessScope(c));
   c.status(403);
   return () => (
     <Layout

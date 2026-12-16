@@ -2,7 +2,7 @@ import { sql } from "@k2b/cloud";
 import { accounts, logger, notifications } from "@k2b/cloud/services";
 import { createPgOutbox } from "@k2b/cloud/services/outbox";
 import { app } from "../config";
-import { hasAnyBaseAdminAccess, requireBaseAccess } from "./access-control";
+import { hasBaseAdminRecipient } from "./access-control";
 import { type BaseNotice, enqueueBaseNotice, notificationLocale } from "./base-notifications";
 
 const log = logger("pulse:store-health");
@@ -27,9 +27,9 @@ export const notificationOutbox = createPgOutbox<NoticeRow>({
   reconcileIntervalMs: 10_000,
   publish: async (row) => {
     if (row.kind === "storeUnavailable") {
-      if (!(await hasAnyBaseAdminAccess(row.user_id)) && !(await accounts.users.get({ id: row.user_id }))?.roles.includes("admin")) return;
+      if (!(await hasBaseAdminRecipient(row.user_id)) && !(await accounts.users.get({ id: row.user_id }))?.roles.includes("admin")) return;
     } else if (row.base_id) {
-      if (!(await requireBaseAccess(row.base_id, { id: row.user_id }, "admin")).ok) return;
+      if (!(await hasBaseAdminRecipient(row.user_id, row.base_id))) return;
     } else if (row.kind === "alert" || row.kind === "source_stale" || row.kind === "storageThresholdReached") return;
     else if (!(await accounts.users.get({ id: row.user_id }))?.roles.includes("admin")) return;
     const options = {

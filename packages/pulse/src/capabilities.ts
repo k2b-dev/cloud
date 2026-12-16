@@ -58,7 +58,7 @@ import { SHORT_ID_REGEX } from "./lib/short-id";
 import { resolvePulseMessages } from "./messages";
 import { pulseBaseHref, pulseSourceHref } from "./resource-hrefs";
 import { pulseService } from "./service";
-import { accessScopeFor, requireBaseAccess } from "./service/access-control";
+import { authorizeBase, baseIdFor, baseLevel, capabilityScope as scopeFor } from "./service/access-control";
 import { alertRules } from "./service/alert-rules";
 import { checkBaseCreation } from "./service/base-management";
 import { requireOwnedIngestSource } from "./service/owned-ingest";
@@ -83,8 +83,6 @@ const decodeCursor = (cursor: string | undefined, locale?: string) => {
     return fail(err.badInput(t.invalidCursor));
   }
 };
-
-const scopeFor = (context: CapabilityExecutionContext) => accessScopeFor(context.actor, context.accessSubject);
 
 const internalId = async (table: "bases" | "sources", id: string, locale?: string) => {
   const value = await resolvePublicId(table, id);
@@ -176,12 +174,11 @@ const runBaseRead = async (input: z.infer<typeof BaseReadInputSchema>, context: 
   if (!id.ok) return id;
   const result = await pulseService.base.get(id.data, scope.data);
   if (!result.ok) return result;
-  const permission = await pulseService.base.access.require(id.data, scope.data, "read");
-  if (!permission.ok) return permission;
-  if (permission.data === "none") return fail(err.forbidden("Access denied"));
+  const permission = await baseLevel(id.data, scope.data);
+  if (permission === "none") return fail(err.forbidden("Access denied"));
   const [base] = await projectBases([result.data]);
   return ok({
-    data: { ...mapBase(base!), view: { title: base!.name, permission: permission.data } },
+    data: { ...mapBase(base!), view: { title: base!.name, permission: permission } },
     summary: resolvePulseMessages(context.locale).t.readBase({ name: base!.name }),
     refs: [{ type: "pulse.base", id: base!.id }],
     links: [{ rel: "open" as const, href: pulseBaseHref(base!.id) }],
@@ -272,9 +269,10 @@ const sqlFailure = (error: {
     },
   };
 };
-const savedIdentity = (context: CapabilityExecutionContext) => ({
+const savedIdentity = (context: CapabilityExecutionContext, scope = scopeFor(context)) => ({
   actor: context.actor,
   accessSubject: context.accessSubject,
+  scope,
   requestId: context.requestId,
 });
 const baseTargetId = (context: CapabilityExecutionContext) =>
@@ -364,11 +362,15 @@ const savedReview = async (
   if (!scope.ok) return scope;
   const base = await internalId("bases", baseTargetId(context), context.locale);
   if (!base.ok) return base;
-  const access = await requireBaseAccess(base.data, scope.data, "write");
+  const access = await authorizeBase(base.data, scope.data, "write");
   if (!access.ok) return access;
   let name = input.name ?? "";
   if (input.queryId) {
-    const current = await savedQueries.get({ ...savedIdentity(context), baseId: baseTargetId(context), queryId: input.queryId });
+    const current = await savedQueries.get({
+      ...savedIdentity(context, scope),
+      baseId: baseIdFor(access.data, "write"),
+      queryId: input.queryId,
+    });
     if (!current.ok) return current;
     if (input.expectedRevision !== current.data.revision)
       return fail({
@@ -411,11 +413,15 @@ const alertReview = async (
   if (!scope.ok) return scope;
   const base = await internalId("bases", baseTargetId(context), context.locale);
   if (!base.ok) return base;
-  const access = await requireBaseAccess(base.data, scope.data, "write");
+  const access = await authorizeBase(base.data, scope.data, "write");
   if (!access.ok) return access;
   let name = "name" in input ? input.name : "";
   if (input.ruleId) {
-    const current = await alertRules.get({ ...savedIdentity(context), baseId: baseTargetId(context), ruleId: input.ruleId });
+    const current = await alertRules.get({
+      ...savedIdentity(context, scope),
+      baseId: baseIdFor(access.data, "write"),
+      ruleId: input.ruleId,
+    });
     if (!current.ok) return current;
     if (current.data.revision !== input.expectedRevision)
       return fail(err.conflict("Alert rule changed; read its current revision and retry."));
@@ -439,7 +445,7 @@ const sourceWriteTarget = async (
   if (!scope.ok) return scope;
   const base = await internalId("bases", baseTargetId(context), context.locale);
   if (!base.ok) return base;
-  const access = await requireBaseAccess(base.data, scope.data, "write");
+  const access = await authorizeBase(base.data, scope.data, "write");
   if (!access.ok) return access;
   let sourceId: string | undefined;
   if ("sourceId" in input) {
@@ -451,7 +457,13 @@ const sourceWriteTarget = async (
     if (current.data.revision !== input.expectedRevision) return fail(err.conflict("Source changed; read its current revision and retry."));
     sourceId = id.data;
   }
-  return ok({ baseId: base.data, sourceId, user: scope.data, actor: context.actor, requestId: context.requestId });
+  return ok({
+    baseId: baseIdFor(access.data, "write"),
+    sourceId,
+    user: scope.data,
+    actor: scope.data.authority.actor,
+    requestId: context.requestId,
+  });
 };
 const sourceReview = async (
   input: z.infer<typeof SourceCreateInputSchema> | z.infer<typeof SourceUpdateInputSchema>,
@@ -486,10 +498,11 @@ const creationTarget = async (context: CapabilityExecutionContext) => {
   if (!(await pulseStoreConfigured())) return fail({ ...PULSE_NOT_CONFIGURED, status: 500 });
   const scope = scopeFor(context);
   if (!scope.ok) return scope;
+  const { actor } = scope.data.authority;
   return ok({
     user: scope.data,
-    agent: context.actor.kind === "service_account",
-    isCloudAdmin: context.actor.kind === "user" && hasRole(context.actor.user, "admin"),
+    agent: actor.kind === "service_account",
+    isCloudAdmin: actor.kind === "user" && hasRole(actor.user, "admin"),
   });
 };
 const destroyTarget = async (input: z.infer<typeof BaseDestroyInputSchema>, context: CapabilityExecutionContext) => {
@@ -498,12 +511,12 @@ const destroyTarget = async (input: z.infer<typeof BaseDestroyInputSchema>, cont
   if (!scope.ok) return scope;
   const id = await internalId("bases", baseTargetId(context), context.locale);
   if (!id.ok) return id;
-  const access = await requireBaseAccess(id.data, scope.data, "admin");
+  const access = await authorizeBase(id.data, scope.data, "admin");
   if (!access.ok) return access;
   const base = await pulseService.base.get(id.data, scope.data);
   if (!base.ok) return base;
   if (base.data.updatedAt !== input.expectedUpdatedAt) return fail(err.conflict("Base changed; read its current updatedAt and retry."));
-  return ok({ baseId: id.data, user: scope.data, base: base.data });
+  return ok({ baseId: baseIdFor(access.data, "admin"), user: scope.data, base: base.data });
 };
 const destroyReview = async (input: z.infer<typeof BaseDestroyInputSchema>, context: CapabilityExecutionContext, deleting: boolean) => {
   const target = await destroyTarget(input, context);
@@ -525,9 +538,9 @@ const ingestTarget = async (input: z.infer<typeof IngestWriteInputSchema>, conte
   if (!base.ok) return base;
   const source = await internalId("sources", input.sourceId, context.locale);
   if (!source.ok) return source;
-  const identity = { actor: context.actor, accessSubject: context.accessSubject, expectedRevision: input.expectedRevision };
+  const identity = { ...savedIdentity(context), expectedRevision: input.expectedRevision };
   const owned = await requireOwnedIngestSource(base.data, source.data, identity);
-  return owned.ok ? ok({ baseId: base.data, sourceId: source.data, ownedSource: identity, name: owned.data.name }) : owned;
+  return owned.ok ? ok({ baseId: owned.data.baseId, sourceId: source.data, ownedSource: identity, name: owned.data.name }) : owned;
 };
 
 export const pulseCapabilities = defineCapabilities({

@@ -4,7 +4,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
-import { accessScopeFor, requireBaseAccess, withPageAccess } from "./access-control";
+import { accessScopeFor, adminBaseIdsAmong, authorizeBase, baseIdFor, identityScope, scopeFromAuthority } from "./access-control";
 
 /**
  * A page load reads a person's grant on a base once, however many services check it; nothing beyond that load
@@ -42,63 +42,61 @@ suiteFor("database", "valkey")("Pulse grant read per page load", () => {
   };
   const grantReads = (statements: string[]) => statements.filter((text) => text.includes("MAX(a.permission)"));
 
-  test("one page load reads the grant once; the next load after a revoke reads it fresh and is refused", async () => {
+  test("concurrent checks share one grant and the next request observes revocation", async () => {
     await grant();
     const meter = await meterSql();
     try {
-      const results: boolean[] = [];
-      const reads = await meter.during(() =>
-        withPageAccess(async () => {
-          for (let check = 0; check < 3; check++) results.push((await requireBaseAccess(baseId, scope(), "read")).ok);
-        }),
-      );
-      expect(results).toEqual([true, true, true]);
+      const entry = scope();
+      const reads = await meter.during(async () => {
+        const [read, again, write] = await Promise.all([
+          authorizeBase(baseId, entry, "read"),
+          authorizeBase(baseId.toUpperCase(), entry, "read"),
+          authorizeBase(baseId, entry, "write"),
+        ]);
+        expect(read.ok && baseIdFor(read.data, "read")).toBe(baseId);
+        expect(again.ok).toBe(true);
+        expect(write.ok).toBe(false);
+        expect(await adminBaseIdsAmong(entry, [baseId])).toEqual(new Set());
+      });
+      expect(reads).toHaveLength(1);
       expect(grantReads(reads)).toHaveLength(1);
       await revoke();
-      expect((await withPageAccess(() => requireBaseAccess(baseId, scope(), "read"))).ok).toBe(false);
+      const denied = scope();
+      const repeated = await meter.during(async () => {
+        expect((await authorizeBase(baseId, denied, "read")).ok).toBe(false);
+        expect((await authorizeBase(baseId, denied, "admin")).ok).toBe(false);
+      });
+      expect(repeated).toHaveLength(1);
     } finally {
       await meter.close();
     }
   });
 
-  test("work a page load leaves running reads fresh once the load is answered", async () => {
+  test("warm decisions cannot be moved to another user, target or credential", async () => {
     await grant();
-    let later: Promise<boolean> | undefined;
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await withPageAccess(async () => {
-      expect((await requireBaseAccess(baseId, scope(), "read")).ok).toBe(true);
-      // started inside the load, it checks again only after the page was answered and the grant was revoked
-      later = gate.then(async () => (await requireBaseAccess(baseId, scope(), "read")).ok);
-    });
-    await revoke();
-    release();
-    expect(await later).toBe(false);
-  });
-
-  test("an API call outside a page load and a transaction inside one read the grant every time", async () => {
-    await grant();
-    const meter = await meterSql();
     try {
-      const outside = await meter.during(async () => {
-        await requireBaseAccess(baseId, scope(), "read");
-        await requireBaseAccess(baseId, scope(), "read");
-      });
-      expect(grantReads(outside)).toHaveLength(2);
-      const inTransaction = await meter.during(() =>
-        withPageAccess(() =>
-          sql.begin(async (tx) => {
-            await requireBaseAccess(baseId, scope(), "read", tx);
-            await requireBaseAccess(baseId, scope(), "read", tx);
-          }),
-        ),
-      );
-      expect(grantReads(inTransaction)).toHaveLength(2);
+      const entry = scope();
+      expect((await authorizeBase(baseId, entry, "read")).ok).toBe(true);
+      const other = adminFixtureIdentity(crypto.randomUUID(), false);
+      expect(identityScope({ ...other, scope: { ok: true, data: entry } }).ok).toBe(false);
+      expect(accessScopeFor(entry.authority.actor, other.accessSubject).ok).toBe(false);
+      expect((await authorizeBase(crypto.randomUUID(), entry, "read")).ok).toBe(false);
+      const limited = scopeFromAuthority({ ...entry.authority, credentialKind: "oauth", scopes: ["openid"] });
+      if (!limited.ok) throw new Error("Missing limited scope");
+      expect((await authorizeBase(baseId, limited.data, "read")).ok).toBe(false);
     } finally {
-      await meter.close();
       await revoke();
     }
+  });
+
+  test("a transaction rechecks against its own writes even with a warm request", async () => {
+    await grant();
+    const entry = scope();
+    expect((await authorizeBase(baseId, entry, "read")).ok).toBe(true);
+    await sql.begin(async (tx) => {
+      await tx`DELETE FROM auth.access WHERE id=${accessId}::uuid`;
+      expect((await authorizeBase(baseId, entry, "read", tx)).ok).toBe(false);
+    });
+    expect((await authorizeBase(baseId, scope(), "read")).ok).toBe(false);
   });
 });

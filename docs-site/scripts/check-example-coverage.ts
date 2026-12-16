@@ -41,7 +41,7 @@ export const recipeFixtures: RecipeFixture[] = [
   },
   {
     page: "server/services-and-results.md",
-    fixtures: ["server-permission-set.ts"],
+    fixtures: ["server-permission-context.ts"],
   },
   {
     page: "server/middleware.md",

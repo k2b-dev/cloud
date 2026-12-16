@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { machineScope, withAuthority } from "./service/access.test-fixture";
 
 let pulseCapabilities: typeof import("./capabilities")["pulseCapabilities"];
 let lifecycle: typeof import("./service/base-lifecycle");
@@ -31,7 +32,7 @@ suiteFor("database")("agent base actions enforce current policy, grants and revi
   test("agent creates a base as its admin; changed review state and revoked grants stop destruction", async () => {
     const agentId = "c1111111-1111-4111-8111-111111111111";
     await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${agentId}::uuid,'Willow agent','agent')`;
-    const context: CapabilityExecutionContext = {
+    const context: CapabilityExecutionContext = withAuthority({
       actor: {
         kind: "service_account",
         serviceAccount: {
@@ -56,7 +57,7 @@ suiteFor("database")("agent base actions enforce current policy, grants and revi
       origin: "assistant",
       signal: new AbortController().signal,
       idempotencyKey: "create-willow-base",
-    };
+    });
     const queued = spyOn(lifecycle, "submitBaseLifecycleJob").mockResolvedValue(undefined);
     const input = { name: "Willow telemetry", description: "Fictional backend traffic" };
     const creation = pulseCapabilities.actions["base.create"];
@@ -98,11 +99,7 @@ suiteFor("database")("agent base actions enforce current policy, grants and revi
         expect(await pulseCapabilities.actions[name].review(destroy, context)).toMatchObject({ ok: false, error: { status: 409 } });
         expect(await pulseCapabilities.actions[name].run(destroy, context)).toMatchObject({ ok: false, error: { status: 409 } });
       }
-      const user = {
-        subject: { type: "service_account" as const, serviceAccountId: agentId },
-        serviceAccount: { kind: "agent" as const, appId: null, resourceType: null, resourceId: null },
-        scopes: ["admin"],
-      };
+      const user = machineScope(agentId, "agent", ["admin"]);
       for (const operation of [clearBaseData, deleteBase]) {
         expect(await operation({ baseId: base!.id, user, expectedUpdatedAt: destroy.expectedUpdatedAt })).toMatchObject({
           ok: false,

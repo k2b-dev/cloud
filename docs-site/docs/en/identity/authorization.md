@@ -5,40 +5,24 @@ section: Identity and access
 order: 320
 description: Choose resource authorization rules, request contexts, and SQL filtering for application data.
 tags: [identity, authorization, permissions, services]
-updated: 2026-12-11
+updated: 2026-12-16
 ---
 
 # Resource authorization
 
 See [Who may do what](/en/docs/identity/access-model) for the access model.
 
-For new application paths, use [permission contexts](/en/docs/identity/permission-context):
-create one context after authentication, let each public domain operation choose
+Use [permission contexts](/en/docs/identity/permission-context) for authenticated operations.
+Let each public domain operation choose
 its required rule and level, and give private operations resource-specific
 `Authorized` proofs. This context reuses pending and completed decisions across
 services within one entry. Lists and recipient filtering retain the SQL rules
 below.
 
-## Existing PermissionSet paths
-
-`PermissionSet` remains exported while applications migrate complete paths to
-contexts. The snapshot examples in this reference describe that supported
-contract.
-
-Resolve snapshot permissions **once at the entry point**: an API route, SSR page,
-capability handler, CLI-over-HTTP handler, job or workflow run. Pass the branded
-`PermissionSet` to services as a required input. Services reuse it and do no
-area or resource permission resolution of their own.
-
-A set holds one permission level per requested resource under a private symbol.
-Use fixed keys such as `item` or `venue`, and pass the resource ID alongside the
-set. Never reuse it beyond one request, run or batch. Jobs and workflows resolve
-again on every run; long runs resolve again for each batch.
-A system job that fans out to many recipients filters them in one batched
-query; a job acting for one principal resolves a `PermissionSet` per run or
-batch. Authorization is best effort: revoking a grant during a running request does
-not cancel work already authorized. Database and transaction invariants,
-including keeping a manager and issuing a document only once, still apply.
+Create a fresh context for each HTTP request, SSR load, capability invocation,
+job attempt or bounded batch. CLI commands that call an API use its HTTP
+entry. On resume, resolve current authority again. A system job that fans
+out to many recipients filters them in one batched query.
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
@@ -226,83 +210,41 @@ grant separate from the application junction table.
 
 ## Resolve one resource
 
-Use `resolvePermissionSet(input, grants)` from `@k2b/cloud/server`:
+Declare a rule once in the application. Supply a subquery that selects the
+grant IDs for the canonical resource ID. Each operation chooses its minimum.
 
 ```ts
-const resolved = await resolvePermissionSet(
-  { accessSubject: c.get("accessSubject") },
-  {
-    item: sql`SELECT access_id FROM inventory.item_access
-      WHERE item_id = ${itemId}::uuid`,
-  },
-);
-const allowed = requirePermission(resolved, "item", "write");
-if (!allowed.ok) return respond(c, allowed);
-return respond(c, updateItem({ id: itemId, permissions: resolved, input }));
+const item = grantRule({
+  name: "items.item",
+  accessIds: (id) => sql`SELECT access_id FROM items.item_access WHERE item_id = ${id}::uuid`,
+});
+
+async function rename(permissions: PermissionContext, id: string, title: string) {
+  const allowed = await permissions.require(item, id, "write");
+  if (!allowed.ok) return allowed;
+  return renameItem(allowed.data, title);
+}
+
+async function renameItem(target: Authorized<typeof item, "write">, title: string) {
+  const id = authorizedId(target, item, "write");
+  await sql`UPDATE items.items SET title = ${title} WHERE id = ${id}::uuid`;
+  return ok();
+}
 ```
 
-The grants are `auth.access.id` UUIDs, **not resource IDs**. Each fixed key
-names one requested resource; its value is a readonly UUID array or a Bun SQL
-subquery selecting those UUIDs. Widened `string` keys are rejected so a
-service can require `PermissionSet<"item">` instead of accepting any key.
-Keep each actual resource ID paired with the set produced for it at entry.
-
-The resolver returns `Promise<PermissionSet<Key>>` directly, using one SQL
-statement for all keys, or none when all inputs are empty bare grant arrays.
-Missing grants produce `none` unless the entry has established a minimum as
-described below. Infrastructure errors throw.
-
-The plain input accepts `accessSubject` (or `null` for public access) and an
-optional `ceiling` permission. It requires no Hono context. Levels live in a
-frozen record under a private symbol, rather than public replaceable fields.
-A plain object literal without that property does not satisfy `PermissionSet`.
-Spreading a resolved set retains its original levels; adding public fields
-cannot elevate or rekey them. This is a TypeScript contract, not validation
-of untrusted JavaScript or serialized input. Never accept a set from an HTTP body.
-
-`requirePermission(set, key, minimum, denied?)` checks the snapshot without
-SQL and returns `Result<PermissionLevel>`. Services require their exact key
-and operation level before reading or mutating data; a missing or denied key
-fails closed. The default failure is `fail(err.forbidden())`. Pass
-`err.notFound("Item")` where the existing endpoint conceals resource existence.
-Keep each endpoint's current missing-versus-denied response semantics.
+Pass a custom denial such as `err.notFound("Item")` as the fourth argument
+to `require` when the service hides resource existence. Use `requireMany` for
+a known group of targets that must all pass. For anonymous access, check
+[public grants or a validated share](/en/docs/identity/public-and-anonymous-access).
 
 ### Include rights established at entry
 
-An entry adapter may already have established a right through personal
-ownership, current administration of an owning resource or application, or
-installation administration. For that key, pass
-`{ grants?: AccessIds | SQLQuery; atLeast: PermissionLevel }`, where `AccessIds`
-is a readonly array of `auth.access.id` UUIDs. The resolver combines the higher
-of `atLeast` and the matching grant level in the same SQL statement, then caps
-the result by the input's credential `ceiling`. For example, an owner's
-`atLeast: "write"` with `ceiling: "read"` produces only `read`.
-
-Derive `atLeast` only from facts the entry adapter has checked itself. Never
-accept it from a client, request body, or queued payload. This example reads
-only ownership metadata before resolving the item's permission:
-
-```ts
-const subject = c.get("accessSubject");
-const [identity] = await sql<{ owner_user_id: string }[]>`
-  SELECT owner_user_id FROM inventory.items WHERE id = ${itemId}::uuid
-`;
-const permissions = await resolvePermissionSet(
-  { accessSubject: subject, ceiling }, // The entry derives ceiling from the verified credential.
-  {
-    item: {
-      grants: sql`SELECT access_id FROM inventory.item_access WHERE item_id = ${itemId}::uuid`,
-      atLeast: subject?.type === "user" && identity?.owner_user_id === subject.userId ? "write" : "none",
-    },
-  },
-);
-return respond(c, readItem({ id: itemId, permissions }));
-```
-
-Omit `grants` when the resource has no share grants. The derived form still
-uses one statement for all keys, including keys without grants. Bare UUID
-arrays and subqueries keep their existing behavior. Services receive only the
-resulting `PermissionSet`; they do not establish another minimum.
+A rule's `pre(authority, id)` may return `{ floor: "write" }` for a verified
+owner or `{ deny: true }` to reject the target. Derive a floor only from
+trusted facts about that exact resource. The credential ceiling still
+applies. For ownership stored in the database, load current facts with
+[an application loader](/en/docs/identity/permission-context) on the same
+executor as the operation.
 
 The grant component returns the highest matching permission.
 
@@ -402,14 +344,10 @@ record. This does not authorize a directory listing or expose other identities.
 
 ## Pass authorization into the service
 
-Use `accessSubject` when resolving grants at entry, and `actor` for identity
-and audit context. Services require the resulting `PermissionSet` alongside
-their operation inputs and check the operation's level from it without SQL.
-They do not accept a bare user ID as proof of access, call the permission
-resolver again, or recheck application access.
-
-See the complete route, service and job example in
-[Services and Result](/en/docs/server/services-and-results#resolve-at-entry-and-pass-the-set).
+Use `auth.getAuthority(c)` after authentication. It carries the grant subject,
+the actor for auditing and the credential scope. Pass a context built from that
+authority to the [domain operation](/en/docs/server/services-and-results#authorize-in-the-service).
+A user ID alone cannot establish authority.
 
 ## Limit resource-bound credentials
 
@@ -429,18 +367,16 @@ effective: read
 
 Scopes never grant access.
 
-At entry, validate the credential's resource binding, translate its scopes to
-a `PermissionLevel`, and pass that level as `ceiling` to
-`resolvePermissionSet`. Then use `requirePermission` before calling the service.
-The ceiling can only lower a grant; it never creates access.
+Define `binding(authority, id)` on the grant rule. A resource-bound account
+fails closed without it. The context applies the credential ceiling to the
+result, including any floor.
 
 User and user-delegated actors use their user grants. Standalone, agent and
 resource-bound accounts are capped by their credential scopes. Code invocations
 use their verified mandate and exact account grants; Code accounts have no credentials.
 Standalone, agent and Code accounts have no resource binding; resource-bound
 accounts must match the application, resource type and exact resource ID.
-The resolver deliberately takes generic Cloud concepts: the application
-entry adapter owns its scope vocabulary and binding checks.
+Use the context's `app` option for application-qualified scopes.
 
 Collection and search endpoints must restrict a resource-bound credential's
 query to its bound resource or reject it. A standalone or agent account lists
@@ -457,8 +393,8 @@ An SSR page often calls the service directly. Its JSON route did not run.
 The page must therefore:
 
 1. use a [route policy](/en/docs/identity/route-policies);
-2. resolve its own resource `PermissionSet`;
-3. pass the set to the service, which requires its operation's level, and render
+2. create a context from the page's verified authority;
+3. pass the context to the service, which requires its operation's level, and render
    only its authorized result.
 
 Do not treat a successful page login as resource authorization.
@@ -467,17 +403,13 @@ Do not treat a successful page login as resource authorization.
 
 Lists, search and discovery still apply resource permission predicates inside
 their SQL queries and counts. Do not fetch unauthorized rows and filter them in
-memory, or resolve one set per row. Preserve the caller's subject, credential
+memory, or resolve permissions per row. Preserve the caller's subject, credential
 ceiling, exact resource binding and the application's permission precedence
 together in the query. A resource-bound credential must be restricted to its
 bound resource or rejected before a collection query.
 
 Use the existing `buildAccessPrincipalCondition()` predicate for canonical
 principal matching, alongside the endpoint's credential and permission filters.
-A `PermissionSet` contains no list subject or credential metadata. The Venue
-reference in this change covers single-resource API and SSR reads; collection
-services retain their existing SQL filtering until migrated with a complete
-entry and list contract.
 
 ## Create and change grants
 
@@ -517,24 +449,21 @@ manageable by people. The helper takes only the entry; authorize callers with
 the resource resolver before changing grants.
 
 Check every change of an existing grant with `ensureManagerRemains()` from
-`@k2b/cloud/server`, on administration routes too. At entry, resolve the set
-once and require `admin`. In the mutation transaction, lock the resource and
-read the entries with `serviceAccountKind` to guard the invariant:
+`@k2b/cloud/server`, including on administration routes. Lock the target,
+authorize in that transaction and read its entries with `serviceAccountKind`.
 
 ```ts
-const permissions = await resolvePermissionSet(
-  { accessSubject: c.get("accessSubject"), ceiling },
-  { item: sql`SELECT access_id FROM items.item_access WHERE item_id = ${itemId}::uuid` },
-);
-const allowed = requirePermission(permissions, "item", "admin");
-if (!allowed.ok) return allowed;
+const authority = auth.getAuthority(c);
 const result = await sql.begin(async (tx): Promise<Result<void>> => {
-  if (!(await lockAccessMutationAuthority({ subject: c.get("accessSubject"), accessId }, tx))) {
+  if (!(await lockAccessMutationAuthority({ subject: authority.accessSubject, accessId }, tx))) {
     return fail(err.forbidden("Access denied"));
   }
   await tx`SELECT id FROM items.items WHERE id = ${itemId}::uuid FOR UPDATE`;
-  const before = await listItemAccess(itemId, tx);
-  // The mutation service requires admin from permissions without SQL.
+  const permissions = createPermissionContext(authority, { db: tx, signal: c.req.raw.signal });
+  const allowed = await permissions.require(item, itemId, "admin");
+  if (!allowed.ok) return allowed;
+  const before = await listItemAccess(authorizedId(allowed.data, item, "admin"), tx);
+  if (!before.some((entry) => entry.id === accessId)) return fail(err.notFound("Grant"));
   const after = before.map((entry) => (entry.id === accessId ? { ...entry, permission } : entry));
   const guarded = ensureManagerRemains({ before, after, locale: getLocale(c) });
   if (!guarded.ok) return guarded;
@@ -961,11 +890,9 @@ recipient `principal` on create or the `accessId` on update/removal. An access
 ID may also be a SQL fragment selecting the internal UUID from an application's
 public short ID. A subject whose account is missing, inactive or expired fails the check.
 
-Resolve the entry's `PermissionSet` once, including credential ceilings. Inside
-the mutation transaction, acquire this authority lock before the resource lock.
-Then lock the target with the same lock used by every grant or ownership change.
-The mutation service requires its level from the set without SQL and preserves
-the last-manager invariant.
+Inside the transaction call `lockAccessMutationAuthority` before locking the
+target. After both locks, require admin through a fresh transaction context.
+Preserve the last-manager invariant in the same transaction.
 The helper retains account, person and directory authority; it grants no
 permission. It waits for settings and directory writers or maintenance before
 locking people and accounts. That wait uses at most half the ordinary
@@ -978,18 +905,19 @@ waiting.
 An exhausted directory wait or a conflicting identity row lock throws
 `AccessMutationBusyError`, aborting the transaction. It carries HTTP 409 and
 `retryable: true`; pass that response through so the caller can retry the
-complete operation. Do not resolve again in the service after waiting; the
-authorization snapshot remains best effort.
+complete operation with current authority.
 Only trusted initialization or recovery paths may pass `subject: null`.
 
 ```ts
 const result = await sql.begin(async (tx) => {
-  if (!(await lockAccessMutationAuthority({ subject, principal }, tx))) {
+  if (!(await lockAccessMutationAuthority({ subject: authority.accessSubject, principal }, tx))) {
     return fail(err.forbidden("Access denied"));
   }
-  // The entry already resolved permissions and required admin; lock the target here.
-  // Pass the set to the mutation service; keep the manager invariant in tx.
-  // Insert the grant and its resource link in this same transaction.
+  await tx`SELECT id FROM items.items WHERE id = ${itemId}::uuid FOR UPDATE`;
+  const permissions = createPermissionContext(authority, { db: tx });
+  const allowed = await permissions.require(item, itemId, "admin");
+  if (!allowed.ok) return allowed;
+  return linkGrant(tx, allowed.data, principal);
 });
 ```
 

@@ -108,11 +108,12 @@ const routes = new Hono<AuthContext>()
     async (c) => {
       const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
       if (!baseId.ok) return respond(c, baseId.result);
-      const result = await retryBase(baseId.value, requestAccessScope(c));
+      const scope = requestAccessScope(c);
+      const result = await retryBase(baseId.value, scope);
       if (!result.ok) return respond(c, result);
       return respond(
         c,
-        projectResult(pulseService.base.get(baseId.value, requestAccessScope(c)), (item) => projectBases([item]).then(([value]) => value!)),
+        projectResult(pulseService.base.get(baseId.value, scope), (item) => projectBases([item]).then(([value]) => value!)),
       );
     },
   )
@@ -215,6 +216,7 @@ const routes = new Hono<AuthContext>()
         const result = await readBaseSchema({
           actor: c.get("actor"),
           accessSubject: c.get("accessSubject"),
+          scope: ok(requestAccessScope(c)),
           baseId: c.req.param("baseId") ?? "",
           kind: c.req.valid("query").kind,
           signal: c.req.raw.signal,

@@ -1,10 +1,9 @@
 import { sql } from "@k2b/cloud";
-import type { AccessSubject, RequestActor } from "@k2b/cloud/contracts";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
 import { z } from "zod";
 import type { PulseStoreOutage } from "../contracts";
 import { pulseStoreConfigured } from "../store/service";
-import { accessScopeFor, requireBaseAccess } from "./access-control";
+import { authorizeBase, type BaseIdentity, baseIdFor, identityScope } from "./access-control";
 import { resolvePublicId } from "./public-resources";
 import { iso, isoNullable } from "./telemetry-values";
 
@@ -61,18 +60,19 @@ type AlertRow = Omit<AlertAttention, "since" | "lastCheckedAt"> & { since: Date;
  * The attention of one base for its Sources tab, read on the server. Requires read access to the base; a person
  * without it gets 403 and an unknown or deleted base 404. Internal: no HTTP route or capability reads it.
  */
-export const readBaseAttention = async (input: {
-  actor: RequestActor;
-  accessSubject: AccessSubject;
-  baseId: string;
-}): Promise<Result<BaseAttention>> => {
-  const scope = accessScopeFor(input.actor, input.accessSubject);
+export const readBaseAttention = async (
+  input: BaseIdentity & {
+    baseId: string;
+  },
+): Promise<Result<BaseAttention>> => {
+  const scope = identityScope(input);
   if (!scope.ok) return scope;
   const baseId = z.uuid().safeParse(input.baseId).success ? input.baseId : await resolvePublicId("bases", input.baseId);
   if (!baseId) return fail(err.notFound("Pulse base"));
-  const access = await requireBaseAccess(baseId, scope.data, "read");
+  const access = await authorizeBase(baseId, scope.data, "read");
   if (!access.ok) return access;
-  const store = await readStoreOutage(baseId);
+  const target = baseIdFor(access.data, "read");
+  const store = await readStoreOutage(target);
   if (!store) return fail(err.notFound("Pulse base"));
   const rows = await sql<AlertRow[]>`
     SELECT r.short_id AS reference,r.name,r.state,r.severity,r.since,r.last_checked_at AS "lastCheckedAt",
@@ -82,7 +82,7 @@ export const readBaseAttention = async (input: {
       SELECT key,value FROM pulse.alert_states WHERE rule_id=r.id AND state=r.state AND severity IS NOT DISTINCT FROM r.severity
       ORDER BY key LIMIT 1
     ) sample ON true
-    WHERE r.base_id=${baseId}::uuid AND r.state IN ('firing','error','no_data')
+    WHERE r.base_id=${target}::uuid AND r.state IN ('firing','error','no_data')
     ORDER BY CASE WHEN r.state='firing' AND r.severity='critical' THEN 0 WHEN r.state='firing' THEN 1 WHEN r.state='error' THEN 2 ELSE 3 END,
       r.since,r.short_id
     LIMIT ${BASE_ATTENTION_ALERT_LIMIT}`;

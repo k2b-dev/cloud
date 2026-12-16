@@ -5,7 +5,7 @@ section: Identity and access
 order: 360
 description: Expose selected routes without creating another identity or permission model.
 tags: [identity, public, anonymous, sharing]
-updated: 2026-10-31
+updated: 2026-12-16
 ---
 
 # Public and anonymous access
@@ -160,8 +160,8 @@ An anonymous SSR page calls services directly.
 
 It must pass either:
 
-- `{ accessSubject: null }` to `resolvePermissionSet` at entry for a public grant,
-  then its set to the service; or
+- a public grant check with `getEffectivePermission({ subject: null, accessIds })`
+  and the operation's required level, or
 - the validated domain share token to a share-aware service.
 
 Do not render a resource before that check.

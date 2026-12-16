@@ -41,7 +41,14 @@ for (const kind of ["standalone", "agent"] as const) {
     const projectTool = createCloudAiReadProjectKnowledgeTool("project", context);
     if (projectTool.location !== "server") throw new Error("Expected server tool");
     await expect(projectTool.run({ id: "Kn2345" }, execution)).rejects.toThrow();
-    expect(read).toHaveBeenCalledWith("project", context, "read");
+    await expect(projectTool.run({ id: "Kn2345" }, execution)).rejects.toThrow("no longer available");
+    expect(read).toHaveBeenCalledTimes(2);
+    for (const [id, entry, level] of read.mock.calls) {
+      expect(id).toBe("project");
+      expect(level).toBe("read");
+      expect(entry).toMatchObject({ ...context, credentialKind: "oauth", scopes: ["read"] });
+    }
+    expect(read.mock.calls[0]?.[1]).not.toBe(read.mock.calls[1]?.[1]);
     const search = spyOn(aiSkills, "search").mockResolvedValue({ skills: [], more: false });
     const searchTool = createCloudAiSearchSkillsTool(context);
     if (searchTool.location !== "server") throw new Error("Expected server tool");

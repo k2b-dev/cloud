@@ -5,7 +5,7 @@ section: Identity and access
 order: 300
 description: Separate credential, route, and resource decisions in an application.
 tags: [identity, authentication, authorization]
-updated: 2026-10-10
+updated: 2026-12-16
 ---
 
 # Identity and access
@@ -27,12 +27,12 @@ Keep these boundaries separate on every request:
 | Authentication | Is the credential valid, and who acted? | Cloud authentication |
 | App access | May this identity use the application? | Application declaration, evaluated by Cloud |
 | Route policy | May this kind of caller enter the route? | Application middleware |
-| Resource authorization | May this caller perform this operation on this resource now? | Application entry, then a required PermissionSet in services |
+| Resource authorization | May this caller perform this operation on this resource now? | Domain service using the entry’s permission context |
 
 A valid login does not grant access to every resource. A route role does not
-replace a resource permission check. Each API, SSR, capability, CLI-over-HTTP, job or workflow entry resolves a
-`PermissionSet` once and passes it to the shared domain service. Lists keep
-filtering records in SQL; services preserve database and transaction invariants.
+replace a resource permission check. Each authenticated API, SSR, capability,
+job or workflow entry passes a [permission context](/en/docs/identity/permission-context)
+to the shared domain service. Lists keep filtering records in SQL.
 
 ## Continue by task
 

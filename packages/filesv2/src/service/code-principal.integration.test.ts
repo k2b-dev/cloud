@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { RequestActor } from "@k2b/cloud/server";
 import { accounts, serviceAccounts } from "@k2b/cloud/services";
 import { Hono } from "hono";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
 import { bindings } from "../data/bases";
@@ -52,7 +53,21 @@ suite("Files Code principals use normal storage grants", () => {
       accessIds.push(grant.id);
       const binding = await bindings.byId(base.id);
       if (!binding) throw new Error("Missing binding");
-      expect(await storagePermission(actor, binding, "")).toBe("read");
+      const meter = await meterSql();
+      try {
+        const reads = await meter.during(async () => {
+          expect(await storagePermission(actor, binding, "")).toBe("read");
+        });
+        expect(reads.filter((query) => query.includes("auth.access"))).toHaveLength(1);
+      } finally {
+        await meter.close();
+      }
+      const folder = await grantStorage(manager, base.id, "docs", principal, "write");
+      accessIds.push(folder.id);
+      expect(await checkStorage(actor, binding, "docs/chapter", "write")).toEqual({ baseId: binding.id, path: "docs/chapter" });
+      await expect(checkStorage(actor, binding, "docs-other/chapter", "write")).rejects.toMatchObject({ status: 403 });
+      await revokeStorage(manager, base.id, folder.id);
+      await expect(checkStorage(actor, binding, "docs/chapter", "write")).rejects.toMatchObject({ status: 403 });
       expect((await route.request("/configured-target")).status).toBe(200);
       expect((await grantStorage(manager, base.id, "", principal, "write")).id).toBe(grant.id);
       expect(await storagePermission(actor, binding, "")).toBe("write");

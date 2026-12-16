@@ -27,9 +27,11 @@ import { RetentionStoreUnavailable, retentionPreview } from "../store/retention"
 import {
   type AccessScope,
   adminBaseIdsAmong,
+  authorizeBase,
+  baseIdFor,
+  canRequestPermission,
   listBaseIdsVisibleTo,
   PULSE_BASE_RESOURCE_TYPE,
-  requireBaseAccess,
   requireBaseActive,
   userIdForScope,
 } from "./access-control";
@@ -245,6 +247,7 @@ export const listDeletingBases = async (user: AccessScope): Promise<Result<Pulse
 export const checkBaseCreation = async (params: { user: AccessScope; isCloudAdmin?: boolean; agent: boolean }) => {
   const policy = await readBasePolicy();
   if (
+    !canRequestPermission(params.user, "write") ||
     ("subject" in params.user &&
       (params.user.serviceAccount.kind === "resource_bound" ||
         params.user.serviceAccount.kind === "code" ||
@@ -314,13 +317,13 @@ export const createBase = async (params: {
 };
 
 export const listBaseAccess = async (baseId: string, user: AccessScope): Promise<Result<AccessEntry[]>> => {
-  const access = await requireBaseAccess(baseId, user, "admin");
+  const access = await authorizeBase(baseId, user, "admin");
   if (!access.ok) return fail(access.error);
   const rows = await sql<AccessRow[]>`
     SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at
     FROM pulse.base_access ba
     JOIN auth.access a ON a.id = ba.access_id
-    WHERE ba.base_id = ${baseId}::uuid
+    WHERE ba.base_id = ${baseIdFor(access.data, "admin")}::uuid
     ORDER BY a.created_at
   `;
   return ok(await resolveDisplayNames(rows.map(mapAccessRow), { permission: "admin" }));
@@ -332,21 +335,14 @@ export const grantBaseAccess = async (params: {
   principal: Principal;
   permission: Exclude<PermissionLevel, "none">;
 }): Promise<Result<AccessEntry>> => {
-  const access = await requireBaseAccess(params.baseId, params.user, "admin");
+  const access = await authorizeBase(params.baseId, params.user, "admin");
   if (!access.ok) return fail(access.error);
 
   const created = await sql.begin(async (tx): Promise<Result<AccessEntry>> => {
     if (
       !(await lockAccessMutationAuthority(
         {
-          subject:
-            "subject" in params.user
-              ? params.user.subject
-              : {
-                  type: "user",
-                  userId: params.user.id,
-                  delegatedByServiceAccountId: params.user.delegatedByServiceAccountId,
-                },
+          subject: params.user.authority.accessSubject,
           principal: params.principal,
         },
         tx,
@@ -356,15 +352,16 @@ export const grantBaseAccess = async (params: {
     await tx`SELECT id FROM pulse.bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
     const active = await requireBaseActive(params.baseId, tx);
     if (!active.ok) return active;
-    const authorized = await requireBaseAccess(params.baseId, params.user, "admin", tx);
+    const authorized = await authorizeBase(params.baseId, params.user, "admin", tx);
     if (!authorized.ok) return authorized;
+    const baseId = baseIdFor(authorized.data, "admin");
     const created = await createAccess({ principal: params.principal, permission: params.permission }, tx);
     if (!created.ok) return created;
     const row = await getAccess({ id: created.data.id }, tx);
     if (!row) return fail(err.internal("Failed to create access entry"));
     await tx`
       INSERT INTO pulse.base_access (base_id, access_id)
-      VALUES (${params.baseId}::uuid, ${row.id}::uuid)
+      VALUES (${baseId}::uuid, ${row.id}::uuid)
     `;
     return ok(row);
   });
@@ -387,14 +384,7 @@ const changeBaseAccess = (
     if (
       !(await lockAccessMutationAuthority(
         {
-          subject:
-            "subject" in params.user
-              ? params.user.subject
-              : {
-                  type: "user",
-                  userId: params.user.id,
-                  delegatedByServiceAccountId: params.user.delegatedByServiceAccountId,
-                },
+          subject: params.user.authority.accessSubject,
           accessId: params.accessId,
         },
         tx,
@@ -402,9 +392,10 @@ const changeBaseAccess = (
     )
       return fail(err.forbidden("Access denied"));
     await tx`SELECT id FROM pulse.bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
-    const access = await requireBaseAccess(params.baseId, params.user, "admin", tx);
+    const access = await authorizeBase(params.baseId, params.user, "admin", tx);
     if (!access.ok) return fail(access.error);
-    const active = await requireBaseActive(params.baseId, tx);
+    const baseId = baseIdFor(access.data, "admin");
+    const active = await requireBaseActive(baseId, tx);
     if (!active.ok) return active;
     const rows = await tx<(AccessRow & { service_account_kind: ServiceAccountKind | null })[]>`
       SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
@@ -412,7 +403,7 @@ const changeBaseAccess = (
       FROM pulse.base_access ba
       JOIN auth.access a ON a.id = ba.access_id
       LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
-      WHERE ba.base_id = ${params.baseId}::uuid
+      WHERE ba.base_id = ${baseId}::uuid
     `;
     const before = rows.map((row) => ({ ...mapAccessRow(row), serviceAccountKind: row.service_account_kind }));
     if (!before.some((entry) => entry.id === params.accessId)) return fail(err.notFound("Access entry"));
@@ -437,12 +428,12 @@ export const revokeBaseAccess = (params: { baseId: string; accessId: string; use
   changeBaseAccess(params, null);
 
 export const getBase = async (baseId: string, user: AccessScope): Promise<Result<PulseBase>> => {
-  const access = await requireBaseAccess(baseId, user, "read");
+  const access = await authorizeBase(baseId, user, "read");
   if (!access.ok) return fail(access.error);
   const [row] = await sql<BaseRow[]>`
     SELECT *, to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at_version
     FROM pulse.bases
-    WHERE id = ${baseId}::uuid
+    WHERE id = ${baseIdFor(access.data, "read")}::uuid
   `;
   return row ? ok((await withMembers([await mapBase(row)], user))[0]!) : fail(err.notFound("Pulse base"));
 };
@@ -515,11 +506,12 @@ export const updateBase = async (params: {
   clock?: () => Date;
   store?: typeof baseStore;
 }): Promise<Result<PulseBase>> => {
-  const access = await requireBaseAccess(params.baseId, params.user, "admin");
+  const access = await authorizeBase(params.baseId, params.user, "admin");
   if (!access.ok) return access;
-  const active = await requireBaseActive(params.baseId);
+  const baseId = baseIdFor(access.data, "admin");
+  const active = await requireBaseActive(baseId);
   if (!active.ok) return active;
-  const [before] = await sql<BaseRow[]>`SELECT * FROM pulse.bases WHERE id=${params.baseId}::uuid`;
+  const [before] = await sql<BaseRow[]>`SELECT * FROM pulse.bases WHERE id=${baseId}::uuid`;
   if (!before) return fail(err.notFound("Pulse base"));
   const proposed = normalizeBaseUpdateValues(params, before);
   if (!proposed.ok) return proposed;
@@ -530,16 +522,17 @@ export const updateBase = async (params: {
   // A confirmed save needs no preview, and so no data store.
   const preview = params.confirmShorterRetention
     ? []
-    : await retentionPreview(params.baseId, before, proposed.data, params.clock, params.store).catch(() => {
+    : await retentionPreview(baseId, before, proposed.data, params.clock, params.store).catch(() => {
         throw new RetentionStoreUnavailable();
       });
   const result = await sql.begin(async (tx): Promise<Result<BaseRow>> => {
     await tx`SELECT id FROM pulse.bases WHERE id=${params.baseId}::uuid FOR UPDATE`;
-    const access = await requireBaseAccess(params.baseId, params.user, "admin", tx);
+    const access = await authorizeBase(params.baseId, params.user, "admin", tx);
     if (!access.ok) return access;
-    const active = await requireBaseActive(params.baseId, tx);
+    const baseId = baseIdFor(access.data, "admin");
+    const active = await requireBaseActive(baseId, tx);
     if (!active.ok) return active;
-    const [existing] = await tx<BaseRow[]>`SELECT * FROM pulse.bases WHERE id=${params.baseId}::uuid`;
+    const [existing] = await tx<BaseRow[]>`SELECT * FROM pulse.bases WHERE id=${baseId}::uuid`;
     if (!existing) return fail(err.notFound("Pulse base"));
     if (
       existing.retention_days !== before.retention_days ||
@@ -570,8 +563,8 @@ export const updateBase = async (params: {
     // Preserve unrelated concurrent name/description changes when those fields were omitted.
     const values = normalizeBaseUpdateValues(params, existing);
     if (!values.ok) return values;
-    const row = await persistBaseUpdate(params.baseId, values.data, tx);
-    if (row.ok) await tx`UPDATE pulse.base_stores SET reconcile_needed=true,updated_at=now() WHERE base_id=${params.baseId}::uuid`;
+    const row = await persistBaseUpdate(baseId, values.data, tx);
+    if (row.ok) await tx`UPDATE pulse.base_stores SET reconcile_needed=true,updated_at=now() WHERE base_id=${baseId}::uuid`;
     return row;
   });
   if (!result.ok) return result;
@@ -583,7 +576,7 @@ export const deleteBase = async (params: { baseId: string; user: AccessScope; ex
   const [existing] = await sql<BaseRow[]>`SELECT * FROM pulse.bases WHERE id = ${params.baseId}::uuid`;
   if (!existing) return fail(err.notFound("Pulse base"));
 
-  const access = await requireBaseAccess(params.baseId, params.user, "admin");
+  const access = await authorizeBase(params.baseId, params.user, "admin");
   if (!access.ok) return fail(access.error);
 
   // Settings reads use the global pool: never wait for a second connection inside the locked transaction.
@@ -594,24 +587,25 @@ export const deleteBase = async (params: { baseId: string; user: AccessScope; ex
     >`SELECT to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS version FROM pulse.bases WHERE id=${params.baseId}::uuid FOR UPDATE`;
     if (params.expectedUpdatedAt !== undefined && locked?.version !== params.expectedUpdatedAt)
       return fail(err.conflict("Base changed; read its current updatedAt and retry."));
-    const authorized = await requireBaseAccess(params.baseId, params.user, "admin", tx);
+    const authorized = await authorizeBase(params.baseId, params.user, "admin", tx);
     if (!authorized.ok) return authorized;
-    await insertBaseStore(params.baseId, policy, tx);
-    await tx`UPDATE pulse.base_stores SET reset_generation=reset_generation+1,state='deleting',operation='delete',attempts=0,updated_at=now() WHERE base_id=${params.baseId}::uuid`;
+    const baseId = baseIdFor(authorized.data, "admin");
+    await insertBaseStore(baseId, policy, tx);
+    await tx`UPDATE pulse.base_stores SET reset_generation=reset_generation+1,state='deleting',operation='delete',attempts=0,updated_at=now() WHERE base_id=${baseId}::uuid`;
     await tx`
       UPDATE pulse.bases
       SET deletion_started_at = now(),
           deletion_failed_at = NULL,
           deletion_error = NULL,
           updated_at = now()
-      WHERE id = ${params.baseId}::uuid
+      WHERE id = ${baseId}::uuid
     `;
     await tx`
       UPDATE pulse.sources
       SET enabled = FALSE, updated_at = greatest(now(), updated_at)
-      WHERE base_id = ${params.baseId}::uuid
+      WHERE base_id = ${baseId}::uuid
     `;
-    await deleteBoundServiceAccounts(params.baseId, tx);
+    await deleteBoundServiceAccounts(baseId, tx);
     return ok();
   });
 
@@ -624,7 +618,7 @@ export const clearBaseData = async (params: { baseId: string; user: AccessScope;
   const [existing] = await sql<BaseRow[]>`SELECT * FROM pulse.bases WHERE id = ${params.baseId}::uuid`;
   if (!existing) return fail(err.notFound("Pulse base"));
 
-  const access = await requireBaseAccess(params.baseId, params.user, "admin");
+  const access = await authorizeBase(params.baseId, params.user, "admin");
   if (!access.ok) return fail(access.error);
 
   const queued = await sql.begin(async (tx): Promise<Result<void>> => {
@@ -635,9 +629,10 @@ export const clearBaseData = async (params: { baseId: string; user: AccessScope;
       return fail(err.conflict("Base changed; read its current updatedAt and retry."));
     const active = await requireBaseActive(params.baseId, tx);
     if (!active.ok) return active;
-    const authorized = await requireBaseAccess(params.baseId, params.user, "admin", tx);
+    const authorized = await authorizeBase(params.baseId, params.user, "admin", tx);
     if (!authorized.ok) return authorized;
-    const [store] = await tx`SELECT write_block_reason FROM pulse.base_stores WHERE base_id=${params.baseId}::uuid`;
+    const baseId = baseIdFor(authorized.data, "admin");
+    const [store] = await tx`SELECT write_block_reason FROM pulse.base_stores WHERE base_id=${baseId}::uuid`;
     if (store?.write_block_reason != null)
       return fail({
         code: "PULSE_BASE_WRITE_BLOCKED",
@@ -646,7 +641,7 @@ export const clearBaseData = async (params: { baseId: string; user: AccessScope;
           "Writes to this base are blocked after a checkpoint mismatch. A Cloud admin decides under Administration -> Pulse -> Bases.",
       });
     // A clear gets a fresh checkpoint identity; retries of this clear keep the one its first run prepared.
-    await tx`UPDATE pulse.base_stores SET reset_generation=reset_generation+1,state='clearing',operation='clear',pending_checkpoint_id=NULL,attempts=0,updated_at=now() WHERE base_id=${params.baseId}::uuid`;
+    await tx`UPDATE pulse.base_stores SET reset_generation=reset_generation+1,state='clearing',operation='clear',pending_checkpoint_id=NULL,attempts=0,updated_at=now() WHERE base_id=${baseId}::uuid`;
     await tx`
       UPDATE pulse.bases
       SET data_clear_started_at = now(),
@@ -654,7 +649,7 @@ export const clearBaseData = async (params: { baseId: string; user: AccessScope;
           data_clear_failed_at = NULL,
           data_clear_error = NULL,
           updated_at = now()
-      WHERE id = ${params.baseId}::uuid
+      WHERE id = ${baseId}::uuid
     `;
     return ok();
   });

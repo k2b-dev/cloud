@@ -1,5 +1,5 @@
-import { fail, type Result } from "@k2b/cloud/server";
-import { type AccessScope, requireBaseAccess } from "./access-control";
+import { fail, ok, type Result } from "@k2b/cloud/server";
+import { type AccessScope, authorizeBase, baseIdFor } from "./access-control";
 import {
   clearBaseData,
   createBase,
@@ -43,9 +43,9 @@ const scrapeSource = async (params: {
   sourceId: string;
   user: AccessScope;
 }): Promise<Result<{ metrics: number; events: number; states: number }>> => {
-  const access = await requireBaseAccess(params.baseId, params.user, "write");
+  const access = await authorizeBase(params.baseId, params.user, "write");
   if (!access.ok) return fail(access.error);
-  return scrapeMetricsSource({ baseId: params.baseId, sourceId: params.sourceId });
+  return scrapeMetricsSource({ baseId: baseIdFor(access.data, "write"), sourceId: params.sourceId });
 };
 
 export const pulseService = {
@@ -58,7 +58,10 @@ export const pulseService = {
     remove: deleteBase,
     clearData: clearBaseData,
     access: {
-      require: requireBaseAccess,
+      async ingest(baseId: string, scope: AccessScope) {
+        const access = await authorizeBase(baseId, scope, "write");
+        return access.ok ? ok(baseIdFor(access.data, "write")) : access;
+      },
       list: listBaseAccess,
       grant: grantBaseAccess,
       update: updateBaseAccess,

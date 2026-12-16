@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Create API keys for one application resource without bypassing resource authorization.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-10-06
+updated: 2026-12-16
 ---
 
 # Resource API keys
@@ -177,7 +177,7 @@ credential scope. Scopes never create access.
 
 Use the canonical
 [resource-credential authorization recipe](/en/docs/identity/authorization#limit-resource-bound-credentials)
-at entry, then pass the resolved `PermissionSet` to the application service.
+in the service with a context created from the verified authority.
 
 ## Add the API-key UI
 

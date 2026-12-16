@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import type { User } from "@k2b/cloud/contracts";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { machineScope, userScope } from "./access.test-fixture";
 import { seedActiveBaseStore } from "./base-store.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
-import { listBaseIdsVisibleTo, type ResourceScope, requireBaseAccess } from "./access-control";
+import { authorizeBase, baseLevel, listBaseIdsVisibleTo, type ResourceScope } from "./access-control";
 import { grantBaseAccess, listBaseAccess } from "./base-management";
 import {
   createSourceApiKey,
@@ -36,26 +36,6 @@ const insertGroup = async (suffix: string, label: string): Promise<string> => {
   return row!.id;
 };
 
-const testUser = (id: string, suffix: string): User => ({
-  id,
-  uid: `pulse-access-${suffix}`,
-  roles: ["user", "local", "local/user"],
-  provider: "local",
-  profile: "user",
-  givenname: "Pulse",
-  sn: "Access",
-  displayName: "Pulse access test",
-  mail: `pulse-access-${suffix}@example.test`,
-  avatarHash: null,
-  accountExpires: null,
-  lastLoginLocal: null,
-  memberofGroup: [],
-  memberofGroupIds: [],
-  manages: [],
-  managesGroupIds: [],
-  ipa: null,
-});
-
 const insertServiceAccount = async (params: { suffix: string; resourceType: string; resourceId: string }): Promise<string> => {
   const [row] = await sql<{ id: string }[]>`
     INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
@@ -71,22 +51,8 @@ const insertServiceAccount = async (params: { suffix: string; resourceType: stri
   return row!.id;
 };
 
-const resourceScope = (params: {
-  serviceAccountId: string;
-  resourceType: string;
-  resourceId: string;
-  scopes: string[];
-}): ResourceScope => ({
-  subject: { type: "service_account", serviceAccountId: params.serviceAccountId },
-  serviceAccount: {
-    kind: "resource_bound",
-    appId: "pulse",
-    resourceType: params.resourceType,
-    resourceId: params.resourceId,
-  },
-  scopes: params.scopes,
-});
-
+const resourceScope = (params: { serviceAccountId: string; resourceType: string; resourceId: string; scopes: string[] }): ResourceScope =>
+  machineScope(params.serviceAccountId, "resource_bound", params.scopes, params);
 suite("Pulse base access", () => {
   test("uses effective groups and rejects unsupported resource service-account scopes", async () => {
     const suffix = crypto.randomUUID();
@@ -96,7 +62,7 @@ suite("Pulse base access", () => {
     const sourceId = crypto.randomUUID();
     const sourceShortId = newShortId();
     const userId = await insertUser(suffix);
-    const user = testUser(userId, suffix);
+    const user = userScope(userId);
     const parentGroupId = await insertGroup(suffix, "parent");
     const childGroupId = await insertGroup(suffix, "child");
     const baseServiceAccountId = await insertServiceAccount({ suffix, resourceType: "pulse_base", resourceId: baseShortId });
@@ -146,8 +112,8 @@ suite("Pulse base access", () => {
         VALUES (${noneBaseId}::uuid, ${noneAccess!.id}::uuid)
       `;
 
-      expect((await requireBaseAccess(baseId, { id: userId }, "write")).ok).toBe(true);
-      expect(await listBaseIdsVisibleTo({ id: userId })).not.toContain(noneBaseId);
+      expect((await authorizeBase(baseId, userScope(userId), "write")).ok).toBe(true);
+      expect(await listBaseIdsVisibleTo(userScope(userId))).not.toContain(noneBaseId);
 
       const readableBaseAccount = resourceScope({
         serviceAccountId: baseServiceAccountId,
@@ -155,14 +121,14 @@ suite("Pulse base access", () => {
         resourceId: baseShortId,
         scopes: ["read"],
       });
-      expect(await requireBaseAccess(baseId, readableBaseAccount, "read")).toEqual({ ok: true, data: "read" });
-      expect((await requireBaseAccess(baseId, readableBaseAccount, "write")).ok).toBe(false);
+      expect(await baseLevel(baseId, readableBaseAccount)).toBe("read");
+      expect((await authorizeBase(baseId, readableBaseAccount, "write")).ok).toBe(false);
       expect(await listBaseIdsVisibleTo(readableBaseAccount)).toEqual([baseId]);
       expect(
         (
-          await requireBaseAccess(
+          await authorizeBase(
             baseId,
-            { ...readableBaseAccount, serviceAccount: { ...readableBaseAccount.serviceAccount, resourceId: baseId } },
+            resourceScope({ serviceAccountId: baseServiceAccountId, resourceType: "pulse_base", resourceId: baseId, scopes: ["read"] }),
             "read",
           )
         ).ok,
@@ -174,7 +140,7 @@ suite("Pulse base access", () => {
         resourceId: sourceShortId,
         scopes: ["admin"],
       });
-      expect((await requireBaseAccess(baseId, sourceAccount, "read")).ok).toBe(false);
+      expect((await authorizeBase(baseId, sourceAccount, "read")).ok).toBe(false);
 
       const serviceAccount = {
         id: sourceServiceAccountId,
@@ -217,10 +183,10 @@ suite("Pulse base access", () => {
       });
       expect(granted.ok).toBe(true);
       if (granted.ok) accessIds.push(granted.data.id);
-      expect(await requireBaseAccess(baseId, readableBaseAccount, "read")).toEqual({ ok: true, data: "read" });
+      expect(await baseLevel(baseId, readableBaseAccount)).toBe("read");
       expect(await listBaseIdsVisibleTo(readableBaseAccount)).toEqual([baseId]);
 
-      const entries = await listBaseAccess(baseId, { id: userId });
+      const entries = await listBaseAccess(baseId, userScope(userId));
       expect(entries.ok).toBe(true);
       if (entries.ok) {
         expect(

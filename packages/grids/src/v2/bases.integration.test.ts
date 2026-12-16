@@ -1888,7 +1888,16 @@ describe("Grids v2 base directory", () => {
       { id: string }[]
     >`INSERT INTO auth.access (group_id, permission) VALUES (${parent!.id}::uuid, 'admin') RETURNING id`;
     await link(group!.id);
-    expect((await managers({ limit: 50 })).sort()).toEqual([anna.user.id, ben.user.id].sort());
+    const meter = await meterSql();
+    try {
+      const reads = await meter.during(async () => {
+        expect((await managers({ limit: 50 })).sort()).toEqual([anna.user.id, ben.user.id].sort());
+      });
+      // One shared grant decision for both managers, regardless of direct or inherited access.
+      expect(reads.filter((query) => query.includes("s.position::int"))).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
     await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${ben.user.id}::uuid AND group_id = ${child!.id}::uuid`;
     expect(await managers({ limit: 50 })).toEqual([anna.user.id]);
 

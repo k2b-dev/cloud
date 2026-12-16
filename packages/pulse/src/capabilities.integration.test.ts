@@ -5,6 +5,7 @@ import { type CapabilityExecutionContext, type CapabilityQueryDefinition, capabi
 import { testFor } from "../../../scripts/fixtures/test-infra";
 import { pulseCapabilities } from "./capabilities";
 import { newShortId } from "./lib/short-id";
+import { withAuthority } from "./service/access.test-fixture";
 import { seedActiveBaseStore } from "./service/base-store.test-fixture";
 import { settingsFixture } from "./store/settings.test-fixture";
 
@@ -18,15 +19,16 @@ beforeAll(() => {
   });
 });
 afterAll(() => settings.restore());
-const userContext = (user: User): CapabilityExecutionContext => ({
-  actor: { kind: "user", user },
-  accessSubject: { type: "user", userId: user.id },
-  user,
-  locale: "en",
-  requestId: "req-test",
-  origin: "app",
-  signal: new AbortController().signal,
-});
+const userContext = (user: User): CapabilityExecutionContext =>
+  withAuthority({
+    actor: { kind: "user", user },
+    accessSubject: { type: "user", userId: user.id },
+    user,
+    locale: "en",
+    requestId: "req-test",
+    origin: "app",
+    signal: new AbortController().signal,
+  });
 
 const testUser = (id: string, suffix: string): User => ({
   id,
@@ -76,31 +78,32 @@ postgresTest("lets agent service accounts read only the bases they were granted,
       RETURNING id::text AS id, created_at::text AS "createdAt"
     `;
   if (!agent) throw new Error("Failed to create agent Pulse fixture");
-  const agentContext = (scopes: string[]): CapabilityExecutionContext => ({
-    actor: {
-      kind: "service_account",
-      serviceAccount: {
-        id: agent.id,
-        name: "Pulse capability agent test",
-        kind: "agent",
-        status: "active",
-        delegatedUserId: null,
-        appId: null,
-        resourceType: null,
-        resourceId: null,
-        createdBy: null,
-        createdAt: agent.createdAt,
+  const agentContext = (scopes: string[]): CapabilityExecutionContext =>
+    withAuthority({
+      actor: {
+        kind: "service_account",
+        serviceAccount: {
+          id: agent.id,
+          name: "Pulse capability agent test",
+          kind: "agent",
+          status: "active",
+          delegatedUserId: null,
+          appId: null,
+          resourceType: null,
+          resourceId: null,
+          createdBy: null,
+          createdAt: agent.createdAt,
+        },
+        delegatedUser: null,
+        scopes,
       },
-      delegatedUser: null,
-      scopes,
-    },
-    accessSubject: { type: "service_account", serviceAccountId: agent.id },
-    user: null,
-    locale: "en",
-    requestId: "req-test",
-    origin: "app",
-    signal: new AbortController().signal,
-  });
+      accessSubject: { type: "service_account", serviceAccountId: agent.id },
+      user: null,
+      locale: "en",
+      requestId: "req-test",
+      origin: "app",
+      signal: new AbortController().signal,
+    });
   let accessId: string | null = null;
 
   try {

@@ -5,7 +5,7 @@ section: Identity and access
 order: 318
 description: Choose who may enter an API or SSR route before resolving resource permissions.
 tags: [identity, middleware, routes, policies]
-updated: 2026-10-31
+updated: 2026-12-16
 ---
 
 # Route policies
@@ -252,7 +252,7 @@ For any user-backed actor, combine
 `auth.requireRole("authenticated", ssr.access)` with
 `auth.requireUser(ssr.access)`.
 
-Resolve resource permissions once at page entry and pass the `PermissionSet`
+Create a permission context at page entry and pass it
 to the service. Render terminal page errors
 with [ssr.error()](/en/docs/frontend/ssr-pages-and-routing#render-page-errors).
 Do not use page responses on JSON APIs, downloads, or protocol endpoints.
@@ -305,9 +305,9 @@ before exposing a route.
 
 ## Repeat resource checks
 
-Route middleware controls entry. Each API and SSR entry resolves its own
-`PermissionSet` and passes it to its service. Services require the operation's
-level from that snapshot without SQL; they never resolve the grants again.
+Route middleware controls entry. Each API and SSR entry passes its own
+permission context to the service. The operation requires its level on the
+target resource.
 
 SSR pages call services directly, so their entry must resolve independently
 of the JSON route. See [Resource authorization](/en/docs/identity/authorization).

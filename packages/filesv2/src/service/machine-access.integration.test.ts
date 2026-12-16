@@ -367,7 +367,7 @@ suite("Files machine storage through actual API tokens", () => {
     expect(partial!.metadata.paths.filter((path) => path.outcome === "allowed")).toHaveLength(1);
     await service.revokeStorage(call(), storage.id, scoped.id);
     expect(await read(20)).toEqual([]);
-  });
+  }, 60000); // The two SQL budgets exclude setup, which creates 39 directories through real API calls.
   test("a machine account reads its storage while people's Cloud bases live in S3", async () => {
     // A machine has no own Cloud base, so its requests ask for none, whatever lives in S3.
     const person = crypto.randomUUID();

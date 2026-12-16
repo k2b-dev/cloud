@@ -2,6 +2,7 @@ import { beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { clickhouseAdminQuery } from "../../../../scripts/fixtures/test-clickhouse";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { userScope } from "../service/access.test-fixture";
 import * as lifecycle from "../service/base-lifecycle";
 import { createBaseLifecycle } from "../service/base-lifecycle";
 import { updateBase } from "../service/base-management";
@@ -152,7 +153,7 @@ suite("Pulse per-base retention", () => {
         await sql`INSERT INTO pulse.base_access(base_id,access_id) VALUES(${base.id}::uuid,${grant!.id}::uuid)`;
         const result = await updateBase({
           baseId: base.id,
-          user: { id: user!.id },
+          user: userScope(user!.id),
           name: "Must not save",
           rawRetentionDays: 1,
           clock: fixtureClock,
@@ -199,7 +200,7 @@ suite("Pulse per-base retention", () => {
         { id: string }[]
       >`INSERT INTO auth.access(user_id,permission) VALUES(${user!.id}::uuid,'admin') RETURNING id`;
       await sql`INSERT INTO pulse.base_access(base_id,access_id) VALUES(${base.id}::uuid,${grant!.id}::uuid)`;
-      const intent = { baseId: base.id, user: { id: user!.id }, name: "Must not save", rawRetentionDays: 1 };
+      const intent = { baseId: base.id, user: userScope(user!.id), name: "Must not save", rawRetentionDays: 1 };
       expect(await updateBase({ ...intent, clock: fixtureClock, store })).toMatchObject({
         ok: false,
         error: { code: "PULSE_RETENTION_CONFIRMATION_REQUIRED", status: 409, previewedFrom },
@@ -244,7 +245,7 @@ suite("Pulse per-base retention", () => {
       >`INSERT INTO auth.access(user_id,permission) VALUES(${user!.id}::uuid,'admin') RETURNING id`;
       await sql`INSERT INTO pulse.base_access(base_id,access_id) VALUES(${base.id}::uuid,${grant!.id}::uuid)`;
       settings.values["pulse.max_raw_retention_days"] = 7;
-      const intent = { baseId: base.id, user: { id: user!.id }, rollupRetentionDays: 365, sensitiveRetentionHours: 24 };
+      const intent = { baseId: base.id, user: userScope(user!.id), rollupRetentionDays: 365, sensitiveRetentionHours: 24 };
       expect(await updateBase({ ...intent, name: "Renamed", rawRetentionDays: 30 })).toMatchObject({
         ok: true,
         data: { name: "Renamed", rawRetentionDays: 30 },
@@ -299,7 +300,7 @@ suite("Pulse per-base retention", () => {
           { id: string }[]
         >`INSERT INTO auth.access(user_id,permission) VALUES(${user!.id}::uuid,'admin') RETURNING id`;
         await sql`INSERT INTO pulse.base_access(base_id,access_id) VALUES(${base.id}::uuid,${grant!.id}::uuid)`;
-        const result = await updateBase({ baseId: base.id, user: { id: user!.id }, ...next, clock: fixtureClock, store });
+        const result = await updateBase({ baseId: base.id, user: userScope(user!.id), ...next, clock: fixtureClock, store });
         expect(result).toMatchObject({ ok: false, error: { code: "PULSE_RETENTION_CONFIRMATION_REQUIRED", status: 409 } });
       } finally {
         await sql`DELETE FROM auth.users WHERE id=${user!.id}::uuid`;

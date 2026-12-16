@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
+import { userScope } from "./access.test-fixture";
 import { seedActiveBaseStore } from "./base-store.test-fixture";
 import { savedQueries } from "./saved-queries";
 
@@ -46,12 +47,12 @@ suiteFor("database")("saved SQL queries", () => {
     const input = { ...write, name: "Orders", sql: "SELECT :value", params: { value: "'); DROP TABLE x; --" }, idempotencyKey: "save-1" };
     try {
       expect(await savedQueries.list(read)).toMatchObject({ ok: true, data: { items: [], total: 0, nextOffset: null } });
-      expect(await updateBase({ baseId, user: { id: writer!.id }, timezone: "Europe/Berlin" })).toMatchObject({
+      expect(await updateBase({ baseId, user: userScope(writer!.id), timezone: "Europe/Berlin" })).toMatchObject({
         ok: false,
         error: { status: 403 },
       });
       await sql`UPDATE auth.access SET permission='admin' WHERE id=${accessIds[1]}::uuid`;
-      expect(await updateBase({ baseId, user: { id: writer!.id }, timezone: "Mars/Colony" })).toMatchObject({
+      expect(await updateBase({ baseId, user: userScope(writer!.id), timezone: "Mars/Colony" })).toMatchObject({
         ok: false,
         error: { status: 400 },
       });

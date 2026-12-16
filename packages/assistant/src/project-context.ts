@@ -1,4 +1,4 @@
-import { type AiProjectFile, type AiProjectKnowledge, type AiProjectReference, aiProjects, aiSkills } from "@k2b/cloud/ai";
+import { type AiProject, type AiProjectFile, type AiProjectKnowledge, type AiProjectReference, aiProjects, aiSkills } from "@k2b/cloud/ai";
 import type { RequestAuthority } from "@k2b/cloud/server";
 
 export type AssistantProjectContextSnapshot = {
@@ -11,15 +11,18 @@ export type AssistantProjectContextSnapshot = {
 
 export const loadAssistantProjectContextSnapshot = async (
   identity: RequestAuthority,
-  projectId: string,
+  projectOrId: string | { record: AiProject; entry: RequestAuthority },
+  signal?: AbortSignal,
 ): Promise<AssistantProjectContextSnapshot | null> => {
-  const project = await aiProjects.getByShortId(projectId, identity);
+  const entry = typeof projectOrId === "string" ? aiProjects.context(identity, signal) : projectOrId.entry;
+  const project = typeof projectOrId === "string" ? await aiProjects.getByShortId(projectOrId, entry) : projectOrId.record;
   if (!project) return null;
+  const projectId = project.shortId;
   const [knowledge, files, references, skills] = await Promise.all([
-    aiProjects.listKnowledge(project.id, identity),
-    aiProjects.listFiles(project.id, identity),
-    aiProjects.listReferences(project.id, identity),
-    aiSkills.projectSkills(project.id, identity, { authority: identity }),
+    aiProjects.listKnowledge(project.id, entry),
+    aiProjects.listFiles(project.id, entry),
+    aiProjects.listReferences(project.id, entry),
+    aiSkills.projectSkills(project.id, entry, { authority: identity }),
   ]);
   return {
     projectId,

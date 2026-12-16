@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
 import { baseStore } from "../store/base-store";
+import { userScope } from "./access.test-fixture";
 import { applyAlertEvaluation, claimDueAlert, evaluateDueAlerts, releaseCancelledAlert } from "./alert-evaluator";
 import { alertRules } from "./alert-rules";
 import { enqueueBaseNotice, fanoutBaseNotices } from "./base-notifications";
@@ -131,7 +132,7 @@ suiteFor("database")("alert rules preserve rights, revisions and bounded control
     await sql`INSERT INTO pulse.base_access VALUES(${baseId}::uuid,${grant!.id}::uuid)`;
     const input = {
       baseId,
-      user: { id: writer!.id },
+      user: userScope(writer!.id),
       actor: adminFixtureIdentity(writer!.id, false).actor,
       requestId: "source-expectation",
     };

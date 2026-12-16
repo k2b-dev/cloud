@@ -1,6 +1,7 @@
 import type { CapabilityInvocationResult, CapabilityQueryDefinition } from "@k2b/cloud/contracts";
 import { SHORT_ID_REGEX } from "./lib/short-id";
 import { BaseSchemaReadSchema, SchemaReadInputSchema } from "./schema-contracts";
+import { capabilityScope } from "./service/access-control";
 import { readBaseSchema, type SchemaReadError } from "./service/base-schema-read";
 
 const failure = (error: SchemaReadError): Extract<CapabilityInvocationResult<never>, { ok: false }> => ({
@@ -31,6 +32,7 @@ export const schemaReadQuery = {
     const result = await readBaseSchema({
       actor: context.actor,
       accessSubject: context.accessSubject,
+      scope: capabilityScope(context),
       baseId,
       kind: input.kind,
       signal: context.signal,
