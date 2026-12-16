@@ -2948,10 +2948,15 @@
   border-bottom: 0;
   --k2-sec-fill: 0px;
 }
-@media (min-width: 1024px) {
-  .k2-ui .k2-scroll > :is(.k2-sec, .k2-band, .k2-row):nth-last-child(1 of :not([hidden], [popover], script, template, .k2-unsaved, .k2-tray, .k2-selbar, .k2-floatbar, .k2-hidden-text, [data-slot="foot"][data-phone-only])) {
-    border-bottom: 0;
-    --k2-sec-fill: 0px;
+/* A phone-only foot counts as a following area only while it is visible. */
+.k2-ui .k2-scroll > :is(.k2-sec, .k2-band, .k2-row):nth-last-child(1 of :not([hidden], [popover], script, template, .k2-unsaved, .k2-tray, .k2-selbar, .k2-floatbar, .k2-hidden-text, [data-slot="foot"][data-phone-only])) {
+  border-bottom: 0;
+  --k2-sec-fill: 0px;
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-scroll > :is(.k2-sec, .k2-band, .k2-row):nth-last-child(1 of :not([hidden], [popover], script, template, .k2-unsaved, .k2-tray, .k2-selbar, .k2-floatbar, .k2-hidden-text, [data-slot="foot"][data-phone-only])):has(~ [data-slot="foot"][data-phone-only]:not([hidden])) {
+    border-bottom: var(--k2-hairline);
+    --k2-sec-fill: 8px;
   }
 }
 /* a section with `measure` keeps its head, its sentence and its rows to the reading measure, as Prose: in a wide pane
@@ -4209,18 +4214,20 @@
 .k2-ui .k2-row[data-action][data-lines="2"][data-time] > .k2-row-marks {
   align-self: center; /* symbols have no text baseline to share; they would push the second line down */
 }
-.k2-ui .k2-row[data-action][data-lines="2"][data-time]:has(> .k2-row-marks) > .k2-row-l2 {
+.k2-ui .k2-row[data-action][data-lines="2"][data-time]:has(> .k2-row-marks) > .k2-row-l2,
+.k2-ui .k2-row[data-action="direct"][data-lines="2"][data-time] > .k2-row-l2 {
   grid-column-end: auto;
 }
-/* A timestamp alone beside two lines of text shares the centre of the adjacent action.
+/* A timestamp alone beside two lines of text shares the centre of the adjacent direct action.
    Marks, when present, still occupy the space below the timestamp. */
-.k2-ui .k2-row[data-action][data-lines="2"][data-time]:not(:has(> .k2-row-marks)) > .k2-row-time {
+.k2-ui .k2-row[data-action="direct"][data-lines="2"][data-time]:not(:has(> .k2-row-marks)) > .k2-row-time {
   grid-row: 1 / 3;
   align-self: center;
 }
 /* Without a time the title also takes the room above the marks. */
 .k2-ui .k2-row[data-action][data-lines="3"]:not([data-time]) > .k2-row-l1,
 .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-l2,
+.k2-ui .k2-row[data-action="menu"][data-lines="2"][data-time]:not(:has(> .k2-row-marks)) > .k2-row-l2,
 .k2-ui .k2-row[data-action][data-lines="3"]:not(:has(> .k2-row-marks)) > .k2-row-l3 {
   grid-column-end: end-start;
 }

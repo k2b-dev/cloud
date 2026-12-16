@@ -500,14 +500,14 @@ for (const width of [320, 390])
     // its "…" beside it
     expect({
       short: [found.Gateway!.lines, found.Gateway!.cut, found.Gateway!.shown >= 3],
-      // (at 320 px no fold leaves the word its 200 px: it ends with an ellipsis)
-      word: width < 390 ? [found.Ersatzteilversorgung!.cut] : [found.Ersatzteilversorgung!.lines, found.Ersatzteilversorgung!.cut],
+      // At 320 px the typeface determines whether this word fits. The measured check above covers both outcomes.
+      word: [found.Ersatzteilversorgung!.lines, width < 390 || !found.Ersatzteilversorgung!.cut],
       invoice: [invoice.lines, invoice.cut, width < 390 || invoice.shown > 1],
       hyphen: width < 390 || !found[hyphen]!.cut,
       longest: found[names.at(-1)!],
     }).toEqual({
       short: [1, false, true],
-      word: width < 390 ? [true] : [1, false],
+      word: [1, true],
       invoice: [2, false, true],
       hyphen: true,
       longest: { lines: 2, cut: true, shown: 1 },
