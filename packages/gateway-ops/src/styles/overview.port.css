@@ -341,7 +341,19 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.gw-ov-tbl tbody tr:hover {
+/* Let the tint reach halfway into the 24px section gutters. The outer cells stay aligned with the heading. */
+.gw-ov-tbl tbody tr {
+  position: relative;
+  isolation: isolate;
+}
+.gw-ov-tbl tbody tr::before {
+  content: "";
+  position: absolute;
+  inset: 0 -12px;
+  z-index: -1;
+  pointer-events: none;
+}
+.gw-ov-tbl tbody tr:hover::before {
   background: var(--k2-n50);
 }
 .gw-ov-route {

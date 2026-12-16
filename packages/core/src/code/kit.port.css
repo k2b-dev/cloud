@@ -213,7 +213,7 @@ form[aria-busy="true"] .btn {
   font: 500 13px/20px var(--k2-font);
 }
 /* Plain HTML fields use the kit. Composite fields, the table search and prompt own their internal inputs. */
-:is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):not(
+:is(input:where(:not([type="checkbox"], [type="radio"], [type="range"])), select, textarea):not(
   :where(
     :is(k2-select, k2-combobox, k2-money, k2-date-input, k2-date-time-input, k2-file-drop, k2-markdown-editor, k2-table, [role="dialog"]) *
   )

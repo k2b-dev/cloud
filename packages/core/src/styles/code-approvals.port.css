@@ -1,6 +1,9 @@
 /* Port of code-automationen v1. The pane width, including a resized split, determines which columns fit. */
 .ca {
   --ca-gap: var(--k2-edge);
+  --ca-mark: 44px;
+  --ca-head-padding: 15px;
+  --ca-head: max(calc(var(--k2-h-head) + 1px), calc(var(--ca-mark) + 2 * var(--ca-head-padding)));
   --ca-ink: var(--k2-app-text, var(--k2-blue-ink));
   font: var(--k2-t-row);
   color: var(--k2-text);
@@ -95,6 +98,12 @@
   font-weight: 500;
   color: var(--k2-muted);
   border-bottom: 2px solid transparent;
+}
+/* The list draws its own bottom hairline next to the two-line title. */
+@media (min-width: 64rem) {
+  .ca-toolbar nav a {
+    min-height: calc(var(--ca-head) - 1px);
+  }
 }
 .ca-toolbar nav a[aria-current],
 .ca-toolbar nav a:hover {
@@ -372,16 +381,16 @@
 }
 .ca-qhead {
   gap: 12px;
-  min-height: calc(var(--k2-h-head) + 1px);
-  padding: 16px var(--ca-gap) 14px;
+  min-height: var(--ca-head);
+  padding: var(--ca-head-padding) var(--ca-gap);
   container: review-head / inline-size;
 }
 .ca-sign {
   flex: none;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: var(--ca-mark);
+  height: var(--ca-mark);
   border-radius: var(--k2-r-control);
   background: var(--k2-blue-tint);
   color: var(--ca-ink);
