@@ -876,6 +876,9 @@ export function createMailboxController(props: MailboxControllerProps) {
   const eventsDiscovered = Boolean(props.initialPreferences.eventsDiscovered);
   let eventsVisitStored = eventsDiscovered;
   const searchControls = createMailboxSearch({
+    get draftsMode() {
+      return data.draftsMode;
+    },
     mailboxId,
     get requestUrl() {
       return requestPath();
@@ -902,7 +905,7 @@ export function createMailboxController(props: MailboxControllerProps) {
       return canWrite();
     },
     get enabled() {
-      return !data.scheduledMode && !data.draftsMode && !data.eventsMode && !selectionMode();
+      return !data.scheduledMode && !data.eventsMode && !selectionMode();
     },
     onOpenHref: (href, replace) => openWorkspaceHref(href, replace),
     onNavigationStart: props.onNavigationStart,

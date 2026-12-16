@@ -1445,6 +1445,41 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  for (const folder of [null, "Drafts1"]) {
+    test(`field filters narrow ${folder ?? "mail"} before Enter and survive reload until their chip is removed`, async () => {
+      const page = await open(folder ? `${MAIL_V2_PATH}?folder=${folder}` : MAIL_V2_PATH);
+      try {
+        const field = page.locator('.list-search input[type="search"]');
+        const filters = page.locator(".list-search").getByRole("button", { name: /^Filter/ });
+        await filters.click({ timeout: 5000 });
+        await page.getByText("Betreff", { exact: true }).last().click({ timeout: 5000 });
+        if (await page.getByRole("menu").count()) await page.keyboard.press("Escape");
+        const chip = page.getByRole("button", { name: "Betreff entfernen" });
+        await chip.waitFor({ timeout: 5000 });
+        await field.fill("Angebot");
+        await field.press("Enter");
+        await page.waitForURL((url) => url.searchParams.get("q") === "Angebot" && url.searchParams.get("qFields") === "subject", {
+          timeout: 5000,
+        });
+        expect(new URL(page.url()).searchParams.get("folder")).toBe(folder);
+        await page.reload();
+        await waitForMailV2(page);
+        expect(await field.inputValue()).toBe("Angebot");
+        await chip.click({ timeout: 5000 });
+        await page.waitForURL((url) => url.searchParams.get("q") === "Angebot" && !url.searchParams.has("qFields"), { timeout: 5000 });
+        expect(new URL(page.url()).searchParams.get("folder")).toBe(folder);
+        expect(await chip.count()).toBe(0);
+        await field.press("Escape");
+        await page.waitForURL((url) => !url.searchParams.has("q"), { timeout: 5000 });
+        expect(new URL(page.url()).searchParams.get("folder")).toBe(folder);
+        expect(await field.inputValue()).toBe("");
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60000);
+  }
+
   // The search field shows the page's search: a folder opened after a search shows none, Back brings the search back.
   test("the search field follows the page: another folder clears it, Back brings the search back", async () => {
     const page = await open(MAIL_V2_PATH);

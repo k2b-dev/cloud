@@ -115,6 +115,7 @@ suite("Mail workspace list pages", () => {
     { name: "search", params: { search: JSON.stringify({ expression: { type: "folder_id", folderId: folderShortId }, sort: "newest" }) } },
     { name: "messages", params: { folder: folderShortId }, listMode: "messages" },
     { name: "drafts", params: { folder: draftsShortId } },
+    { name: "draft body", params: { folder: draftsShortId, q: "body", qFields: "body" } },
     { name: "scheduled", params: { scheduled: "1" } },
   ];
   // Every unselected scope available from the workspace sidebar or search control.
@@ -306,6 +307,20 @@ suite("Mail workspace list pages", () => {
     tokenSpy?.mockRestore();
     if (mailboxId) await sql`DELETE FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
     for (const user of users) await sql`DELETE FROM auth.users WHERE id = ${user.id}::uuid`;
+  });
+
+  test("Drafts search respects fields, the entire visible set and the current folder", async () => {
+    const drafts = async (q: string, qFields: string) => {
+      const result = await snapshot(switchHref({ name: "drafts", params: { folder: draftsShortId, q, qFields } }), "reader");
+      expect(result.draftsMode).toBe(true);
+      expect(result.listItems).toEqual([]);
+      return result.draftsPage?.total;
+    };
+    expect(await drafts("body", "subject")).toBe(0);
+    expect(await drafts("body", "subject,body")).toBe(52);
+    expect(await drafts("team@example.test", "from")).toBe(52);
+    expect(await drafts("%", "any")).toBe(0);
+    expect(await drafts("Draft 51", "subject")).toBe(1);
   });
 
   for (const token of ["owner", "reader"])

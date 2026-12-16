@@ -23,9 +23,11 @@ import {
   MAIL_SEARCH_MATCHES_NOTHING,
   MAIL_SEARCH_PARAMETER,
   mailSearchReferences,
+  parseMailQuickSearchFields,
   type ResolvedMailSearchRoute,
   replaceMailSearchReferences,
   resolveMailSearchRoute,
+  simpleMailSearchExpression,
 } from "../search-state";
 import { forMailboxView, type MailboxAccess, requireMailboxAccess, requireVisibleConversation, requireVisibleMessages } from "./access";
 import type { MailRequestContext } from "./auth";
@@ -1017,9 +1019,10 @@ const buildMailboxListView = async (
   const activeSavedView = savedViewResult.ok ? (savedViewResult.data.find((view) => view.id === savedViewId) ?? null) : null;
   const listMode = params.listMode ?? "conversations";
   const activeFolder = folders.find((folder) => folder.id === folderId);
+  const fields = parseMailQuickSearchFields(params.requestUrl);
   const draftsMode =
     !scheduledMode &&
-    !searchExpression &&
+    (!searchExpression || (query.length > 0 && Bun.deepEquals(searchExpression, simpleMailSearchExpression(query, fields)))) &&
     !resolvedSearch.error &&
     !!activeFolder &&
     messages.isEffectiveDraftsFolder(activeFolder, folders);
@@ -1062,7 +1065,13 @@ const buildMailboxListView = async (
         })
       : Promise.resolve(null),
     draftsMode
-      ? drafts.listDraftFolder({ context: params.context, mailboxId: params.mailboxId, cursor: listCursor ?? undefined, limit: 50 })
+      ? drafts.listDraftFolder({
+          context: params.context,
+          mailboxId: params.mailboxId,
+          search: { query, fields },
+          cursor: listCursor ?? undefined,
+          limit: 50,
+        })
       : Promise.resolve(null),
     eventsMode ? loadEventsPage(params.context, params.mailboxId, readMailEventsFilter(params.requestUrl)) : Promise.resolve(null),
   ]);

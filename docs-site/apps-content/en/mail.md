@@ -51,7 +51,7 @@ Pinned mailboxes come first. Expand **More** for Archive, Trash and Junk.
 | Find a conversation | Press `/` or choose the magnifier. **Place** limits search to the starting folder. **Tag** filters by a local tag. |
 | Change a filter | Open **Search** to edit the query or **Assigned to a specific person** to change the person. Clearing text keeps search open. **Reset**, **Cancel** or Escape restores the previous view. |
 | Change the list | **… → Choose list view** switches between conversations and messages. **Select conversations** enables bulk actions. |
-| Continue a draft | **Drafts** shows recipients, a preview, edit time and author. Writers can resume editing. |
+| Continue a draft | **Drafts** lists the most recently edited drafts first. Writers can resume editing. Search matches literal text in the sender, recipients (including Cc and Bcc), subject, body or attachment names. Choose fields under **Filter** before typing. Escape clears the search and returns to **Drafts**. |
 | Cancel delivery | **Outbox** lists scheduled and queued sends after the undo window and grace period. Cancel before processing starts. Counts follow your access and update live. |
 | Add a mailbox | Choose **New mailbox** while signed in. Delivery settings open first when available. |
 

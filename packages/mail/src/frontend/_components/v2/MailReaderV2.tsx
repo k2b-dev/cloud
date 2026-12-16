@@ -675,6 +675,7 @@ export default function MailReaderV2(props: {
                 icon={menus.reminder() ? "alarm" : "bell"}
                 variant={menus.reminder() ? "secondary" : "ghost"}
                 label={menus.reminder() ? props.text.changeReminder : props.text.remindMe}
+                name={props.text.changeReminder}
                 items={menus.later()}
               >
                 {menus.reminder() && !phone() ? mailV2MessageTime(menus.reminder()!, props.dateConfig) : undefined}

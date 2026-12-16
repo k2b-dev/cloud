@@ -376,7 +376,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
         }),
       );
       await box.locator("textarea").fill("Bitte zurückrufen");
-      await box.locator("[data-mail-note-save]").click();
+      await box.getByRole("button", { name: "Notiz speichern", exact: true }).click();
       const saved = reader(page).locator(".note").filter({ hasText: "Bitte zurückrufen" });
       await saved.waitFor();
       await notice.waitFor();
