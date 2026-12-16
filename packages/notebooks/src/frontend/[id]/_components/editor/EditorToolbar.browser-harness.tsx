@@ -17,7 +17,7 @@ import { render } from "solid-js/web";
 import { notebooksYjs } from "../../../../lib/yjs";
 import { notebookListOptions } from "../../../lib/editor/notebook-options";
 import { notebookWorkspaceMessages } from "../../messages";
-import { NotePagePill, NotePageSheet } from "../NotePageControls";
+import { NotePagePill } from "../NotePageControls";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { caretFormat, sameCaretFormat } from "./editor-actions";
 import { createSyncEnded, SyncEndedBar } from "./sync-ended";
@@ -167,26 +167,10 @@ function Harness() {
                       initialDetailsOpen={false}
                       fullWidth={false}
                       initialRich
+                      look={() => ({ icon: "emoji:📦", cover: { kind: "image", value: "Att001" } })}
                     />
                   ) : undefined
                 }
-                // the phone's round button and its sheet, as the note page hands them in, with the writing tools
-                sheet={(writing) => (
-                  <NotePageSheet
-                    notebookId="Book01"
-                    noteId={() => "Note01"}
-                    mode="edit"
-                    canEdit
-                    me="me"
-                    hasDetails
-                    initialDetailsOpen={false}
-                    fullWidth={false}
-                    initialRich
-                    comments={{ open: 2, onOpen: () => {} }}
-                    writing={writing}
-                    look={() => ({ icon: "emoji:📦", cover: { kind: "image", value: "Att001" } })}
-                  />
-                )}
                 onUndo={() => {
                   const editor = view();
                   if (editor) undo(editor);

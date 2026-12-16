@@ -99,9 +99,10 @@ export boundary.
 
 ## Choose a reading or writing view
 
-Users with read permission always use **Book**. It shows the note as a web page
+Users with read permission open notes in **Book**. It shows the note as a web page
 with navigation and tag filters, without an editor, detail panel, or discussion
-panel. Query blocks (`:::query`), tables of contents (`:::toc`), and charts (`:::chart`) are rendered
+panel. **Back to note** in Book's bar, or the bar's comment count, opens the note
+in Read-only. Query blocks (`:::query`), tables of contents (`:::toc`), and charts (`:::chart`) are rendered
 on the server with the page.
 
 Switching between **All notes** and **Favorites** keeps you in Book. If you
@@ -128,8 +129,8 @@ from their starting number. Nested numbered lists show a., b., then i., ii.,
 then decimal numbers again in the editor, Book view, and PDF.
 
 On wide screens, **Full width** lets text use the available space instead of
-the centered reading column in Write, Read-only, and Book. Toggle it in a
-note's detail panel under **View**, in **Settings → Notebook → View & behavior →
+the centered reading column in Write, Read-only, and Book. Toggle it in the
+note's **⋯**, in **Settings → Notebook → View & behavior →
 Only for you**, or through **Turn on full width** / **Turn off full width** in
 Cloud search. The choice applies to every notebook and open tab in this browser and
 survives reloads. Full width works only on large screens, where these controls
@@ -189,10 +190,20 @@ Editors and notebook admins can switch between **Write**, **Read-only**, and
 detail panel without allowing changes to the note body. Use either workspace
 view to read or contribute to page discussions.
 
+No view has a header row: the note's title is its first line and stands at the
+same place in all three views, with the last editor and edit time under it. One
+bar at the bottom of the note holds the views. **Edit** is pressed while you
+write; press it again to read. The book button opens Book, where **Back to
+note** returns to Read-only. **Details** opens the side panel. **⋯** holds
+**View** (Formatted or Markdown while you write), **Full width**, and **Version
+history**; on phones it also changes the note's symbol and cover. While you
+write, the writing tools stand in the same bar; on phones they replace the
+views while the note has focus. People with read permission see no **Edit**.
+
 Notebook admins choose **Default view** under **Settings → Notebook → View &
 behavior**. The initial default for editors and admins is Write. An explicit
-view in the page URL overrides this default; read permission still forces
-Book. Locked notes open in Read-only instead of Write.
+view in the page URL overrides this default; read permission opens Book unless
+the URL asks for Read-only. Locked notes open in Read-only instead of Write.
 
 ## Use the note side panel
 

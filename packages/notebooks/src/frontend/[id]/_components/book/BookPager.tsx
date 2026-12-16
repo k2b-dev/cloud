@@ -8,13 +8,12 @@ export type BookPagerProps = {
   notebookId: string;
   /** The page's place on arrival, read on the server from the navigation the page already loads. */
   initial: BookPagerDetail;
-  /** Above the article its chapter line; below it the way to the pages before and after it. */
-  part: "chapter" | "pager";
 };
 
 /**
- * Book's place in the reading order, ported from cloud-dev/notebooks-v2-mockup v1 (screen 6): "Kapitel 2 von 7" above
- * the page, and "Zurück" / "Weiter" as two choice cards at its end. Both follow the reader in place: the navigation
+ * Book's way on in the reading order, ported from cloud-dev/notebooks-v2-mockup v1 (screen 6): "Zurück" / "Weiter" as
+ * two choice cards at the page's end. Nothing stands above the page, so its title is its first line, where Bearbeiten
+ * and Lesen have it (cloud-dev/notebooks-lesen v3). The cards follow the reader in place: the navigation
  * sends the place it reads from its levels, and only the place of the page now open shows; a link opens its page in
  * Book without a new page (BookController takes the click), and works as a plain link before any script.
  * Markup and classes are the port's (book.port.css, scope `.nb-book`).
@@ -39,34 +38,25 @@ export default function BookPager(props: BookPagerProps) {
   const pager = () => (open() && place().selectedNoteId === open() ? place().pager : null);
   const href = (id: string) => buildNoteUrl(props.notebookId, id, "book");
   return (
-    <Show
-      when={props.part === "chapter"}
-      fallback={
-        <Show when={pager() && (pager()!.previous || pager()!.next)}>
-          <nav class="nb-book-pn" aria-label={t().pager}>
-            <Show when={pager()!.previous} fallback={<span />}>
-              {(previous) => (
-                <a href={href(previous().id)} rel="prev">
-                  <small>{t().previousPage}</small>
-                  <b>{previous().title}</b>
-                </a>
-              )}
-            </Show>
-            <Show when={pager()!.next}>
-              {(next) => (
-                <a class="nb-book-pn-next" href={href(next().id)} rel="next">
-                  <small>{t().nextPage}</small>
-                  <b>{next().title}</b>
-                </a>
-              )}
-            </Show>
-          </nav>
+    <Show when={pager() && (pager()!.previous || pager()!.next)}>
+      <nav class="nb-book-pn" aria-label={t().pager}>
+        <Show when={pager()!.previous} fallback={<span />}>
+          {(previous) => (
+            <a href={href(previous().id)} rel="prev">
+              <small>{t().previousPage}</small>
+              <b>{previous().title}</b>
+            </a>
+          )}
         </Show>
-      }
-    >
-      <Show when={pager() && pager()!.chapter > 0 && pager()!.chapters > 1}>
-        <p class="nb-book-crumb">{t().chapterOf({ chapter: pager()!.chapter, chapters: pager()!.chapters })}</p>
-      </Show>
+        <Show when={pager()!.next}>
+          {(next) => (
+            <a class="nb-book-pn-next" href={href(next().id)} rel="next">
+              <small>{t().nextPage}</small>
+              <b>{next().title}</b>
+            </a>
+          )}
+        </Show>
+      </nav>
     </Show>
   );
 }
