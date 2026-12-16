@@ -1003,13 +1003,23 @@ export default function MailReplyBox(props: {
         </section>
       </Show>
       <Show when={!scheduled() && detachedId() === null}>
+        <Show when={props.frame?.modes && !noSender() && !loadError()}>
+          <div class="mail-reply-modes">
+            {props.frame?.modes?.({
+              mailLabel: () => modeLabel(mailMode()),
+              mailIcon: () => modeIcon(mailMode()).replace(/^ti-/, ""),
+              note: () => mode() === "note",
+              write: () => chooseMode(mailMode()),
+              annotate: enterNote,
+            })}
+          </div>
+        </Show>
         <Show
           when={mount()}
           keyed
           fallback={
             <Show when={mode() !== "note"}>
               <Show
-                // A frame keeps its resting composer while the draft loads, so the thread below never moves.
                 when={!props.frame?.pending || loadError() || noSender()}
                 fallback={
                   <div data-mail-reply-box="pending" aria-busy="true">
@@ -1087,7 +1097,9 @@ export default function MailReplyBox(props: {
             onKeyDown={noteKeyDown}
           >
             <header class="mail-reply-box-head mail-reply-box-note-head">
-              <ModeMenu />
+              <Show when={!props.frame?.modes || noSender() || loadError()}>
+                <ModeMenu />
+              </Show>
               <span class="mail-reply-box-note-audience">{audience()}</span>
               <span class="mail-note-badge mail-reply-box-note-badge">
                 <i class="ti ti-note" aria-hidden="true" />

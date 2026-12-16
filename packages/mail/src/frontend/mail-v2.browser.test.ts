@@ -20,8 +20,6 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
     // the reader head is `RecordHead` (its measures since #5517; it scrolls away with the thread, cloud-dev/mail-composer-v4 v2)
     // without a row of its own for who reads along (cloud-dev/mail-v3-study v3, V4)
     readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x140"],
-    // "Zusammenfassung" as the band of cloud-dev/mail-composer-v4 v2: right under the reply, its whole width
-    brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,252 692x100"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
@@ -1017,16 +1015,12 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // The mockup's phone: an open conversation answers from its foot, not from a composer on top, and has no floating New.
-  test("on the phone an open conversation answers from its foot; a wide screen keeps its reply in the thread", async () => {
+  test("on the phone the editor starts at the top as on desktop and the overflow menu keeps Archive and Later", async () => {
     const phone = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
     try {
-      const foot = phone.getByRole("toolbar", { name: "Antworten" });
-      await foot.waitFor({ state: "visible" });
-      // the resting composer gives way to the foot, and the floating New belongs to the list
-      await phone.locator('[data-k2-part="Composer"]').first().waitFor({ state: "hidden" });
+      await phone.locator('[data-k2-part="Composer"] [contenteditable="true"]').first().waitFor();
+      expect(await phone.getByRole("toolbar", { name: "Antworten" }).count()).toBe(0);
       expect(await phone.getByRole("link", { name: "Neu" }).count()).toBe(0);
-      // Archive and Later stand once: in the foot while it stands, in "…" while the reply takes its place
       const inMore = async (shot?: string) => {
         await phone
           .locator('[data-k2-part="Pane"][data-detail] .k2-ohead-line-end')
@@ -1045,10 +1039,6 @@ describe("Mail on the v2", () => {
         await phone.getByRole("menuitem", { name: "In Papierkorb verschieben", exact: true }).waitFor({ state: "hidden" });
         return count;
       };
-      expect(await inMore()).toEqual({ archive: 1, later: 0 });
-      await foot.getByRole("button", { name: "Antworten" }).click();
-      await phone.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor({ state: "visible" });
-      await foot.waitFor({ state: "hidden" });
       expect(await inMore("more-writing-light-390")).toEqual({ archive: 1, later: 1 });
       expect(errorsOf.get(phone)).toEqual([]);
     } finally {
@@ -1594,10 +1584,9 @@ describe("Mail on the v2", () => {
       const marked = await page.locator('[data-k2-part="List"] [data-k2-part="Hit"]').allTextContents();
       expect(marked.length).toBeGreaterThanOrEqual(3);
       expect(new Set(marked)).toEqual(new Set(["Angebot"]));
-      // the mailbox stays marked while it shows the hits
-      expect(await page.locator('[data-k2-part="Nav"] [aria-current="page"]').allTextContents()).toEqual([
-        expect.stringContaining("Kontakt"),
-      ]);
+      expect(await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: "Kontakt", exact: true }).getAttribute("href")).toContain(
+        "inbox=1",
+      );
       expect(await layoutProblems(page)).toEqual([]);
       if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/search-light-1440.png` });
       // the way back, from the keys: the list as it was, in place
@@ -1919,11 +1908,7 @@ describe("Mail on the v2", () => {
         onTop: true,
         scrollHeight: height,
       });
-      // the reply's foot holds only at the bottom (Send while writing): at the top it goes with its band, under the
-      // line and away, and nothing of the band stays under the line's edge once the band is past. The resting line has
-      // no foot (cloud-dev/mail-v3-study v3, V1), so the reply opens first.
       await answerReplyApi(page);
-      await page.locator(".k2-composer-start").click();
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
       await page.evaluate((pane) => {
         document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!.scrollTop = 0;
@@ -2097,31 +2082,43 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
 
-  test("the reply rests as one line and starts Mail's reply box on a click", async () => {
-    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
+  test("a quoted reply starts with just its source, opens in place and can be omitted and restored", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
     try {
+      await answerReplyApi(page);
+      const card = page.locator("[data-mail-quote-card]");
+      const toggle = card.getByRole("button", { name: /Ursprüngliche Nachricht von Holzwerk Brandt/ });
+      await toggle.waitFor();
+      const quote = card.locator(".mail-quote-card-text");
+      await quote.waitFor({ state: "hidden" });
+      await toggle.click();
+      expect(await quote.innerText()).toContain("Guten Tag");
+      expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+      await card.locator(".mail-quote-card-remove").click();
+      const add = page.locator("[data-mail-quote-add]");
+      await add.waitFor();
+      expect(await card.count()).toBe(0);
+      await add.click();
+      await toggle.waitFor();
+      await quote.waitFor({ state: "hidden" });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
+  test("the editor is ready without stealing focus or creating an empty draft when reading", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const api = await answerReplyApi(page);
+      await rowLink(page, "Holzwerk Brandt").click();
       const composer = page.locator('[data-k2-part="Composer"]');
-      await composer.waitFor();
-      // one line (cloud-dev/mail-v3-study v3, V1): the words and the other ways, no sender, signature or foot yet
-      expect(await composer.getAttribute("data-rest")).toBe("line");
-      expect(await composer.locator(".k2-composer-start").textContent()).toBe("Antwort an Holzwerk Brandt schreiben …");
-      const ways = await composer.locator(".k2-composer-head-end .k2-btn").allTextContents();
-      expect(ways.at(-3)).toBe("Weiterleiten");
-      expect(ways.at(-2)).toBe("Interne Notiz");
-      expect(ways.at(-1)).toStartWith("Antworten");
-      expect(
-        await composer
-          .getByRole("button", { name: /^Antworten/ })
-          .locator('[data-k2-part="Kbd"]')
-          .count(),
-      ).toBe(1);
-      expect(await composer.locator(".k2-composer-signature, .k2-composer-foot").count()).toBe(0);
-      expect(Math.round((await composer.boundingBox())?.height ?? 0)).toBe(55);
-      await composer.locator(".k2-composer-start").click();
-      await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box-frame]').waitFor();
       // Mail's own composer writes there, in the same frame: its editor takes text, the head and the foot stay v2's.
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
       expect(await composer.count()).toBe(1);
+      expect(await composer.evaluate((el) => el.contains(document.activeElement))).toBe(false);
+      expect(api.calls).not.toContain("POST /draft-seeds/materialize");
+      expect(await page.locator(".mail-reply-modes").innerText()).toContain("Interne Notiz");
       expect(await page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]').count()).toBe(1);
       const send = composer.getByRole("button", { name: "Senden", exact: true });
       expect(await send.textContent()).toBe("Senden");
@@ -2216,7 +2213,6 @@ describe("Mail on the v2", () => {
   };
   /** Opens the reply of the first conversation and types into Mail's editor in the frame. */
   const openReply = async (page: Page, text: string) => {
-    await page.locator(".k2-composer-start").click();
     const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
     await editor.waitFor();
     await editor.click();
@@ -2239,8 +2235,8 @@ describe("Mail on the v2", () => {
             },
           }),
         );
-        if (width < 1024) await page.getByRole("toolbar", { name: "Antworten" }).getByRole("button", { name: "Antworten" }).click();
-        else await page.locator(".k2-composer-start").click();
+        await page.reload();
+        await waitForMailV2(page);
         const composer = page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]');
         const frame = composer.frameLocator("[data-mail-signature-frame]");
         await frame.getByText("Mira Solberg", { exact: true }).waitFor({ timeout: 8000 });
@@ -2378,7 +2374,6 @@ describe("Mail on the v2", () => {
         );
         const phone = width < 1024;
         if (phone) {
-          await page.getByRole("toolbar", { name: "Antworten" }).getByRole("button", { name: "Antworten" }).click();
           const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
           await editor.waitFor();
           await editor.click();
@@ -2436,9 +2431,9 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
 
-  // The resting line's other ways (cloud-dev/mail-v3-study v3, V1): Forward starts the reply box as a forward, and R
+  // Forward starts the reply box as a forward, and R
   // answers from the keyboard; a letter typed in a text field or in an open menu stays there.
-  test("the resting line's Weiterleiten forwards, and R starts the reply where no field or menu takes the key", async () => {
+  test("Weiterleiten forwards, and R focuses the reply where no field or menu takes the key", async () => {
     // the open reply's head shows its mode by its symbol: forward or reply
     const mode = async (target: Page) => {
       const head = target.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"] .k2-composer-head').first();
@@ -2454,7 +2449,9 @@ describe("Mail on the v2", () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
       await answerReplyApi(page);
-      await page.locator('[data-k2-part="Composer"]').getByRole("button", { name: "Weiterleiten" }).click();
+      await page.locator('[data-k2-part="Composer"]').getByRole("button", { name: "Mehr" }).click();
+      await page.getByRole("menuitemradio", { name: "Weiterleiten" }).click();
+      await page.locator(".k2-composer-head [class*=arrow-forward-up]").first().waitFor();
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
       expect(await mode(page)).toBe("forward");
       expect(errorsOf.get(page)).toEqual([]);
@@ -2464,8 +2461,8 @@ describe("Mail on the v2", () => {
     const keys = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
       await answerReplyApi(keys);
-      const resting = keys.locator('[data-k2-part="Composer"][data-rest="line"]');
-      await resting.waitFor();
+      const editor = keys.locator('[data-mail-reply-box="mail"] [contenteditable="true"]').first();
+      await editor.waitFor();
       // an open menu keeps its keys: R there answers nothing
       await keys
         .locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]')
@@ -2475,20 +2472,21 @@ describe("Mail on the v2", () => {
       await keys.getByRole("menu").first().waitFor();
       await keys.keyboard.press("r");
       await settled(keys);
-      expect(await resting.count()).toBe(1);
+      expect(await editor.evaluate((el) => el === document.activeElement)).toBe(false);
       await keys.keyboard.press("Escape");
       await keys.getByRole("menu").first().waitFor({ state: "detached" });
+      await settled(keys);
       await keys.keyboard.press("r");
       await keys.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
       expect(await mode(keys)).toBe("reply");
-      expect(await resting.count()).toBe(0);
+      await keys.waitForFunction(() => document.activeElement?.matches('[data-mail-reply-box="mail"] [contenteditable="true"]'));
       expect(errorsOf.get(keys)).toEqual([]);
     } finally {
       await keys.close();
     }
   }, 60_000);
 
-  test("opening the reply keeps the mode's symbol and the words' type where the resting line had them", async () => {
+  test("switching back from a note preserves the reply fields and their positions", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
       await answerReplyApi(page);
@@ -2502,9 +2500,7 @@ describe("Mail on the v2", () => {
           const from = Array.from(head.querySelectorAll('[data-k2-part="Button"]')).find((button) =>
             button.textContent?.startsWith("von "),
           );
-          const words =
-            composer.querySelector(".cm-placeholder") ??
-            composer.querySelector('[data-k2-part="Composer"] .k2-composer-start, .k2-composer-start');
+          const words = composer.querySelector(".cm-placeholder");
           const style = words ? getComputedStyle(words) : null;
           return {
             mode: x(head.querySelector(":scope > .k2-icon")),
@@ -2517,8 +2513,12 @@ describe("Mail on the v2", () => {
           };
         });
       await settled(page);
+      await page.locator('[data-k2-part="Canvas"] .cm-placeholder').waitFor();
       const resting = await row();
-      await page.locator(".k2-composer-start").click();
+      const modes = page.locator(".mail-reply-modes");
+      await modes.getByText("Interne Notiz").click();
+      await page.locator('[data-mail-reply-box="note"]').waitFor();
+      await modes.getByText("Antworten").click();
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
       await page.locator('[data-k2-part="Canvas"] .cm-placeholder').waitFor();
       await settled(page);
@@ -2526,7 +2526,7 @@ describe("Mail on the v2", () => {
       // the open head has every part, so equal places compare numbers, not two missing parts
       for (const [part, value] of Object.entries(opened)) expect(value, part).not.toBeNull();
       for (const [part, value] of Object.entries(opened)) expect(value, part).not.toBeUndefined();
-      // the resting line is the symbol and the words: both stay as they were
+      // The reply draft stays in place while writing a note.
       expect({ mode: opened.mode, placeholder: opened.placeholder }).toEqual({ mode: resting.mode, placeholder: resting.placeholder });
       // The name alone, whole while there is room; the address is the chip's hint.
       const chip = page.locator('[data-k2-part="Canvas"] .mail-recipient-pill');
@@ -2547,8 +2547,7 @@ describe("Mail on the v2", () => {
         writes.push(route.request().postDataJSON());
         await route.fulfill({ json: summaryState({ summary: "Neue Zusammenfassung", summaryRevision: 2 }) });
       });
-      const reply = page.locator('[data-k2-part="Composer"]').first();
-      await reply.getByRole("button", { name: "Interne Notiz" }).click();
+      await page.locator(".mail-reply-modes").getByText("Interne Notiz").click();
       const note = page.locator('[data-mail-reply-box="note"]');
       const field = note.getByRole("textbox");
       await field.fill("Eine **interne** Notiz.\n".repeat(50));
@@ -3181,7 +3180,6 @@ describe("Mail on the v2", () => {
             tint: style.backgroundColor === tokens.tint,
             ink: getComputedStyle(title).color === tokens.ink,
             // the summary begins where the reply ends
-            // (on the phone the resting reply gives way to the reader's foot)
             replyAbove:
               reply && getComputedStyle(reply).display !== "none" ? Math.round(box.top - reply.getBoundingClientRect().bottom) : null,
           };
@@ -3195,7 +3193,7 @@ describe("Mail on the v2", () => {
           under: "1px",
           tint: true,
           ink: true,
-          replyAbove: width < 1024 ? null : 0,
+          replyAbove: 0,
         });
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
@@ -3232,15 +3230,14 @@ describe("Mail on the v2", () => {
               },
             });
           });
-          await page.getByRole("toolbar", { name: "Antworten" }).getByRole("button", { name: "Antworten" }).click();
           const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
           await editor.waitFor();
           await editor.click();
           await page.keyboard.type("Guten Tag Herr Brandt,");
         } else {
-          // At rest the one-line action opens the editor and its signature.
+          // The editor and its signature are visible before typing.
           if (shots) {
-            await page.locator('[data-k2-part="Composer"] .k2-composer-start').waitFor();
+            await page.locator('[data-k2-part="Composer"] [contenteditable=true]').waitFor();
             await settled(page);
             await page.screenshot({ path: `${shots}/band-rest-light-${width}.png` });
           }
@@ -3421,21 +3418,20 @@ describe("Mail on the v2 in its live states", () => {
     }
   }, 60_000);
 
-  test("the open composer starts where the resting line stood and draws no second line", async () => {
+  test("the open composer spans the thread and draws no second line", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, 2200);
     try {
-      const line = page.locator('[data-k2-part="Composer"][data-rest="line"]');
+      const line = page.locator(".mail-reply-modes");
       await line.waitFor();
-      await settled(page);
-      const resting = await line.boundingBox();
-      await page.locator(".k2-composer-start").click();
       await page.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor();
       // The seed carries the sender's signature, as the server derives it; the open frame shows it once it loaded.
       await page.locator('[data-k2-part="Canvas"] [data-mail-draft-signature]').getByText("Tischlerei Solberg & Kramer").waitFor();
       await settled(page);
       const open = await page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]').boundingBox();
-      // The band across the reader, right under the summary, where the line stood.
-      expect({ left: open?.x, top: open?.y, width: open?.width }).toEqual({ left: resting?.x, top: resting?.y, width: resting?.width });
+      const tabs = await line.boundingBox();
+      expect(open?.x).toBe(tabs?.x);
+      expect(open?.width).toBe(tabs?.width);
+      expect(open?.y).toBe((tabs?.y ?? 0) + (tabs?.height ?? 0));
       const parts = (scope: string) =>
         page.evaluate((selector) => {
           const composer = document.querySelector(selector)!;

@@ -92,19 +92,6 @@ export function ReaderHead(props: {
   );
 }
 
-/**
- * The phone's bar at the foot of an open conversation (the mockup's "Antworten · Später · Archivieren"): it stays at the
- * bottom while the thread scrolls, and the reply opens from it. Only the phone shows it; a wide screen keeps its reply
- * in the thread.
- */
-export function ReaderFoot(props: { label: string; children: JSX.Element }) {
-  return (
-    <div class="mail-rp rfoot" role="toolbar" aria-label={props.label}>
-      {props.children}
-    </div>
-  );
-}
-
 /** A file; one without `href` (a file the send adds, such as the mailbox's logo) shows without a download. */
 export type ReaderAttachment = { name: string; size: string; href?: string; icon: string };
 

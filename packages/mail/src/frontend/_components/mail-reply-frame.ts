@@ -13,9 +13,16 @@ export type MailReplyFrame = {
   summaryWriter?: () => ((body: string) => Promise<void>) | undefined;
   noteActions?: (actions: { disabled: Accessor<boolean>; busy: Accessor<boolean>; save: () => void; summarize: () => void }) => JSX.Element;
   render: (parts: MailReplyFrameParts) => JSX.Element;
-  /** The words in the empty text, the same as the resting composer's, so opening changes nothing but the caret. */
+  modes?: (state: {
+    mailLabel: Accessor<string>;
+    mailIcon: Accessor<string>;
+    note: Accessor<boolean>;
+    write: () => void;
+    annotate: () => void;
+  }) => JSX.Element;
+  /** The words in the empty editor. */
   placeholder: () => string;
-  /** Stands in the box's place while its draft loads: the resting composer, so the thread below never moves. */
+  /** Reserves the editor's place during hydration and loading. */
   pending?: () => JSX.Element;
   /** Stands in the box's place when no verified sender can send: why, and who can change it. */
   blocked?: () => JSX.Element;

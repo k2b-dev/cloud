@@ -269,18 +269,19 @@
 .mail-rp .brief.warn .bh b {
   color: var(--k2-warn-ink);
 }
-/* the reply is a band of the reader (cloud-dev/mail-composer-v4 v2): it leaves the thread's edge and takes the whole
-   width, right above the summary's band. Its other states (note, scheduled, in a window) keep their place 12 px above
-   and below and 8 px inside the thread's edge; the open band takes that room back and stands where the resting one
-   stood. */
+/* Mail and the internal note share a mode switch above their full-width writing surface. */
 .mail-rp .reply {
   margin: 0 calc(-1 * var(--k2-edge));
 }
-.mail-rp .reply .open {
-  padding: 12px calc(var(--k2-edge) + 8px);
+.mail-rp .mail-reply-modes {
+  display: flex;
+  padding-top: 12px;
+  padding-inline: var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line-subtle);
 }
-.mail-rp .reply .mail-reply-box-frame[data-presentation="frame"] > :is(.mail-reply-frame, [data-mail-reply-box="pending"]:not(section), [data-mail-reply-box="blocked"]) {
-  margin: -12px calc(-1 * (var(--k2-edge) + 8px));
+.mail-rp .reply [data-mail-reply-box="note"],
+.mail-rp .reply [data-mail-reply-box="blocked"] {
+  padding: 12px var(--k2-edge);
 }
 .mail-rp .msg {
   padding: 14px 0;
@@ -449,8 +450,7 @@
 .mail-rp .hacts > :is(.wide, .narrow, .close) {
   display: contents;
 }
-.mail-rp .hacts > .narrow,
-.mail-rp.rfoot {
+.mail-rp .hacts > .narrow {
   display: none;
 }
 
@@ -474,8 +474,7 @@
     line-height: 22px;
   }
   .mail-rp .hacts > :is(.wide, .close),
-  .mail-rp .facts > .wide,
-  .mail-rp .reply.resting {
+  .mail-rp .facts > .wide {
     display: none;
   }
   .mail-rp .hacts > .narrow {
@@ -511,27 +510,6 @@
   }
   .mail-rp :is(.body, .att, .mnotes) {
     margin-left: 0;
-  }
-  /* the foot stands at the bottom of the window while the thread scrolls (the mockup's "Antworten · Später · Archiv");
-     the reader is the page there, and the thread keeps the foot's room below its last entry */
-  .mail-rp.rfoot {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
-    background: var(--k2-surface);
-    border-top: 1px solid var(--k2-line);
-  }
-  .mail-rp.thread.with-foot {
-    padding-bottom: 72px;
-  }
-  .mail-rp.rfoot > :first-child {
-    flex: 1;
   }
 }
 
@@ -589,4 +567,41 @@
   background: var(--k2-bad-tint);
   color: var(--k2-bad);
   border-radius: 6px;
+}
+
+.k2b-ui .mail-quote-card[data-compact] {
+  margin-block: 4px 0;
+  padding: 0;
+  border: 0;
+}
+.k2b-ui .mail-quote-card[data-compact] .mail-quote-card-text[hidden] {
+  display: none;
+}
+.k2b-ui .mail-quote-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-block: 6px;
+  color: var(--k2b-text-subtle);
+  text-align: start;
+}
+.k2b-ui .mail-quote-toggle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2b-ui .mail-quote-toggle:is(:hover, :focus-visible) {
+  color: var(--k2b-text);
+}
+.k2b-ui .mail-rp .mail-reply-frame-top {
+  margin-block: -12px -8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.k2b-ui .mail-rp .mail-reply-box-recipients.mail-reply-frame-to {
+  margin-inline-start: 0;
+}
+.k2b-ui .mail-rp .mail-reply-frame-body .mail-inline-draft-signature:not([data-signature-sent-html]) {
+  margin-block-start: 4px;
 }

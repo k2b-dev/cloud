@@ -2216,6 +2216,7 @@ export default function MailComposer(props: {
     const quoteCard = () => (
       <Show when={!inlinePreview() && showQuoteCard()}>
         <MailQuoteCard
+          compact={Boolean(host.box?.frame || host.frame)}
           state={quoteState()!}
           quoting={Boolean(quoteSource())}
           disabled={!editable()}

@@ -39,8 +39,6 @@ export function createMailV2ReaderMenus(props: {
    * opens with them, each as the deed it is there.
    */
   phoneFacts?: () => MenuEntry[];
-  /** Whether the reader's foot stands with Archive and Later (the phone, a resting reply); without it they are in "…". */
-  footDeeds?: () => boolean;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
@@ -294,17 +292,7 @@ export function createMailV2ReaderMenus(props: {
     return c().canWrite() && !c().assignedOnly() && (count > 1 || data().detailMessages.length > 1);
   };
 
-  /**
-   * "…" holds the rare deeds (design guide): what the head shows as a button (Done, Later, Assign, Archive) stays out of
-   * it. Delete is one of the rare ones on every width (cloud-dev/mail-v3-study v3, V4). On the phone the head keeps only
-   * Erledigt and "…" at its way back (`Button wideOnly`): Archive and Later stand in the reader's foot there. While the
-   * foot gives way (a reply being written), Archive and Later come into "…" too, so each stays reachable once. Asked
-   * when the menu opens.
-   */
   const phone = () => typeof window !== "undefined" && window.matchMedia(phoneQuery).matches;
-  /** On the phone, Archive and Later have no place but "…" while the foot is away. */
-  const footAway = () => phone() && !(props.footDeeds?.() ?? false);
-
   const moreItems = (): DropdownItem[] => {
     const reply = props.reply?.();
     const details: DropdownAction[] = [
@@ -316,9 +304,8 @@ export function createMailV2ReaderMenus(props: {
       ...(reply ? { respond: { replyAll: reply.canReplyAll(), run: (intent) => reply.respond(intent) } } : {}),
       ...(c().canWrite()
         ? {
-            // its times come in `more` below, as the foot's "Später" offers them
             followUp:
-              collaboration() && footAway()
+              collaboration() && phone()
                 ? [{ label: readerText().showLater, icon: "ti ti-clock", disabled: workStatus() === "done", action: showLaterMark }]
                 : [],
             organize: {
