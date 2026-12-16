@@ -118,14 +118,11 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                   placeholder={t().searchGroups}
                   value={state().search ?? ""}
                   // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                  send={{ action: GROUPS_PAGE_PATH, params: query().serialize({ ...state(), search: undefined }), onSearch: search }}
-                  onKeyDown={(event) => {
-                    if (event.isComposing) return;
-                    const input = event.currentTarget as HTMLInputElement;
-                    if (event.key === "Escape" && input.value) {
-                      input.value = "";
-                      search("");
-                    }
+                  send={{
+                    action: GROUPS_PAGE_PATH,
+                    params: query().serialize({ ...state(), search: undefined }),
+                    clearOnEscape: true,
+                    onSearch: search,
                   }}
                 />
               }

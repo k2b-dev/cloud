@@ -59,6 +59,7 @@ A standalone filter bar directly above a table shares the line below its column 
 
 - One text is enough: a name, a number.
 - `Input type="search"` in the head `Bar`; declare it as the query's `search`, so it lives in the address as well. Give it `name="q"` and `send={{ action, params, onSearch }}`: without JavaScript the field is a GET form and Enter loads the page with `q` and the rest of the address (`params`: the query's state without its search); where JavaScript runs, `onSearch` searches in place. Never wrap it in a `<form>` of your own, which breaks the head's rules, and never put it inside another `<form>`: forms do not nest, the browser drops the inner one. `describeV2` reports both.
+- Set `send.clearOnEscape` on a search input to clear and submit a nonempty field with Escape. The form keeps the other parameters. A second Escape sends nothing. The default leaves Escape to the host.
 - No statements, no views.
 
 ## Parts

@@ -113,6 +113,22 @@ test("where JavaScript runs, onSearch takes Enter and the page searches in place
   });
 });
 
+test("when requested, Escape submits an empty search once and respects composition", async () => {
+  await withPage("?_clear&level=error&q=Lager", async (tab, loaded) => {
+    const input = field(tab);
+    await input.focus();
+    await input.dispatchEvent("keydown", { key: "Escape", isComposing: true });
+    expect(await input.inputValue()).toBe("Lager");
+    await input.press("Escape");
+    await tab.waitForFunction(() => window.__searched?.length === 1);
+    expect(await input.inputValue()).toBe("");
+    await input.press("Escape");
+    expect(await tab.evaluate(() => window.__searched)).toEqual([""]);
+    expect(loaded).toHaveLength(1);
+    expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+  });
+});
+
 test("without onSearch the form loads the page also where JavaScript runs", async () => {
   await withPage("?_load&level=error", async (tab) => {
     await field(tab).fill("Vase");

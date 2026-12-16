@@ -467,6 +467,8 @@ export type InputSend = {
   params?: Iterable<readonly [string, string]>;
   /** Searches in place with the text, where JavaScript runs; without it the page loads. */
   onSearch?: (text: string) => void;
+  /** Escape clears nonempty text and submits the empty search once. A key handler may prevent this. */
+  clearOnEscape?: boolean;
 };
 
 export type InputProps = InputBase &
@@ -642,6 +644,20 @@ export const Input = (incoming: InputProps) => {
             onInput={(event) => props.onInput?.(event.currentTarget.value)}
             onKeyDown={(event) => {
               props.onKeyDown?.(event);
+              if (
+                event.key === "Escape" &&
+                !event.defaultPrevented &&
+                !event.isComposing &&
+                event.currentTarget.value &&
+                send()?.clearOnEscape
+              ) {
+                event.preventDefault();
+                const field = event.currentTarget;
+                field.value = "";
+                props.onInput?.("");
+                field.form?.requestSubmit();
+                return;
+              }
               if (props.type === "search") foldHeadSearch(event);
             }}
           />

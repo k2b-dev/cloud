@@ -221,19 +221,8 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                     send={{
                       action: notesListPath(notebookId()),
                       params: new URL(href(state()), "http://notebooks.local").searchParams,
+                      clearOnEscape: true,
                       onSearch: search,
-                    }}
-                    onKeyDown={(event) => {
-                      if (
-                        event.key !== "Escape" ||
-                        event.isComposing ||
-                        !(event.currentTarget instanceof HTMLInputElement) ||
-                        !event.currentTarget.value
-                      )
-                        return;
-                      event.preventDefault();
-                      event.currentTarget.value = "";
-                      search("");
                     }}
                   />
                 }

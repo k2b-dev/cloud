@@ -25,14 +25,7 @@ export function WorkspaceSearch(props: { source: string; open: (href: string, hi
       label={t.searchItems}
       placeholder={t.searchItems}
       value={target().searchParams.get(QueryParams.SEARCH) ?? ""}
-      send={{ action: target().pathname, params: target().searchParams, onSearch: submit }}
-      onKeyDown={(event) => {
-        if (event.isComposing || event.key !== "Escape" || !(event.currentTarget instanceof HTMLInputElement) || !event.currentTarget.value)
-          return;
-        event.preventDefault();
-        event.currentTarget.value = "";
-        submit("");
-      }}
+      send={{ action: target().pathname, params: target().searchParams, clearOnEscape: true, onSearch: submit }}
     />
   );
 }
