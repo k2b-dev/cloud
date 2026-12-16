@@ -170,6 +170,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   than 1080 px, until the grip moves it; Enter and a double click go
   back there. Escape restores the state before that drag. A list of 432 px
   beside an open record stands at 340 at 1024.
+  With `width={{ min: 320, default: 432, wide: "table" }}` a list beside a detail
+  uses 41% of the viewport when the split has at least 1400 px. It stays between 768 and 1100 px until
+  the grip moves. `onTabularChange` reports whether a desktop pane has
+  768 px for single-line rows, starting with the first measurement.
   `width={{ fixed }}` keeps one width without a grip, for a page to read
   rather than to arrange (a visitor page, a wall screen).
 - `detail`: the reader beside a list. What is open belongs in the address:
@@ -1686,7 +1690,7 @@ screens. Compact buttons keep 28 px.
   navigation"); keep what is folded the same on each page.
   A group with `tree` in place of `items` holds places in levels (the
   folders of Files, the pages of a notebook): `tree: navTree({ label, items,
-  current?, expanded?, onExpandedChange?, load?, more?, loadMore? })`
+  current?, stickyRoots?, expanded?, onExpandedChange?, load?, more?, loadMore? })`
   (`navTree` brings the tree's code along, so a `Nav` without a tree loads none of it), each
   place a `NavTreeNode`: `key`, `label`, `icon?`, `href` (+ `onNavigate`),
   `count?`, `dot?`, `children?` (loaded so far), `branch` (children that
@@ -1695,7 +1699,7 @@ screens. Compact buttons keep 28 px.
   `menu` (a "…" under the pointer, a right-click, Shift+F10). A press on a
   place opens its page; the arrow, Right and Left fold it without leaving
   the page. The way to `current` stands open (also when `current` changes);
-  give the loaded nodes down to it. The tree is one Tab stop and scrolls on
+  give the loaded nodes down to it. Use `stickyRoots: true` to keep each top-level name visible as its descendants scroll. The tree is one Tab stop and scrolls on
   its own in the sidebar; levels step 12 px in, at most six steps.
 - Counts of `Nav` and `Tabs`: a number is written in the page's language and
   in full (12.345 in German, 12,345 in English), never cut to "9.999+"; words

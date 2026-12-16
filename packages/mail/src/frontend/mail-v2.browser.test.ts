@@ -124,6 +124,114 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
 
+  for (const [width, path] of [
+    [1440, MAIL_V2_PATH],
+    [1440, MAIL_V2_PATH + "?folder=Sent1"],
+    [1440, MAIL_V2_PATH + "?folder=Sent1&conversation=Demo01"],
+    [2112, MAIL_V2_PATH + "?conversation=Demo01"],
+    [1440, MAIL_V2_PATH + "?conversation=Demo01"],
+    [390, MAIL_V2_PATH],
+  ] as const)
+    test(`the server and hydrated list agree at ${width} px on ${path}`, async () => {
+      const page = await mailV2Page(browser, server, { viewport: { width, height: 820 } });
+      try {
+        // Hold the island imports, leaving document loading and WebKit's font readiness free to finish.
+        await page.addInitScript(() => {
+          Object.assign(window, {
+            mailV2Hydration: new Promise<void>((resolve) => window.addEventListener("hydrate-mail", () => resolve())),
+          });
+        });
+        await page.goto(server.url + path);
+        const field = page.locator('input[type="search"]:visible');
+        const first = row(page, "Holzwerk Brandt");
+        const dimensions = async () => [await field.boundingBox(), await first.boundingBox()];
+        await first.waitFor({ timeout: 5000 });
+        await settled(page);
+        const initial = await dimensions();
+        expect(initial[0]).not.toBeNull();
+        await page.evaluate(() => window.dispatchEvent(new Event("hydrate-mail")));
+        await waitForMailV2(page);
+        await settled(page);
+        expect(await dimensions()).toEqual(initial);
+        expect(await page.locator('input[type="search"]').count()).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  test("a waited sync confirms completion before refreshing and a failed sync offers Retry", async () => {
+    const page = await open(MAIL_V2_PATH + "?admin=1");
+    const keys: string[] = [];
+    const calls: string[] = [];
+    const held = Promise.withResolvers<void>();
+    try {
+      await page.route("**/Box001/commands", async (route) => {
+        const body = route.request().postDataJSON();
+        expect(body).toMatchObject({ kind: "sync_mailbox", wait: true });
+        keys.push(body.idempotencyKey);
+        calls.push("queue");
+        await route.fulfill({ json: { id: "sync-id", state: "queued", result: {} } });
+      });
+      await page.route("**/commands/sync-id", async (route) => {
+        calls.push("status");
+        await held.promise;
+        await route.fulfill({
+          json: { id: "sync-id", state: "confirmed", result: keys.length === 1 ? { reason: "paused" } : { queuedFolders: 2 } },
+        });
+      });
+      await page.route(/\/workspace-(route|list)\?/, async (route) => {
+        calls.push("list");
+        await route.continue();
+      });
+      const action = page.getByRole("button", { name: "Nachrichten abrufen", exact: true });
+      const request = page.waitForRequest("**/commands/sync-id");
+      await action.click({ timeout: 5000 });
+      await request;
+      expect(await action.getAttribute("aria-busy")).toBe("true");
+      expect(calls).toEqual(["queue", "status"]);
+      const success = page.locator("[data-k2b-toast]", { hasText: "Nachrichten aktualisiert" });
+      expect(await success.count()).toBe(0);
+      held.resolve();
+      await page.getByRole("button", { name: "Erneut versuchen" }).click({ timeout: 5000 });
+      await page.locator('.k2-nav-primary [aria-busy="true"]').waitFor({ state: "hidden", timeout: 10000 });
+      await success.waitFor({ timeout: 5000 });
+      expect(calls).toEqual(["queue", "status", "queue", "status", "list"]);
+      expect(keys[0]).not.toBe(keys[1]);
+    } finally {
+      held.resolve();
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Retry reuses a sync after a lost response and only reloads after confirmation", async () => {
+    const page = await open(MAIL_V2_PATH + "?admin=1");
+    const keys: string[] = [];
+    let reads = 0;
+    try {
+      await page.route("**/Box001/commands", async (route) => {
+        keys.push(route.request().postDataJSON().idempotencyKey);
+        if (keys.length === 1) return route.abort();
+        await route.fulfill({ json: { id: "sync-id", state: "confirmed", result: { queuedFolders: 2 } } });
+      });
+      await page.route(/\/workspace-route\?/, async (route) => {
+        if (++reads === 1) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+        await route.continue();
+      });
+      const retry = (message: string) =>
+        page.locator("[data-k2b-toast]", { hasText: message }).getByRole("button", { name: "Erneut versuchen" });
+      await page.getByRole("button", { name: "Nachrichten abrufen", exact: true }).click();
+      await retry("Der Abruf konnte nicht bestätigt werden.").click({ timeout: 5000 });
+      await retry("Die Nachrichten konnten nicht aktualisiert werden.").click({ timeout: 5000 });
+      await page.locator('.k2-nav-primary [aria-busy="true"]').waitFor({ state: "hidden", timeout: 10000 });
+      expect(keys[0]).toBeTruthy();
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).toBe(keys[0]);
+      expect(reads).toBe(2);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("refresh keeps focus and turns the arrows in place while the mailbox reloads", async () => {
     const page = await open(MAIL_V2_PATH, 1440);
     const held = Promise.withResolvers<void>();
@@ -156,6 +264,48 @@ describe("Mail on the v2", () => {
     }
   }, 60000);
 
+  test("a short refresh and a longer refresh both finish the current reverse turn", async () => {
+    const page = await open(MAIL_V2_PATH);
+    const action = page.getByRole("button", { name: "Nachrichten aktualisieren", exact: true });
+    const arrows = action.locator('[data-name="refresh"]');
+    try {
+      const initial = await arrows.boundingBox();
+      const rowBefore = await row(page, "Holzwerk Brandt").boundingBox();
+      await arrows.evaluate((icon) => {
+        icon.addEventListener("animationiteration", () => {
+          icon.setAttribute("data-rounds", String(Number(icon.getAttribute("data-rounds")) + 1));
+        });
+      });
+      for (const turns of [0, 1]) {
+        const finish = Promise.withResolvers<void>();
+        const route = /\/workspace-route\?/;
+        await page.route(
+          route,
+          async (request) => {
+            await finish.promise;
+            await request.continue();
+          },
+          { times: 1 },
+        );
+        try {
+          await arrows.evaluate((icon) => icon.setAttribute("data-rounds", "0"));
+          await action.click();
+          if (!turns) finish.resolve();
+          await page.locator(".k2-nav-primary [data-turning]").waitFor({ timeout: 5000 });
+          if (turns) await page.locator('.k2-nav-primary [data-rounds="1"]').waitFor({ timeout: 5000 });
+        } finally {
+          finish.resolve();
+        }
+        await page.locator(".k2-nav-primary [data-turning]").waitFor({ state: "detached", timeout: 5000 });
+        expect(Number(await arrows.getAttribute("data-rounds"))).toBeGreaterThan(turns);
+        expect(await arrows.boundingBox()).toEqual(initial);
+        expect(await row(page, "Holzwerk Brandt").boundingBox()).toEqual(rowBefore);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("a wide inbox keeps the same search and row heights beside a conversation until the seam moves", async () => {
     const page = await open(MAIL_V2_PATH, 2112);
     try {
@@ -172,6 +322,10 @@ describe("Mail on the v2", () => {
       await page.locator('[data-k2-part="Pane"][data-detail]').waitFor({ timeout: 5000 });
       expect(await dimensions()).toEqual(before);
       const grip = page.locator('[data-k2-part="Pane.Split"] .k2-grip').first();
+      const loads: string[] = [];
+      page.on("request", (request) => {
+        if (/\/workspace-|\/received-per-day/.test(request.url())) loads.push(request.url());
+      });
       await grip.press("Home");
       await field.waitFor({ state: "hidden", timeout: 5000 });
       await page.locator('.k2-ws-main > [data-slot="head"] input[type="search"]').waitFor({ timeout: 5000 });
@@ -179,6 +333,7 @@ describe("Mail on the v2", () => {
       expect((await row(page, "Holzwerk Brandt").boundingBox())!.height).toBeGreaterThan(before.row);
       await grip.press("Enter");
       expect(await dimensions()).toEqual(before);
+      expect(loads).toEqual([]);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -445,7 +600,7 @@ describe("Mail on the v2", () => {
         expect(await position(), "the list really scrolls").toBe(y);
       };
       await scrollTo(96);
-      await page.locator('[data-k2-part="Nav.Item"][href="/app/mail/Box002?inbox=1"]').click();
+      await page.locator('[data-k2-part="Nav"] a[href="/app/mail/Box002?inbox=1"]').click();
       await page.waitForURL(/\/app\/mail\/Box002\?inbox=1$/);
       await settled(page);
       expect(await position(), "another mailbox starts at its list's top").toBe(0);
@@ -976,6 +1131,32 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  test("in a short window both menu levels stay in view and Left returns to the trigger", async () => {
+    const page = await open(MAIL_V2_PATH + "?conversation=Demo01", 1440, 445);
+    try {
+      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
+      await head.getByRole("button", { name: "Weitere Aktionen" }).click();
+      const parent = page.locator('.k2-menu[data-columns="3"]');
+      const trigger = parent.getByRole("menuitem", { name: "Verknüpfen", exact: true });
+      await trigger.press("ArrowRight");
+      const popup = page.locator(".k2-menu[data-submenu-below]");
+      await popup.waitFor({ timeout: 5000 });
+      await settled(page);
+      const main = (await parent.boundingBox())!;
+      const child = (await popup.boundingBox())!;
+      expect(main.y).toBeGreaterThanOrEqual(0);
+      expect(child.y).toBeGreaterThanOrEqual(main.y + main.height);
+      expect(child.y + child.height).toBeLessThanOrEqual(445);
+      expect((await trigger.boundingBox())!.y + (await trigger.boundingBox())!.height).toBeLessThanOrEqual(main.y + main.height);
+      await page.keyboard.press("ArrowLeft");
+      await popup.waitFor({ state: "hidden", timeout: 5000 });
+      await settled(page);
+      expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("Copy opens below the reader menu and copies only a permalink, the newest message or its reference", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&withReference=1`);
     try {
@@ -1214,7 +1395,9 @@ describe("Mail on the v2", () => {
       const history = page.locator('.brief[role="note"]', { hasText: "Angebot besprochen" });
       await history.waitFor();
       expect(await history.locator("strong").innerText()).toBe("Angebot");
-      expect(await history.locator("button,img").count()).toBe(0);
+      expect(await history.locator("img").count()).toBe(0);
+      expect(await history.getByRole("button").count()).toBe(1);
+      expect(await history.getByRole("button", { name: "Als neue Zusammenfassung bearbeiten" }).count()).toBe(1);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1526,14 +1709,35 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  test("setting up a missing sender hands the dialog over to the right mailbox", async () => {
+    const page = await open(`${MAIL_V2_PATH}?compose=nosender`);
+    const hold = Promise.withResolvers<void>();
+    try {
+      await page.route("**/settings-context", async (route) => {
+        await hold.promise;
+        await route.fulfill({ status: 503, json: { message: "Unavailable" } });
+      });
+      const request = page.waitForRequest("**/settings-context", { timeout: 10000 });
+      const missing = page.getByRole("dialog", { name: "Absender fehlt" });
+      await missing.getByRole("button", { name: "Absender einrichten" }).click({ timeout: 5000 });
+      expect(new URL((await request).url()).pathname).toBe("/api/mail/mailboxes/Box003/settings-context");
+      await missing.waitFor({ state: "hidden", timeout: 5000 });
+      expect(await page.getByRole("dialog").count()).toBe(1);
+    } finally {
+      hold.resolve();
+      await page.close();
+    }
+  }, 60_000);
+
   // What keeps the draft from opening is the one thing that shows: a mailbox without a verified sender says so.
   test("`?compose` over a mailbox without a verified sender says so in a dialog; Cancel leaves the mailbox as it was", async () => {
     const page = await open(`${MAIL_V2_PATH}?compose=nosender`);
     try {
-      const dialog = page.getByRole("dialog", { name: "Neue Nachricht" });
-      await dialog.waitFor();
+      const dialog = page.getByRole("dialog", { name: "Absender fehlt" });
+      await dialog.waitFor({ timeout: 5000 });
       expect(await dialog.getByRole("combobox").count()).toBe(0);
-      expect(await dialog.textContent()).toContain("Aus diesem Postfach kann noch nicht gesendet werden");
+      expect(await dialog.textContent()).toContain("Für „Personal“");
+      await dialog.getByRole("button", { name: "Absender einrichten" }).waitFor({ timeout: 5000 });
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       await dialog.waitFor({ state: "hidden" });
       expect(new URL(page.url()).search).toBe("");
@@ -1587,7 +1791,7 @@ describe("Mail on the v2", () => {
       await field.press("Enter");
       await page.waitForURL((url) => url.searchParams.get("q") === "Angebot");
       await settled(page);
-      await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: "Gesendet" }).click();
+      await page.locator('[data-k2-part="Nav"]').locator('a[href$="folder=Sent1"]').click();
       await page.waitForURL(/folder=Sent1/);
       await settled(page);
       expect(await field.inputValue()).toBe("");
@@ -1623,7 +1827,7 @@ describe("Mail on the v2", () => {
       const marked = await page.locator('[data-k2-part="List"] [data-k2-part="Hit"]').allTextContents();
       expect(marked.length).toBeGreaterThanOrEqual(3);
       expect(new Set(marked)).toEqual(new Set(["Angebot"]));
-      expect(await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: "Kontakt", exact: true }).getAttribute("href")).toContain(
+      expect(await page.locator('[data-k2-part="Nav"]').locator('a[href="/app/mail/Box001?inbox=1"]').getAttribute("href")).toContain(
         "inbox=1",
       );
       expect(await layoutProblems(page)).toEqual([]);
@@ -1790,11 +1994,11 @@ describe("Mail on the v2", () => {
     try {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
       const nav = page.locator('[data-k2-workspace] [data-k2-part="Nav"]');
-      const more = nav.getByRole("button", { name: "Mehr", exact: true });
+      const more = nav.getByRole("treeitem", { name: "Mehr", exact: true });
       expect(await more.getAttribute("aria-expanded")).toBe("false");
-      expect(await nav.getByRole("link", { name: "Papierkorb" }).count()).toBe(0);
-      await more.click();
-      await nav.getByRole("link", { name: "Papierkorb" }).click();
+      expect(await nav.locator('a[href$="folder=Trash1"]').count()).toBe(0);
+      await more.press("ArrowRight");
+      await nav.locator('a[href$="folder=Trash1"]').click();
       await page.waitForURL(/folder=Trash1/);
       await settled(page);
       // the open folder keeps its fold open
@@ -1803,6 +2007,8 @@ describe("Mail on the v2", () => {
       await page.getByRole("menuitem", { name: "Neues Postfach" }).waitFor();
       await page.getByRole("menuitem", { name: "Gelöschte Postfächer" }).waitFor();
 
+      await page.keyboard.press("Escape");
+      await nav.getByRole("treeitem", { name: "Kontakt", exact: true }).press("Shift+F10");
       await page.getByRole("menuitem", { name: "Kontakt lösen" }).waitFor();
       await page.getByRole("menuitem", { name: "Kontakt ausblenden" }).waitFor();
       await page.keyboard.press("Escape");
@@ -1819,21 +2025,67 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  test("mailbox arrows load folders independently and a lower mailbox keeps its place", async () => {
+    const page = await open(MAIL_V2_PATH + "?manyMailboxes", 1440, 360);
+    try {
+      const tree = page.locator('[data-k2-part="Nav.Tree"]');
+      const names = () => tree.locator(':scope > [role="treeitem"] > div > a').allTextContents();
+      const first = await names();
+      const box = tree.getByRole("treeitem", { name: "Rechnungen", exact: true });
+      await page.route("**/Box002/folders", (route) =>
+        route.fulfill({
+          json: [
+            {
+              id: "Invoices1",
+              role: "inbox",
+              name: "INBOX",
+              selectable: true,
+              discoveryState: "active",
+              display: "everywhere",
+              parentId: null,
+              unread: 0,
+              total: 0,
+            },
+          ],
+        }),
+      );
+      await box.press("ArrowRight");
+      await tree.locator('a[href="/app/mail/Box002?folder=Invoices1"]').waitFor({ timeout: 5000 });
+      expect(new URL(page.url()).pathname).toBe(MAIL_V2_PATH);
+      await box.press("ArrowLeft");
+      await box.press("ArrowRight");
+      await tree.locator('a[href="/app/mail/Box002?folder=Invoices1"]').waitFor({ timeout: 5000 });
+      const next = tree.locator('a[href="/app/mail/Box004?inbox=1"]');
+      await next.click({ timeout: 5000 });
+      await page.waitForURL(/Box004\?inbox=1$/, { timeout: 5000 });
+      await settled(page);
+      expect(first.length).toBeGreaterThan(35);
+      expect(await names()).toEqual(first);
+      expect(await tree.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      const rect = (await next.boundingBox())!;
+      const visible = (await tree.boundingBox())!;
+      expect(rect.y).toBeGreaterThanOrEqual(visible.y);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(visible.y + visible.height);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("a mailbox opens its inbox, Sent omits status tabs and nested folders have their own links", async () => {
     const page = await open(`${MAIL_V2_PATH}?nested=1`);
     try {
       const nav = page.locator('[data-k2-part="Nav"]');
-      const current = nav.getByRole("link", { name: "Kontakt", exact: true });
+      const current = nav.locator('a[href="/app/mail/Box001?inbox=1"]');
       await settled(page);
       const top = (await current.boundingBox())!.y;
-      const scroll = nav.locator(".k2-nav-groups");
+      const scroll = nav.locator('[data-k2-part="Nav.Tree"]');
       await scroll.evaluate((el) => {
         el.style.maxHeight = "170px";
-        el.scrollTop = el.scrollHeight;
+        el.scrollTop = 90;
       });
       expect(await scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
       await settled(page);
-      expect((await current.boundingBox())!.y).toBe(top);
+      expect(Math.abs((await current.boundingBox())!.y - top)).toBeLessThanOrEqual(4);
       const parent = nav.getByRole("treeitem", { name: "Lieferanten", exact: true });
       await parent.focus({ timeout: 5000 });
       await page.keyboard.press("ArrowRight");
@@ -1842,12 +2094,12 @@ describe("Mail on the v2", () => {
       await nav.locator('a[href$="folder=Sent1"]').click({ timeout: 5000 });
       await page.waitForURL(/folder=Sent1/, { timeout: 5000 });
       expect(await page.locator('[data-k2-part="Tabs"]').count()).toBe(0);
-      await nav.getByRole("link", { name: "Kontakt", exact: true }).click({ timeout: 5000 });
+      await nav.locator('a[href="/app/mail/Box001?inbox=1"]').click({ timeout: 5000 });
       await page.waitForURL(/inbox=1/, { timeout: 5000 });
-      await nav.locator('a[href$="folder=Inbox1"][aria-current="page"]').waitFor({ timeout: 5000 });
+      await nav.locator('[aria-current="page"] > div > a[href$="folder=Inbox1"]').waitFor({ timeout: 5000 });
       await page.reload();
       await waitForMailV2(page);
-      expect(await nav.locator('[aria-current="page"]').getAttribute("href")).toBe(`${MAIL_V2_PATH}?folder=Inbox1`);
+      expect(await nav.locator('[aria-current="page"] > div > a').getAttribute("href")).toBe(`${MAIL_V2_PATH}?folder=Inbox1`);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();

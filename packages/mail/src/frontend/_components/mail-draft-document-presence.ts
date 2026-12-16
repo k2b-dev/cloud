@@ -1,8 +1,11 @@
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import { findTables, gridLine } from "@k2b/ui/text-editor/model";
+import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js";
 import type { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { z } from "zod";
+import { DRAFT_BODY } from "../../lib/draft-document";
+import type { MailDraftDocumentClient } from "../../lib/draft-document-client";
 
 // These identities have already been assigned by Mail's trusted awareness transport.
 const peerSchema = z.object({
@@ -30,6 +33,24 @@ export const mailDraftPeers = (text: Y.Text, awareness: Awareness) => {
 export const otherDraftWriters = (peers: ReturnType<typeof mailDraftPeers>, self: string) => [
   ...new Map(peers.filter((peer) => peer.userId !== self).map(({ userId, name, color }) => [userId, { name, color }])).values(),
 ];
+
+/** Follow the current draft session, including a reconnect or a change of draft. */
+export function createDraftWriters(shared: Accessor<MailDraftDocumentClient | null>, self: string) {
+  // Blurring the editor changes the local cursor between pointerdown and click.
+  // Keep the avatar under the pointer when the people shown have not changed.
+  const [writers, setWriters] = createSignal<ReturnType<typeof otherDraftWriters>>([], {
+    equals: (a, b) => a.length === b.length && a.every((peer, i) => peer.name === b[i]?.name && peer.color === b[i]?.color),
+  });
+  createEffect(() => {
+    const client = shared();
+    if (!client) return setWriters([]);
+    const changed = () => setWriters(otherDraftWriters(mailDraftPeers(client.doc.getText(DRAFT_BODY), client.awareness), self));
+    client.awareness.on("change", changed);
+    onCleanup(() => client.awareness.off("change", changed));
+    changed();
+  });
+  return writers;
+}
 
 /** Decorate the existing table grid without touching its editable text or rebuilding widgets. */
 export const mailDraftTablePresence = (text: Y.Text, awareness: Awareness) => [

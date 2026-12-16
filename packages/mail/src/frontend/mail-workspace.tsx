@@ -148,7 +148,6 @@ import {
 } from "./_components/mail-workspace-refresh";
 import { createMailboxSearch } from "./_components/mailbox-search";
 import type { MailDraftReaderData } from "./_components/v2/MailDraftReaderV2";
-import { automationLogHref } from "./automation-log-href";
 import type { MailSidebarMailbox, MailSidebarOpenMailbox } from "./mail-sidebar-types";
 import { mailWorkspaceMessages } from "./mail-workspace-messages";
 import { assertCursorProgress } from "./pagination";
@@ -3206,6 +3205,7 @@ export function createMailboxController(props: MailboxControllerProps) {
   const sidebarText = createMemo(() => mailSidebarMessages.resolve([locale()]).t);
   const eventsText = createMemo(() => mailEventsMessages.resolve([locale()]).t);
   const mailboxMenu = createMailboxMenu(() => ({
+    reconcile: requireWorkspaceReconcile,
     mailboxId: data.mailbox.id,
     syncEnabled: data.mailbox.syncEnabled,
     needsConnection: mailboxNeedsConnection(data.mailbox.health),
@@ -3655,7 +3655,6 @@ export function MailboxWorkspace(props: MailboxWorkspaceProps) {
               done: controller().data.doneTodayCounts.doneToday,
               automated: controller().data.doneTodayCounts.doneByAutomation,
               open: controller().data.viewCountsPending ? null : controller().data.viewCounts.needs_action,
-              logHref: automationLogHref(controller().data.mailbox.id),
             }
           : null
       }
@@ -3903,7 +3902,7 @@ export function MailboxWorkspace(props: MailboxWorkspaceProps) {
                         canAdmin={controller().canAdmin()}
                         mailboxWide={!controller().assignedOnly()}
                         identities={controller().data.identities}
-                        onOpenDeliverySettings={() => void controller().openSettings("delivery")}
+                        onOpenDeliverySettings={() => void controller().openSettings("identities")}
                         selectionKey={controller().data.selectedMessageId ?? controller().data.selectedConversationId}
                         selectedConversationId={controller().data.selectedConversationId}
                         selectedMessageId={controller().data.selectedMessageId}

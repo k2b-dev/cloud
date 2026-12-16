@@ -342,8 +342,12 @@ export default function MailReaderV2(props: {
     const detail = senderUnavailableDetail(data().identities, locale());
     // one sentence, as a v2 toast takes: a confirm question always has a second button, which here would answer nothing
     if (!c().canAdmin()) return void showToast(status.cannotSendAskAdmin, { status: "bad" });
-    const open = await Dialog.confirm({ title: status.cannotSend, description: detail, confirm: status.openSenderSettings });
-    if (open && mailboxId === data().mailbox.id) void c().openSettings("delivery");
+    const open = await Dialog.confirm(
+      data().identities.length
+        ? { title: status.cannotSend, description: detail, confirm: status.openSenderSettings }
+        : { title: status.missing, description: status.missingFor({ name: data().mailbox.name }), confirm: status.setup },
+    );
+    if (open && mailboxId === data().mailbox.id) void c().openSettings("identities");
   };
   // "Use as new" of a message: one draft seed at a time, a failure says why (v1's, shared).
   const derive = createMailMessageDerive({
@@ -771,6 +775,16 @@ export default function MailReaderV2(props: {
                               .filter(Boolean)
                               .join(" · ")}
                           </span>
+                          <Show when={c().canWrite() && data().conversationSummary}>
+                            <span class="more">
+                              <Button
+                                variant="ghost"
+                                icon="pencil"
+                                label={mailConversationUiMessages.resolve([locale()]).t.reviseSummary}
+                                onClick={() => menus.summary.revise(entry.note.body ?? "")}
+                              />
+                            </span>
+                          </Show>
                         </div>
                         <Prose compact markdown={entry.note.body ?? ""} />
                       </div>

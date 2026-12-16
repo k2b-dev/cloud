@@ -3618,6 +3618,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A list can start wide beside a detail until the person moves its grip. */
+@container k2-host (width >= 1400px) {
+  .k2-ui .k2-split[data-detail-open] > .k2-pane[data-wide-table] {
+    width: clamp(768px, round(nearest, 41vw, 1px), 1100px);
+  }
+}
+/* A tabular pane may supply its own search before hydration. Keep only the menu beside
+   the tabs, or the full-width alternative when the head has no tabs. */
+.k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-tabular-first]:not([data-tabular])) > [data-slot="head"] > .k2-bar + .k2-canvas,
+.k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-tabular-first][data-tabular]) > [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-tabs-nav) > .k2-bar-end > .k2-input[data-search],
+.k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-tabular-first][data-tabular]) > [data-slot="head"] > .k2-bar:has(+ .k2-canvas) {
+  display: none;
+}
 /* In a column that took the place of a detail not open (`Workspace detailEmpty widen`) a row of three lines stands on
    one line of 44 px, like a table: its lead, the title, line 2, line 3, the marks and the time side by side, each part
    on a column of the same width in every row, so the parts stand under each other. Only where the main column has the
@@ -9397,11 +9410,11 @@
 .k2-ui .k2-nav-primary .k2-icon[data-name="refresh"] ~ .k2-btn-busy {
   display: none;
 }
-.k2-ui .k2-nav-primary [data-busy] > .k2-icon[data-name="refresh"] {
+.k2-ui .k2-nav-primary :is([data-busy] > .k2-icon[data-name="refresh"], .k2-icon[data-turning]) {
   animation: k2-spin 900ms linear infinite reverse;
 }
 @media (prefers-reduced-motion: reduce) {
-  .k2-ui .k2-nav-primary [data-busy] > .k2-icon[data-name="refresh"] {
+  .k2-ui .k2-nav-primary :is([data-busy] > .k2-icon[data-name="refresh"], .k2-icon[data-turning]) {
     animation: none;
   }
 }
@@ -9692,6 +9705,20 @@
   position: relative;
   gap: 4px;
   padding-left: calc(4px + min(var(--tree-level, 1) - 1, 6) * 12px);
+}
+.k2-ui .k2-nt[data-sticky-roots] {
+  scroll-padding-top: calc(var(--k2-h-dense) + 4px);
+}
+.k2-ui .k2-nt[data-sticky-roots] > .k2-nt-item > .k2-nt-row {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background-color: var(--k2-side-ground);
+}
+.k2-ui .k2-nt[data-sticky-roots] > .k2-nt-item > .k2-nt-row[data-current-root] {
+  color: var(--k2-app-text);
+  font-weight: 600;
+  background: linear-gradient(var(--k2-app-tint), var(--k2-app-tint)), var(--k2-side-ground);
 }
 /* the name keeps room before its count, also deep in the tree */
 .k2-ui .k2-nt-row > .k2-ni-name {
@@ -12949,7 +12976,10 @@
   outline: none;
 }
 .k2-ui .k2-menu[data-submenu-below]:not([data-presentation="sheet"]) {
-  background: var(--k2-n50);
+  max-height: calc(50dvh - 12px);
+}
+.k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) > .k2-mgroup > .k2-msep:has(+ .k2-mi[data-danger]) {
+  display: none;
 }
 .k2-ui .k2-mi {
   display: flex;
@@ -13255,13 +13285,13 @@
 }
 .k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) > .k2-mgroup:not([data-row="0"]) {
   position: relative;
-  margin-top: 8px;
+  margin-top: 16px;
 }
 /* the line starts at the row's first section and runs over every column (the columns are equally wide) */
 .k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) > .k2-mgroup[data-row-start]::before {
   content: "";
   position: absolute;
-  top: -4px;
+  top: -8px;
   inset-inline-start: -8px;
   width: calc(var(--k2-menu-columns) * 100% + (var(--k2-menu-columns) - 1) * 8px + 16px);
   height: 1px;

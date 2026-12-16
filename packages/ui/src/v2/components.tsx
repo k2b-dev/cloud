@@ -431,7 +431,27 @@ export const Nav = (props: NavProps) => {
         <Icon name={props.icon} />
         {props.title}
         <Show when={props.primary || props.actions?.length}>
-          <span class="k2-nav-primary">
+          <span
+            class="k2-nav-primary"
+            ref={(group) => {
+              // A fast response can clear busy before the first animation frame.
+              createEffect(() => {
+                const fetching = (action: Action) => action.icon === "refresh" && action.busy;
+                if (!(props.primary && fetching(props.primary)) && !props.actions?.some(fetching)) return;
+                if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+                for (const icon of group.querySelectorAll('[data-busy] > .k2-icon[data-name="refresh"]')) {
+                  icon.toggleAttribute("data-turning", true);
+                }
+              });
+            }}
+            onAnimationIteration={(event) => {
+              const icon = event.target;
+              if (icon instanceof HTMLElement && !icon.closest("[data-busy]")) icon.removeAttribute("data-turning");
+            }}
+            on:animationcancel={(event) => {
+              if (event.target instanceof HTMLElement) event.target.removeAttribute("data-turning");
+            }}
+          >
             <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
             <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
           </span>

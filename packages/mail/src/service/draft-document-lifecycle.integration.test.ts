@@ -379,6 +379,9 @@ suite("Mail document lifecycle boundaries", () => {
       to_addresses = ${[{ name: "Recipient", address: "recipient@example.test" }]}::jsonb
       WHERE id = ${target.draftId}::uuid`;
       const original = value(await getDraft(context, mailboxId, target.draftId));
+      const peer = { ...target, context: otherWriter };
+      const opened = value(await readDraftDocument(peer));
+      expect(opened.durable.content.body).toBe("Original reply");
       const updated = value(
         await updateDraft({
           ...target,
@@ -402,6 +405,9 @@ suite("Mail document lifecycle boundaries", () => {
         body: "Updated reply",
         to: [{ address, name: null }],
       });
+      const reopened = value(await readDraftDocument(peer));
+      expect(reopened.generation).toBe(opened.generation);
+      expect(reopened.durable.content).toMatchObject({ body: "Updated reply", to: [{ address }] });
       const checked = await review(target);
       for (let attempt = 0; attempt < 2; attempt++) {
         expect(await send(target, { ...checked, contentHash: "0".repeat(64) })).toMatchObject({
@@ -454,6 +460,17 @@ suite("Mail document lifecycle boundaries", () => {
       failure.mockRestore();
     }
     expect(await send(target, checked)).toMatchObject({ ok: true });
+  });
+
+  test("two writers sending the same reviewed draft concurrently queue exactly one delivery", async () => {
+    const first = await draft("One shared message");
+    const second = { ...first, context: otherWriter };
+    const [a, b] = await Promise.all([review(first), review(second)]);
+    const results = await Promise.all([send(first, a), send(second, b)]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(await sql`SELECT 1 FROM mail.commands WHERE target->>'draftId' = ${first.draftId}`).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM mail.outbox_submissions WHERE draft_id = ${first.draftId}::uuid`).toHaveLength(1);
   });
 
   test("two editors in the same second cannot send a previously reviewed body, even with the current revision", async () => {

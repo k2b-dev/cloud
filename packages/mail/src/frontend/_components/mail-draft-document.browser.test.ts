@@ -283,7 +283,7 @@ const reset = () => {
 };
 const open = async (width = 1440) => {
   reset();
-  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width === 390 });
   // Pin fixture dates and deadlines. Recovery also runs while clock reads stall the device.
   await context.addInitScript((frozen: number) => {
     let stall = false;
@@ -356,6 +356,8 @@ for (const width of [1440, 390])
       await waitStored(page, 0);
       expect(revision).toBe(1); // Durable broker receipt precedes lazy SQL persistence.
       expect(requests.some((value) => value.endsWith("/snapshot"))).toBe(false);
+      const writers = page.locator("[data-mail-draft-peers] button");
+      expect(await writers.count()).toBe(0);
       const peer = new Awareness(document);
       peer.setLocalState({
         cursor: {
@@ -380,6 +382,23 @@ for (const width of [1440, 390])
           updates: [{ generation: "1", payload: encoding.toBase64(presence), originPeerId: "peer" }],
         });
       await page.locator('.k2b-ste-cell[data-mail-peer="Grace"]').waitFor();
+      await writers.waitFor();
+      if (width === 390) {
+        await writers.tap();
+        await page.locator(".k2-pop").getByText("Grace schreibt mit").waitFor();
+        await page.keyboard.press("Escape");
+        await page.locator(".k2-pop").waitFor({ state: "hidden" });
+      } else {
+        const name = page.locator(".k2-tip").filter({ hasText: "Grace schreibt mit" });
+        await writers.hover();
+        await name.waitFor();
+        await page.mouse.move(0, 0);
+        await name.waitFor({ state: "hidden" });
+        await page.getByRole("button", { name: "Speichern", exact: true }).focus();
+        await page.keyboard.press("Tab");
+        await name.waitFor();
+        await page.keyboard.press("Escape");
+      }
       await editor.click();
       await page.keyboard.press("Control+z");
       await page.waitForFunction(() => !window.mailSharedFixture.content().body.includes("Local "));

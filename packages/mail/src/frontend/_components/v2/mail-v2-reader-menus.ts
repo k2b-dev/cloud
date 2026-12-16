@@ -55,13 +55,20 @@ export function createMailV2ReaderMenus(props: {
 
   // The summary's "Bearbeiten" and the entry of "…" open its dialog (`MailSummaryDialogV2`), which saves it.
   const [summaryTarget, setSummaryTarget] = createSignal<MailSummaryTarget | null>(null);
-  const openSummary = (remove: boolean) => {
+  const openSummary = (remove: boolean, earlier?: string) => {
     // open or opening: a second press does nothing
     if (summaryTarget()) return;
     const conversationId = data().selectedConversationId;
     const summary = data().conversationSummary;
     if (conversationId && summary && c().canWrite() && (!remove || summary.summary))
-      setSummaryTarget({ remove, mailboxId: data().mailbox.id, conversationId, text: summary.summary, revision: summary.summaryRevision });
+      setSummaryTarget({
+        remove,
+        mailboxId: data().mailbox.id,
+        conversationId,
+        text: earlier ?? summary.summary,
+        revision: summary.summaryRevision,
+        fromHistory: earlier !== undefined,
+      });
   };
   const editSummary = () => openSummary(false);
   const retryToasts = createRetryToasts();
@@ -418,6 +425,7 @@ export function createMailV2ReaderMenus(props: {
     /** Writing the open conversation's summary, also from the summary's own "Bearbeiten". */
     summary: {
       edit: editSummary,
+      revise: (body: string) => openSummary(false, body),
       remove: () => openSummary(true),
       target: summaryTarget,
       close: () => setSummaryTarget(null),

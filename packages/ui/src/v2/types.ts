@@ -23,7 +23,7 @@ export type ColumnWidth = Width | { fixed: number };
  * The width of a pane: a column's, and with `narrow` a second default for a narrow split (below 1080 px of the split),
  * between its minimum and its default, until a grip moves the pane.
  */
-export type PaneWidth = (Width & { narrow?: number }) | { fixed: number };
+export type PaneWidth = (Width & { narrow?: number; wide?: "table" }) | { fixed: number };
 
 /** The width a column stands at: its default, or its fixed width. */
 export const columnPx = (width: ColumnWidth): number => ("fixed" in width ? width.fixed : width.default);

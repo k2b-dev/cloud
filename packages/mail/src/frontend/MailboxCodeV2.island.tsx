@@ -116,7 +116,7 @@ export default function MailboxCodeV2(props: {
         folders: props.mailbox.folders,
         canWrite: canWrite(),
         scheduledCount: props.mailbox.scheduledCount,
-        current: { root: false, folderId: null, scheduled: false },
+        current: { folderId: null, scheduled: false },
         // The same rule as the mailbox page's dot, from the data this page already has.
         code: { active: true, ...(codePageNeedsAttention(props.code.state) ? { attention: true } : {}) },
       },
@@ -172,21 +172,25 @@ export default function MailboxCodeV2(props: {
     />
   );
   const tabs = (): CodeProjectTab[] => [
-    {
-      id: HISTORY_TAB,
-      label: v().tabHistory,
-      ...(props.rules ? { count: props.rules.total } : {}),
-      href: `${codeHref()}?history=1`,
-      // read only while the tab is open: the server loads the day's history for `?history=1` alone
-      get content() {
-        return props.history ? (
-          <CodeBodyPort>
-            {props.rules ? rulesTable(props.rules) : null}
-            <MailCodeHistoryV2 data={props.history} />
-          </CodeBodyPort>
-        ) : null;
-      },
-    },
+    ...(props.tab === "history"
+      ? [
+          {
+            id: HISTORY_TAB,
+            label: v().tabHistory,
+            ...(props.rules ? { count: props.rules.total } : {}),
+            href: `${codeHref()}?history=1`,
+            // read only while the tab is open: the server loads the day's history for `?history=1` alone
+            get content() {
+              return props.history ? (
+                <CodeBodyPort>
+                  {props.rules ? rulesTable(props.rules) : null}
+                  <MailCodeHistoryV2 data={props.history} />
+                </CodeBodyPort>
+              ) : null;
+            },
+          },
+        ]
+      : []),
     // Processing existing mail starts from "…"; its step is a tab while its address is open.
     ...(props.tab === "catchUp" && props.catchUp
       ? [

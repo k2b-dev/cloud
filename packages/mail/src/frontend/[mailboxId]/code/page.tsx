@@ -39,6 +39,8 @@ export default ssr<AuthContext>(async (c) => {
     const mailbox = await projectMailboxCodePageData(internal.data);
     const ref = { type: "mail.mailbox", id: mailbox.mailbox.id };
     const codeHref = `/app/mail/${mailbox.mailbox.id}/code`;
+    const url = new URL(c.req.url);
+    const showHistory = !opensMailCodeCatchUp(url) && opensMailCodeHistory(url);
     const [code, directory, rules] = await Promise.all([
       loadCodePage(c, {
         owner: { ref, title: mailbox.mailbox.name },
@@ -49,12 +51,10 @@ export default ssr<AuthContext>(async (c) => {
         ui: "v2",
       }),
       requestContactDirectory(c),
-      // "Frühere Regeln" names its count on every tab: one bounded read of names and last runs
-      readRetiredRules(context, mailboxId),
+      showHistory ? readRetiredRules(context, mailboxId) : undefined,
     ]);
-    const url = new URL(c.req.url);
     const catchUp = opensMailCodeCatchUp(url) ? await loadMailCodeCatchUp(c, mailbox, code) : undefined;
-    const history = !catchUp && opensMailCodeHistory(url) ? await loadMailCodeHistory(context, mailboxId, url, codeHref) : undefined;
+    const history = showHistory ? await loadMailCodeHistory(context, mailboxId, url, codeHref) : undefined;
     if (history && !history.ok) return ssr.error(c, history.error.status);
     return () => (
       <Layout
@@ -75,7 +75,7 @@ export default ssr<AuthContext>(async (c) => {
           tab={catchUp ? "catchUp" : history ? "history" : "code"}
           catchUp={catchUp}
           history={history?.ok ? history.data : undefined}
-          rules={rules.ok ? rules.data : null}
+          rules={rules?.ok ? rules.data : null}
         />
       </Layout>
     );

@@ -1,4 +1,4 @@
-import { consumeCommandLink, registerCommandHandler, registerContextAwareCommand } from "@k2b/cloud/browser/commands";
+import { consumeCommandLink, registerCommandHandler } from "@k2b/cloud/browser/commands";
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { onPanelBeforeLeave } from "@k2b/cloud/browser/panel";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
@@ -101,7 +101,7 @@ import { useMailContactDirectory } from "./mail-contact-directory-context";
 import { type MailDelivery, showDeliveryToast } from "./mail-delivery-toast";
 import { copySharedDraft } from "./mail-draft-document-actions";
 import { confirmSharedDraftRecipients } from "./mail-draft-document-confirmation";
-import { mailDraftPeers, otherDraftWriters } from "./mail-draft-document-presence";
+import { createDraftWriters } from "./mail-draft-document-presence";
 import { mailDraftJournalKey, serializeMailDraftContent } from "./mail-draft-journal";
 import { removeMailDraftSeed } from "./mail-draft-seed-store";
 import { createMailDraftSession } from "./mail-draft-session";
@@ -831,20 +831,7 @@ export default function MailComposer(props: {
     }
   };
 
-  createEffect(() => {
-    if (!editable() || !props.calendarIntegrationAvailable) return;
-    const copy = mailCommandMessages.resolve([locale()]).t;
-    onCleanup(
-      registerContextAwareCommand({
-        id: "mail.draft.calendar",
-        scope: "selection",
-        title: copy.calendarTitle,
-        description: copy.calendarDescription,
-        icon: "ti ti-calendar-plus",
-        action: addCalendarInvitation,
-      }),
-    );
-  });
+  // Existing calendar command links still resolve. Composing itself no longer offers insertion.
   onMount(() => {
     onCleanup(
       registerCommandHandler(
@@ -1634,7 +1621,7 @@ export default function MailComposer(props: {
   };
 
   const openMessageOptionsDialog = () =>
-    prompts.dialog<"calendar" | "delivery">(
+    prompts.dialog<"delivery">(
       (close) => (
         <div class="flex flex-col gap-4">
           <Select
@@ -1648,12 +1635,6 @@ export default function MailComposer(props: {
             ]}
           />
           <div class="flex flex-col gap-2">
-            <Show when={props.calendarIntegrationAvailable}>
-              <Button variant="secondary" type="button" align="start" class="w-full" onClick={() => close("calendar")}>
-                <i class="ti ti-calendar-plus" aria-hidden="true" />
-                {t().addCalendarInvitation}
-              </Button>
-            </Show>
             <Button variant="secondary" type="button" align="start" class="w-full" onClick={() => close("delivery")}>
               <i class="ti ti-mail-cog" aria-hidden="true" />
               {t().deliveryOptions}
@@ -1676,14 +1657,13 @@ export default function MailComposer(props: {
     if (!editable()) return;
     const reservation = composerTransition.reserve("delivery_options");
     if (!reservation) return;
-    let choice: "calendar" | "delivery" | undefined;
+    let choice: "delivery" | undefined;
     try {
       choice = await openMessageOptionsDialog();
     } finally {
       composerTransition.release(reservation);
     }
     if (disposed) return;
-    if (choice === "calendar") await addCalendarInvitation();
     if (choice === "delivery") await editDeliveryOptions();
   };
 
@@ -2006,7 +1986,7 @@ export default function MailComposer(props: {
         mailboxId: props.mailboxId,
         currentUserEmail: props.currentUserEmail ?? null,
         contactDirectory,
-        initialTab: "delivery",
+        initialTab: "identities",
       });
       // The page renders its senders on the server; a fixed sender shows after a reload.
       if (result.workspaceChanged && !disposed) window.location.reload();
@@ -2089,18 +2069,7 @@ export default function MailComposer(props: {
   ]);
 
   // A shared draft names who writes along, with their caret colour; the carets themselves come from the editor.
-  const [sharedPeers, setSharedPeers] = createSignal<{ name: string; color: string }[]>([]);
-  createEffect(() => {
-    const client = shared();
-    if (!client) return setSharedPeers([]);
-    const changed = () => {
-      const peers = mailDraftPeers(client.doc.getText("codemirror"), client.awareness);
-      setSharedPeers(otherDraftWriters(peers, props.currentActor.id));
-    };
-    client.awareness.on("change", changed);
-    onCleanup(() => client.awareness.off("change", changed));
-    changed();
-  });
+  const sharedPeers = createDraftWriters(shared, props.currentActor.id);
   /** Where a shared draft's hint stands in the current layout: right above its bar. */
   const [hintSlot, setHintSlot] = createSignal<HTMLElement>();
   /**
@@ -2657,16 +2626,6 @@ export default function MailComposer(props: {
                     icon: "ti ti-quote",
                     disabled: !editable(),
                     action: toggleQuote,
-                  },
-                ]
-              : []),
-            ...(!box.frame && props.calendarIntegrationAvailable
-              ? [
-                  {
-                    label: r().calendar,
-                    icon: "ti ti-calendar-plus",
-                    disabled: !editable(),
-                    action: () => void addCalendarInvitation().catch((error: unknown) => prompts.error(String(error))),
                   },
                 ]
               : []),

@@ -58,7 +58,7 @@ Retained:
 | `cld admin studio machines access list`, `set`; `cld admin studio machines secrets list`, `set`, `delete` | None; Code secrets use `cld code secret` |
 | `cld mail workflow …` (list, get, create, update, activate, deactivate, validate, try, export, version …) | `cld code` for mailbox Code; `cld mail automation export` for old definitions |
 | `cld mail automation list`, `get`, `create`, `update`, `delete`, `catalog`, `backfill start`, `backfill status`, `backfill cancel` | Mailbox Code; catch-up on the mailbox's Code page |
-| `cld mail automation log`, `log show`, `log undo` | **Retired rule history** in the mailbox menu; no Undo |
+| `cld mail automation log`, `log show`, `log undo` | [Retired rule history](/en/docs/operations/mail-automation-upgrade#read-earlier-history) at `/app/mail/{mailboxId}/code?history=1` without Undo |
 | `cld mail automatic-reply list`, `create`, `update`, and the `--automatic-replies` option of the mailbox settings command | None |
 | The `--automation` option of `cld mail identity add` and `cld mail identity configure` (automatic replies from a sender identity) | None |
 

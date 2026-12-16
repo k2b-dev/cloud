@@ -16,6 +16,9 @@ export const mailSenderIdentityStatusMessages = i18n.define({
       verificationPending: "Verification waiting",
       verificationPendingHint:
         "Mail is synchronizing this mailbox and sends the test message automatically as soon as it can. If that takes longer than 10 minutes, verify the identity again.",
+      missing: "Sender missing",
+      setup: "Set up sender",
+      missingFor: ({ name }: { name: string }) => `“${name}” has no sender address yet. Add and verify an address to send email.`,
       cannotSend: "This mailbox cannot send yet",
       identityReason: ({ label, reason }: { label: string; reason: string }) => `${label}: ${reason}.`,
       noIdentity: "It has no sender identity. Add one and verify it.",
@@ -37,6 +40,10 @@ export const mailSenderIdentityStatusMessages = i18n.define({
       verificationPending: "Bestätigung wartet",
       verificationPendingHint:
         "Mail synchronisiert dieses Postfach und sendet die Testnachricht automatisch, sobald es möglich ist. Dauert das länger als 10 Minuten, bestätige die Absenderidentität erneut.",
+      missing: "Absender fehlt",
+      setup: "Absender einrichten",
+      missingFor: ({ name }) =>
+        `Für „${name}“ ist noch keine Absenderadresse eingerichtet. Füge eine Adresse hinzu und bestätige sie, um E-Mails zu senden.`,
       cannotSend: "Aus diesem Postfach kann noch nicht gesendet werden",
       identityReason: ({ label, reason }) => `${label}: ${reason}.`,
       noIdentity: "Es hat keine Absenderidentität. Füge eine hinzu und bestätige sie.",

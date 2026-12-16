@@ -24,20 +24,22 @@
   border-radius: 6px;
 }
 
-.mail-rp.mailbox-switch {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px;
-}
-
 /* Search has the same height above every table, including folders without work views. */
 .mail-rp.list-search {
   display: grid;
   align-items: center;
   height: var(--k2-h-head);
   padding-inline: var(--k2-edge);
-  border-bottom: 1px solid var(--k2-line);
+}
+.mail-rp.list-search[data-initial] {
+  display: none;
+}
+@media (min-width: 64rem) {
+  @container k2-pane (width >= 768px) {
+    .mail-rp.list-search[data-initial] {
+      display: grid;
+    }
+  }
 }
 .mail-rp.list-search.with-menu {
   grid-template-columns: minmax(0, 1fr) auto;

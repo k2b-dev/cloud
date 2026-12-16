@@ -76,7 +76,7 @@ export function createMailV2Reply(props: {
         title={box.noSender}
         actions={
           c().canAdmin()
-            ? [{ label: status.openSenderSettings, icon: "settings", onClick: () => void c().openSettings("delivery") }, note]
+            ? [{ label: status.openSenderSettings, icon: "settings", onClick: () => void c().openSettings("identities") }, note]
             : [note]
         }
       >

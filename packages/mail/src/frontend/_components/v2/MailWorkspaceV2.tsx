@@ -22,7 +22,7 @@ import {
   usePhone,
   Workspace,
 } from "@k2b/ui/v2";
-import { type Accessor, createComputed, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { type Accessor, createComputed, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import type { MailListItem } from "../../../service/workspace";
 import { mailOverviewMessages } from "../../mail-overview-messages";
 import type { MailSidebarMailbox } from "../../mail-sidebar-types";
@@ -332,7 +332,6 @@ export default function MailWorkspaceV2(props: {
         scheduledCount: data.scheduledCount,
         current: {
           // a search runs through the whole mailbox, which stays marked while it shows its hits (V6)
-          root: !data.folderId && !data.scheduledMode && !data.activeView,
           folderId: data.folderId,
           scheduled: data.scheduledMode,
         },
@@ -514,38 +513,9 @@ export default function MailWorkspaceV2(props: {
   ];
 
   const showTabs = () => conversations() && !c().data.folders.some((folder) => folder.id === c().data.folderId && folder.role === "sent");
-  // Keep the first render independent of viewport size. A manually moved seam takes precedence over this default.
-  const [listWidth, setListWidth] = createSignal(432);
-  onMount(() => {
-    const size = () => setListWidth(window.innerWidth >= 1700 ? Math.min(1100, Math.max(768, Math.round(window.innerWidth * 0.41))) : 432);
-    size();
-    window.addEventListener("resize", size);
-    onCleanup(() => window.removeEventListener("resize", size));
-  });
-  const [tabular, setTabular] = createSignal(false);
-  const [refreshing, setRefreshing] = createSignal(false);
-  const refresh = async () => {
-    if (refreshing()) return;
-    setRefreshing(true);
-    try {
-      await c().refreshList();
-    } catch {
-      // The controller already reports the reason with a toast.
-    } finally {
-      setRefreshing(false);
-    }
-  };
-  // Keep the focused button mounted during a refresh.
-  const refreshAction = {
-    get label() {
-      return text().refreshList;
-    },
-    icon: "refresh",
-    get busy() {
-      return refreshing();
-    },
-    onClick: () => void refresh(),
-  };
+  // Both placements are in the initial markup. CSS uses the same breakpoint as the split
+  // until its first measurement, then only the visible search remains mounted.
+  const [tabular, setTabular] = createSignal<boolean>();
   const searchField = () => (
     <Input
       type="search"
@@ -553,7 +523,10 @@ export default function MailWorkspaceV2(props: {
       label={text().search}
       placeholder={text().search}
       ref={(input) => {
-        if (input instanceof HTMLInputElement) search().inputRef(input);
+        if (input instanceof HTMLInputElement)
+          queueMicrotask(() => {
+            if (input.isConnected) search().inputRef(input);
+          });
       }}
       value={search().searchValue()}
       onInput={(value) => search().stageSearch(value)}
@@ -578,11 +551,10 @@ export default function MailWorkspaceV2(props: {
             ? { label: text().newShort, icon: "pencil", href: composeHref() }
             : undefined
         }
-        sidebar={<MailNavMailbox navigation={navGroups()} actions={[refreshAction]} primary={newMessage()} foot={navFoot()} />}
+        sidebar={<MailNavMailbox navigation={navGroups()} actions={[c().mailboxMenu.refresh]} primary={newMessage()} foot={navFoot()} />}
         head={
-          <Show
-            when={tabular() && !showTabs()}
-            fallback={
+          <>
+            <Show when={!tabular() || showTabs()}>
               <Bar
                 start={
                   <Show when={showTabs()}>
@@ -596,29 +568,32 @@ export default function MailWorkspaceV2(props: {
                   </>
                 }
               />
-            }
-          >
-            <Canvas label={text().search}>
-              <div class="mail-rp list-search with-menu">
-                {searchField()}
-                <Menu items={mailboxMenu()} />
-              </div>
-            </Canvas>
-          </Show>
+            </Show>
+            <Show when={tabular() !== false && !showTabs()}>
+              <Canvas label={text().search}>
+                <div class="mail-rp list-search with-menu">
+                  {searchField()}
+                  <Menu items={mailboxMenu()} />
+                </div>
+              </Canvas>
+            </Show>
+          </>
         }
       >
         <Pane.Split>
           <Pane
             label={text().listWidth}
             onTabularChange={setTabular}
-            width={{ min: 320, default: listWidth() }}
+            width={{ min: 320, default: 432, wide: "table" }}
             scrollKey={`mail-list-${c().data.mailbox.id}`}
             head={
-              (tabular() && showTabs()) || chips().length || search().validationError() || (conversations() && searching()) ? (
+              (tabular() !== false && showTabs()) || chips().length || search().validationError() || (conversations() && searching()) ? (
                 <>
-                  <Show when={tabular() && showTabs()}>
+                  <Show when={tabular() !== false && showTabs()}>
                     <Canvas label={text().search}>
-                      <div class="mail-rp list-search">{searchField()}</div>
+                      <div class="mail-rp list-search" data-initial={tabular() === undefined ? "" : undefined}>
+                        {searchField()}
+                      </div>
                     </Canvas>
                   </Show>
                   <Show when={chips().length > 0}>
