@@ -348,6 +348,32 @@ else {
     expect(notices()[0]).toContain("Wartung beendet");
   });
 
+  test("a 503 whose body finishes after shell disposal cannot leave a permanent spinner over the next shell", async () => {
+    const late = restarting("unavailable")();
+    const body = later();
+    const reading = Promise.withResolvers<void>();
+    late.clone = () => {
+      reading.resolve();
+      const copy = restarting("unavailable")();
+      copy.json = async () => (await body.send()).json();
+      return copy;
+    };
+    const { state, check } = page({ "POST /api/mail": [() => late, restarting("unavailable")] });
+    const first = window.fetch("/api/mail", { method: "POST" });
+    await reading.promise;
+    dispose?.();
+    dispose = installMaintenanceNotice({ locale: () => "de", appName: () => "Mail", delay: () => 3_600_000 });
+    body.answer(restarting("unavailable")());
+    expect((await first).status).toBe(503);
+    expect(notices()).toEqual([]);
+    await window.fetch("/api/mail", { method: "POST" });
+    expect(notices()).toHaveLength(1);
+    state.status = { maintenance: null, app: { available: true } };
+    await check();
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toContain("Mail ist verfügbar");
+  });
+
   test("dispose while it holds answers every waiting read with its 503 and sends nothing again", async () => {
     const { calls } = page({ "GET /api/mail/threads": [maintenance] });
     const read = window.fetch("/api/mail/threads");

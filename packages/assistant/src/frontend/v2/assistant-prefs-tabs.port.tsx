@@ -2,8 +2,8 @@ import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
 import { files as browserFiles } from "@k2b/stdlib/browser";
 import { LocaleProvider, useLocale } from "@k2b/ui";
-import { Button, confirm, Dialog, Facts, Field, Input, Menu, overlayParent, Select, useToast } from "@k2b/ui/v2";
-import { createEffect, createMemo, createResource, createSignal, For, type JSX, on, Show } from "solid-js";
+import { Button, confirm, Dialog, Facts, Field, Input, Menu, overlayParent, Select, Text, useToast } from "@k2b/ui/v2";
+import { createResource, createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
 import { type AiSkillImport, downloadAiSkillMarkdown, downloadAiSkillZip, readAiSkillImport } from "../assistant-skill-files";
@@ -27,7 +27,7 @@ export type OpenAiApiAccess = { baseUrl: string; models: AiPeopleModels["options
 export type AssistantPrefsSeed = {
   prefs: AiUserPrefs;
   access: OpenAiApiAccess | null;
-  /** The Skills tab's list, read with the page when it opens on that tab. */
+  /** The list behind the Skills count, shared by every settings tab. */
   skills?: AiSkillSummary[];
   /** The Skill whose editor the page opens on. */
   skillEditor?: SkillEditorSeed;
@@ -96,7 +96,7 @@ export function ChatTab(props: { suggest: boolean; onSuggestChange: (next: boole
     );
   return (
     <div class="gs" data-port="">
-      <Section id="gs-composer" title={text("Composer")} description={text("How the composer helps you write your next message.")} wide>
+      <Section id="gs-composer" title={text("Composer")} description={text("Changes to suggestions take effect immediately.")} wide>
         <ul class="gs-rows">
           <li class="gs-r">
             <span class="gs-main">
@@ -254,7 +254,7 @@ export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
             { label: text("Base URL"), value: props.access.baseUrl, mono: true, copy: props.access.baseUrl },
             {
               label: text("API key"),
-              value: <a href="/me/security">{text("Create API key")}</a>,
+              value: <Text href="/me/security">{text("Create API key")}</Text>,
               hint: text("In your profile, create a key with the access “AI models only”."),
             },
           ]}
@@ -292,30 +292,19 @@ const SKILL_SEARCH_FROM = 10;
  * offers to try again; a deed that went through is never offered again.
  */
 export function SkillsTab(props: {
-  refreshKey: number;
   onOpenEditor: (request: AssistantSkillEditorRequest) => void;
-  /** The list the server read for this page, so its first picture shows it without a loader. */
-  initial?: readonly AiSkillSummary[];
+  list: readonly AiSkillSummary[] | undefined;
+  filtered: readonly AiSkillSummary[];
+  query: string;
+  setQuery: (value: string) => void;
+  loading: boolean;
+  failed: boolean;
+  reload: () => void;
 }) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
   const toast = useToast();
-  const [query, setQuery] = createSignal("");
   const [busyId, setBusyId] = createSignal<string | null>(null);
-  // Each read is one number; `false` while the server's list stands, so the first picture reads nothing and shows no
-  // loader. A changed Skill elsewhere (`refreshKey`) and each deed read again.
-  // The seed is read once: the page hands it to the first tab only.
-  const seed = props.initial;
-  const [reads, setReads] = createSignal<number | false>(seed ? false : 0);
-  const reload = () => setReads((count) => (count === false ? 0 : count) + 1);
-  createEffect(on(() => props.refreshKey, reload, { defer: true }));
-  const [skills] = createResource(reads, () => assistantApi.listSkills());
-  // A resource in error throws when read: every read asks for the error first. While a read runs, the last list stays.
-  const list = () => (reads() === false ? seed : skills.error ? undefined : (skills.latest ?? seed));
-  const filtered = createMemo(() => {
-    const needle = query().trim().toLowerCase();
-    return (list() ?? []).filter((skill) => !needle || skill.name.includes(needle) || skill.description.toLowerCase().includes(needle));
-  });
   const fail = (words: string, retry: () => unknown) => toast(words, { status: "bad", retry });
   const importSkill = async () => {
     let file: File;
@@ -344,7 +333,7 @@ export function SkillsTab(props: {
     }
     if (done) toast(done, { status: "ok" });
     setBusyId(null);
-    if (rereads) reload();
+    if (rereads) props.reload();
   };
   const download = (skill: AiSkillSummary, save: (detail: AiSkill) => void | Promise<void>) =>
     deed(skill, async () => save(await assistantApi.getSkill(skill.id)), null, text("Failed to load skill"), false);
@@ -408,10 +397,7 @@ export function SkillsTab(props: {
     <div class="gs" data-port="">
       <section class="gs-sec" aria-labelledby="gs-skills">
         <div class="gs-shead">
-          <h2 id="gs-skills">
-            {text("Skills")}
-            <Show when={list()?.length}>{(count) => <em>{count()}</em>}</Show>
-          </h2>
+          <h2 id="gs-skills">{text("Skills")}</h2>
           <p class="gs-desc">
             {text(
               "Each Skill combines reusable instructions with optional extra information. Shared Skills start enabled for you; turn off any you don't want Gustav to use.",
@@ -419,48 +405,56 @@ export function SkillsTab(props: {
           </p>
         </div>
         <div class="gs-fields gs-wide">
-          <Show when={(list()?.length ?? 0) > SKILL_SEARCH_FROM || query().trim()}>
+          <Show when={(props.list?.length ?? 0) > SKILL_SEARCH_FROM || props.query.trim()}>
             <label class="gs-search">
               <i class="ti ti-search" aria-hidden="true" />
               <input
                 type="search"
                 aria-label={text("Search skills")}
                 placeholder={text("Search skills")}
-                value={query()}
-                onInput={(event) => setQuery(event.currentTarget.value)}
+                value={props.query}
+                onInput={(event) => props.setQuery(event.currentTarget.value)}
               />
             </label>
           </Show>
           <Show
-            when={list()}
+            when={props.list}
             fallback={
               <ReadState
-                loading={skills.loading}
-                failed={skills.error ? text("Could not load skills") : false}
-                onRetry={reload}
+                loading={props.loading}
+                failed={props.failed ? text("Could not load skills") : false}
+                onRetry={props.reload}
                 loadingText={text("Loading skills")}
               />
             }
           >
             <Show
-              when={filtered().length > 0}
+              when={props.filtered.length > 0}
               fallback={
                 <p class="gs-none">
                   {text(
-                    query().trim() ? "No matching skills. Try a different search." : "No skills yet. Create or import one to get started.",
+                    props.query.trim()
+                      ? "No matching skills. Try a different search."
+                      : "No skills yet. Create or import one to get started.",
                   )}
                 </p>
               }
             >
-              <ul class="gs-rows" aria-busy={Boolean(busyId()) || skills.loading}>
-                <For each={filtered()}>
+              <ul class="gs-rows" aria-busy={Boolean(busyId()) || props.loading}>
+                <For each={props.filtered}>
                   {(skill) => (
                     <li class="gs-r">
                       <span class="gs-mark" aria-hidden="true">
-                        <i class="ti ti-sparkles" />
+                        <i class={skill.source?.appIcon ?? `ti ti-${skill.icon ?? "sparkles"}`} />
                       </span>
                       <span class="gs-main gs-main--line">
-                        <button type="button" class="gs-nm gs-open" onClick={() => props.onOpenEditor({ skillId: skill.id })}>
+                        <button
+                          type="button"
+                          class="gs-nm gs-open"
+                          data-skill-id={skill.id}
+                          title={skill.name}
+                          onClick={() => props.onOpenEditor({ skillId: skill.id })}
+                        >
                           {skill.name}
                         </button>
                         <span class="gs-meta" title={meta(skill)}>

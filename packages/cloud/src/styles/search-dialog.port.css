@@ -1,7 +1,7 @@
 /* MOCKUP PORT: the global search dialog, ported nearly 1:1 from the approved mockup cloud-dev/v2-global-search v9
    (index.html: `.q .scope .fl .chip .body .list .gh .mk .row .sk .more .err .empty .pv .pvh .pvb .pskel .ft`).
    Values map to the v2 tokens where one exists; the rest keep the mockup's number. The frame (size, radius, shadow,
-   the phone's full screen) is @k2b/ui's `SearchDialog`, the seam its `Seam`, the floating actions its `ActionBar`.
+   the phone's full screen) is @k2b/ui's `SearchDialog`, the seam its `Seam`, the footer its `Button` and `Menu`.
    Scope: `[data-port="global-search"]`; it names no @k2b/ui class. One change from the mockup: the footer has no
    status of the apps that answered. */
 
@@ -505,7 +505,7 @@
 [data-port="global-search"] .gs-pvb {
   overflow-y: auto;
   min-height: 0;
-  padding: 16px var(--k2-edge) 0;
+  padding: 16px var(--k2-edge);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -562,23 +562,33 @@
 }
 
 /* ── footer: the keys ── */
-[data-port="global-search"] .gs-ft {
+[data-port="global-search"] .gs-ft,
+[data-port="global-search"] .gs-actions,
+[data-port="global-search"] .gs-hint-key {
   display: flex;
   align-items: center;
-  gap: 16px;
-  height: 36px;
-  padding: 0 var(--k2-edge);
-  border-top: 1px solid var(--k2-line);
-  font-size: 12px;
-  color: var(--k2-subtle);
-  background: var(--k2-canvas);
-  overflow: hidden;
+  gap: 8px;
+  min-width: 0;
 }
-[data-port="global-search"] .gs-ft span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+[data-port="global-search"] .gs-ft {
+  min-height: 54px;
+  padding: 8px var(--k2-edge);
+  border-top: 1px solid var(--k2-line);
+  background: var(--k2-surface);
+}
+[data-port="global-search"] .gs-hint-key {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
   white-space: nowrap;
+}
+[data-port="global-search"] .gs-actions {
+  margin-inline-start: auto;
+}
+[data-port="global-search"] .gs-actions kbd {
+  margin-inline-start: 4px;
+  color: inherit;
+  background: transparent;
+  border-color: color-mix(in srgb, currentColor 32%, transparent);
 }
 
 /* ── phone: a full screen, the preview as a second step ── */
@@ -612,7 +622,11 @@
     display: grid;
   }
   [data-port="global-search"].is-step2 {
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  [data-port="global-search"].is-step2 .gs-ft {
+    display: flex;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
   [data-port="global-search"] .gs-pvh {
     padding: 10px 16px 12px;
@@ -631,7 +645,7 @@
     width: 100%;
   }
   [data-port="global-search"] .gs-pvb {
-    padding: 14px 16px 0;
+    padding: 14px 16px;
   }
   [data-port="global-search"] .gs-row {
     padding: 0 16px;

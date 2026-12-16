@@ -11,12 +11,11 @@ import KanbanBoard from "../kanban/KanbanBoard.port";
 import type { KanbanBucketInitial } from "../kanban/types";
 import { writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import { useSpacesRouteQuery } from "./route-query";
+import { WorkspaceSearch } from "./WorkspaceSearch";
 
 type Props = {
   /** The Space's head: the pane's toolbar joins it as one block. */
   head: JSX.Element;
-  /** Hands the head its search: it writes `q` into the address of this view and loads it. */
-  onSearchReady?: (run: (text: string) => void) => void;
   space: SpaceDetail;
   filter: FilterState;
   baseUrl: string;
@@ -58,7 +57,6 @@ export default function BoardPane(props: Props) {
     const params = query().serialize(next, current.search);
     view.open(`${current.pathname}${params.size ? `?${params}` : ""}`);
   };
-  props.onSearchReady?.((text) => change({ ...state(), search: text || undefined }));
   // The server drops tags the Space no longer has, so the board's own column requests must not send them either.
   const appliedFilter = (filter: FilterState) => {
     const board = boardFilter(filter);
@@ -94,6 +92,8 @@ export default function BoardPane(props: Props) {
       // k2b-ui gap: the bar has no loading mark yet; while a change loads, the columns stay until the new ones arrive.
       status={
         <FilterBar
+          search={<WorkspaceSearch source={view.source()} open={view.open} />}
+          resultsState={view.error() ? "error" : view.busy() ? "loading" : undefined}
           query={query()}
           state={state()}
           onChange={change}

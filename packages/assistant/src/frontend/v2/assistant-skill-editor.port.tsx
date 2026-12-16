@@ -28,7 +28,22 @@ export type SkillEditorSeed = {
 };
 
 /** The editor's fields, saved together. */
+const symbolNames = {
+  sparkles: "Default symbol",
+  mail: "Mail",
+  book: "Book",
+  "file-text": "Document",
+  calendar: "Calendar",
+  checklist: "Checklist",
+  code: "Code",
+  "chart-bar": "Chart",
+  bulb: "Idea",
+  globe: "Globe",
+} as const;
+const iconOf = (value: unknown) => (typeof value === "string" && Object.hasOwn(symbolNames, value) ? value : "sparkles");
+
 export type SkillForm = {
+  icon: string;
   name: string;
   description: string;
   instructions: string;
@@ -43,6 +58,7 @@ const withManualOnly = (extraFrontmatter: AiSkillExtraFrontmatter, manualOnly: b
   return manualOnly ? { ...rest, [MANUAL_ONLY_FIELD]: true } : rest;
 };
 const formOf = (skill: Pick<AiSkill, "name" | "description" | "instructions" | "extraFrontmatter" | "references">): SkillForm => ({
+  icon: iconOf(skill.extraFrontmatter["cloud-icon"]),
   name: skill.name,
   description: skill.description,
   instructions: skill.instructions,
@@ -113,7 +129,7 @@ export const createSkillEditor = (options: {
       base = value.skill.revision;
     }
   });
-  const blank: SkillForm = { name: "", description: "", instructions: "", manualOnly: false, references: [] };
+  const blank: SkillForm = { icon: "sparkles", name: "", description: "", instructions: "", manualOnly: false, references: [] };
   const [draft, setDraft] = createSignal<Draft<SkillForm> | undefined>(
     creating
       ? createDraft<SkillForm>(blank)
@@ -132,6 +148,7 @@ export const createSkillEditor = (options: {
   const fresh = draft();
   if (creating && options.imported && fresh) {
     const filled = formOf(options.imported);
+    fresh.set("icon", filled.icon);
     fresh.set("name", filled.name);
     fresh.set("description", filled.description);
     fresh.set("instructions", filled.instructions);
@@ -160,11 +177,16 @@ export const createSkillEditor = (options: {
     /** The UnsavedBar's save: create or update; resolves with what is stored now. */
     save: async (value: SkillForm): Promise<SkillForm> => {
       const existing = current()?.skill;
+      const extraFrontmatter = withManualOnly(existing?.extraFrontmatter ?? options.imported?.extraFrontmatter ?? {}, value.manualOnly);
+      if (value.icon !== iconOf(extraFrontmatter["cloud-icon"])) {
+        if (value.icon === "sparkles") delete extraFrontmatter["cloud-icon"];
+        else extraFrontmatter["cloud-icon"] = value.icon;
+      }
       const fields = {
         name: value.name.trim(),
         description: value.description.trim(),
         instructions: value.instructions,
-        extraFrontmatter: withManualOnly(existing?.extraFrontmatter ?? options.imported?.extraFrontmatter ?? {}, value.manualOnly),
+        extraFrontmatter,
         references: value.references,
       };
       const saved = existing
@@ -278,7 +300,7 @@ function ReferenceDialog(props: {
 }
 
 /** The editor's view: its line, then its sections. Placed by the settings page in its Canvas. */
-export function SkillEditorView(props: { editor: SkillEditor }) {
+export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => void }) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
   const locale = useLocale();
@@ -410,26 +432,47 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
         }
       >
         <div class="gs-skill-line">
-          <span class="gs-mark" aria-hidden="true">
-            <i class="ti ti-sparkles" />
-          </span>
+          <Show when={props.onBack}>
+            {(back) => <Button variant="ghost" icon="chevron-left" label={text("Back to Skills")} onClick={() => back()()} />}
+          </Show>
+          <Show
+            when={!skill()?.source && !e.readOnly() && form()}
+            fallback={
+              <span class="gs-mark" aria-hidden="true">
+                <i class={skill()?.source?.appIcon ?? `ti ti-${skill()?.icon ?? "sparkles"}`} />
+              </span>
+            }
+          >
+            {(value) => (
+              <Menu
+                icon={value().icon}
+                label={text("Skill icon")}
+                items={[
+                  {
+                    title: text("Skill icon"),
+                    choice: value().icon,
+                    onChoose: (icon) => set("icon", iconOf(icon)),
+                    items: Object.entries(symbolNames).map(([icon, label]) => ({ value: icon, icon, label: text(label) })),
+                  },
+                ]}
+              />
+            )}
+          </Show>
           <span class="gs-main gs-main--line">
-            <span class="gs-nm gs-strong">{name() || text("New Skill")}</span>
-            <span class="gs-meta">{meta()}</span>
+            <span class="gs-nm gs-strong" title={name()}>
+              {name() || text("New Skill")}
+            </span>
+            <span class="gs-meta" title={meta()}>
+              {meta()}
+            </span>
           </span>
           <Show when={skill()}>
             {(s) => (
               <>
-                {/* A Skill the person only reads exports from its menu (approved mockup, screen 2). */}
-                <Show when={!e.readOnly()}>
-                  <Button icon="download" onClick={() => void exportZip()}>
-                    {text("Export")}
-                  </Button>
-                </Show>
                 <Menu
                   label={`${text("Actions for")} ${s().name}`}
                   items={[
-                    ...(e.readOnly() ? [{ label: text("Export ZIP"), icon: "download", onClick: () => void exportZip() }] : []),
+                    { label: text("Export ZIP"), icon: "download", onClick: () => void exportZip() },
                     ...(s().referenceCount === 0
                       ? [{ label: text("Download SKILL.md"), icon: "file-type-md", onClick: () => void downloadAiSkillMarkdown(s()) }]
                       : []),

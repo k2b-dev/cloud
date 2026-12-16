@@ -59,6 +59,8 @@ A standalone filter bar directly above a table shares the line below its column 
 
 - One text is enough: a name, a number.
 - `Input type="search"` in the head `Bar`; declare it as the query's `search`, so it lives in the address as well. Give it `name="q"` and `send={{ action, params, onSearch }}`: without JavaScript the field is a GET form and Enter loads the page with `q` and the rest of the address (`params`: the query's state without its search); where JavaScript runs, `onSearch` searches in place. Never wrap it in a `<form>` of your own, which breaks the head's rules, and never put it inside another `<form>`: forms do not nest, the browser drops the inner one. `describeV2` reports both.
+- Press `/` outside a field or popup to focus the first visible search in a head or filter bar.
+- Set `send.clearOnEscape` on a search input to clear and submit a nonempty field with Escape. The form keeps the other parameters. A second Escape sends nothing. The default leaves Escape to the host.
 - No statements, no views.
 
 ## Parts
@@ -79,6 +81,39 @@ uses the native shortening count, and `end` holds the host's view controls. On a
 phone, those controls precede the named filter icon in DOM and visual order;
 active filters mark the icon with a dot. The filter sheet and URL state are the
 same as in the full bar.
+
+For a search-led list, pass an `Input` in `search`, and field keys in `fields`
+for buttons that stay present even before a value is chosen. A choice reads
+"Kind: Invoice" and opens the same field editor as a statement. Unlisted active
+fields remain statements. The editor of a changed required field offers Reset for
+that field alone. Missing lookup values keep their warning in worded buttons.
+
+On desktop, search is up to 420 px wide and 36 px high. The add button sits
+beside it. A draft can stay there until it gets a value. Applied filters start
+a row below the search and wrap between whole statements, even in a narrow pane.
+Resetting these filters keeps the search text. The count stays at the end of
+the search row where there is room.
+
+Below 1024 px the search fills its own 44 px row. The funnel below opens the
+filter sheet. `quick` stays available in either layout. Pass the current count
+as `results`, including zero. Set `resultsState` to `"loading"` or `"error"`
+while a count is unavailable. The sheet can still close in both cases.
+
+Use either `search` or `variant="toolbar"`. Keep a compact toolbar's search in its host.
+
+```tsx
+<FilterBar
+  query={orderQuery}
+  state={state()}
+  onChange={change}
+  fields={["kind", "status", "owner", "year", "place"]}
+  search={<Input type="search" icon="search" label="Search orders" value={state().search ?? ""} onInput={changeSearch} />}
+/>
+```
+
+The app's `changeSearch` uses `orderQuery.set(state(), "q", text)` and, when valid,
+navigates with `orderQuery.serialize(next)` and loads the list. The bar owns the
+layout and filter editors; the application owns loading the search results.
 
 <Props of="FilterBar" />
 

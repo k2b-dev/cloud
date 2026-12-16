@@ -8,8 +8,8 @@ import {
   Chip,
   Failed,
   FilterBar,
-  HeadSearch,
   Inline,
+  Input,
   ListOrder,
   Mark,
   Notice,
@@ -317,7 +317,7 @@ export default function UsersScreen(props: UsersScreenProps) {
   const newUser = { label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" };
   return (
     <Workspace
-      // the head keeps the views and the list's search; the main action stands at the sidebar's top
+      // the head keeps the views; the main action stands at the sidebar's top
       sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} primary={newUser} />}
       head={
         <Bar
@@ -334,26 +334,6 @@ export default function UsersScreen(props: UsersScreenProps) {
               ]}
             />
           }
-          end={
-            <>
-              <HeadSearch
-                name="q"
-                label={t().searchUsers}
-                placeholder={t().searchUsers}
-                value={state().search ?? ""}
-                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                send={{ action: USERS_PAGE_PATH, params: query().serialize({ ...state(), search: undefined }), onSearch: search }}
-                onKeyDown={(event) => {
-                  if (event.isComposing) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Escape" && input.value) {
-                    input.value = "";
-                    search("");
-                  }
-                }}
-              />
-            </>
-          }
         />
       }
       primary={newUser}
@@ -364,6 +344,24 @@ export default function UsersScreen(props: UsersScreenProps) {
         status={
           <>
             <FilterBar
+              search={
+                <Input
+                  type="search"
+                  icon="search"
+                  name="q"
+                  label={t().searchUsers}
+                  placeholder={t().searchUsers}
+                  value={state().search ?? ""}
+                  // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                  send={{
+                    action: USERS_PAGE_PATH,
+                    params: query().serialize({ ...state(), search: undefined }),
+                    clearOnEscape: true,
+                    onSearch: search,
+                  }}
+                />
+              }
+              resultsState={accounts.error() ? "error" : refreshing() ? "loading" : undefined}
               query={query()}
               state={state()}
               onChange={change}

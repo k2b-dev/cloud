@@ -11,13 +11,12 @@ import ItemList from "../list/ItemList.port";
 import { createLeavingItems } from "../shared/leaving";
 import ItemsTable from "../table/ItemsTable";
 import { useSpacesRouteQuery } from "./route-query";
+import { WorkspaceSearch } from "./WorkspaceSearch";
 import { announceSpacesDetailPositions, subscribeToSpacesDetailStep } from "./workspace-events";
 
 type Props = {
   /** The Space's head: the pane's toolbar joins it as one block. */
   head: JSX.Element;
-  /** Hands the head its search: it writes `q` into the address of this view and loads it. */
-  onSearchReady?: (run: (text: string) => void) => void;
   space: SpaceDetail;
   currentView: "list" | "table";
   filter: FilterState;
@@ -75,9 +74,6 @@ export default function ItemsPane(props: Props) {
     isTable() ? tableQuery().serialize(tableState(), window.location.search) : listQuery().serialize(listState(), window.location.search);
   const changeList = (next: SpaceListState) => view.open(hrefOf(listQuery().serialize(next, window.location.search)));
   const changeTable = (next: SpaceTableState) => view.open(hrefOf(tableQuery().serialize(next, window.location.search)));
-  props.onSearchReady?.((text) =>
-    isTable() ? changeTable({ ...tableState(), search: text || undefined }) : changeList({ ...listState(), search: text || undefined }),
-  );
   const clearFilters = () => (isTable() ? changeTable(tableBase()) : changeList(listBase()));
   const icons = {
     type: "category",
@@ -143,6 +139,8 @@ export default function ItemsPane(props: Props) {
           when={isTable()}
           fallback={
             <FilterBar
+              search={<WorkspaceSearch source={view.source()} open={view.open} />}
+              resultsState={view.error() ? "error" : view.busy() ? "loading" : undefined}
               query={listQuery()}
               state={listState()}
               onChange={changeList}
@@ -154,6 +152,8 @@ export default function ItemsPane(props: Props) {
           }
         >
           <FilterBar
+            search={<WorkspaceSearch source={view.source()} open={view.open} />}
+            resultsState={view.error() ? "error" : view.busy() ? "loading" : undefined}
             query={tableQuery()}
             state={tableState()}
             onChange={changeTable}

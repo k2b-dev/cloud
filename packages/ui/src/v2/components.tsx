@@ -24,7 +24,7 @@ import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
 import { BarFold } from "./bar-fold-context";
-import { ActionButton } from "./button";
+import { ActionButton, CopyButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
@@ -1737,6 +1737,8 @@ export type RecordId = {
   label?: string;
   /** The identifier itself. */
   value: string;
+  /** Link to the referenced record. The copy button remains a separate action. */
+  href?: string;
   /** A Tabler icon instead of the label, such as `phone`. */
   icon?: string;
   /** Offers a copy button for the value. */
@@ -1771,7 +1773,7 @@ export type RecordNote = {
 
 export type RecordHeadProps = {
   /**
-   * The record's heading. In a pane's expanded head the full name wraps by default. In a Bar it takes one line
+   * The record's heading. In a pane's expanded head words wrap by default. A single overlong word ends in an ellipsis. In a Bar it takes one line
    * unless `wrap` or `clampName` is set.
    */
   name: string;
@@ -1823,8 +1825,8 @@ export type RecordHeadProps = {
    */
   tabs?: JSX.Element;
   /**
-   * In a head `Bar`: show the full name at every width, on as many lines as it takes and never with "…", wrapping
-   * between words and breaking a token only when it cannot fit. As a pane's `head` this is the default. Its deeds
+   * In a head `Bar`: wrap the name between words. An overlong word ends in an ellipsis.
+   * The full name remains in the heading and tooltip. As a pane's `head` this is the default. Its deeds
    * fold into "…" first while the name would need more than two lines. `clampName` limits either form to two lines.
    * The head grows with the name before hydration. Renaming to a longer name can move the content below.
    */
@@ -1871,7 +1873,7 @@ export type RecordHeadProps = {
    */
   kinds?: readonly string[];
   /**
-   * Identifiers and contact at a glance. They give way when the head has no room (cut, then out of sight; always on
+   * Identifiers and contact in a head `Bar`. In an expanded head put a link in `meta`. They give way when the head has no room (cut, then out of sight; always on
    * the phone), before the name is cut with "…"; the head's actions keep their place.
    */
   ids?: readonly RecordId[];
@@ -2155,7 +2157,7 @@ const RecordHeadBlock = (
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title" title={props.clampName ? props.name : undefined}>
+          <h1 class="k2-record-title" title={props.name} data-clamp={props.clampName ? "" : undefined}>
             {props.name}
           </h1>
           <Show when={props.meta}>{(value) => <span class="k2-ohead-meta">{value()}</span>}</Show>
@@ -2259,7 +2261,8 @@ const RecordLine = (props: RecordHeadProps) => {
           <h1
             class="k2-record-name"
             data-k2-part="RecordHead"
-            title={props.clampName ? props.name : undefined}
+            title={props.name}
+            data-clamp={props.clampName ? "" : undefined}
             data-wrap={wraps() ? "" : undefined}
             data-compact={props.compact ? "" : undefined}
           >
@@ -2269,7 +2272,7 @@ const RecordLine = (props: RecordHeadProps) => {
       >
         {(meta) => (
           <div class="k2-record-name" data-meta="" data-wrap={wraps() ? "" : undefined} data-compact={props.compact ? "" : undefined}>
-            <h1 class="k2-record-title" data-k2-part="RecordHead" title={props.clampName ? props.name : undefined}>
+            <h1 class="k2-record-title" data-k2-part="RecordHead" title={props.name} data-clamp={props.clampName ? "" : undefined}>
               {props.name}
             </h1>
             <span class="k2-record-meta">{meta()}</span>
@@ -2299,14 +2302,14 @@ const RecordLine = (props: RecordHeadProps) => {
               <Icon name={id.icon!} />
             </Show>
             {/* the words in a part of their own, so a short place cuts them with "…" (a flex box alone cuts without) */}
-            <span class="k2-record-id-text">
+            <Dynamic component={id.href ? "a" : "span"} class="k2-record-id-text" href={id.href}>
               <Show when={id.label}>{id.label} </Show>
               <Show when={id.label} fallback={id.value}>
                 <b>{id.value}</b>
               </Show>
-            </span>
+            </Dynamic>
             <Show when={id.copy}>
-              <Icon name="copy" />
+              <CopyButton label={id.label ?? id.value} value={id.value} />
             </Show>
           </span>
         )}

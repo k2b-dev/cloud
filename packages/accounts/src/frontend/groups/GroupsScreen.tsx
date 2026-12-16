@@ -1,20 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Chip,
-  FilterBar,
-  HeadSearch,
-  Inline,
-  ListOrder,
-  Mark,
-  Notice,
-  Pane,
-  StatusRow,
-  Table,
-  Text,
-  Workspace,
-} from "@k2b/ui/v2";
+import { Bar, Button, Chip, FilterBar, Inline, Input, ListOrder, Mark, Notice, Pane, StatusRow, Table, Text, Workspace } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
 import { usePageSwap } from "../lib/page-swap";
@@ -97,32 +82,12 @@ export default function GroupsScreen(props: GroupsScreenProps) {
 
   return (
     <Workspace
-      // the main action stands at the sidebar's top; the head keeps the list's search until the filter row holds it
+      // the main action stands at the sidebar's top; search belongs to the filtered list
       sidebar={<AccountsNav active="groups" pendingRequests={props.pendingRequests} isAdmin={props.isAdmin} primary={newGroup()} />}
       head={
         <Bar
           // the relations of groups are a view inside each group's record now
           start={<Text type="body">{t().groups}</Text>}
-          end={
-            <>
-              <HeadSearch
-                name="q"
-                label={t().searchGroups}
-                placeholder={t().searchGroups}
-                value={state().search ?? ""}
-                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                send={{ action: GROUPS_PAGE_PATH, params: query().serialize({ ...state(), search: undefined }), onSearch: search }}
-                onKeyDown={(event) => {
-                  if (event.isComposing) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Escape" && input.value) {
-                    input.value = "";
-                    search("");
-                  }
-                }}
-              />
-            </>
-          }
         />
       }
       primary={newGroup()}
@@ -144,6 +109,24 @@ export default function GroupsScreen(props: GroupsScreenProps) {
         status={
           <>
             <FilterBar
+              search={
+                <Input
+                  type="search"
+                  icon="search"
+                  name="q"
+                  label={t().searchGroups}
+                  placeholder={t().searchGroups}
+                  value={state().search ?? ""}
+                  // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                  send={{
+                    action: GROUPS_PAGE_PATH,
+                    params: query().serialize({ ...state(), search: undefined }),
+                    clearOnEscape: true,
+                    onSearch: search,
+                  }}
+                />
+              }
+              resultsState={refreshing() ? "loading" : undefined}
               query={query()}
               state={state()}
               onChange={change}
@@ -151,13 +134,10 @@ export default function GroupsScreen(props: GroupsScreenProps) {
               results={t().groupsCount({ count: number(props.total) })}
             />
             <StatusRow
-              lead={t().groupsCount({ count: number(props.total) })}
+              lead={t().managedOnPage({ count: number(props.groups.filter((group) => group.managed).length) })}
               loading={refreshing()}
               // what the page shows at a glance: the groups this person manages, and the POSIX groups
-              facts={[
-                { value: props.groups.filter((group) => group.managed).length, after: t().managedByMe },
-                { value: props.groups.filter((group) => group.posix).length, after: "POSIX" },
-              ]}
+              facts={[{ value: props.groups.filter((group) => group.posix).length, after: "POSIX" }]}
               filters={<ListOrder query={query()} state={state()} onChange={change} />}
             />
           </>

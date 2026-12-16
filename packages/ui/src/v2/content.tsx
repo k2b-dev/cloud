@@ -792,7 +792,7 @@ export type RowProps = {
   tick?: { done: boolean; onChange: (done: boolean) => void; disabled?: boolean; saving?: boolean };
   /** "You are next", in the blue tint. */
   yours?: boolean;
-  /** Top right, quiet: a time or a date. */
+  /** A quiet time or date. In two-line rows without marks it aligns with a direct action. Otherwise it follows the title. */
   time?: JSX.Element;
   /** Bottom right on the third line: chips, icons, people. */
   marks?: JSX.Element;
@@ -1048,7 +1048,7 @@ export const Row = (incoming: RowProps) => {
       data-mark={props.mark && !props.avatar ? "" : undefined}
       data-end-hover={props.endOnHover ? "" : undefined}
       data-time={time() !== undefined ? "" : undefined}
-      data-action={props.action ? "" : undefined}
+      data-action={props.action ? (props.action.items ? "menu" : "direct") : undefined}
       data-states={states() !== undefined ? "" : undefined}
       // a deed or an end beside the time: on one line both stand at the end, the time first
       data-end={end() !== undefined || props.action ? "" : undefined}

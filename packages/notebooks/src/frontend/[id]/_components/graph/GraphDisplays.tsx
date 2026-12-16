@@ -5,12 +5,9 @@ import { graphDisplayLabel } from "./graph-displays";
 import NeighborhoodDisplay from "./NeighborhoodDisplay";
 import NetworkDisplay from "./NetworkDisplay";
 import TimelineDisplay from "./TimelineDisplay";
-import { DEFAULT_GRAPH_DISPLAY, PHONE_GRAPH_DISPLAY } from "./view-state";
-
 /**
  * The chosen display of the graph, in the graph's own surface (its area colours and current-note accent come from
- * `.notebook-graph`). Before the browser knows the width, both device defaults render and the stylesheet shows one,
- * so the server's picture and the first client picture are the same.
+ * `.notebook-graph`).
  */
 export default function GraphDisplays(props: {
   graph: GraphProps;
@@ -81,19 +78,13 @@ export default function GraphDisplays(props: {
     />
   );
   return (
-    <div class="notebook-graph nb-graph" data-display={g().display() ?? undefined}>
+    <div class="notebook-graph nb-graph" data-display={g().display()}>
       <div class="notebook-graph__body">
         <Show
           when={g().display() !== "timeline"}
           fallback={<TimelineDisplay {...common} timeZone={props.graph.timeZone} noteHref={g().noteHref} />}
         >
-          <Show
-            when={g().display() === null}
-            fallback={g().display() === "circle" ? circle() : g().display() === "neighborhood" ? neighborhood() : network()}
-          >
-            <div class="notebook-graph__desktop-default">{DEFAULT_GRAPH_DISPLAY === "network" ? network() : neighborhood()}</div>
-            <div class="notebook-graph__phone-default">{PHONE_GRAPH_DISPLAY === "neighborhood" ? neighborhood() : network()}</div>
-          </Show>
+          {g().display() === "circle" ? circle() : g().display() === "neighborhood" ? neighborhood() : network()}
         </Show>
       </div>
     </div>

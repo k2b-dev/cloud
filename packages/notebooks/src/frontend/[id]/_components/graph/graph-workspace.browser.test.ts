@@ -179,25 +179,14 @@ for (const width of [390, 1440])
     }
   }, 60_000);
 
-test("break-ui worst no links: Enter in the search reaches a note whose row is not drawn", async () => {
+test("break-ui worst no links: Enter in the search reaches a note among isolated nodes", async () => {
   const page = await open("/app/notebooks/wrst02?mode=graph");
   try {
-    await page.locator('[data-k2-part="VirtualList"]').waitFor();
-    await page.waitForFunction(() => document.querySelectorAll("[data-virtual-index]").length < 100);
-    const rows = page.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]');
-    expect(await rows.count()).toBeGreaterThan(5);
-    expect(await rows.filter({ hasText: "Archiv 110" }).count()).toBe(0);
+    await page.locator("[data-node]").first().waitFor();
     await page.getByRole("searchbox", { name: "Find a note in the graph" }).fill("Archiv 110");
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.activeElement?.closest('[data-k2-part="Row"]')?.textContent?.includes("Archiv 110"));
-    // the row stands whole in the pane
-    const [row, port] = await page.evaluate(() =>
-      [document.activeElement!.closest('[data-k2-part="Row"]')!, document.querySelector('[data-k2-part="Pane"] .k2-scroll')!].map(
-        (element) => element.getBoundingClientRect().toJSON() as DOMRect,
-      ),
-    );
-    expect(row!.top).toBeGreaterThanOrEqual(port!.top);
-    expect(row!.bottom).toBeLessThanOrEqual(port!.bottom);
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.includes("Archiv 110"));
+    expect(await page.locator("[data-node]:focus").count()).toBe(1);
   } finally {
     await page.close();
   }
@@ -241,9 +230,9 @@ test("a large notebook's list keeps its place per page its graph is drawn around
 }, 60_000);
 
 test("notes without links keep their place through reload, opening a note and Back", async () => {
-  const list = '[data-k2-part="VirtualList"]';
-  const pane = '[data-k2-part="Pane"] .k2-scroll';
-  const page = await open("/app/notebooks/wrst02?mode=graph");
+  const list = '[data-k2-part="Table"]';
+  const pane = list;
+  const page = await open("/app/notebooks/wrst02?mode=graph&list=1");
   try {
     await page.locator(list).waitFor();
     await scrollTo(page, pane, 1500);
@@ -254,9 +243,10 @@ test("notes without links keep their place through reload, opening a note and Ba
     const links = page.locator(`${list} a[href*="/notes/"]`);
     const inView = await links.evaluateAll((elements, css) => {
       const port = document.querySelector(css)!.getBoundingClientRect();
+      // Pick a link in the middle third. The sticky header covers the first otherwise visible row.
       return elements.findIndex((element) => {
         const box = element.getBoundingClientRect();
-        return box.height > 0 && box.top >= port.top && box.bottom <= port.bottom;
+        return box.height > 0 && box.top >= port.top + port.height / 3 && box.bottom <= port.bottom - port.height / 3;
       });
     }, pane);
     expect(inView).toBeGreaterThanOrEqual(0);
@@ -353,13 +343,11 @@ test("the search counts its matches and Enter moves into the graph", async () =>
   }
 }, 60_000);
 
-test("notes without links list themselves with the way back, and an empty notebook says so", async () => {
+test("notes without links appear in the network with the way back, and an empty notebook says so", async () => {
   const page = await open("/app/notebooks/free01?mode=graph");
   try {
-    await page.getByText("6 notes, not linked yet").waitFor();
-    // without links there is nothing to filter or zoom
-    expect(await page.getByRole("button", { name: "Zoom in" }).count()).toBe(0);
-    expect(await page.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]').count()).toBeGreaterThan(0);
+    await page.waitForFunction(() => document.querySelectorAll("[data-node]").length === 6);
+    expect(await page.getByRole("button", { name: "Zoom in" }).isEnabled()).toBe(true);
     // the way back is the head's ×
     await page.getByRole("link", { name: "Close graph" }).waitFor();
     await page.goto(new URL("/app/notebooks/none01?mode=graph", server.url).href);

@@ -3,7 +3,7 @@ import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
 import type { AiModelRequest } from "@k2b/cloud/shared";
 import { Link } from "@k2b/ssr/nav";
 import { confirmDiscardIfDirty, toast, useLocale } from "@k2b/ui";
-import { Canvas, createDraft, Failed, Field, Input, Loading, Menu, Pane, Select, UnsavedBar, useToast } from "@k2b/ui/v2";
+import { Button, Canvas, createDraft, Failed, Field, Input, Loading, Menu, Pane, Select, UnsavedBar, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch } from "solid-js";
 import { assistantApi } from "../../api/client";
 import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
@@ -102,17 +102,41 @@ export default function AssistantPrefsV2(props: {
     const items = memory.items();
     if (items && !memory.query().trim()) setMemoryCount(items.length);
   });
-  const [skills] = createResource(async () => {
-    const list = await assistantApi.listSkills().catch(() => null);
-    // Own: written by the person (no app brought it) and theirs to change.
-    return list ? list.filter((skill) => !skill.source && skill.permission === "admin").length : null;
+  // The head and the list read the same snapshot. A supplied SSR list needs no second request.
+  const [readsSkills, setReadsSkills] = createSignal<number | false>(props.initial?.skills ? false : 0);
+  const [skills] = createResource(readsSkills, () => assistantApi.listSkills());
+  const skillList = () => (readsSkills() === false ? props.initial?.skills : skills.error ? undefined : skills.latest);
+  const refreshSkills = () => setReadsSkills((count) => (count || 0) + 1);
+  const [skillQuery, setSkillQuery] = createSignal("");
+  const filteredSkills = createMemo(() => {
+    const needle = skillQuery().trim().toLowerCase();
+    return skillList()?.filter(
+      (skill) => !needle || skill.name.toLowerCase().includes(needle) || skill.description.toLowerCase().includes(needle),
+    );
   });
-  const ownSkills = () => skills() ?? undefined;
+  const ownSkills = () => skillList()?.filter((skill) => !skill.source && skill.permission === "admin").length;
+  let scroll: HTMLDivElement | undefined;
+  let skillTop = 0;
+  createEffect(
+    on(
+      () => [props.tab, props.skill] as const,
+      ([tab, id], previous) => {
+        if (!scroll) return;
+        const list = tab === "skills" && !id;
+        scroll.scrollTop = list ? skillTop : 0;
+        if (list && previous?.[0] === "skills" && previous[1]) {
+          const opener = [...scroll.querySelectorAll<HTMLButtonElement>("[data-skill-id]")].find(
+            (button) => button.dataset.skillId === previous[1],
+          );
+          (opener ?? scroll.querySelector<HTMLInputElement>(".gs-search input"))?.focus({ preventScroll: true });
+        }
+      },
+    ),
+  );
   const modelLabel = (selection: AiModelRequest | null) =>
     !selection ? v2().prefsModelDefault : "class" in selection ? aiModelClassLabel(locale(), selection.class) : v2().prefsModelOwn;
   const [suggest, setSuggest] = createSignal<boolean>();
   const notify = useToast();
-  const [skillsRefresh, setSkillsRefresh] = createSignal(0);
   // A Skill to import, from its file: it fills the editor of a new Skill once.
   let imported: AiSkillImport | undefined;
   // The server's Skill for the editor the page opened on: its first picture only.
@@ -138,7 +162,7 @@ export default function AssistantPrefsV2(props: {
           carry,
           onSaved: (skill, created, form) => {
             notify(text(created ? "Skill created" : "Skill saved"), { status: "ok" });
-            setSkillsRefresh((value) => value + 1);
+            refreshSkills();
             // A new Skill gets its own address, so reload and Back find it. The address makes the editor anew, with
             // the stored Skill as its first picture, so what the person writes next lands in the editor that saves.
             if (!created) return;
@@ -147,7 +171,7 @@ export default function AssistantPrefsV2(props: {
             props.onSkill?.(skill.id, { replace: true });
           },
           onDeleted: () => {
-            setSkillsRefresh((value) => value + 1);
+            refreshSkills();
             props.onSkill?.(null);
           },
         });
@@ -155,16 +179,9 @@ export default function AssistantPrefsV2(props: {
     ),
   );
   const openEditor = (request: AssistantSkillEditorRequest) => {
+    skillTop = scroll?.scrollTop ?? 0;
     imported = request.imported;
     props.onSkill?.(request.skillId ?? "new");
-  };
-  // The server's list of Skills is the first picture of the first Skills tab only: a tab that opens again after a
-  // change reads the list, so a change made there never gives way to the older list.
-  let skillsSeed = props.initial?.skills;
-  const takeSkillsSeed = () => {
-    const seed = skillsSeed;
-    skillsSeed = undefined;
-    return seed;
   };
   const choose = async (tab: AssistantPrefsTab) => {
     // The Skills tab is also the way back from a Skill's editor to the list.
@@ -224,17 +241,16 @@ export default function AssistantPrefsV2(props: {
                           onNavigate={() => void choose(entry.id)}
                         >
                           {entry.label}
-                          {/* Counts only where the mockup has one: the person's own Skills. */}
-                          <Show when={entry.id === "skills" && ownSkills() !== undefined}>
+                          <Show when={entry.id === "skills" && filteredSkills() !== undefined}>
                             {" "}
-                            <em>{ownSkills()!.toLocaleString(locale())}</em>
+                            <em>{filteredSkills()!.length.toLocaleString(locale())}</em>
                           </Show>
                         </Link>
                       )}
                     </For>
                   </nav>
                 </header>
-                <div class="gp-body gp-body--settings">
+                <div ref={scroll} class="gp-body gp-body--settings" data-dirty={dirty() ? "" : undefined}>
                   <Switch>
                     <Match when={props.tab === "personalization" ? draft() : undefined}>
                       {(form) => (
@@ -300,6 +316,14 @@ export default function AssistantPrefsV2(props: {
                                         <span class="gs-nm gs-inline">{entry.label}</span>
                                         <span class="gs-meta">{entry.hint}</span>
                                       </span>
+                                      <Show when={entry.key === "memoryLearningEnabled"}>
+                                        <Button
+                                          icon="history"
+                                          label={v2().prefsActivity}
+                                          variant="ghost"
+                                          onClick={() => void openLearningActivity()}
+                                        />
+                                      </Show>
                                       <button
                                         type="button"
                                         role="switch"
@@ -309,19 +333,6 @@ export default function AssistantPrefsV2(props: {
                                         disabled={memory.busy()}
                                         onClick={() => form().set(entry.key, !form().value()[entry.key])}
                                       />
-                                      {/* What learning did stays one press away behind the learning switch's ⋯ (the mockup has no row for it). */}
-                                      <Show when={entry.key === "memoryLearningEnabled" && form().stored().memoryLearningEnabled}>
-                                        <Menu
-                                          label={v2().prefsActivity}
-                                          items={[
-                                            {
-                                              label: v2().prefsActivityOpen,
-                                              icon: "history",
-                                              onClick: () => void openLearningActivity(),
-                                            },
-                                          ]}
-                                        />
-                                      </Show>
                                     </li>
                                   )}
                                 </For>
@@ -410,10 +421,21 @@ export default function AssistantPrefsV2(props: {
                       <Show
                         when={skillEditor()}
                         keyed
-                        fallback={<SkillsTab refreshKey={skillsRefresh()} onOpenEditor={openEditor} initial={takeSkillsSeed()} />}
+                        fallback={
+                          <SkillsTab
+                            onOpenEditor={openEditor}
+                            list={skillList()}
+                            filtered={filteredSkills() ?? []}
+                            query={skillQuery()}
+                            setQuery={setSkillQuery}
+                            loading={skills.loading}
+                            failed={!!skills.error}
+                            reload={refreshSkills}
+                          />
+                        }
                       >
                         {/* keyed: a new editor (another Skill, or a new Skill once saved) comes with its own view */}
-                        {(editor) => <SkillEditorView editor={editor} />}
+                        {(editor) => <SkillEditorView editor={editor} onBack={() => void choose("skills")} />}
                       </Show>
                     </Match>
                     <Match when={props.tab === "system-prompt"}>

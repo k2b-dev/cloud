@@ -24,7 +24,8 @@ render(
           head={
             <RecordHead
               avatar={{ name: "Milan Horvat" }}
-              name="Milan Horvat"
+              name={root.dataset.name ?? "Milan Horvat"}
+              kinds={root.dataset.name ? ["Privatkunde"] : undefined}
               meta="milan.horvat · Vollkonto · Login · Lokal"
               actions={
                 <>
@@ -67,7 +68,18 @@ render(
           side
           label="Lauf"
           width={{ fixed: 360 }}
-          head={<Bar start={<RecordHead mark={{ icon: "player-play", color: "#0891b2" }} name="Nachtlauf" meta="Job · Notizbücher" />} />}
+          head={
+            <Bar
+              start={
+                <RecordHead
+                  mark={{ icon: "player-play", color: "#0891b2" }}
+                  name="Nachtlauf"
+                  ids={[{ label: "Kunde", value: "K7R2M", href: "/customers/K7R2M", copy: true }]}
+                  meta="Job · Notizbücher"
+                />
+              }
+            />
+          }
         >
           <Text>Lauf</Text>
         </Pane>

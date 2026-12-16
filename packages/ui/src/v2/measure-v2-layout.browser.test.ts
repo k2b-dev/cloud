@@ -897,16 +897,19 @@ describe("measureV2Layout", () => {
           'class="k2-sec" data-probe="owner"',
         ),
       ]) {
-        const page = await open(columns(body));
-        try {
-          const gap = await page.evaluate(() => {
-            const owner = document.querySelector('[data-probe="owner"]')!.getBoundingClientRect();
-            const box = document.querySelector('[data-probe="notice"]')!.getBoundingClientRect();
-            return Math.round((owner.bottom - 1 - box.bottom) * 100) / 100;
-          });
-          expect(gap).toBe(0);
-        } finally {
-          await page.close();
+        for (const following of [false, true]) {
+          const page = await open(columns(body + (following ? '<section class="k2-sec">Following</section>' : "")));
+          try {
+            const edge = await page.evaluate(() => {
+              const owner = document.querySelector('[data-probe="owner"]')!;
+              const box = document.querySelector('[data-probe="notice"]')!.getBoundingClientRect();
+              const line = Number.parseFloat(getComputedStyle(owner).borderBottomWidth);
+              return { line, gap: Math.round((owner.getBoundingClientRect().bottom - line - box.bottom) * 100) / 100 };
+            });
+            expect(edge).toEqual({ line: following ? 1 : 0, gap: 0 });
+          } finally {
+            await page.close();
+          }
         }
       }
     },

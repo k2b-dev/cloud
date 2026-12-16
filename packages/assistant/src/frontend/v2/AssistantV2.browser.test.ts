@@ -804,7 +804,12 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
                 })),
       });
     if (url.pathname === "/api/ai/prefs/system-prompt" && method === "GET")
-      return route.fulfill({ json: { prompt: "Du bist Gustav, der Assistent von Mira.", renderedAt: FIXTURE_NOW } });
+      return route.fulfill({
+        json: {
+          prompt: "Du bist Gustav, der Assistent von Mira.\n" + "Lies die Anweisungen.\n".repeat(90) + "Ende.",
+          renderedAt: FIXTURE_NOW,
+        },
+      });
     if (url.pathname === "/api/ai/approval-preferences" && method === "GET") return route.fulfill({ json: { approvals: [] } });
     if (url.pathname === "/api/ai/skills" && method === "GET")
       return route.fulfill({ json: { skills: scene.state === "empty" ? [] : FIXTURE_SKILLS } });
@@ -1671,32 +1676,44 @@ describe("Assistant on v2", () => {
       const { context, page, errors } = await open(view, "/app/assistant?prefs=skills&skill=skill-0", {});
       try {
         let saves = 0;
+        let saved: Record<string, unknown> | undefined;
         await page.route(`${ORIGIN}/api/ai/skills/skill-0`, (route) => {
-          if (route.request().method() !== "PUT") return route.fallback();
-          saves++;
-          const body = route.request().postDataJSON() as { name: string; description: string; instructions: string };
-          return route.fulfill({ json: { skill: { ...FIXTURE_SKILLS[0], ...body, revision: 2, extraFrontmatter: {}, references: [] } } });
+          if (route.request().method() === "PUT") {
+            saves++;
+            saved = { ...FIXTURE_SKILLS[0], ...route.request().postDataJSON(), revision: 2, references: [] };
+          }
+          return saved ? route.fulfill({ json: { skill: saved } }) : route.fallback();
         });
         const description = page.locator("textarea").first();
         await page.waitForFunction(() =>
           [...document.querySelectorAll<HTMLInputElement>("input")].some((field) => field.value === "angebote-pruefen"),
         );
         await settled(page);
+        // The name and its metadata need at most one line each, even beside Back and the icon picker.
+        const header = await page.locator(".gs-skill-line").evaluate((line) => ({
+          height: line.getBoundingClientRect().height,
+          overflow: line.scrollWidth - line.clientWidth,
+        }));
+        expect(header.height).toBeLessThanOrEqual(88);
+        expect(header.overflow).toBeLessThanOrEqual(1);
         await shoot(page, `${view.name}-skill-editor`);
+        const symbol = page.getByRole("button", { name: "Skill-Symbol" });
+        await symbol.click();
+        await page.getByRole("menuitemradio", { name: "Mail", exact: true }).click();
         await description.fill("Prüft jedes Angebot vor dem Versand.");
         const bar = page.locator('[data-k2-part="UnsavedBar"]');
         await bar.getByRole("button", { name: "Speichern" }).click();
         await page.getByText("Skill gespeichert").first().waitFor();
         expect(saves).toBe(1);
-        // The tab is the way back to the list.
-        await page
-          .locator(".gp-tabs")
-          .getByRole("link", { name: /^Skills/ })
-          .click();
+        expect(saved?.extraFrontmatter).toEqual({ "cloud-icon": "mail" });
+        await page.getByRole("button", { name: "Zurück zu Skills" }).click();
         await page.waitForURL((url) => url.searchParams.get("prefs") === "skills" && !url.searchParams.has("skill"));
         await page.getByText("rechnung-ablegen").first().waitFor();
         await page.goBack();
         await page.waitForURL((url) => url.searchParams.get("skill") === "skill-0");
+        await symbol.click();
+        expect(await page.getByRole("menuitemradio", { name: "Mail", exact: true }).getAttribute("aria-checked")).toBe("true");
+        await page.keyboard.press("Escape");
         await page.waitForFunction(() =>
           [...document.querySelectorAll<HTMLInputElement>("input")].some((field) => field.value === "angebote-pruefen"),
         );
@@ -3922,11 +3939,23 @@ describe("Assistant on v2", () => {
         expect(new URL(page.url()).search).toBe("?prefs=personalization");
         await settled(page);
         await shoot(page, `${view.name}-prefs`);
-        // Counts only where the mockup has one (Skills); three memories need no search, and the learning activity waits
-        // behind the learning switch's ⋯.
+        // The history button sits directly to the left of the second switch.
         await pane.getByRole("link", { name: "Skills 4" }).waitFor();
         expect(await pane.getByRole("searchbox", { name: "Erinnerungen durchsuchen" }).count()).toBe(0);
-        expect(await pane.getByRole("button", { name: "Lernaktivität" }).count()).toBe(1);
+        const activity = pane.getByRole("button", { name: "Lernaktivität" });
+        await activity.waitFor();
+        await settled(page);
+        const switches = await pane
+          .getByRole("switch")
+          .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().right));
+        expect(switches).toHaveLength(2);
+        expect(switches[0]).toBeCloseTo(switches[1]!, 0);
+        const gap = await activity.evaluate((button) => {
+          const toggle = button.closest("li")!.querySelector('[role="switch"]')!.getBoundingClientRect();
+          return toggle.left - button.getBoundingClientRect().right;
+        });
+        expect(gap).toBeGreaterThanOrEqual(0);
+        expect(gap).toBeLessThanOrEqual(16);
         // Mockup screen 4 leads with "Über dich": a changed name brings Cloud's bar, and Speichern sends the field alone.
         const callName = pane.getByRole("textbox", { name: "So nennt dich Gustav" });
         expect(await callName.inputValue()).toBe("Mira");
@@ -3962,6 +3991,19 @@ describe("Assistant on v2", () => {
           await pane.getByRole("link", { name: tab }).click();
           await settled(page);
           await shoot(page, `${view.name}-prefs-${tab.toLowerCase()}`);
+          if (tab === "System-Prompt") {
+            const prompt = pane.locator(".gs-pre");
+            await prompt.waitFor();
+            const sizes = await prompt.evaluate((element) => {
+              const area = element.closest(".gp-body--settings")!;
+              return {
+                fullText: element.scrollHeight <= element.clientHeight + 1,
+                reachesBottom: element.getBoundingClientRect().bottom >= area.getBoundingClientRect().bottom,
+                scrolls: area.scrollHeight > area.clientHeight,
+              };
+            });
+            expect(sizes).toEqual({ fullText: true, reachesBottom: true, scrolls: true });
+          }
           expect(await pane.textContent()).not.toContain("[object Object]");
         }
         await pane.getByRole("link", { name: "Chat" }).click();

@@ -152,6 +152,13 @@ start with an error that names it:
 The last rule exists because Assistant sees the name and description of every
 Skill it may use in each turn. One app cannot fill that catalog on its own.
 
+Gustav shows the registered app icon next to an app Skill. For a personal
+Skill, choose a symbol in its editor and save the change with the other
+fields. The choice travels in the optional `cloud-icon` field in
+`SKILL.md` (for example, `cloud-icon: mail`). Choosing the default symbol
+removes the field. The Skills tab counts the entries that match the search,
+including app Skills and Skills shared with the person.
+
 Set `disable-model-invocation: true` in the frontmatter to keep a Skill out of
 the model catalog and `search_skills`. People can still select it with `/`.
 Assistant can reload a selected Skill by its attached ID in later turns;
