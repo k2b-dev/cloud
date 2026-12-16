@@ -20,6 +20,7 @@ import {
   Text,
   UnsavedBar,
   usePhone,
+  useSettingsDialog,
   VirtualList,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
@@ -195,6 +196,7 @@ function AccessContent(
   // On the v2 phone the field beside the level holds only the short words; a window that crosses the phone's width
   // while the dialog is open changes them with the dialog's own presentation.
   const phone = usePhone();
+  const inSettings = useSettingsDialog();
   const searchable = (value: string) => value.trim().length >= 2 || (canFindHandle() && CODE_ACCOUNT_HANDLE_PATTERN.test(value.trim()));
   const searchMode = () => searchable(query());
   const listed = () => state.rows().filter((row) => row.next);
@@ -307,7 +309,7 @@ function AccessContent(
       },
     ];
   };
-  /** The second line: an address, what a group holds, or what the server says a row is. Every row has two lines. */
+  /** The address, group details or account description supplied by the directory. */
   const line = (row: DraftRow): string => {
     if (isCodeAccount(row.display.serviceAccountKind) && state.canEdit() && row.next)
       return row.display.serviceAccountDescription ?? t().serviceAccount;
@@ -321,32 +323,38 @@ function AccessContent(
       return p.type === "group" ? p.groupId : undefined;
     };
     const alone = () => state.canEdit() && Boolean(row().next) && state.lastManagers().has(row().key);
+    // Only the wide settings window guarantees room for an inline address. Keep the warning in view
+    // even when a long name leaves little space for the address.
+    const inline = () => inSettings && !phone() && row().principal.type === "user";
+    const you = () => (state.isViewer(row()) ? t().you : undefined);
+    const detail = () => [you(), line(row())].filter(Boolean).join(" · ");
+    const warning = () => (
+      <Chip status="warn" quiet>
+        {t().managesAlone}
+      </Chip>
+    );
     return (
       <>
         <Row
           {...principalFace(row().principal, state.nameOf(row()), row().display)}
-          // the last manager, who can be neither lowered nor removed: its state as a dot and a word leads the second line,
-          // where it fits at every width (the name line gives its note only half the room); the row keeps two lines
-          lines={[
-            state.nameOf(row()),
-            alone() ? (
-              <>
-                <Chip status="warn" quiet>
-                  {t().managesAlone}
-                </Chip>
-                {` · ${line(row())}`}
-              </>
-            ) : phone() && state.mark(row()) ? (
-              <>
-                {chip(state.mark(row()))}
-                {` · ${line(row())}`}
-              </>
-            ) : (
-              line(row())
-            ),
-          ]}
+          lines={
+            inline()
+              ? [state.nameOf(row())]
+              : [
+                  state.nameOf(row()),
+                  alone() || (phone() && state.mark(row())) ? (
+                    <>
+                      {alone() ? warning() : chip(state.mark(row()))}
+                      {phone() ? " " : " · "}
+                      {line(row())}
+                    </>
+                  ) : (
+                    line(row())
+                  ),
+                ]
+          }
           current={revealed() === row().key}
-          meta={state.isViewer(row()) ? t().you : undefined}
+          meta={inline() ? <Text title={detail()}>{detail()}</Text> : you()}
           href={row().display.serviceAccountHref}
           end={
             <>
@@ -355,6 +363,7 @@ function AccessContent(
                   {access().groupMembers}
                 </Button>
               </Show>
+              {inline() && alone() && warning()}
               {(!phone() || alone()) && chip(state.mark(row()))}
               <Show
                 when={row().next && state.canEdit()}
@@ -589,6 +598,9 @@ function AccessContent(
 
   return (
     <>
+      <Show when={inSettings}>
+        <Text type="lead">{access().access}</Text>
+      </Show>
       <Show when={props.subtitle}>{(subtitle) => <Text muted>{subtitle()}</Text>}</Show>
       <Show when={!state.canEdit() && !state.loading()}>
         <Text muted>{state.readOnlyLine()}</Text>

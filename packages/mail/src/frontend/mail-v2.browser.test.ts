@@ -4,6 +4,7 @@ import type { Browser, Page, Route } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { mailSharedDraftMessages } from "../lib/draft-document-client";
 import { summaryState } from "./_components/mail-summary-fixtures";
+import { context as mailboxContext } from "./_components/mailbox-settings.test-fixture";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
@@ -1722,13 +1723,17 @@ describe("Mail on the v2", () => {
     try {
       await page.route("**/settings-context", async (route) => {
         await hold.promise;
-        await route.fulfill({ status: 503, json: { message: "Unavailable" } });
+        await route.fulfill({ json: mailboxContext("admin") });
       });
       const request = page.waitForRequest("**/settings-context", { timeout: 10000 });
       const missing = page.getByRole("dialog", { name: "Absender fehlt" });
       await missing.getByRole("button", { name: "Absender einrichten" }).click({ timeout: 5000 });
       expect(new URL((await request).url()).pathname).toBe("/api/mail/mailboxes/Box003/settings-context");
       await missing.waitFor({ state: "hidden", timeout: 5000 });
+      expect(await page.getByRole("dialog").count()).toBe(1);
+      hold.resolve();
+      const sender = page.getByRole("tab", { name: "Absender", selected: true });
+      await sender.waitFor({ timeout: 5000 });
       expect(await page.getByRole("dialog").count()).toBe(1);
     } finally {
       hold.resolve();

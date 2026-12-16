@@ -136,7 +136,7 @@ describe("Mailbox settings dialog query lifecycle", () => {
     try {
       await settle();
       const tabs = Array.from(dom.document.querySelectorAll('[role="tab"]'), (tab) => tab.textContent);
-      expect(tabs.indexOf("General")).toBe(0);
+      expect(tabs.slice(0, 2)).toEqual(["Reading", "General"]);
       expect(dom.document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("General");
       const input = dom.document.querySelector<HTMLInputElement>('input[name="mailbox-name"]')!;
       expect(input.value).toBe("Support");

@@ -491,32 +491,32 @@ export default function MailboxSettings(props: {
       busy={props.reloading}
       unsaved={Object.values(childDirtyStates()).some(Boolean)}
       tabs={[
-        ...(canAdmin() && props.context.admin
-          ? [{ id: "mailbox", icon: "id", group: messages().mailbox, label: messages().general, content: general }]
-          : []),
         { id: "reading", icon: "mail-opened", group: messages().personal, label: messages().reading, content: reading },
         ...(canWrite() && props.context.compose
           ? [{ id: "writing", icon: "pencil", group: messages().personal, label: messages().writing, content: writing }]
           : []),
-        { id: "organization", icon: "tags", label: messages().organization, content: organization },
+        ...(canAdmin() && props.context.admin
+          ? [{ id: "mailbox", icon: "id", group: messages().mailbox, label: messages().general, content: general }]
+          : []),
+        { id: "organization", icon: "tags", group: messages().mailbox, label: messages().organization, content: organization },
         ...(canAdmin() && props.context.admin
           ? [
-              { id: "identities", icon: "user", group: messages().delivery, label: messages().sender, content: identity },
-              { id: "delivery", icon: "send", group: messages().delivery, label: messages().accountsAndIdentities, content: delivery },
-              { id: "folders", icon: "folders", group: messages().delivery, label: messages().folders, content: folders },
+              { id: "identities", icon: "user", group: messages().mailbox, label: messages().sender, content: identity },
+              { id: "delivery", icon: "send", group: messages().mailbox, label: messages().account, content: delivery },
+              { id: "folders", icon: "folders", group: messages().mailbox, label: messages().folders, content: folders },
               ...(props.context.integrations.spacesCalendar
                 ? [
                     {
                       id: "calendar",
                       icon: "calendar-event",
-                      group: messages().delivery,
+                      group: messages().mailbox,
                       label: messages().calendarInvitations,
                       content: () => <MailCalendarSettings mailboxId={mailboxId} settings={settings} />,
                     },
                   ]
                 : []),
-              { id: "access", icon: "shield", group: messages().sharing, label: messages().access, content: access },
-              { id: "danger", icon: "trash", group: messages().lifecycle, label: messages().dangerZone, content: danger },
+              { id: "access", icon: "shield", group: messages().management, label: messages().access, content: access },
+              { id: "danger", icon: "trash", group: messages().management, label: messages().deleteMailbox, content: danger },
             ]
           : []),
       ]}

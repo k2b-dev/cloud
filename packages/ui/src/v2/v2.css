@@ -3264,7 +3264,7 @@
 }
 /* In a dialog, sections stand apart by space alone: the dialog is one surface of its own, so a line under each section
    (rule 9 of a pane) would only cut it into strips. */
-.k2-ui .k2-dialog-body > .k2-sec {
+.k2-ui :is(.k2-dialog-body, .k2-settings-panel) > .k2-sec {
   border-bottom: 0;
   padding-bottom: 0;
   --k2-sec-fill: 0px;
@@ -18893,8 +18893,9 @@
 }
 .k2-ui .k2-settings-rail {
   background: var(--k2-canvas);
-  border-inline-end: var(--k2-hairline);
-  padding: 16px 12px;
+  margin-inline-start: 8px;
+  border-radius: 10px;
+  padding: 16px 10px;
 }
 .k2-ui .k2-settings-rail,
 .k2-ui .k2-settings-panel,
@@ -18918,20 +18919,21 @@
   text-align: start;
   width: 100%;
   gap: 9px;
-  padding: 9px 10px;
+  padding: 8px 10px;
   border-radius: 8px;
   font: var(--k2-t-row);
   cursor: pointer;
 }
 .k2-ui .k2-settings-rail > button[aria-selected="true"] {
-  background: var(--k2-secondary);
+  color: var(--k2-app-text);
+  background: var(--k2-app-tint);
   font-weight: 600;
 }
 .k2-ui .k2-settings-panel:not([hidden]) {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 24px 30px;
+  padding: 16px 30px;
   scroll-padding-block: 20px;
   container: k2-pane / inline-size;
 }
@@ -18980,12 +18982,6 @@
 .k2-ui .k2-dialog .k2-settings-actions {
   flex: 1;
 }
-.k2-ui .k2-dialog:has(.k2-settings-body) > [data-slot="foot"] > .k2-bar {
-  border-top: var(--k2-hairline);
-}
-.k2-ui .k2-dialog:has(.k2-settings-body) > [data-slot="head"] > .k2-bar {
-  border-bottom: var(--k2-hairline);
-}
 .k2-ui .k2-settings-rail > button:focus-visible {
   outline: 2px solid currentColor;
 }
@@ -18998,12 +18994,16 @@
   justify-self: end;
   max-width: 100%;
 }
+.k2-ui .k2-settings-panel .k2-field[data-setting]:not(:has(> .k2-field-message), [data-was]) {
+  min-height: 44px;
+  padding-block: 4px;
+}
 .k2-ui .k2-field[data-setting]:focus-within {
   background: var(--k2-canvas);
 }
 @media (hover: hover) {
   .k2-ui .k2-field[data-setting]:hover,
-  .k2-ui .k2-settings-rail > button:hover {
+  .k2-ui .k2-settings-rail > button[aria-selected="false"]:hover {
     background: var(--k2-secondary);
   }
 }
@@ -19016,8 +19016,8 @@
     display: flex;
     gap: 4px;
     padding: 6px;
-    border-inline-end: 0;
-    border-bottom: var(--k2-hairline);
+    margin-inline-start: 0;
+    border-radius: 0;
     scrollbar-gutter: auto;
   }
   .k2-ui .k2-settings-rail > span {
@@ -19030,6 +19030,6 @@
     min-height: 44px;
   }
   .k2-ui .k2-settings-panel:not([hidden]) {
-    padding: 18px 15px;
+    padding: 12px 15px;
   }
 }

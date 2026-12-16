@@ -44,6 +44,10 @@ positions. Use `settings.openDetail` for a separate item editor and
 `settings.ask` for an inline question. A linked settings page can keep its own
 navigation and place `SettingsBar` last in its pane.
 
+Group related tabs under short labels. The active tab uses the app accent.
+Keep each label meaningful on its own because group headings disappear
+when the tabs move above the panel.
+
 ```tsx
 const settings = createSettings();
 const draft = createDraft({ name: project.name });

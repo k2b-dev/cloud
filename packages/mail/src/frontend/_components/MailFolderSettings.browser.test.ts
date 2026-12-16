@@ -548,6 +548,12 @@ for (const viewport of [desktop, phone, { ...phone, viewport: { width: 320, heig
       const dialog = page.getByRole("dialog");
       const name = dialog.locator('input[name="mailbox-name"]');
       const access = dialog.getByRole("tab", { name: "Access" });
+      await access.waitFor();
+      await layoutSettled(page);
+      if ((viewport.viewport?.width ?? 0) >= 1024 && (viewport.viewport?.height ?? 0) >= 800) {
+        const tabs = dialog.getByRole("tablist");
+        expect(await tabs.evaluate((rail) => rail.scrollHeight - rail.clientHeight)).toBe(0);
+      }
       const change = async () => {
         await name.fill("Sales");
         await access.click();
