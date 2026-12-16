@@ -192,6 +192,8 @@ A chosen suggestion goes in through the handle's `replace(from, to, text)`: the 
 
 A day, typed as the person reads it ("24.11.2026", also "heute" or "+3"), or picked from the calendar its symbol opens. The form gets the date key; text that is no date marks the field and keeps the form from sending.
 
+Set `weekday` to show the short weekday alongside the date, for example “Mi., 16.12.2026” in German. Only the date is editable. The form still sends `2026-12-16`.
+
 <Props of="DateInput" />
 
 ### TimeInput
