@@ -2944,7 +2944,8 @@
 }
 /* Dividers only separate visible content. Floating controls and hidden siblings are
    outside the sequence, including in a form, an island or a sidebar. */
-.k2-ui :is(.k2-sec, .k2-band):nth-last-child(1 of :not([hidden], [popover], script, template, .k2-unsaved, .k2-tray, .k2-selbar, .k2-floatbar, .k2-hidden-text)) {
+.k2-ui .k2-sec:nth-last-child(1 of :not([hidden], [popover], script, template, .k2-unsaved, .k2-tray, .k2-selbar, .k2-floatbar, .k2-hidden-text)),
+.k2-ui .k2-band:nth-last-child(1 of :not([hidden], [popover], script, template, .k2-unsaved, .k2-tray, .k2-selbar, .k2-floatbar, .k2-hidden-text)) {
   border-bottom: 0;
   --k2-sec-fill: 0px;
 }
@@ -2954,7 +2955,9 @@
   --k2-sec-fill: 0px;
 }
 @media not all and (min-width: 1024px) {
-  .k2-ui .k2-scroll > :is(.k2-sec, .k2-band, .k2-row):nth-last-child(1 of :not([hidden], [popover], script, template, .k2-unsaved, .k2-tray, .k2-selbar, .k2-floatbar, .k2-hidden-text, [data-slot="foot"][data-phone-only])):has(~ [data-slot="foot"][data-phone-only]:not([hidden])) {
+  .k2-ui .k2-scroll > :is(.k2-sec, .k2-band, .k2-row):nth-last-child(1 of :not([hidden], [popover], script, template, .k2-unsaved, .k2-tray, .k2-selbar, .k2-floatbar, .k2-hidden-text, [data-slot="foot"][data-phone-only])):not(
+    :nth-last-child(1 of :not([hidden], [popover], script, template, .k2-unsaved, .k2-tray, .k2-selbar, .k2-floatbar, .k2-hidden-text))
+  ) {
     border-bottom: var(--k2-hairline);
     --k2-sec-fill: 8px;
   }
@@ -11593,7 +11596,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.k2-ui a.k2-record-id-text {
+.k2-ui .k2-record-id-text[href] {
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 3px;
