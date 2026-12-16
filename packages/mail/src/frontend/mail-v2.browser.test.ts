@@ -269,6 +269,7 @@ describe("Mail on the v2", () => {
     const action = page.getByRole("button", { name: "Nachrichten aktualisieren", exact: true });
     const arrows = action.locator('[data-name="refresh"]');
     try {
+      await settled(page);
       const initial = await arrows.boundingBox();
       const rowBefore = await row(page, "Holzwerk Brandt").boundingBox();
       await arrows.evaluate((icon) => {
@@ -1148,8 +1149,11 @@ describe("Mail on the v2", () => {
       expect(child.y).toBeGreaterThanOrEqual(main.y + main.height);
       expect(child.y + child.height).toBeLessThanOrEqual(445);
       expect((await trigger.boundingBox())!.y + (await trigger.boundingBox())!.height).toBeLessThanOrEqual(main.y + main.height);
+      // Enter and leave by keyboard only after the open level has taken focus.
+      await popup.locator('[role="menuitem"]:focus').waitFor({ timeout: 5000 });
       await page.keyboard.press("ArrowLeft");
-      await popup.waitFor({ state: "hidden", timeout: 5000 });
+      await popup.waitFor({ state: "detached", timeout: 5000 });
+      await trigger.and(page.locator(":focus")).waitFor({ timeout: 5000 });
       await settled(page);
       expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
     } finally {
@@ -1376,6 +1380,9 @@ describe("Mail on the v2", () => {
       expect(await other.locator("strong").innerText()).toBe("schriftlich");
       expect(await page.locator('[role="note"]', { hasText: "Notiz von Jonas Weber gelöscht" }).count()).toBe(1);
 
+      // The reply editor above the notes takes its full height when it mounts.
+      await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
+      await settled(page);
       await own.getByRole("button", { name: "Bearbeiten" }).click();
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("textbox").fill("Ich rufe Brandt heute noch an.");
