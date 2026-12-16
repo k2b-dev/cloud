@@ -18742,6 +18742,18 @@
 .k2-ui .k2-settings-panel > * {
   flex-shrink: 0;
 }
+/* A role menu reserves its longest label. In a narrow panel give it its own line below the name. */
+@container k2-pane (width < 340px) {
+  .k2-ui .k2-settings-panel .k2-row[data-avatar][data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "lead l1" "lead l2" ". time";
+  }
+  .k2-ui .k2-settings-panel .k2-row[data-avatar][data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) > .k2-row-end {
+    justify-content: flex-start;
+    margin-block: 0;
+    padding: 4px 0 0;
+  }
+}
 .k2-ui .k2-settings-actions {
   display: flex;
   min-width: 0;

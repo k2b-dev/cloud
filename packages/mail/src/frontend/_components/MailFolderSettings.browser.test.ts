@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
+import { launchBrowser, settled as layoutSettled, pageErrors } from "../../../../ui/test/browser";
 import type { FolderDisplay } from "../../contracts";
 import type { MailAdminFolderView } from "../../service/folders";
 import type { FolderSettingsHarnessOptions } from "./MailFolderSettings.browser-harness";
@@ -503,7 +503,7 @@ describe("Mail folder settings", () => {
   }, 30_000);
 });
 
-for (const viewport of [desktop, phone]) {
+for (const viewport of [desktop, phone, { ...phone, viewport: { width: 320, height: 740 } }]) {
   test("mailbox settings save and reload the name and assigned role together at " + viewport.viewport?.width, async () => {
     const context = await browser.newContext(viewport);
     const page = await context.newPage();
@@ -567,6 +567,14 @@ for (const viewport of [desktop, phone]) {
       expect(await name.inputValue()).toBe("Support");
       expect(writes).toEqual([]);
       await change();
+      await page.getByRole("menuitemradio").first().waitFor({ state: "detached" });
+      await layoutSettled(page);
+      const lines = await dialog.getByText("Lea Schmitt", { exact: true }).evaluate((el) => {
+        const name = document.createRange();
+        name.selectNodeContents(el);
+        return name.getClientRects().length;
+      });
+      expect(lines).toBe(1);
       const shots = process.env.CLOUD_MAIL_SETTINGS_SHOTS;
       if (shots) await page.screenshot({ path: resolve(shots, "mailbox-access-" + viewport.viewport?.width + ".png") });
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
