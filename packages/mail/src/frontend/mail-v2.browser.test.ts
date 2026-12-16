@@ -66,10 +66,16 @@ const layoutProblems = async (page: Page) =>
 
 /** The errors each page threw from its start; `pageErrors` collects only from the call on, so `open` keeps its list. */
 const errorsOf = new WeakMap<Page, string[]>();
-const open = async (path: string, width = 1440, height = width < 1024 ? 844 : 900): Promise<Page> => {
+const open = async (
+  path: string,
+  width = 1440,
+  height = width < 1024 ? 844 : 900,
+  setup?: (page: Page) => Promise<void>,
+): Promise<Page> => {
   const page = await mailV2Page(browser, server, { viewport: { width, height } });
   errorsOf.set(page, pageErrors(page));
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+  await setup?.(page);
   await page.goto(`${server.url}${path}`);
   await waitForMailV2(page);
   return page;
@@ -2222,9 +2228,7 @@ describe("Mail on the v2", () => {
 
   for (const width of [320, 390, 1440]) {
     test(`at ${width} px the HTML signature fits below the editable text and both send actions stay in reach`, async () => {
-      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&calendar`, width);
-      try {
-        await answerReplyApi(page);
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&calendar`, width, undefined, async (page) => {
         await page.route("**/compose-signature", (route) =>
           route.fulfill({
             json: {
@@ -2235,8 +2239,9 @@ describe("Mail on the v2", () => {
             },
           }),
         );
-        await page.reload();
-        await waitForMailV2(page);
+      });
+      try {
+        await answerReplyApi(page);
         const composer = page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]');
         const frame = composer.frameLocator("[data-mail-signature-frame]");
         await frame.getByText("Mira Solberg", { exact: true }).waitFor({ timeout: 8000 });
@@ -3206,30 +3211,32 @@ describe("Mail on the v2", () => {
   // `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
   for (const width of [1440, 390] as const)
     test(`at ${width} px the reply is a band across the reader that grows with its text, its foot at the bottom of the view`, async () => {
-      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      const phone = width < 1024;
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width, undefined, async (page) => {
+        if (!phone) return;
+        // A phone's keyboard (iOS) shrinks only the visual viewport; this page's stands in for it, so the test can
+        // open a keyboard of a given height (`keyboard(px)`) before the reply's band starts watching it.
+        await page.addInitScript(() => {
+          const visual = Object.assign(new EventTarget(), {
+            width: innerWidth,
+            height: innerHeight,
+            offsetTop: 0,
+            offsetLeft: 0,
+            scale: 1,
+          });
+          Object.defineProperty(window, "visualViewport", { configurable: true, get: () => visual });
+          Object.assign(window, {
+            keyboard: (height: number) => {
+              visual.height = innerHeight - height;
+              visual.dispatchEvent(new Event("resize"));
+            },
+          });
+        });
+      });
       const shots = process.env.MAIL_V2_SCREENSHOTS;
       try {
         await answerReplyApi(page);
-        const phone = width < 1024;
         if (phone) {
-          // A phone's keyboard (iOS) shrinks only the visual viewport; this page's stands in for it, so the test can
-          // open a keyboard of a given height (`keyboard(px)`) before the reply's band starts watching it.
-          await page.evaluate(() => {
-            const visual = Object.assign(new EventTarget(), {
-              width: innerWidth,
-              height: innerHeight,
-              offsetTop: 0,
-              offsetLeft: 0,
-              scale: 1,
-            });
-            Object.defineProperty(window, "visualViewport", { configurable: true, get: () => visual });
-            Object.assign(window, {
-              keyboard: (height: number) => {
-                visual.height = innerHeight - height;
-                visual.dispatchEvent(new Event("resize"));
-              },
-            });
-          });
           const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
           await editor.waitFor();
           await editor.click();
