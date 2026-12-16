@@ -60,8 +60,8 @@ export function createMailComposeIntent(props: MailComposeIntentProps, open: (dr
   const [commandDone, setCommandDone] = createSignal(!props.commandPending);
   // the Command link was handled: it supplied a recipient, failed, or the person cancelled its choice
   const [commandSettled, setCommandSettled] = createSignal(!props.commandPending);
-  const commandAbort = new AbortController();
-  onCleanup(() => commandAbort.abort());
+  const intentAbort = new AbortController();
+  onCleanup(() => intentAbort.abort());
   onMount(() => {
     onCleanup(
       registerCommandHandler("mail.compose", MailComposeCommandInputSchema, async (input, options) => {
@@ -77,7 +77,7 @@ export function createMailComposeIntent(props: MailComposeIntentProps, open: (dr
             const readTarget = props.contactDirectory.read;
             // Only the configured directory app can read the contact; anything else is unavailable, never guessed.
             if (!readTarget || cloudResourceRefAppId(input.contact) !== readTarget.appId) throw new Error(copy.unavailable);
-            const emails = await readContact(readTarget, input.contact.id, commandAbort.signal).then(
+            const emails = await readContact(readTarget, input.contact.id, intentAbort.signal).then(
               (result) => result.data.emails,
               () => [],
             );
@@ -94,7 +94,7 @@ export function createMailComposeIntent(props: MailComposeIntentProps, open: (dr
                       { title: copy.recipient, minQueryLength: 0 },
                     )
                   )?.value;
-            if (commandAbort.signal.aborted || !selected) {
+            if (intentAbort.signal.aborted || !selected) {
               setDirect(false);
               return;
             }
@@ -188,23 +188,24 @@ export function createMailComposeIntent(props: MailComposeIntentProps, open: (dr
   });
 
   const selectedMailbox = createMemo(() => props.mailboxes.find((mailbox) => mailbox.id === mailboxId()) ?? null);
-  const [settingsOpening, setSettingsOpening] = createSignal(false);
+  const [settingsState, setSettingsState] = createSignal<"loading" | "open" | null>(null);
   const openSenderSettings = async () => {
     const mailbox = selectedMailbox();
-    if (!mailbox || settingsOpening()) return;
-    setSettingsOpening(true);
+    if (!mailbox?.canManage || settingsState()) return;
+    setSettingsState("loading");
     try {
       const settings = await importOnDemand(() => import("./MailboxSettingsDialog"));
-      if (!settings) return;
+      if (!settings || intentAbort.signal.aborted) return;
+      setSettingsState("open");
       const result = await settings.openMailboxSettingsDialog({
         mailboxId: mailbox.id,
         currentUserEmail: props.currentUserEmail,
         contactDirectory: props.contactDirectory,
-        initialTab: "delivery",
+        initialTab: "identities",
       });
-      if (result.workspaceChanged) await identityResults.refresh();
+      if (result.workspaceChanged && !intentAbort.signal.aborted) await identityResults.refresh();
     } finally {
-      setSettingsOpening(false);
+      setSettingsState(null);
     }
   };
   const selectedIdentity = createMemo(() => identities().find((identity) => identity.id === identityId()) ?? null);
@@ -316,7 +317,7 @@ export function createMailComposeIntent(props: MailComposeIntentProps, open: (dr
     identityResults,
     senderUnavailable,
     selectedMailbox,
-    settingsOpening,
+    settingsState,
     openSenderSettings,
     selectedIdentity,
     draftCreation,

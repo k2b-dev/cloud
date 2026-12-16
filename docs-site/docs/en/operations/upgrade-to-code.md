@@ -276,7 +276,7 @@ new recovery point before trying the upgrade again.
 
 After the upgrade, history stays readable but nothing old runs again:
 
-- **Mail:** the mailbox’s **Automations** page has the tab **Retired rules**:
+- **Mail:** open `/app/mail/{mailboxId}/code?history=1` to see **Retired rules**, including
   the old rules with the date each last ran, rule logs by UTC day with their
   effects and decision chains, and a paged list of earlier runs with source,
   receipt and step evidence. Undo and Redo are gone. The
@@ -360,7 +360,7 @@ or data must never run old rules or routines beside active Code.
 - `cld assistant tasks export --all --json` and
   `cld mail automation export --all --json` still return the frozen
   definitions; their `nextCursor` reaches `null`.
-- A mailbox’s **Automations** page shows **Retired rules**; an earlier routine message shows
+- A mailbox’s history link opens **Retired rules**. An earlier routine message shows
   its static label; Studio pages and commands are gone.
 - Ordinary Mail works: send a test message from a test mailbox, add a tag,
   write a summary.

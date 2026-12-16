@@ -99,7 +99,7 @@ export default function MailConversationList(props: {
   /** Who is responsible for a row, in a mailbox where more than one person can be. */
   assignees?: (userIds: readonly string[]) => MailRowAssignee[];
   /** Conversations done today and how many still need action; drives the done line and "All done." */
-  doneToday?: { done: number; automated: number; open: number | null; logHref: string } | null;
+  doneToday?: { done: number; automated: number; open: number | null } | null;
   /** The done conversations this work list leaves out, named at its end, and where "Show done" leads. */
   hiddenDone?: { count: number | null; more: boolean; href: string } | null;
   /** Assigned to me: "Your turn" above "Waiting for reply", each with its count for the whole view. */
@@ -468,9 +468,6 @@ export default function MailConversationList(props: {
               </span>
               <h2>{messages().allDoneTitle}</h2>
               <p>{messages().allDoneText({ done: props.doneToday.done, automated: props.doneToday.automated })}</p>
-              <ButtonLink href={props.doneToday.logHref} variant="secondary" size="sm">
-                <i class="ti ti-history" aria-hidden="true" /> {messages().allDoneLog}
-              </ButtonLink>
             </div>
           ) : empty() ? (
             <Placeholder

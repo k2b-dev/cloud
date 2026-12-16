@@ -279,8 +279,7 @@ describe("the mailbox's automations on v2", () => {
     async () => {
       const { context, tab } = await open("/app/mail/Mb4kd2/code?history=1", 1440);
       try {
-        const entry = tab.locator('.k2-ws-side a[href="/app/mail/Mb4kd2/code"]');
-        expect(await entry.getAttribute("aria-current")).toBe("page");
+        const entry = tab.locator('.k2-ws-side [role="treeitem"][aria-current="page"] > div > a[href="/app/mail/Mb4kd2/code"]');
         expect((await entry.textContent())?.trim()).toBe("Automationen");
       } finally {
         await context.close();

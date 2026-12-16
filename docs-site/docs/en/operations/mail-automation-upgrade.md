@@ -58,8 +58,10 @@ runs before continuing.
 
 ## Read earlier history
 
-Earlier rules remain read-only on the **Retired rules** tab of the mailbox’s
-**Automations** page (`?history=1`). The tab counts the mailbox’s old rules and
+Open `/app/mail/{mailboxId}/code?history=1` for the read-only **Retired rules**
+tab. Existing links to `/app/mail/{mailboxId}/automations/log` redirect there.
+The ordinary **Automations** page omits the tab and skips the history query.
+The history tab counts the mailbox’s old rules and
 lists them in their old order with the date each last ran (at most 50; more are
 named as a count). Everyone who may read the whole mailbox sees that list;
 people who see only conversations assigned to them get no list and no count,
@@ -72,6 +74,12 @@ the page shows the log but no earlier runs. Undo and Redo
 are unavailable. Existing run history and source names remain evidence; they grant no execution authority. The existing 30-day
 rule-log retention and shared engine payload expiry still apply. Back up evidence
 before upgrading if the installation requires a longer archive.
+
+The read-only mailbox API still serves `GET …/retired-runs`,
+`GET …/automation-log` and `GET …/automation-log/{itemId}`.
+`GET …/conversations/{conversationId}/automation-trace` returns the most
+recent effects for a conversation. These readers keep their existing access
+checks and read the retained data without running a rule.
 
 Mail commands, drafts, contacts, tags, summaries, reference numbers and provider
 sync continue through their ordinary services. The public

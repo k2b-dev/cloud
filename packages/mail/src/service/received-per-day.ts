@@ -184,8 +184,8 @@ export const loadReceivedPerDay = async (params: {
 };
 
 /**
- * The year of mail only when it is in the cache: a page or a mailbox switch never waits for a count. On a miss the
- * empty reader loads it once from `/received-per-day`.
+ * The year of mail only when it is in the cache: a page or a mailbox switch never waits for a count. On a miss, callers
+ * can request it from `/received-per-day`.
  */
 export const peekReceivedPerDay = async (params: {
   mailboxId: string;

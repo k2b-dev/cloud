@@ -1226,8 +1226,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
       setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
     }
   })
-  // The year of mail the v2 reader shows while none is open, when the page or the mailbox switch did not bring it (a
-  // deep link opened a mail): one bounded aggregate, reused per reader and day.
+  // Explicit statistics request only. Reuse the bounded aggregate per reader, zone and day.
   .get("/mailboxes/:mailboxId/received-per-day", v("param", mailboxParamSchema), async (c) => {
     const mailboxId = internalMailboxId(c);
     const access = await mailboxAccess.requireMailboxAccess(requestContext(c), mailboxId, "read");

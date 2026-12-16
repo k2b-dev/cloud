@@ -1,6 +1,6 @@
 import { type ToastHandle, toast, useLocale } from "@k2b/ui";
-import { Button, Dialog, Notice } from "@k2b/ui/v2";
-import { createEffect, createMemo, Match, onCleanup, Switch } from "solid-js";
+import { Button, Dialog, Notice, Text } from "@k2b/ui/v2";
+import { createEffect, createMemo, Match, onCleanup, Show, Switch } from "solid-js";
 import type { MailDraft } from "../../../contracts";
 import { createMailComposeIntent, type MailComposeIntentProps } from "../mail-compose-intent-state";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
@@ -36,14 +36,26 @@ export function MailComposeDialogV2(props: MailComposeIntentProps & { open: (dra
     if (problem()) return;
     if (intent.draftCreation.error() || (intent.commandSettled() && !intent.commandDone())) props.onClose();
   });
+  const missing = () => intent.senderUnavailable() && !intent.intentError() && !intent.commandError() && props.mailboxes.length > 0;
+  const empty = () => intent.allIdentities().length === 0;
   return (
     <Dialog
-      title={t().newMessage}
-      open={!intent.autoStartPending() && problem()}
+      title={missing() ? (empty() ? senderText().missing : senderText().cannotSend) : t().newMessage}
+      mark={missing() ? { icon: "alert-circle", color: "#dc2626" } : undefined}
+      open={!intent.autoStartPending() && intent.settingsState() !== "open" && problem()}
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
-      foot={<Button onClick={props.onClose}>{t().cancel}</Button>}
+      foot={
+        <>
+          <Button onClick={props.onClose}>{t().cancel}</Button>
+          <Show when={missing() && intent.selectedMailbox()?.canManage}>
+            <Button variant="primary" busy={intent.settingsState() === "loading"} onClick={() => void intent.openSenderSettings()}>
+              {empty() ? senderText().setup : senderText().openSenderSettings}
+            </Button>
+          </Show>
+        </>
+      }
     >
       <Switch>
         <Match when={props.mailboxes.length === 0}>
@@ -80,25 +92,12 @@ export function MailComposeDialogV2(props: MailComposeIntentProps & { open: (dra
         </Match>
         {/* the mailbox has no verified sender: once one is set up and verified, the draft opens by itself */}
         <Match when={intent.senderUnavailable()}>
-          <Notice
-            tone="warn"
-            title={senderText().cannotSend}
-            actions={
-              intent.selectedMailbox()?.canManage
-                ? [
-                    {
-                      label: senderText().openSenderSettings,
-                      icon: "settings",
-                      disabled: intent.settingsOpening(),
-                      onClick: () => void intent.openSenderSettings(),
-                    },
-                  ]
-                : undefined
-            }
-          >
-            {senderUnavailableDetail(intent.allIdentities(), locale())}
+          <Text>
+            {empty()
+              ? senderText().missingFor({ name: intent.selectedMailbox()?.name ?? "" })
+              : senderUnavailableDetail(intent.allIdentities(), locale())}
             {intent.selectedMailbox()?.canManage ? "" : ` ${senderText().askAdmin}`}
-          </Notice>
+          </Text>
         </Match>
       </Switch>
     </Dialog>

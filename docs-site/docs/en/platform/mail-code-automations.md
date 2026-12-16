@@ -12,8 +12,8 @@ updated: 2026-12-05
 
 Open **Automations** under a mailbox’s folders in Mail’s sidebar to manage its
 automation. The page is the shared [Code page](/en/docs/platform/code-page) of
-the mailbox’s Code, with Mail’s own tab **Retired rules** after the platform
-tabs. The Code belongs to that mailbox and runs through its own account and
+the mailbox’s Code. The [retired rule history](/en/docs/operations/mail-automation-upgrade#read-earlier-history)
+opens only through its own address. The Code belongs to that mailbox and runs through its own account and
 approved version. Grant that account the Mail and other resource access its
 calls need. Editing or activating Code does not grant it access to the
 mailbox’s messages.

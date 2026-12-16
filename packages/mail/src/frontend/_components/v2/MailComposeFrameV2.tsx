@@ -27,12 +27,13 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
     value: (
       <Show when={parts().sender()}>
         {(sender) => (
-          <>
+          <Text>
             <Text weight="strong">{sender().name}</Text>
             <Show when={sender().address}>
+              {" "}
               <Text type="meta">{sender().address}</Text>
             </Show>
-          </>
+          </Text>
         )}
       </Show>
     ),

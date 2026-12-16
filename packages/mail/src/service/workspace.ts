@@ -270,8 +270,8 @@ export type MailboxPageData = {
    */
   dropAssignees: MailDropAssignees | null;
   /**
-   * The mails this mailbox received per day over the last 53 weeks, for the v2 reader while no mail is open. Loaded
-   * with the page and a mailbox switch when asked for (`receivedPerDay: "load"`); null otherwise and when it failed.
+   * The mails this mailbox received per day over the last 53 weeks. Returned from the cache
+   * on explicit request (`receivedPerDay: "load"`); null otherwise and when it failed.
    */
   receivedPerDay?: MailReceivedPerDay | null;
   activity: MailActivityEvent[];
@@ -1216,8 +1216,7 @@ export const loadMailboxPageData = async (pageParams: {
    */
   dropAssignees?: "load" | "keep";
   /**
-   * "load": the mails per day in `timeZone` when the cache holds them (a v2 page load or mailbox switch that opens no
-   * mail); the page never waits for a count. Without it the answer leaves them out (null).
+   * "load": the mails per day in `timeZone` when the cache holds them; the page never waits for a count. Without it the answer leaves them out (null).
    */
   receivedPerDay?: "load" | "keep";
   timeZone?: string;
@@ -1281,7 +1280,7 @@ export const loadMailboxPageData = async (pageParams: {
           params.mailboxId,
         )
       : null,
-    // only from the cache: the page never waits for a year count; on a miss the empty reader loads it itself
+    // only from the cache: the page never waits for a year count
     pageParams.receivedPerDay === "load" && pageParams.timeZone
       ? peekReceivedPerDay({ mailboxId: params.mailboxId, access: permission.data, timeZone: pageParams.timeZone })
       : null,

@@ -61,7 +61,6 @@ export const mailConversationListMessages = i18n.define({
         automated > 0
           ? `${done} conversations done today, ${automated} of them taken off your hands by automations.`
           : `${done} conversations done today.`,
-      allDoneLog: "What happened automatically today",
       unknownPerson: "Unknown person",
       appearsOnceAssigned: "Conversations appear here once they are assigned to you.",
       noMessages: "No messages here",
@@ -135,7 +134,6 @@ export const mailConversationListMessages = i18n.define({
         automated > 0
           ? `Heute ${done} Mails erledigt, ${automated} davon haben eure Automationen abgenommen.`
           : `Heute ${done} Mails erledigt.`,
-      allDoneLog: "Was heute automatisch passiert ist",
       unknownPerson: "Unbekannte Person",
       appearsOnceAssigned: "Unterhaltungen erscheinen hier, sobald sie dir zugewiesen werden.",
       noMessages: "Keine Nachrichten in dieser Ansicht",

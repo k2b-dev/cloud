@@ -137,7 +137,6 @@ packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | e
 packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | error instanceof Error ? error.message : messages().mailingListsRefreshFailed
 packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | messages().unsubscribeRequestedFor({ name: item.name })
 packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | result.commandCount === 0 ? messages().noMessagesNeededMoving({ name: item.name }) : messages().messageMovesQueued({ count: result.commandCount })
-packages/mail/src/frontend/_components/MailboxMenu.tsx | untitled | messages().syncQueued
 packages/mail/src/frontend/_components/MailboxSettings.tsx | untitled | messages().mailboxSettingsSaved
 packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied
 packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied

@@ -214,6 +214,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A stacked context column opens as a drawer from its `Button opensSide` (#6194): the button marks itself, and the
 // workspace answers every such button with one listener (attach.tsx); the drawer loads with the live parts. Measured
 // 09.12.2026 on main c4810efd4b: 67 978 bytes, with it 68 033 (55 more); the reserve stays.
+// A bottom submenu measures the room for both levels before they appear. Nav keeps a busy refresh icon turning
+// until it finishes a full turn, even if the request settles before the first frame. Both ship with the controls.
+// Measured 16.12.2026 on main 5cb9de7abd: 67 846 bytes, with both 69 248 (1 402 more). The reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -245,7 +248,8 @@ const leanBudget =
   14_303 +
   23 +
   58 +
-  55;
+  55 +
+  1_402;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

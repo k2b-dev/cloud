@@ -142,6 +142,25 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
       expect(failure.message).toContain(blocked);
     }, 60_000);
 
+  test("an earlier summary seeds a new revision without changing the historical entry", async () => {
+    const { page, sent } = await open("&earlierSummary=1");
+    try {
+      const earlier = reader(page).getByRole("button", { name: "Als neue Zusammenfassung bearbeiten" });
+      await earlier.click({ timeout: 5000 });
+      const field = dialog(page).locator("textarea");
+      expect(await field.inputValue()).toContain("Brandt war bei der letzten Lieferung");
+      await field.fill("");
+      const save = dialog(page).getByRole("button", { name: "Zusammenfassung speichern" });
+      expect(await save.isDisabled()).toBe(true);
+      await field.fill("Neue Fassung");
+      await save.click();
+      expect((await calls(sent, "PUT", 1))[0]?.body).toEqual({ expectedSummaryRevision: 1, summary: "Neue Fassung" });
+      expect(sent.some((call) => call.method === "PATCH")).toBe(false);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("the summary is written in a v2 dialog: Abbrechen sends nothing, saving sends the text", async () => {
     const { page, errors, sent } = await open();
     try {

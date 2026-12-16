@@ -113,7 +113,7 @@ export type MenuItem = {
   page?: boolean;
   /** A submenu, opened to the side by default. */
   items?: readonly MenuEntry[];
-  /** Open below an entry on the last row of a menu when space permits. */
+  /** Open below the parent menu. In short windows the pair moves up and both levels can scroll. */
   submenuBelow?: boolean;
   /**
    * In place of `items`: a panel, such as a `DatePicker`, opened as the next step: it takes the place of the menu the
@@ -726,6 +726,43 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
   if (kind === "submenu") {
     const sub = props.level.useSubmenu();
     let trigger: HTMLElement | undefined;
+    let panel: HTMLElement | undefined;
+    // Keep a bottom submenu under the whole row. Reserve at most half the viewport for
+    // the child, then lift the parent only by the shortfall. Both levels can scroll.
+    let lift = 0;
+    const below = {
+      getBoundingClientRect: () => {
+        const parent = trigger?.closest<HTMLElement>(".k2-menu");
+        if (!parent || !trigger) return new DOMRect();
+        const height = panel?.offsetHeight ?? 0;
+        parent.style.maxHeight = `${window.innerHeight - 2 * edgeRoom - 4 - height}px`;
+        const rect = parent.getBoundingClientRect();
+        const triggerRect = trigger.getBoundingClientRect();
+        if (triggerRect.bottom > rect.bottom) parent.scrollTop += triggerRect.bottom - rect.bottom + 4;
+        const bottom = rect.bottom + lift;
+        lift = Math.max(0, bottom + 4 + height + edgeRoom - window.innerHeight);
+        parent.style.translate = lift ? `0 -${lift}px` : "";
+        const item = trigger.getBoundingClientRect();
+        return new DOMRect(item.x, bottom - lift, item.width, 0);
+      },
+    };
+    createEffect(() => {
+      if (!props.item.submenuBelow || !sub.shown()) return;
+      const parent = trigger?.closest<HTMLElement>(".k2-menu");
+      if (!parent || parent.dataset.presentation === "sheet") return;
+      onCleanup(() => {
+        // Moving the open menu back under a stationary pointer can leave keyboard
+        // focus on the menu itself in Chromium. Keep it on the row it came from.
+        if (lift > 0) {
+          requestAnimationFrame(() => {
+            if (document.activeElement === parent && parent.matches(":focus-visible")) trigger?.focus();
+          });
+        }
+        lift = 0;
+        parent.style.translate = "";
+        parent.style.maxHeight = "";
+      });
+    });
     // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
     const side = () =>
       props.item.submenuBelow ? "bottom" : trigger?.closest(".k2-menu")?.getAttribute("data-side") === "left" ? "left" : undefined;
@@ -744,7 +781,11 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
           data-k2-part="Menu"
           data-submenu-below={props.item.submenuBelow ? "" : undefined}
           side={side()}
-          sideOffset={props.item.submenuBelow ? 10 : 4}
+          ref={(element: HTMLElement) => {
+            panel = element;
+          }}
+          {...(props.item.submenuBelow ? { anchor: below } : {})}
+          sideOffset={4}
           collisionPadding={edgeRoom}
         >
           <Entries level={sub} entries={props.item.items ?? []} />

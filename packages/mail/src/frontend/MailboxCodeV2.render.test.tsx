@@ -60,9 +60,9 @@ test("the platform's five tabs, then Mail's own; ?history=1 opens the retired ru
   expect(open?.[1]).toBe("/app/mail/Mb4kd2/code?history=1");
   expect(text(open?.[2] ?? "")).toBe("Frühere Regeln 5");
   expect(html).toContain('class="mail-cp cbody"');
-  // its count is the number of retired rules, on every tab
+  // its count is the number of retired rules, only on its direct link
   expect(tabs.at(-1)).toBe("Frühere Regeln 5");
-  expect(tabWords(render({ locale: "de", tab: "code" })).at(-1)).toBe("Frühere Regeln 5");
+  expect(tabWords(render({ locale: "de", tab: "code" }))).not.toContain("Frühere Regeln 5");
 });
 
 test("the retired rules stand above the day's history, each with when it last ran", () => {
@@ -91,11 +91,11 @@ test("more rules than shown are named as a count; none get a quiet sentence; ass
   expect(text(hidden)).toMatch(/Was die Regeln am .* getan haben/);
 });
 
-test("the plain address opens the overview; Mail's tab waits there without its content", () => {
+test("the plain address opens the overview; without the retired rules", () => {
   const html = render({ locale: "de", tab: "code" });
   expect(text(current(html)?.[2] ?? "")).toBe("Übersicht");
   expect(tabWords(html)).not.toContain("Bestehende Mails verarbeiten");
-  expect(html).toContain('href="/app/mail/Mb4kd2/code?history=1"');
+  expect(html).not.toContain('href="/app/mail/Mb4kd2/code?history=1"');
   expect(html).not.toContain("mail-cp cbody");
 });
 
@@ -118,7 +118,7 @@ test("the sidebar shows the mailboxes, the open one's folders and its automation
   const folder = html.indexOf('href="/app/mail/Mb4kd2?folder=Fold06"');
   expect(folder).toBeGreaterThan(-1);
   const after = html.slice(folder);
-  const automations = after.search(/<a\b(?=[^>]*href="\/app\/mail\/Mb4kd2\/code")(?=[^>]*aria-current="page")[^>]*>/);
+  const automations = after.indexOf('href="/app/mail/Mb4kd2/code"');
   expect(automations).toBeGreaterThan(-1);
   expect(automations).toBeLessThan(after.indexOf('href="/app/mail/Mb7rch?inbox=1"'));
 });
@@ -189,10 +189,11 @@ for (const code of ["empty", "no-access", "error"] as const)
       expect(text(run)).toContain("2 Schritte");
     });
 
-    test("the plain address shows the Code's notice and keeps the tab to the retired rules", () => {
+    test("the plain address shows the Code's notice without the retired rules", () => {
       const html = render({ locale: "de", tab: "code", code });
-      expect(text(current(html)?.[2] ?? "")).toBe("Übersicht");
-      expect(html).toContain('href="/app/mail/Mb4kd2/code?history=1"');
+      expect(tabWords(html)).toEqual([]);
+      expect(text(html)).toContain(code === "error" ? "Die Code-Seite konnte nicht geladen werden." : "Code von Kontakt");
+      expect(html).not.toContain('href="/app/mail/Mb4kd2/code?history=1"');
       expect(html).not.toContain("mail-cp cbody");
     });
 

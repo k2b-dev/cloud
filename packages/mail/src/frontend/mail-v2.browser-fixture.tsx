@@ -300,7 +300,7 @@ const savedViewNames: Record<string, string> = {
 };
 
 /**
- * The mails received per day of the last 371 days, as the reader shows them while none is open: quiet weekends, busy
+ * The mails received per day of the last 371 days, for explicit requests: quiet weekends, busy
  * Mondays, a few days off and one day of a newsletter flood, fixed by the day (no randomness). `?received=none` is a
  * new mailbox without mail, `?received=huge` one with thousands a day.
  */
@@ -541,7 +541,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
   const open = selected === "Demo01";
   return {
     ...data,
-    mailbox: { ...data.mailbox, name: "Kontakt" },
+    mailbox: { ...data.mailbox, name: v2Sidebar.mailboxes.find((box) => box.id === data.mailbox.id)?.name ?? data.mailbox.name },
     // The server names the list in the page's language (service/workspace.ts: the mailbox's start, without a folder, is
     // "Alle E-Mails"); the shared fixture's is English.
     listTitle: data.eventsMode
@@ -596,8 +596,8 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     nextListCursor: null,
     listError: listError(url),
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },
-    // as Mail's page: only a page that opens no mail brings the year of mail
-    receivedPerDay: url.searchParams.has("conversation") ? null : mailV2ReceivedPerDay(url, now),
+    // The page does not request the optional daily statistics.
+    receivedPerDay: null,
     // as the server: the mailbox's assignable people come with an open conversation only (`loadSelectionDetail`)
     assignableUsers: open ? people : [],
     localTags: Object.values(tags),
@@ -647,6 +647,9 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     comments: open
       ? [
           {
+            ...(url.searchParams.has("earlierSummary")
+              ? { summary: { source: "automation" as const, ai: false, generatedAt: minutesAgo(now, DAY) } }
+              : {}),
             id: "DemoNote1",
             conversationId: "Demo01",
             body: "Brandt war bei der letzten Lieferung zwei Tage zu spät. Bitte Termin **schriftlich** bestätigen lassen.",
@@ -992,9 +995,24 @@ export default function MailV2Fixture(props: {
         initialPreferences={readMailWorkspacePreferences(props.cookieHeader ?? "")}
         initialUserPreferences={readMailUserPreferencesFromCookieHeader("", data.mailbox.id)}
         initialTheme="light"
-        // `?calendar` turns the calendar integration on, so a draft offers its invitation
+        // `?calendar` turns the calendar integration on, to check that composing still omits insertion
         calendarIntegrationAvailable={url.searchParams.has("calendar")}
-        sidebar={v2Sidebar}
+        sidebar={
+          url.searchParams.has("manyMailboxes")
+            ? {
+                ...v2Sidebar,
+                mailboxes: [
+                  ...v2Sidebar.mailboxes.slice(0, 3),
+                  ...Array.from({ length: 36 }, (_, index) => ({
+                    ...v2Sidebar.mailboxes[0]!,
+                    id: `Box${100 + index}`,
+                    name: `Team ${index + 1}`,
+                  })),
+                  ...v2Sidebar.mailboxes.slice(3),
+                ],
+              }
+            : v2Sidebar
+        }
         compose={composeIntent(url.searchParams.get("compose"))}
         {...(openDraft ? { openDraft } : {})}
       />

@@ -10,9 +10,11 @@ export function DraftWriters(props: { peers: { name: string }[]; text: DraftText
   const label = () => props.text.writingAlong({ names: props.peers.map((peer) => peer.name).join(", "), count: props.peers.length });
   return (
     <Show when={props.peers.length}>
-      <span data-mail-draft-peers role="status" title={label()}>
-        <Popover variant="ghost" label={label()} content={<Text>{label()}</Text>}>
-          <Avatar.Stack people={props.peers.map(({ name }) => ({ name }))} label={label()} />
+      <span data-mail-draft-peers role="status">
+        <Popover tip={label()}>
+          <Popover variant="ghost" label={label()} content={<Text>{label()}</Text>}>
+            <Avatar.Stack people={props.peers.map(({ name }) => ({ name }))} label={label()} />
+          </Popover>
         </Popover>
       </span>
     </Show>

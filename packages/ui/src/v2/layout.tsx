@@ -700,7 +700,8 @@ export type PaneProps = {
   status?: JSX.Element;
   /**
    * A column that can be dragged wider: its minimum and default width; `narrow`: the default in a split narrower than
-   * 1080 px, such as a list of 432 px that gives an open record more room at 340; `{ fixed }`: one width, no grip. Only
+   * 1080 px, such as a list of 432 px that gives an open record more room at 340. With `wide: "table"` a list beside
+   * a detail starts at 41% of the viewport when the split has 1400 px (clamped to 768–1100 px). `{ fixed }`: one width, no grip. Only
    * inside `Pane.Split`.
    */
   width?: PaneWidth;
@@ -1026,7 +1027,7 @@ const PaneColumn = (incoming: PaneProps) => {
     </>
   );
   let section: HTMLElement | undefined;
-  const [tabular, setTabular] = createSignal(false);
+  const [tabular, setTabular] = createSignal<boolean>();
   onMount(() => {
     const pane = section;
     if (!pane || !props.onTabularChange) return;
@@ -1117,7 +1118,9 @@ const PaneColumn = (incoming: PaneProps) => {
       data-k2-column=""
       aria-label={props.label}
       data-width={props.width ? "" : undefined}
+      data-tabular-first={props.onTabularChange && tabular() === undefined ? "" : undefined}
       data-tabular={tabular() ? "" : undefined}
+      data-wide-table={draggable(props.width) && props.width.wide && size() === undefined ? "" : undefined}
       data-narrow={narrow() !== undefined && size() === undefined ? "" : undefined}
       data-k2-width-key={entry.persistence?.["data-k2-width-key"]}
       data-k2-width-index={entry.persistence?.["data-k2-width-index"]}
@@ -1337,7 +1340,10 @@ const SplitBody = (props: {
       // where the width is kept (`persist`): back to the default, and the kept width is forgotten; elsewhere Enter puts
       // the default back within the room there is
       onReset: moving.persistence ? () => moving.resize?.(undefined) : undefined,
-      rest: width.narrow === undefined ? undefined : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
+      rest:
+        width.narrow === undefined && width.wide === undefined
+          ? undefined
+          : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
       direction: () => (moving === right ? -1 : 1),
       measure: () => {
         const pane = moving.element;

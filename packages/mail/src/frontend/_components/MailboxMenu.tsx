@@ -1,15 +1,12 @@
-import { documentNavigate, refreshCurrentPath } from "@k2b/ssr/nav";
-import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Dropdown, type DropdownSection, prompts, toast, useLocale } from "@k2b/ui";
-import { createMemo, onCleanup, Show } from "solid-js";
-import { apiClient } from "../../api/client";
-import { automationLogHref } from "../automation-log-href";
-import { readApiError } from "./api-response";
+import { Dropdown, type DropdownSection, prompts, useLocale } from "@k2b/ui";
+import { createMemo, Show } from "solid-js";
 import { registerMailtoHandler } from "./mail-compose-route";
+import { createMailRefresh } from "./mail-refresh";
 import { mailSidebarMessages } from "./mail-sidebar-messages";
 
 export type MailboxMenuOptions = {
   mailboxId: string;
+  reconcile: () => Promise<void>;
   syncEnabled: boolean;
   needsConnection: boolean;
   canWrite: boolean;
@@ -37,22 +34,7 @@ export type MailboxMenuSection = Omit<DropdownSection, "items"> & { items: Mailb
 export function createMailboxMenu(options: () => MailboxMenuOptions) {
   const locale = useLocale();
   const messages = createMemo(() => mailSidebarMessages.resolve([locale()]).t);
-  const sync = mutations.create<void, void, { idempotencyKey: string }>({
-    onBefore: () => ({ idempotencyKey: crypto.randomUUID() }),
-    mutation: async (_input, { abortSignal, idempotencyKey }) => {
-      const response = await apiClient.mailboxes[":mailboxId"].commands.$post(
-        { param: { mailboxId: options().mailboxId }, json: { kind: "sync_mailbox", idempotencyKey } },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(await readApiError(response, messages().failedStartSync));
-    },
-    onSuccess: () => {
-      toast.success(messages().syncQueued);
-      refreshCurrentPath();
-    },
-    onError: (error) => toast.error(error.message),
-  });
-  onCleanup(() => sync.abort());
+  const refresh = createMailRefresh(options, messages);
 
   const registerEmailLinks = async () => {
     const result = registerMailtoHandler(navigator, window.location.origin);
@@ -75,21 +57,15 @@ export function createMailboxMenu(options: () => MailboxMenuOptions) {
       {
         sectionLabel: t.mailbox,
         items: [
-          {
-            id: "automations",
-            label: t.automationLog,
-            icon: "ti ti-route",
-            action: () => documentNavigate(automationLogHref(current.mailboxId)),
-          },
           ...(current.canAdmin
             ? [
                 {
                   id: "sync",
                   label: current.syncEnabled ? t.syncMailbox : t.mailboxPaused,
                   icon: current.syncEnabled ? "ti ti-refresh" : "ti ti-player-play",
-                  action: current.syncEnabled ? () => sync.mutate() : current.onOpenHealth,
+                  action: current.syncEnabled ? refresh.onClick : current.onOpenHealth,
                   // The mailbox notice names the missing connection; a sync request would queue nothing.
-                  disabled: current.syncEnabled && current.needsConnection,
+                  disabled: current.syncEnabled && (current.needsConnection || refresh.busy),
                 },
                 { id: "health", label: t.mailboxHealth, icon: "ti ti-heartbeat", action: current.onOpenHealth },
               ]
@@ -123,9 +99,9 @@ export function createMailboxMenu(options: () => MailboxMenuOptions) {
   /** A dialog's code can still be loading: the trigger keeps its place and focus and shows progress. */
   const busy = () => {
     const current = options();
-    return current.managementOpening !== null || current.settingsOpening || current.detailsOpening || sync.loading();
+    return current.managementOpening !== null || current.settingsOpening || current.detailsOpening || refresh.busy;
   };
-  return { sections, busy, syncing: sync.loading };
+  return { sections, busy, refresh };
 }
 
 export type MailboxMenu = ReturnType<typeof createMailboxMenu>;
@@ -153,7 +129,7 @@ export function MailboxMenuButton(props: {
           size={props.size ?? "sm"}
           class={props.class}
           label={props.label}
-          disabled={props.menu.syncing()}
+          disabled={props.menu.refresh.busy}
           aria-busy={props.menu.busy() ? "true" : undefined}
         >
           <i class={props.menu.busy() ? "ti ti-loader-2 animate-spin" : "ti ti-dots"} aria-hidden="true" />

@@ -44,9 +44,10 @@ a [rule that tags incoming invoices](/en/code/shared-inbox#see-it).
 
 On a phone, tap the mailbox title. On a larger screen, use the sidebar.
 Choose a mailbox name to open its Inbox. If no visible Inbox is available,
-Mail opens the combined list. The open mailbox stays above the folders as you scroll. Use the arrow
-beside a folder to show its subfolders. Expand **More** for Archive, Trash
-and Junk. Pinned mailboxes come first among the other mailboxes.
+Mail opens the combined list. Mailboxes keep their order, with pinned ones first.
+Use the arrow beside a mailbox in the sidebar to browse its folders without
+switching mailboxes. Its name stays visible as you scroll through the folders.
+Expand **More** for Archive, Trash and Junk.
 
 | Task | Where to go |
 | --- | --- |
@@ -66,7 +67,7 @@ Drag the divider beside a conversation to change the width of the list. A wide l
 - Mark work done or reopen it. Mail tracks whose reply is due. Click a tag or linked item to change it. **+n** reveals the remaining chips. **Later** can also set a private reminder.
 - The reply editor sits above the newest message on phones and desktops. Reading a conversation alone creates no draft. Edit recipients and subject, format the text or attach a file. Expand a quote to read it. Use **×** to leave it out of the reply. The signature shows the HTML that will be sent. Choose the arrow next to **Send** to schedule delivery.
 - Click an address to edit it or **×** to remove it. Correct invalid addresses in place.
-- The current summary appears directly below the reply with its author and time when available. Edit it with the pencil or use the trash button to delete just that summary. Choose **Internal note** to write a private Markdown note for your team. Use the arrow beside **Save note** to save a summary instead. Earlier summaries stay visible between messages. Neither action sends mail.
+- The current summary appears directly below the reply with its author and time when available. Edit it with the pencil or use the trash button to delete just that summary. Choose **Internal note** to write a private Markdown note for your team. Use the arrow beside **Save note** to save a summary instead. Earlier summaries stay visible between messages. Choose the pencil on an earlier summary to start a new version from it. The original stays in the conversation. Neither action sends mail.
 - Open an attachment to browse the conversation’s files. **Download all** creates a ZIP for two or more attachments.
 - Choose a sender for contact details, up to five earlier conversations and sender actions. Open the message’s **… → Technical details** for headers and source.
 
@@ -78,8 +79,10 @@ messages. Changes to older messages therefore also refresh the list row before
 automatic marking as read.
 
 - Read complete conversations and search synchronized message and attachment
-  content across a mailbox. Pull the conversation list down at its top, by
-  touch, mouse drag, or trackpad overscroll, to fetch new mail.
+  content across a mailbox. With Manage access to a connected mailbox and
+  synchronization enabled, choose **Fetch messages** to wait for the mailbox
+  to synchronize. Otherwise **Refresh messages** reloads the list from Cloud.
+  A failed request offers **Try again**.
 - Organize provider mail with folders, read state, flags, archive, junk, and
   trash actions.
 - Assign conversations, maintain a shared summary, leave internal comments,
@@ -92,7 +95,8 @@ automatic marking as read.
   paperclip attaches files from this device or, when Cloud apps offer files,
   from one of them, such as Files. Attachments from an app arrive as copies
   and follow the same upload limits as files from the device.
-- Review detected mailing lists and safely request unsubscribe or clean up existing messages when permitted.
+- Open **Subscriptions** to review mailing lists detected from incoming message headers. You can request to unsubscribe or clean up existing messages when permitted.
+- If the mailbox has no sender, choose **Set up sender** to add and verify an address. This requires Manage access.
 - Use reviewed mailbox **Code** for recurring work. Preview a real message without effects, then activate deliberately. Existing messages can be processed with bounded catch-up.
 
 Provider folders and message flags can appear in other mail clients. Cloud-only
@@ -419,7 +423,9 @@ and disabling an account ends its access.
 Guided incoming rules, YAML workflows, their timers and backfills, and rule
 Undo/Redo have been retired. Automatic replies, including out-of-office,
 office-hours and reference acknowledgements, have been removed without replacement.
-Earlier rule logs and runs remain read-only under **Retired rule history**.
+Earlier rule logs and runs remain read-only at
+`/app/mail/{mailboxId}/code?history=1`. The ordinary Code page skips this
+history. Old links to the automation log redirect to the history page.
 
 For new automation, open the mailbox **Code** page. Review its source and grants,
 preview a chosen message without effects, then activate it. Catch-up processes a
@@ -1187,10 +1193,26 @@ has a `summary` object with `source`, `ai` and `generatedAt`. An unknown author
 has `kind: "unknown"` and `id: null`. These entries are read-only.
 The current summary appears once, in `conversationSummary`.
 
+`GET conversations/{conversationId}/summary` reads the current text, revision
+and generation state. To revise any version, `PUT` the new text to the same
+route with the current `expectedSummaryRevision`. A stale revision returns a
+conflict. A changed summary creates a new entry. Editing a comment cannot
+rewrite an earlier summary. Clearing the current summary preserves earlier
+entries. A manual change also protects the result from automatic replacement
+and from AI jobs that started on an older revision.
+
 Fetch older entries from the comments route with `order=newest`, `limit`,
 `cursor=commentsCursor` and the same `includeSummaries` setting. Prepend each
 page in creation order. The open reader receives live updates, including for
 people with access only to assigned conversations.
+
+Daily statistics are independent of the list and reader.
+`GET /api/mail/mailboxes/{mailboxId}/received-per-day` returns incoming and
+sent counts for days with mail in the last 371 days in the reader’s time zone.
+Mail caches the result for five minutes and separates readers with assigned-only
+access. On `workspace-route`, `receivedPerDay=load` only checks the cache.
+The default returns `null`. Opening or resizing a conversation requests no daily
+statistics.
 
 For earlier conversations from one sender, use
 `GET /api/mail/mailboxes/{mailboxId}/sender-conversations?email=ada%40example.test`.
