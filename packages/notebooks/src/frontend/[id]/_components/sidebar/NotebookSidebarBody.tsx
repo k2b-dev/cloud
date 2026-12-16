@@ -20,7 +20,7 @@ import { NoteRowLabel, NoteRowMenu, NoteRowsContextMenu } from "./note-rows";
 import { type useNotebookSidebar, withoutPagingRows } from "./notebook-sidebar-state";
 
 /**
- * The notebook sidebar's content on a wide screen: switcher, search and new note, the views (All notes, Favorites, Recent,
+ * The notebook sidebar's content on a wide screen: switcher, search and new note, the views (All notes,
  * Tags, Links, Attachments), the note tree or the filtered list, and Settings at its foot. The v1 sidebar frames it in
  * `AppWorkspace.Sidebar`; the v2 workspace puts it in its `sidebar` slot until v2 has a tree (k2b-ui gap: Nav tree).
  * Its own frame keeps the v2 Nav's gutter there, so nothing touches the sidebar's edge (app.css
@@ -49,7 +49,6 @@ export default function NotebookSidebarBody(props: {
     orderable,
     attachmentsHref,
     notesHref,
-    favoriteCount,
     graphHref,
     currentNoteId,
     openSettings,
@@ -96,9 +95,6 @@ export default function NotebookSidebarBody(props: {
       </Show>
 
       <AppWorkspace.SidebarBody scrollPreserveKey={`notebooks-sidebar-${notebook().id}`}>
-        {/* The notebook's views lead the nav as rows (notebooks-v2-mockup): All notes and the footer's pages are
-            places; Favorites, Recent and Tags show their list in place of the tree. A chosen filter or a long tag
-            moves no row. Favorites and Recent are pressed toggles; Tags opens its menu at the row. */}
         <AppWorkspace.SidebarSection class="notebook-sidebar-views">
           <AppWorkspace.SidebarItem
             icon="ti ti-list"
@@ -107,23 +103,6 @@ export default function NotebookSidebarBody(props: {
             meta={tree.total() > 0 ? count(tree.total()) : undefined}
           >
             {t().allNotes}
-          </AppWorkspace.SidebarItem>
-          <AppWorkspace.SidebarItem
-            icon="ti ti-star"
-            active={filter().view === "favorites"}
-            pressed={filter().view === "favorites"}
-            meta={favoriteCount() > 0 ? count(favoriteCount()) : undefined}
-            onClick={() => toggleFilter("favorites")}
-          >
-            {t().favorites}
-          </AppWorkspace.SidebarItem>
-          <AppWorkspace.SidebarItem
-            icon="ti ti-clock"
-            active={filter().view === "recents"}
-            pressed={filter().view === "recents"}
-            onClick={() => toggleFilter("recents")}
-          >
-            {t().recent}
           </AppWorkspace.SidebarItem>
           <Show when={tags().length > 0 || tagFilter()}>
             <AppWorkspace.SidebarItem
@@ -173,26 +152,61 @@ export default function NotebookSidebarBody(props: {
             {t().attachments}
           </AppWorkspace.SidebarItem>
         </AppWorkspace.SidebarSection>
-        <Show
-          when={filter().view}
-          fallback={
-            <AppWorkspace.SidebarSection
-              title={t().notes}
-              class="min-h-0 flex-1"
-              actions={
-                <Tooltip.Anchor content={t().sortNotes}>
-                  <SelectChip
-                    aria-label={t().sortNotes}
-                    value={treeSort()}
-                    onValueChange={changeTreeSort}
-                    icon="ti ti-arrows-sort"
-                    iconOnly
-                    size="xs"
-                    options={treeSortOptions()}
-                  />
-                </Tooltip.Anchor>
-              }
-            >
+        <AppWorkspace.SidebarSection
+          title={filterLabel()}
+          class="min-h-0 flex-1"
+          actions={
+            <>
+              <AppWorkspace.SidebarSectionAction visibility="always">
+                <IconButton
+                  size="xs"
+                  label={t().recent}
+                  tooltip={t().recentlyChanged}
+                  aria-pressed={filter().view === "recents"}
+                  onClick={() => toggleFilter("recents")}
+                >
+                  <i class="ti ti-clock" aria-hidden="true" />
+                </IconButton>
+              </AppWorkspace.SidebarSectionAction>
+              <AppWorkspace.SidebarSectionAction visibility="always">
+                <IconButton
+                  size="xs"
+                  label={t().favorites}
+                  tooltip={t().favorites}
+                  aria-pressed={filter().view === "favorites"}
+                  onClick={() => toggleFilter("favorites")}
+                >
+                  <i class="ti ti-star" aria-hidden="true" />
+                </IconButton>
+              </AppWorkspace.SidebarSectionAction>
+              <AppWorkspace.SidebarSectionAction visibility="always">
+                <Show
+                  when={filter().view}
+                  fallback={
+                    <Tooltip.Anchor content={t().sortNotes}>
+                      <SelectChip
+                        aria-label={t().sortNotes}
+                        value={treeSort()}
+                        onValueChange={changeTreeSort}
+                        icon="ti ti-arrows-sort"
+                        iconOnly
+                        size="xs"
+                        options={treeSortOptions()}
+                      />
+                    </Tooltip.Anchor>
+                  }
+                >
+                  <IconButton size="xs" label={t().clearFilter} tooltip={t().clearFilter} onClick={() => setFilter({})}>
+                    <i class="ti ti-x" aria-hidden="true" />
+                  </IconButton>
+                </Show>
+              </AppWorkspace.SidebarSectionAction>
+            </>
+          }
+        >
+          <Show
+            when={filter().view}
+            fallback={
               <NoteTree
                 tree={tree}
                 titleOf={titleOf}
@@ -203,65 +217,57 @@ export default function NotebookSidebarBody(props: {
                 onMove={orderable() ? (move) => actions.handlePlace(move.id, placementForMove(withoutPagingRows(move))) : undefined}
                 noteMenu={noteMenu}
               />
-            </AppWorkspace.SidebarSection>
-          }
-        >
-          <div class="notebook-sidebar-filter">
-            <span class="notebook-sidebar-filter__label k2b-truncate-fade">
-              {filterLabel()} <small>{t().noteCount({ count: list.total() })}</small>
-            </span>
-            <IconButton size="xs" label={t().clearFilter} tooltip={t().clearFilter} onClick={() => setFilter({})}>
-              <i class="ti ti-x" />
-            </IconButton>
-          </div>
-          <Show
-            when={listedNotes().length > 0 || !list.loaded()}
-            fallback={
-              <Placeholder
-                variant="inline"
-                align="left"
-                icon={filter().view === "favorites" ? "ti ti-star" : "ti ti-file-text"}
-                description={filter().view === "favorites" ? t().noFavorites : t().noNotesHere}
-              />
             }
           >
-            <NoteRowsContextMenu menu={listMenu}>
-              <AppWorkspace.NavTree ariaLabel={filterLabel()} selectedId={currentNoteId()}>
-                <Show when={!list.loaded() && !list.error()}>
-                  <AppWorkspace.NavTree.Item id="loading:list" label={t().loadingNotes} icon="ti ti-loader-2 animate-spin" disabled />
-                </Show>
-                <For each={listedNotes()}>
-                  {(note) => (
+            <Show
+              when={listedNotes().length > 0 || !list.loaded()}
+              fallback={
+                <Placeholder
+                  variant="inline"
+                  align="left"
+                  icon={filter().view === "favorites" ? "ti ti-star" : "ti ti-file-text"}
+                  description={filter().view === "favorites" ? t().noFavorites : t().noNotesHere}
+                />
+              }
+            >
+              <NoteRowsContextMenu menu={listMenu}>
+                <AppWorkspace.NavTree ariaLabel={filterLabel()} selectedId={currentNoteId()}>
+                  <Show when={!list.loaded() && !list.error()}>
+                    <AppWorkspace.NavTree.Item id="loading:list" label={t().loadingNotes} icon="ti ti-loader-2 animate-spin" disabled />
+                  </Show>
+                  <For each={listedNotes()}>
+                    {(note) => (
+                      <AppWorkspace.NavTree.Item
+                        id={note.id}
+                        label={<NoteRowLabel note={note} title={titleOf(note)} emoji={isHomepage(note) ? null : noteEmoji(note.icon)} />}
+                        description={<span class="notebook-note-date">{listMeta(note)}</span>}
+                        icon={
+                          isHomepage(note) ? "ti ti-home" : noteEmoji(note.icon) ? undefined : noteSignClass(note.icon, "ti ti-file-text")
+                        }
+                        iconLabel={isHomepage(note) ? t().homepage : undefined}
+                        href={listHref(note)}
+                        navigation="document"
+                        actions={<NoteRowMenu note={note} items={noteMenu(note, null)} />}
+                      />
+                    )}
+                  </For>
+                  <Show when={list.hasMore()}>
                     <AppWorkspace.NavTree.Item
-                      id={note.id}
-                      label={<NoteRowLabel note={note} title={titleOf(note)} emoji={isHomepage(note) ? null : noteEmoji(note.icon)} />}
-                      description={listMeta(note)}
-                      icon={
-                        isHomepage(note) ? "ti ti-home" : noteEmoji(note.icon) ? undefined : noteSignClass(note.icon, "ti ti-file-text")
-                      }
-                      iconLabel={isHomepage(note) ? t().homepage : undefined}
-                      href={listHref(note)}
-                      navigation="document"
-                      actions={<NoteRowMenu note={note} items={noteMenu(note, null)} />}
+                      id="more:list"
+                      label={t().moreNotes({ count: list.total() - listedNotes().length })}
+                      icon={list.loading() ? "ti ti-loader-2 animate-spin" : "ti ti-chevrons-down"}
+                      class="notebook-tree-more"
+                      onSelect={() => {
+                        const shown = listedNotes().length;
+                        void list.showMore().then(() => focusTreeRow(listedNotes()[shown]?.id));
+                      }}
                     />
-                  )}
-                </For>
-                <Show when={list.hasMore()}>
-                  <AppWorkspace.NavTree.Item
-                    id="more:list"
-                    label={t().moreNotes({ count: list.total() - listedNotes().length })}
-                    icon={list.loading() ? "ti ti-loader-2 animate-spin" : "ti ti-chevrons-down"}
-                    class="notebook-tree-more"
-                    onSelect={() => {
-                      const shown = listedNotes().length;
-                      void list.showMore().then(() => focusTreeRow(listedNotes()[shown]?.id));
-                    }}
-                  />
-                </Show>
-              </AppWorkspace.NavTree>
-            </NoteRowsContextMenu>
+                  </Show>
+                </AppWorkspace.NavTree>
+              </NoteRowsContextMenu>
+            </Show>
           </Show>
-        </Show>
+        </AppWorkspace.SidebarSection>
       </AppWorkspace.SidebarBody>
 
       <AppWorkspace.SidebarFooter class="notebook-sidebar-foot">

@@ -32,7 +32,7 @@ databaseSuite()("aiSkills (integration)", () => {
       name,
       description: "Manual workflow.",
       instructions,
-      extraFrontmatter: { "disable-model-invocation": true, vendor: { nested: [1, false] } },
+      extraFrontmatter: { "cloud-icon": "file-text", "disable-model-invocation": true, vendor: { nested: [1, false] } },
       references: [{ path: "references/rules.md", content: "Rules" }],
     });
     const automatic = await aiSkills.create({
@@ -47,6 +47,8 @@ databaseSuite()("aiSkills (integration)", () => {
       VALUES(${`manual-${crypto.randomUUID()}`},${conversation.id}::uuid,'queued') RETURNING id`;
     try {
       expect(skill.manualOnly).toBe(true);
+      expect(skill.icon).toBe("file-text");
+      expect((await aiSkills.list(userResourceContext(subject))).find((entry) => entry.id === skill.id)?.icon).toBe("file-text");
       expect((await aiSkills.list(userResourceContext(subject))).find((entry) => entry.id === skill.id)?.manualOnly).toBe(true);
       expect((await aiSkills.list(userResourceContext(subject))).find((entry) => entry.id === automatic.id)?.manualOnly).toBe(false);
       const invocableIds = (await aiSkills.list(userResourceContext(subject), { modelInvocableOnly: true })).map((entry) => entry.id);

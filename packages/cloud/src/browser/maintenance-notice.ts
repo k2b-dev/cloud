@@ -209,8 +209,11 @@ export const installMaintenanceNotice = (options: MaintenanceNoticeOptions): (()
     const sentAfter = ends;
     const [input, init] = entry.args;
     let response: Response;
+    let found: Problem | null;
     try {
       response = await original.call(window, input, { ...init, signal: controller.signal });
+      // Keep the entry in flight while reading the body. A second release must not retry the same read.
+      found = active ? await readProblem(response) : null;
     } catch (error) {
       if (waiting.get(key) === entry) waiting.delete(key);
       for (const caller of entry.callers) caller.reject(error);
@@ -219,8 +222,7 @@ export const installMaintenanceNotice = (options: MaintenanceNoticeOptions): (()
       entry.sending = undefined;
     }
     if (waiting.get(key) !== entry) return void response.body?.cancel().catch(() => undefined);
-    const found = active ? await readProblem(response) : null;
-    if (!found) return deliver(key, entry, response);
+    if (!active || !found) return deliver(key, entry, response);
     void response.body?.cancel().catch(() => undefined);
     // Sent before the last end: it is over now, so send it once more.
     if (sentAfter !== ends && !(current && same(current, found.condition))) return resend(key, entry);
@@ -257,8 +259,8 @@ export const installMaintenanceNotice = (options: MaintenanceNoticeOptions): (()
     const description = condition.kind === "bypass" ? text.bypassEnded : text.continue;
     // Omitted duration: the success toast closes after its reading time.
     const ended: ToastOptions = { variant: "success", title, duration: undefined, progress: null, action: null };
-    if (!notice?.update(description, ended)) toast.success(description, { title });
-    notice = undefined;
+    // A restart may briefly report ready and then fail again. Reuse the same card until it expires.
+    present(description, ended, true);
     release();
   };
 
@@ -384,7 +386,9 @@ export const installMaintenanceNotice = (options: MaintenanceNoticeOptions): (()
       const sentAfter = ends;
       const response = await original.apply(window, args);
       const found = active ? await readProblem(response) : null;
-      if (!found) return response;
+      // The shell can be replaced while the gateway problem body is still arriving. A disposed
+      // shell cannot poll or release waiting reads and must never create another notice.
+      if (!active || !found) return response;
       // Sent before the last end: old news, never a second notice. A read goes once more, an action keeps its answer.
       const old = sentAfter !== ends && !(current && same(current, found.condition));
       void response.body?.cancel().catch(() => undefined);

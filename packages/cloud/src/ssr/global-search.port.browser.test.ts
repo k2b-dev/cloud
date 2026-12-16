@@ -199,14 +199,14 @@ const waitForListWidth = (page: Page, px: number | "55%") =>
     const body = document.querySelector('[data-port="global-search"] .gs-body')?.getBoundingClientRect().width ?? 0;
     return list !== undefined && Math.round(list) === (expected === "55%" ? Math.floor(body * 0.55) : expected);
   }, px);
-/** Waits until the floating action bar overlaps no part of `target`, such as the approval's answers. */
+/** Waits until the fixed footer overlaps no part of `target`, such as the approval's answers. */
 const waitUncovered = async (page: Page, target: Locator) => {
   const element = await target.elementHandle();
   try {
     await page.waitForFunction(
       (element) => {
         const box = element!.getBoundingClientRect();
-        const bar = document.querySelector('[data-k2-part="ActionBar"]')!.getBoundingClientRect();
+        const bar = document.querySelector(".gs-actions")!.getBoundingClientRect();
         return box.bottom <= bar.top || box.top >= bar.bottom || box.right <= bar.left || box.left >= bar.right;
       },
       element,
@@ -217,7 +217,7 @@ const waitUncovered = async (page: Page, target: Locator) => {
       const body = document.querySelector<HTMLElement>('[data-port="global-search"] .gs-pvb')!;
       return {
         target: element!.getBoundingClientRect().toJSON(),
-        bar: document.querySelector('[data-k2-part="ActionBar"]')!.getBoundingClientRect().toJSON(),
+        bar: document.querySelector(".gs-actions")!.getBoundingClientRect().toJSON(),
         scroll: { top: body.scrollTop, height: body.scrollHeight, client: body.clientHeight },
       };
     }, element);
@@ -273,11 +273,22 @@ describe("global search v2 (mockup port)", () => {
           .locator(".gs-ft")
           .waitFor({ state: view === desktop ? "visible" : "hidden" });
         if (view === desktop) {
-          // the first hit is selected and its reader view is the preview, with the floating actions at its end
+          // the first hit is selected and its reader view is the preview, with the actions in the footer
           expect(await selected(page).textContent()).toContain("Re: Rechnung 2026-118");
           await port(page).locator(".gs-pvh h3").getByText("Re: Rechnung 2026-118 – Küche Berger").waitFor();
-          await page.locator('[data-k2-part="ActionBar"]').getByText("In Mail öffnen").waitFor();
+          await page.locator(".gs-actions").getByText("In Mail öffnen").waitFor();
           expect(await port(page).locator(".gs-ft").textContent()).not.toContain("geantwortet");
+          await settled(page);
+          const layout = await port(page).evaluate((root) => {
+            const rect = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+            const footer = rect(".gs-ft");
+            const preview = rect(".gs-pv");
+            const actions = rect(".gs-actions");
+            return { overlap: preview.bottom - footer.top, right: actions.right - footer.right, top: actions.top - footer.top };
+          });
+          expect(layout.overlap).toBeLessThanOrEqual(1);
+          expect(layout.right).toBeLessThanOrEqual(0);
+          expect(layout.top).toBeGreaterThanOrEqual(0);
           // no line between input and filters; the first line is under the filters
           const lines = await port(page).evaluate((root) => {
             const q = root.querySelector(".gs-q")!;
@@ -396,9 +407,12 @@ describe("global search v2 (mockup port)", () => {
     try {
       await waitForRows(page, 6);
       actionCalls.length = 0;
-      const bar = page.locator('[data-k2-part="ActionBar"]');
+      const bar = page.locator(".gs-actions");
       // a silent Action runs at once and says so
-      await bar.getByRole("button", { name: "Erledigt" }).click();
+      const complete = bar.getByRole("button", { name: "Erledigt" });
+      await complete.waitFor();
+      expect(await complete.locator("kbd").count()).toBe(0);
+      await complete.click();
       await page.locator("[data-k2b-toast]", { hasText: "Ausgeführt" }).filter({ hasText: "Erledigt" }).waitFor();
       expect(actionCalls).toEqual([
         { path: "mail/conversation.done", body: { input: {}, target: { type: "mail.message", id: "message1" } }, keyed: true },
@@ -408,26 +422,28 @@ describe("global search v2 (mockup port)", () => {
       await port(page).locator(".gs-pvb").getByText("Kunde").waitFor();
       // the head says where the record lives and its date, as the mockup does
       expect(await port(page).locator(".gs-pvh .gs-k").textContent()).toBe("Grids · Datensatz in Rechnungen 2026 · 12.11.2026");
-      expect(await bar.locator(".k2-actionbar-words").allInnerTexts()).toEqual([
-        "Zahlung erfassen",
-        "Mahnung erstellen",
-        "In Grids öffnen",
-      ]);
-      expect(await port(page).locator(".gs-ft").textContent()).toContain("Zahlung erfassen");
+      await bar.getByRole("button", { name: "In Grids öffnen" }).waitFor();
+      await bar.getByRole("button", { name: "Zahlung erfassen" }).waitFor();
+      expect(await bar.getByText("Mahnung erstellen").count()).toBe(0);
+      await bar.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Mahnung erstellen" }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("menuitem", { name: "Mahnung erstellen" }).waitFor({ state: "hidden" });
+      await page.locator(".gs-q input").focus();
       // Mod+Enter asks Grids for its review and shows Cloud's approval; a second Mod+Enter does not approve it
       actionCalls.length = 0;
       const before = previews.filter((id) => id === "record1").length;
       await page.keyboard.press("ControlOrMeta+Enter");
       const approve = port(page).getByRole("button", { name: "Erfassen", exact: true });
       await approve.waitFor();
-      // it opens in view: the floating bar stays after it and covers none of its answers
+      // it opens in view: the footer stays after it and covers none of its answers
       await waitUncovered(page, approve);
       await waitUncovered(page, port(page).getByRole("button", { name: "Ablehnen" }));
       // Cloud's approval heads itself with the kind and the app; nothing expires here, so it names no expiry
       expect(await port(page).locator(".k2b-notice-card__eyebrow").textContent()).toBe("Freigabe · Grids");
       await shoot(page, "scenario-7-ask-1440");
       // while it asks, the bar and the footer do not offer the main Action a second time
-      expect(await bar.locator(".k2-actionbar-words").allInnerTexts()).toEqual(["Mahnung erstellen", "In Grids öffnen"]);
+      await bar.getByRole("button", { name: "In Grids öffnen" }).waitFor();
       expect(await port(page).locator(".gs-ft").textContent()).not.toContain("Zahlung erfassen");
       await page.keyboard.press("ControlOrMeta+Enter");
       expect(actionCalls.map((call) => call.path)).toEqual(["grids/record.pay/review"]);
@@ -497,7 +513,7 @@ describe("global search v2 (mockup port)", () => {
           await port(page).locator(".gs-pvb").getByText("s.berger@example.org", { exact: false }).waitFor();
           // the head says what and where it is, and the bar offers its Actions as a search hit does
           expect(await port(page).locator(".gs-pvh .gs-k").textContent()).toBe("Mail · Nachricht in Buchhaltung · Heute, 09:14");
-          await page.locator('[data-k2-part="ActionBar"]').getByText("Erledigt").waitFor();
+          await page.locator(".gs-actions").getByText("Erledigt").waitFor();
         }
         await shoot(page, `scenario-5-empty-${view.width}`);
         // opening it tells Core, so it stays among the recently opened
@@ -643,7 +659,8 @@ describe("global search v2 (mockup port)", () => {
     try {
       await waitForRows(page, 6);
       await rows(page).filter({ hasText: "Sabine & Markus Berger" }).first().click();
-      await page.locator('[data-k2-part="ActionBar"]').getByText("Zahlung erfassen").click();
+      await page.locator(".gs-actions").getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Zahlung erfassen" }).click();
       const approve = port(page).getByRole("button", { name: "Erfassen", exact: true });
       await approve.waitFor();
       await page.evaluate(() => document.fonts.ready);
@@ -668,7 +685,7 @@ describe("global search v2 (mockup port)", () => {
       await port(page).locator(".gs-pvh h3").getByText("2026-118 · Sabine & Markus Berger").waitFor();
       await port(page).locator(".gs-list").waitFor({ state: "hidden" });
       // the bar spans the column, the main action takes the room: "Öffnen" in short words
-      await page.locator('[data-k2-part="ActionBar"]').getByText("Öffnen", { exact: true }).waitFor();
+      await page.locator(".gs-actions").getByText("Öffnen", { exact: true }).waitFor();
       await port(page).locator(".gs-pvb").getByText("Kunde").waitFor();
       expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Zurück zu Ergebnissen");
       await shoot(page, "scenario-1-preview-390");

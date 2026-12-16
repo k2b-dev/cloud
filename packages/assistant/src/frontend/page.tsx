@@ -190,8 +190,8 @@ export default ssr<AuthContext>(async (c) => {
       // and whether the OpenAI-compatible API is on; its models are the page's own read above (`settings`). Null:
       // unreadable now, so the page reads them itself and says so.
       prefsTab ? Promise.all([aiUserPrefs.get(user.id), coreSettings.get<boolean>("ai.openai_api_enabled")]).catch(() => null) : null,
-      // The Skills tab's first picture: the list its browser read would answer. Null: unreadable now, the tab reads it.
-      prefsTab === "skills" && !prefsSkill ? listPublicAiSkills(c).catch(() => null) : null,
+      // Every settings tab shows the Skills count. The list and the head share this first read.
+      prefsTab ? listPublicAiSkills(c).catch(() => null) : null,
       // A Skill's editor: the Skill, its grants and Projects. Null: unreadable now, the editor reads it and says so.
       prefsSkill && prefsSkill !== "new" ? loadPublicAiSkill(c, prefsSkill).catch(() => null) : null,
     ]),

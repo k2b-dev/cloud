@@ -52,7 +52,9 @@ export type AiSkillPermission = Exclude<PermissionLevel, "none">;
 export type AiSkillReference = AiSkillReferenceInput;
 
 export type AiSkillSummary = {
-  source: { appId: string; appName: string } | null;
+  source: { appId: string; appName: string; appIcon?: string } | null;
+  /** Optional Tabler icon name from the Skill's cloud-icon frontmatter. */
+  icon?: string;
   id: string;
   shortId: string;
   name: string;
@@ -155,6 +157,7 @@ type SkillSummaryRow = Pick<SkillRow, "id" | "short_id" | "name" | "description"
   reference_count: number;
   enabled: boolean;
   manual_only: boolean;
+  icon: string | null;
 };
 
 type AdminSkillRow = SkillRow & {
@@ -388,6 +391,8 @@ export const listReferences = async (skillId: string, db: SQL = sql): Promise<Ai
     ORDER BY path
   `;
 
+const skillIcon = (value: unknown) => (typeof value === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) ? { icon: value } : {});
+
 const toSkill = async (
   row: SkillRow,
   subject: AiResourceContext | null,
@@ -413,6 +418,7 @@ const toSkill = async (
     description: row.description,
     instructions: row.instructions,
     extraFrontmatter,
+    ...skillIcon(extraFrontmatter["cloud-icon"]),
     manualOnly: isAiSkillManualOnly(extraFrontmatter),
     references,
     referenceCount: references.length,
@@ -644,7 +650,8 @@ async function listSkillSummaries(
     SELECT skill.id, skill.short_id, skill.name, skill.description, skill.revision, skill.created_at, skill.updated_at,
            app_skill.app_id, app_skill.app_name, access.permission,
            count(DISTINCT reference.path)::int AS reference_count,
-           (disabled.user_id IS NULL) AS enabled, manual_only
+           (disabled.user_id IS NULL) AS enabled, manual_only,
+           CASE WHEN jsonb_typeof(skill.extra_frontmatter -> 'cloud-icon') = 'string' THEN skill.extra_frontmatter ->> 'cloud-icon' END AS icon
     FROM ai.skills skill
     CROSS JOIN LATERAL (SELECT COALESCE(skill.extra_frontmatter -> 'disable-model-invocation' = 'true'::jsonb, false) AS manual_only) invocation
     LEFT JOIN ai.app_skills app_skill ON app_skill.skill_id=skill.id
@@ -675,6 +682,7 @@ async function listSkillSummaries(
     revision: Number(row.revision),
     referenceCount: Number(row.reference_count),
     enabled: row.enabled,
+    ...skillIcon(row.icon),
     manualOnly: row.manual_only,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),

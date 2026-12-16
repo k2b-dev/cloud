@@ -198,7 +198,6 @@ export const notebookWorkspaceMessages = i18n.define({
       graphTopLevel: "Top level",
       graphNoteCountScoped: ({ notes, total, links }: { notes: number; total: number; links: number }) =>
         `${notes} of ${total.toLocaleString("en")} notes · ${links === 1 ? "1 link" : `${links} links`}`,
-      graphLinkHint: "Insert a link to another note in the editor with /note.",
       graphListCount: ({ notes }: { notes: number }) => (notes === 1 ? "1 note" : `${notes.toLocaleString("en")} notes`),
       graphListCountScoped: ({ notes, total }: { notes: number; total: number }) =>
         `${notes.toLocaleString("en")} of ${total.toLocaleString("en")} notes`,
@@ -238,7 +237,6 @@ export const notebookWorkspaceMessages = i18n.define({
       graphClearSelection: "Clear selection",
       graphLinksTo: "Links to",
       graphLinkedFrom: "Linked from",
-      graphUnlinkedNotes: ({ count }: { count: number }) => `${count === 1 ? "1 note" : `${count} notes`}, not linked yet`,
       graphBackToNote: "Back to note",
       graphNoNotes: "This notebook has no notes yet.",
       graphFilterEmpty: "No note matches the filters",
@@ -810,7 +808,6 @@ export const notebookWorkspaceMessages = i18n.define({
       graphTopLevel: "Oberste Ebene",
       graphNoteCountScoped: ({ notes, total, links }) =>
         `${notes} von ${total.toLocaleString("de")} Notizen · ${links === 1 ? "1 Verknüpfung" : `${links} Verknüpfungen`}`,
-      graphLinkHint: "Einen Verweis auf eine andere Notiz fügst du im Editor mit /note ein.",
       graphListCount: ({ notes }) => (notes === 1 ? "1 Notiz" : `${notes.toLocaleString("de")} Notizen`),
       graphListCountScoped: ({ notes, total }) => `${notes.toLocaleString("de")} von ${total.toLocaleString("de")} Notizen`,
       graphNoteCount: ({ notes, links }) =>
@@ -836,7 +833,6 @@ export const notebookWorkspaceMessages = i18n.define({
       graphClearSelection: "Auswahl aufheben",
       graphLinksTo: "Verweist auf",
       graphLinkedFrom: "Verwiesen von",
-      graphUnlinkedNotes: ({ count }) => `${count === 1 ? "1 Notiz" : `${count} Notizen`}, noch ohne Verknüpfung`,
       graphBackToNote: "Zurück zur Notiz",
       graphNoNotes: "Dieses Notizbuch hat noch keine Notizen.",
       graphFilterEmpty: "Keine Notiz passt zu den Filtern",

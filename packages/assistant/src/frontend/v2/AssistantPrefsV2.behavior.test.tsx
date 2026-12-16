@@ -405,7 +405,11 @@ test("the Skills tab lists each Skill with where it comes from and its state, an
   let disabled = false;
   const listSkills = spyOn(assistantApi, "listSkills").mockImplementation(async () => [
     skill("s1", "release-notes", { referenceCount: 2, enabled: !disabled }),
-    skill("s2", "angebote-pruefen", { source: { appId: "mail", appName: "Mail" }, manualOnly: true, permission: "read" }),
+    skill("s2", "angebote-pruefen", {
+      source: { appId: "mail", appName: "Mail", appIcon: "ti ti-mail" },
+      manualOnly: true,
+      permission: "read",
+    }),
   ]);
   const setSkillEnabled = spyOn(assistantApi, "setSkillEnabled").mockImplementation(async (_id, enabled) => {
     disabled = !enabled;
@@ -417,6 +421,9 @@ test("the Skills tab lists each Skill with where it comes from and its state, an
   const h = mount({ tab: "skills" });
   const row = (name: string) => [...h.root.querySelectorAll<HTMLElement>(".gs-r")].find((element) => element.textContent?.includes(name));
   await waitFor(() => row("angebote-pruefen") !== undefined);
+  expect(row("angebote-pruefen")!.querySelector(".ti-mail")).not.toBeNull();
+  expect(h.root.querySelector(".gp-tabs em")?.textContent).toBe("2");
+  expect(listSkills).toHaveBeenCalledTimes(1);
   expect(row("release-notes")!.textContent).toContain("2 references");
   expect(row("angebote-pruefen")!.textContent).toContain("From app Mail");
   expect(row("angebote-pruefen")!.textContent).toContain("Only when selected");
@@ -478,6 +485,41 @@ test("a Skill deed that went through is never offered again: a failed read after
   expect(readsAfter).toBe(2);
 });
 
+test("Back from a Skill restores the filtered count, query and list position", async () => {
+  const skills = Array.from({ length: 32 }, (_, i) => skill(`s${i}`, i === 31 ? "other" : `mail-${i}`));
+  const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue({
+    ...skills[0]!,
+    permission: "read",
+    instructions: "Review",
+    extraFrontmatter: {},
+    references: [],
+  });
+  cleanups.push(() => getSkill.mockRestore());
+  const h = mount({ tab: "skills", skills });
+  const count = () => h.root.querySelector('.gp-tabs [aria-current="page"] em')?.textContent;
+  const search = () => h.root.querySelector<HTMLInputElement>(".gs-search input")!;
+  expect(count()).toBe("32");
+  search().value = "mail";
+  search().dispatchEvent(new Event("input", { bubbles: true }));
+  expect(count()).toBe("31");
+  const body = h.root.querySelector<HTMLElement>(".gp-body--settings")!;
+  body.scrollTop = 168;
+  h.root.querySelector<HTMLButtonElement>(".gs-open")!.click();
+  const back = () => h.root.querySelector<HTMLButtonElement>('button[aria-label="Back to Skills"]');
+  await waitFor(() => !!back());
+  expect(body.scrollTop).toBe(0);
+  back()!.click();
+  await waitFor(() => !!search());
+  expect(search().value).toBe("mail");
+  expect(count()).toBe("31");
+  expect(body.scrollTop).toBe(168);
+  expect(document.activeElement).toBe(h.root.querySelector(".gs-open"));
+  search().value = "none";
+  search().dispatchEvent(new Event("input", { bubbles: true }));
+  expect(count()).toBe("0");
+  expect(h.text()).toContain("No matching skills");
+});
+
 test("a Skill whose description only repeats its name shows the name once", async () => {
   spyOn(assistantApi, "listMemories").mockResolvedValue([]);
   const listSkills = spyOn(assistantApi, "listSkills").mockResolvedValue([
@@ -509,8 +551,7 @@ test("the Skills tab shows the server's list on its first render: no read and no
   expect(h.text()).not.toContain("Loading skills");
   await Bun.sleep(50);
   expect(h.text()).toContain("release-notes");
-  // Only the head's count of the person's own Skills reads; the tab itself does not.
-  expect(listSkills.mock.calls.length).toBeLessThanOrEqual(1);
+  expect(listSkills.mock.calls.length).toBe(0);
   expect(h.root.querySelector('[role="alert"]')).toBeNull();
 });
 

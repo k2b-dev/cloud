@@ -43,12 +43,17 @@ export const localizedAppName = (
   return appNameIn(carrier, appId, getLocale(carrier as Parameters<typeof getLocale>[0]), fallback);
 };
 
-/** An app's registered name in the locale of a recorded request. */
-export const appNameIn = (carrier: RuntimeCarrier, appId: string, locale: string, fallback: string): string => {
+/** Presentation of a known source, including for a stored Skill whose app has since left. */
+export const registeredApp = (carrier: RuntimeCarrier, appId: string) => {
   const runtime = carrier.get("runtime");
   const apps =
     runtime && typeof runtime === "object" && Array.isArray((runtime as RuntimeContext).apps) ? (runtime as RuntimeContext).apps : [];
-  const app = apps.find((entry) => entry.id === appId);
+  return apps.find((entry) => entry.id === appId);
+};
+
+/** An app's registered name in the locale of a recorded request. */
+export const appNameIn = (carrier: RuntimeCarrier, appId: string, locale: string, fallback: string): string => {
+  const app = registeredApp(carrier, appId);
   return app ? resolveAppPresentation(app, locale).name : fallback;
 };
 

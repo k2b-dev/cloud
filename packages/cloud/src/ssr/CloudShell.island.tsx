@@ -59,9 +59,9 @@ function RailNavigation(props: { currentPath: string; panelOpen?: boolean }) {
       <RailApps apps={data.apps} settings={data.rail} currentPath={props.currentPath} appearance={data.appearance} />
       <AppLaunchpadButton profile={profile} apps={data.apps} legalLinks={data.legalLinks} variant="rail" label={t().openApps} />
       <div class="layout-rail-actions mt-auto shrink-0 flex flex-col items-center gap-1">
-        {(data.panel?.providers.length ?? 0) > 0 && <PanelTrigger open={props.panelOpen} />}
-        <GlobalSearchTrigger variant="rail" />
         <PrivacyCountdown timerSeconds={data.privacyTimerSeconds ?? 0} />
+        <GlobalSearchTrigger variant="rail" />
+        {(data.panel?.providers.length ?? 0) > 0 && <PanelTrigger open={props.panelOpen} />}
         <ProfilePreferences
           userId={data.profile.userId}
           appHref={data.profile.appHref}

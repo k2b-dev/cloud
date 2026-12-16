@@ -1,12 +1,23 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 
+const fonts = ["onest.css", "tabler.css"]
+  .map((name) =>
+    readFileSync(resolve(import.meta.dir, "../../dist", name), "utf8").replace(
+      /url\((["']?)(\.\/[^"')]+)\1\)/g,
+      (_, _quote: string, file: string) =>
+        `url(data:font/woff2;base64,${readFileSync(resolve(import.meta.dir, "../../dist", file)).toString("base64")})`,
+    ),
+  )
+  .join("\n");
 const css =
-  readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8") + readFileSync(resolve(import.meta.dir, "../v2/v2.css"), "utf8");
+  readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8") +
+  readFileSync(resolve(import.meta.dir, "../v2/v2.css"), "utf8") +
+  fonts;
 let browser: Browser;
 let script: string;
 beforeAll(async () => {
@@ -49,6 +60,27 @@ for (const width of [390, 1024, 1440])
         () => document.querySelector("[data-week]")?.textContent === document.querySelector(".k2b-calendar-week__corner")?.textContent,
       );
       expect(await week.textContent()).toBe("W 53");
+      await settled(page);
+      if (process.env.FILTER_TOOLBAR_SHOTS && (width === 390 || width === 1440)) {
+        mkdirSync(process.env.FILTER_TOOLBAR_SHOTS, { recursive: true });
+        await page.screenshot({ path: resolve(process.env.FILTER_TOOLBAR_SHOTS, `06-6244-kalender-light-${width}.png`) });
+      }
+      if (width >= 1024) {
+        const quick = page.getByRole("link", { name: "3 overdue", exact: true });
+        const firstFilter = page.locator(".k2-fbar-flow button").first();
+        expect(
+          await quick.evaluate((element) =>
+            Boolean(
+              element.compareDocumentPosition(element.parentElement!.querySelector(".k2-fbar-flow")!) & Node.DOCUMENT_POSITION_FOLLOWING,
+            ),
+          ),
+        ).toBe(true);
+        await settled(page);
+        expect((await quick.boundingBox())!.x).toBeLessThan((await firstFilter.boundingBox())!.x);
+        await quick.focus();
+        await page.keyboard.press("Tab");
+        expect(await firstFilter.evaluate((button) => button === document.activeElement)).toBe(true);
+      }
       await settled(page);
       const before = (await week.boundingBox())!.x;
       const end = page.getByRole("button", { name: "Week", exact: true });

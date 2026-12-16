@@ -250,7 +250,7 @@ do not give one app a larger share of the global result set.
 
 A result may name up to three of its app's own Actions in `actions`, such as
 **Reply** on a message or **Record payment** on an invoice. The global search
-shows them in the floating bar of the result's preview and runs them as the
+offers them in the dialog footer and runs them as the
 person through the normal Action pipeline, with the result as the Action's
 `target`:
 
@@ -400,9 +400,12 @@ fills the screen.
   150 ms after the person rests on a result, cancels the request before, keeps
   answers while the dialog is open, and holds the room while it loads. Without
   a reader view, on an error or without access, the preview shows the search
-  facts. A floating bar at the end of the preview shows the result's
-  [Actions](#offer-actions-on-a-result), its main one first, and opens the
-  result in its application.
+  facts. The footer keeps **Open** on the right, outside the scrolling
+  preview. The main [Action](#offer-actions-on-a-result) sits beside **More
+  actions**, which holds the other actions and **New tab**. If the app
+  designates no main action, the first action gets a button without a
+  keyboard shortcut. On a phone the action joins the menu. A pending approval has its own controls in the
+  preview.
 - **Split.** The seam between results and preview can be dragged between
   280 px and 55 % of the dialog; the arrow keys move it by 8 px (Shift 64),
   Home and End go to the limits, Enter or a double click resets it. The width

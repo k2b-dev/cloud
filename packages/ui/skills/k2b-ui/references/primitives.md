@@ -1981,21 +1981,21 @@ screens. Compact buttons keep 28 px.
   does.
   For a customer link, pass `meta={<Text href={url}>{customer}</Text>}`.
   Only plain text repeats in a scrolling head's summary.
-  By default the name wraps in full (look rule 5). Actions fold into "…"
+  By default the name wraps between words (look rule 5). Actions fold into "…"
   first when it needs more than two lines. For a generated title in a pane
   head or head bar, `clampName` limits it to two lines and keeps the full
   text in the heading and its tooltip.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
-  icon?, copy? }[]`, `wrap`, `meta`, `brief` (with `condense`: what stands
+  icon?, href?, copy? }[]`, `wrap`, `meta`, `brief` (with `condense`: what stands
   beside the name only in the one line, such as the open amount), the identity in the bar's line. A person leads
   with `avatar` (round); a place or thing with `mark` (a `Mark` without
   `label`: its symbol on its colour, or its picture such as a logo, square
   with rounded corners), never both. When the head has no room, the ids give
   way first (always on the phone), then the name is cut with "…"; the
   head's actions keep their place. On the phone the head is one row of
-  57 px, and kinds without room beside the name leave it. With `wrap`, the full name stays visible on desktop and phone,
-  breaking between words and inside a token only when it cannot fit. The
+  57 px, and kinds without room beside the name leave it. With `wrap`, the name wraps between words. An overlong word ends in
+  an ellipsis. The heading and tooltip keep the complete text. The
   head grows with the name before hydration; mounting keeps the same
   height. Renaming to a longer name can move the content below.
   In a narrow place such as a side panel, `compact` sets the name in a

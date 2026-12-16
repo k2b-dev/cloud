@@ -341,9 +341,9 @@ hydration. Break between words; break a token only when it cannot fit.
 
 The object a person opened gets a head in the owner tint:
 
-The complete name wraps on desktop and phone. In a pane's `head`,
+On desktop and phone, names wrap between words. A word wider than the line ends in an ellipsis. The heading and tooltip keep the full text. In a pane's `head`,
 `RecordHead` folds actions into "…" first when the name needs more than
-two lines. In a head `Bar`, use `RecordHead wrap` to show the full name.
+two lines. In a head `Bar`, use `RecordHead wrap` to allow multiple lines.
 For long generated titles only, `clampName` limits either heading to two
 lines and shows the full text in its tooltip.
 

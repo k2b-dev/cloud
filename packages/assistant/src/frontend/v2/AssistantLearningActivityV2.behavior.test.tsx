@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { AiMemoryLearningRun } from "@k2b/cloud/ai";
+import { delegateEvents } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 
 // What Personalization learned, on v2: each run a row with its chat, what changed and its state; its details one press
@@ -43,6 +44,7 @@ const run: AiMemoryLearningRun = {
 
 test("the activity lists each run and opens its details; a failed read says so and Retry reads again", async () => {
   const dom = createDomTestHarness();
+  delegateEvents(["click"]);
   let fail = true;
   const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(async () => {
     if (fail) throw new Error("offline");
@@ -72,6 +74,8 @@ test("the activity lists each run and opens its details; a failed read says so a
   [...dom.document.querySelectorAll<HTMLButtonElement>('[data-k2-part="Failed"] button')].at(-1)!.click();
   await waitFor(() => text().includes("Angebot Küche"));
   expect(text()).toContain("1 added");
+  expect(text()).not.toContain("Previous");
+  expect(text()).not.toContain("Next");
   // Each run says its state in words, not only by a dot's colour; a running run is not shown as finished.
   const row = (title: string) =>
     [...dom.document.querySelectorAll<HTMLElement>('[data-k2-part="Row"]')].find((element) => element.textContent?.includes(title))
@@ -86,6 +90,9 @@ test("the activity lists each run and opens its details; a failed read says so a
   await waitFor(() => text().includes("Learning run details"));
   expect(text()).toContain("Prefers short answers");
   expect(text()).toContain("flash");
+  expect(dom.document.querySelectorAll('[data-k2-part="Dialog"]')).toHaveLength(1);
+  [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Back")!.click();
+  await waitFor(() => text().includes("Angebot Küche") && !text().includes("Learning run details"));
   expect(list).toHaveBeenCalledTimes(2);
   for (const dialog of [...dom.document.querySelectorAll<HTMLButtonElement>("button")].filter(
     (button) => button.textContent?.trim() === "Close",
@@ -97,6 +104,7 @@ test("the activity lists each run and opens its details; a failed read says so a
 
 test("Next and Previous page by cursor: the next page starts after the last run shown, and Previous shows the first again", async () => {
   const dom = createDomTestHarness();
+  delegateEvents(["click"]);
   const runs = (from: number, count: number) =>
     Array.from({ length: count }, (_, index) => ({ ...run, id: `run${from + index}`, conversationTitle: `Lauf ${from + index}` }));
   const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(async (input = {}) =>
