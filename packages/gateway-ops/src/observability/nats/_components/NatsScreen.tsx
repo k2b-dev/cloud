@@ -108,7 +108,7 @@ export default function NatsScreen(props: NatsScreenProps) {
                 state={props.state}
                 onChange={(next) => change({ ...props.state, filters: next.filters, search: next.search })}
                 icons={{ app: "apps", namespace: "folders", state: "alert-triangle" }}
-                results={t().streamsCount({ count: props.streamsTotal })}
+                sheetResults={t().streamsCount({ count: props.streamsTotal })}
               />
               <StatusRow
                 lead={t().streamsCount({ count: props.streamsTotal })}

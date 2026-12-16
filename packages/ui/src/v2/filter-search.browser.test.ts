@@ -383,3 +383,13 @@ for (const width of [375, 1024])
       }
     });
   }, 30000);
+
+test("a list with a separate count names the phone action without adding a second visible count", async () => {
+  await withPage(1180, async (page) => {
+    await page.getByRole("searchbox").fill("sheet");
+    expect(await page.locator(".k2-fbar-results").count()).toBe(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".k2-fbar-fold button").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Show 2 orders" }).waitFor();
+  });
+}, 30_000);

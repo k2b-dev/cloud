@@ -201,38 +201,34 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
           }
         />
       }
-    >
-      <Pane.Split>
-        <Pane
-          label={t().perPerson}
-          scrollKey="admin-ai-people"
-          width={selected() ? { min: 480, default: 720 } : undefined}
-          status={
-            <FilterBar
-              search={
-                <Input
-                  type="search"
-                  icon="search"
-                  label={t().search}
-                  placeholder={t().searchShort}
-                  value={q().search}
-                  name="search"
-                  send={{ action: searchTarget().pathname, params: searchTarget().searchParams, clearOnEscape: true, onSearch: search }}
-                />
-              }
-              end={
-                <Button variant="ghost" icon="refresh" href={href({ until: undefined })}>
-                  {t().refresh}
-                </Button>
-              }
-              query={query()}
-              state={state()}
-              onChange={change}
-              timeZone={props.data.timeZone}
-              results={t().accountsCount({ count: n(report().total) })}
+      top={
+        <FilterBar
+          search={
+            <Input
+              type="search"
+              icon="search"
+              label={t().search}
+              placeholder={t().searchShort}
+              value={q().search}
+              name="search"
+              send={{ action: searchTarget().pathname, params: searchTarget().searchParams, clearOnEscape: true, onSearch: search }}
             />
           }
-        >
+          end={
+            <Button variant="ghost" icon="refresh" href={href({ until: undefined })}>
+              {t().refresh}
+            </Button>
+          }
+          query={query()}
+          state={state()}
+          onChange={change}
+          timeZone={props.data.timeZone}
+          results={t().accountsCount({ count: n(report().total) })}
+        />
+      }
+    >
+      <Pane.Split>
+        <Pane label={t().perPerson} scrollKey="admin-ai-people" width={selected() ? { min: 480, default: 720 } : undefined}>
           {/* k2b-ui gap: Hero figure (#4360); the strip of key figures leads until the figure type 30 exists. */}
           <Cells>
             <Cells.Cell

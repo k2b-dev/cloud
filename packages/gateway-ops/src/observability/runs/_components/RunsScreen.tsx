@@ -522,7 +522,6 @@ export default function RunsScreen(props: RunsScreenProps) {
         <>
           <FilterBar
             search={searchField()}
-            resultsState={failedSource() ? "error" : loading() ? "loading" : undefined}
             query={query()}
             state={state()}
             onChange={change}
@@ -537,7 +536,7 @@ export default function RunsScreen(props: RunsScreenProps) {
               source: "code",
               channel: "send",
             }}
-            results={!failedSource() ? lead() : undefined}
+            sheetResults={!replacing() && !failedSource() ? lead() : undefined}
             names={props.names}
           />
         </>
@@ -925,7 +924,11 @@ export default function RunsScreen(props: RunsScreenProps) {
           <>
             <FilterBar
               search={searchField()}
-              resultsState={failedSource() ? "error" : loading() ? "loading" : undefined}
+              sheetResults={
+                !replacing() && !failedSource() && data()
+                  ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 })
+                  : undefined
+              }
               query={query()}
               state={state()}
               onChange={change}

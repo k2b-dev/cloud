@@ -319,6 +319,8 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
    * at its value it names the scope too ("41 offen"), since no statement says it.
    */
   results?: string;
+  /** Name the result in the phone sheet only when a separate status row already shows the count. */
+  sheetResults?: string;
   /** Suppress the last count while the current query is pending or failed. */
   resultsState?: "loading" | "error";
   /**
@@ -969,7 +971,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         canSet={canSet}
         canEdit={canEdit}
         changed={filtersChanged()}
-        results={countStatus() ? undefined : props.results}
+        results={countStatus() ? undefined : (props.results ?? props.sheetResults)}
         countStatus={countStatus()}
         canSave={(props.views?.stores.some((store) => store.writable) ?? false) && changed()}
         onSave={() => {

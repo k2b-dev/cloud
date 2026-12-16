@@ -355,14 +355,13 @@ export default function LogsScreen(props: LogsScreenProps) {
             <>
               <FilterBar
                 search={<ListSearch label={t().search} placeholder={t().searchShort} href={href({ page: 1 })} onSearch={search} />}
-                resultsState={failedSource() ? "error" : refreshing() ? "loading" : undefined}
                 query={query()}
                 state={state()}
                 onChange={change}
                 base={base()}
                 icons={{ time: "clock", level: "alert-triangle", source: "server", request: "id" }}
                 names={{ source: (state().filters.source ?? []).map((source) => ({ value: source, label: source })) }}
-                results={!failedSource() ? t().entries({ count: number(total()) }) : undefined}
+                sheetResults={!refreshing() && !failedSource() && data() ? t().entries({ count: number(total()) }) : undefined}
               />
               <StatusRow
                 lead={!failedSource() && data() ? t().entriesOf({ count: number(rows().length), total: number(total()) }) : t().unavailable}
