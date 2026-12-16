@@ -69,7 +69,15 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Empty
 
-Nothing to show (yet): a round sign, one sentence, the way out, and at most a second, quieter one after it.
+An `Empty` on its own in a pane centres the sign and message in the available
+space. Set `fill` when the state shares that space with other content. For a
+simple action such as clearing a search, put the action directly in the text.
+
+```tsx
+<Empty icon="filter-off" text="No matches." inlineAction={{ label: "Reset the active filters.", onClick: reset }} />
+```
+
+Keep a separate button for a primary action such as creating the first item.
 
 <Props of="Empty" />
 

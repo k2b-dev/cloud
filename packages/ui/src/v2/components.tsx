@@ -1771,10 +1771,12 @@ export type RecordNote = {
 
 export type RecordHeadProps = {
   /**
-   * The record's heading. In a pane's expanded head the full name wraps. In a Bar it takes one line
-   * unless `wrap` is set. Hover over a shortened name to read it in full.
+   * The record's heading. In a pane's expanded head the full name wraps by default. In a Bar it takes one line
+   * unless `wrap` or `clampName` is set.
    */
   name: string;
+  /** For a long generated heading, show at most two lines and keep the full name in the heading and its tooltip. */
+  clampName?: boolean;
   /**
    * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
    * only the symbol on the phone. In the start of a `Bar` the bar's `end` holds them instead.
@@ -1822,8 +1824,8 @@ export type RecordHeadProps = {
   tabs?: JSX.Element;
   /**
    * In a head `Bar`: show the full name at every width, on as many lines as it takes and never with "…", wrapping
-   * between words and breaking a token only when it cannot fit. As a pane's `head` the name always does so (look rule
-   * 5), without `wrap`; its deeds fold into "…" first while the name would need more than two lines.
+   * between words and breaking a token only when it cannot fit. As a pane's `head` this is the default. Its deeds
+   * fold into "…" first while the name would need more than two lines. `clampName` limits either form to two lines.
    * The head grows with the name before hydration. Renaming to a longer name can move the content below.
    */
   wrap?: boolean;
@@ -1845,11 +1847,12 @@ export type RecordHeadProps = {
    */
   brief?: JSX.Element;
   /**
-   * Supporting text under the name. It wraps in the expanded pane head. In a Bar the name and its line stand
-   * in the head's 56 px, the mark or avatar before both. On the phone the line gives way to the name, as identifiers
+   * Supporting text under the name, including a reference such as `<Text href={url}>{customer}</Text>`.
+   * Only plain text repeats in a scrolling head's summary. A head Bar grows beyond its usual 56 px
+   * to fit a touch link. The mark or avatar stands before both lines. On the phone the line gives way to the name, as identifiers
    * do, so it says nothing that is not also in the record. With `wrap`, the name stays complete above the quiet line.
    */
-  meta?: string;
+  meta?: JSX.Element;
   /**
    * In a narrow place, such as a side panel's head: the name in the size of a row's strong words (14/600) instead of
    * the head's 18/600. In the start of a head `Bar`.
@@ -1894,7 +1897,11 @@ export type RecordHeadProps = {
  * end, the facts that sum it up (label over value, usually up to four; more wrap), its way (`steps`), its one problem or note, and its tabs as the last line on the head's bottom edge.
  * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
  */
-export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
+export const RecordHead = (props: RecordHeadProps) => {
+  // Resolve the slot once, even when a scrolling head also needs its plain text in the summary.
+  const meta = resolveChildren(() => props.meta);
+  return useContext(InBarStart) ? <RecordLine {...props} meta={meta()} /> : <RecordBlock {...props} meta={meta()} />;
+};
 
 /**
  * A record's own head: the tinted block of a pane's head. In a pane whose head scrolls away (`Pane headScrolls`) its
@@ -2008,6 +2015,10 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
  * says it (Valentin 03.12.).
  */
 const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
+  const meta = createMemo(() => {
+    const value = props.meta;
+    return typeof value === "string" ? value : undefined;
+  });
   // its own copy of the deeds, made once (#5378), which fold as the block's do
   const head = useHeadFold(
     { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-line-name)", end: ":scope > .k2-ohead-line-end" },
@@ -2052,8 +2063,9 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
         {props.name}
       </b>
       <span class="k2-ohead-line-facts" aria-hidden="true">
-        <Show when={props.meta}>
-          <span class="k2-ohead-line-fact k2-ohead-line-meta">{props.meta}</span>
+        {/* The summary is aria-hidden. Never repeat a focusable link here. */}
+        <Show when={meta()}>
+          <span class="k2-ohead-line-fact k2-ohead-line-meta">{meta()}</span>
         </Show>
         <For each={props.facts?.filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
           {(fact) => (
@@ -2143,10 +2155,10 @@ const RecordHeadBlock = (
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title">{props.name}</h1>
-          <Show when={props.meta}>
-            <span class="k2-ohead-meta">{props.meta}</span>
-          </Show>
+          <h1 class="k2-record-title" title={props.clampName ? props.name : undefined}>
+            {props.name}
+          </h1>
+          <Show when={props.meta}>{(value) => <span class="k2-ohead-meta">{value()}</span>}</Show>
         </div>
         <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
         <Show when={props.made.brief()}>
@@ -2229,12 +2241,13 @@ const RecordHeadBlock = (
 
 /** A record's identity in the start of a head `Bar`. */
 const RecordLine = (props: RecordHeadProps) => {
+  const wraps = () => props.wrap || props.clampName;
   // made once, as the block's slots (#5378)
   const switcher = resolveChildren(() => props.switcher);
   return (
     <>
       {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
-      <Show when={props.wrap}>
+      <Show when={wraps()}>
         <span class="k2-record-strut" aria-hidden="true" />
       </Show>
       <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
@@ -2246,7 +2259,8 @@ const RecordLine = (props: RecordHeadProps) => {
           <h1
             class="k2-record-name"
             data-k2-part="RecordHead"
-            data-wrap={props.wrap ? "" : undefined}
+            title={props.clampName ? props.name : undefined}
+            data-wrap={wraps() ? "" : undefined}
             data-compact={props.compact ? "" : undefined}
           >
             {props.name}
@@ -2254,8 +2268,8 @@ const RecordLine = (props: RecordHeadProps) => {
         }
       >
         {(meta) => (
-          <div class="k2-record-name" data-meta="" data-wrap={props.wrap ? "" : undefined} data-compact={props.compact ? "" : undefined}>
-            <h1 class="k2-record-title" data-k2-part="RecordHead">
+          <div class="k2-record-name" data-meta="" data-wrap={wraps() ? "" : undefined} data-compact={props.compact ? "" : undefined}>
+            <h1 class="k2-record-title" data-k2-part="RecordHead" title={props.clampName ? props.name : undefined}>
               {props.name}
             </h1>
             <span class="k2-record-meta">{meta()}</span>

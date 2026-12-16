@@ -16,7 +16,7 @@ const messages = i18n.define({
     },
     de: {
       notSaved: "Nicht gespeichert.",
-      notSavedKeep: "Es gelten weiter die alten Werte. Deine Änderungen bleiben hier stehen.",
+      notSavedKeep: "Es gelten weiter die alten Werte. Die Änderungen bleiben hier stehen.",
       unknownOutcome: "Die Verbindung brach beim Speichern ab.",
       unknownOutcomeKeep: "Ob die neuen Werte gelten, ist offen. Cloud speichert nicht von selbst noch einmal.",
       checkNow: "Stand jetzt prüfen",

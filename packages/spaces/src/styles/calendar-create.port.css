@@ -1,16 +1,17 @@
 /* MOCKUP-PORT STANDARD: cloud-dev/spaces-v2-mockup v7, section 6 calendar.
    Quick create and the day task tray have no frame in v7: the v2 form/actions recipes own controls;
    the existing calendar owns placement and the fixed-height tray. Un-tokened numbers preserve that geometry:
-   44px tray, 28px chips, 6px chip gap, 8/10/12px port spacing, 152px template slot.
+   44px tray, 28px chips, 6px chip gap, 8/10/12px port spacing, flexible template slot.
    Task names stay whole: entries take their content width and the tray scrolls as one strip.
-   No time editor: the selected slot is retained and With details opens the full form. */
+   Month selections take a local start and end. Day and week selections keep the chosen slot. */
 .sp-cal-engine { display: grid; min-height: 0; flex: 1; }
 .sp-qc { display: flex; min-width: 0; flex-direction: column; gap: 8px; font: var(--k2-t-body); color: var(--k2-text); }
+.sp-qc-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .sp-qc-kind { display: flex; min-width: 0; }
 .sp-qc-when, .sp-qc-from { margin: 0; color: var(--k2-text-2); font: var(--k2-t-meta); }
 .sp-qc-from { min-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-qc-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.sp-qc-template { display: flex; width: 152px; min-width: 0; flex-shrink: 0; margin-right: auto; }
+.sp-qc-template { display: flex; flex: 1 1 0; min-width: 0; margin-right: auto; }
 .sp-qc-template-name { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-tray { display: flex; height: 44px; flex-shrink: 0; align-items: center; color: var(--k2-text-2); font: var(--k2-t-meta); }
 /* The row ends in a fade over its last 1.5 rem, which at the end of the scroll covers only the strip's padding: a cut task

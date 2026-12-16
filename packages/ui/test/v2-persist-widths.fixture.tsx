@@ -24,7 +24,11 @@ export const Fixture = (props: WidthsSnapshot) => (
           }
           columns={[
             { title: "Item", width: { min: 120, default: 220 }, cell: (row) => row.name },
-            { title: "State", cell: (row) => row.status },
+            { title: "State", rest: true, cell: (row) => row.status },
+            { title: "Code", width: { fixed: 96 }, cell: () => "AB" },
+            { title: "Type", width: { min: 120, default: 170 }, cell: () => "Order" },
+            { title: "Location", width: { min: 120, default: 200 }, cell: () => "Hall" },
+            { title: "Open", width: { fixed: 150 }, cell: () => "10" },
           ]}
         />
       </Pane>

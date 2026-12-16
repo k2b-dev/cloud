@@ -644,12 +644,16 @@ describe(`Spaces task tray in ${browserName}`, () => {
       await failure.waitFor();
       expect(await box.isChecked()).toBe(false);
       expect(completions).toEqual([]);
-      expect(await failure.getByRole("button").count()).toBe(0);
+      expect(await failure.getByRole("button").evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label")))).toEqual([
+        "Schließen",
+      ]);
       await page.unroute(path);
       await box.check();
       await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor();
       // The old 503 toast cannot replay its click while the successful task leaves, or after it left.
-      expect(await failure.getByRole("button").count()).toBe(0);
+      expect(await failure.getByRole("button").evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label")))).toEqual([
+        "Schließen",
+      ]);
       await page.locator('[data-spaces-tray-item="Late01"]').waitFor({ state: "detached" });
       expect(completions).toEqual([{ itemId: "Late01", completed: true }]);
     } finally {

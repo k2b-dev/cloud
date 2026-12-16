@@ -30,6 +30,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Band",
     "Cells",
     "Tiles",
+    "Calendar",
     "Board",
     "Board.Tile",
     "Section",
@@ -413,6 +414,11 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         const tiles = [...element.querySelectorAll(".k2-tile-title")].map((tile) => clip(tile.textContent ?? "", 30));
         const variant = element.getAttribute("data-variant");
         return `Tiles${variant ? ` ${variant}` : ""} ${tiles.length}: ${tiles.join(", ")}${rest().length ? ` ${rest().join(" ")}` : ""}`;
+      }
+      case "Calendar": {
+        const grid = element.querySelector(".k2-calendar-grid");
+        const view = grid && hidden(grid) ? "agenda" : "month";
+        return `Calendar ${quote(grid?.getAttribute("aria-label"))} ${view} ${rest().join(" ")}`;
       }
       case "Board": {
         const tiles = element.querySelectorAll("[data-k2-part='Board.Tile']").length;

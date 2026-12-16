@@ -175,13 +175,10 @@ describe("Contact action recovery", () => {
       tagsButton.click();
       if (retry && "onClick" in retry) await retry.onClick();
       expect(bodies).toHaveLength(2);
-      finishRefresh();
-      await until(() =>
-        [...dom.document.querySelectorAll('[data-k2b-live] [role="status"] > div')].some((line) =>
-          line.textContent?.includes("Tags added"),
-        ),
-      );
       expect(successes).not.toHaveBeenCalled();
+      finishRefresh();
+      await until(() => successes.mock.calls.length === 1);
+      expect(successes).toHaveBeenCalledWith("1 contact updated", { title: "Tags added" });
     } finally {
       choose.mockRestore();
       errors.mockRestore();

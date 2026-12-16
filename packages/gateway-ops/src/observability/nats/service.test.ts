@@ -207,14 +207,14 @@ test("shared page/API diagnostics scans beyond the first broker page before filt
     { total: 2, offset: 0, limit: 1, streams: [first] },
     { total: 2, offset: 1, limit: 1, streams: [second] },
   ]);
-  const result = await readNatsDiagnostics(NatsQuerySchema.parse({ app: "mail", limit: 1 }), config, f.dependencies);
+  const result = await readNatsDiagnostics(NatsQuerySchema.parse({ app: "mail", limit: 1 }), { config, dependencies: f.dependencies });
   expect(result.inventory).toMatchObject({ status: "available", total: 1, matchedTotal: 1, accountTotal: 2, scannedTotal: 2 });
   expect(result.inventory.streams.map((stream) => stream.name)).toEqual(["later"]);
   expect(f.closed.sort()).toEqual(["account-summary", "system"]);
 });
 test("shared diagnostics preserves incomplete scan and consumer failure evidence", async () => {
   const f = fake([{ total: 2, offset: 0, limit: 1, streams: [resource()] }, new Error("secret")]);
-  const result = await readNatsDiagnostics(NatsQuerySchema.parse({ app: "absent" }), config, f.dependencies);
+  const result = await readNatsDiagnostics(NatsQuerySchema.parse({ app: "absent" }), { config, dependencies: f.dependencies });
   expect(result.inventory).toMatchObject({ status: "partial", matchedTotal: null, total: 0, scannedTotal: 1 });
   expect(JSON.stringify(result)).not.toContain("secret");
 });

@@ -296,6 +296,9 @@ try {
       throw new Error("v2 entry did not resolve inside the packed package: " + resolved);
     }
     if (!process.env.V2_BROWSER) {
+      const elements = await import("@k2b/ui/elements");
+      if (typeof elements.registerElements !== "function" || typeof elements.ui.confirm !== "function")
+        throw new Error("packed elements entry cannot be imported without a browser");
       const v2 = await import("@k2b/ui/v2");
       if (v2.typeRoles?.row?.size !== 13 || v2.textEdge?.wide !== 20) throw new Error("packed v2 entry has the wrong tokens");
     }
@@ -323,6 +326,11 @@ try {
     external: ["solid-js", "solid-js/*"],
   });
   if (!v2BrowserBuild.success) throw new Error(`packed v2 browser build failed\n${v2BrowserBuild.logs.join("\n")}`);
+  for (const asset of ["html.css", "elements.css", "elements.js"]) {
+    const file = import.meta.resolve(`@k2b/ui/${asset}`, join(consumer, "index.ts"));
+    if (!file.endsWith("/node_modules/@k2b/ui/dist/" + asset) || !Bun.file(new URL(file)).size)
+      throw new Error("Missing standalone HTML asset: " + asset);
+  }
   const v2Styles = import.meta.resolve("@k2b/ui/v2.css", join(consumer, "index.ts"));
   if (!v2Styles.includes("/node_modules/@k2b/ui/dist/v2.css")) {
     throw new Error(`v2 stylesheet did not resolve from packed dist: ${v2Styles}`);

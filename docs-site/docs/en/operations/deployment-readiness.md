@@ -5,7 +5,7 @@ section: Operations
 order: 1132
 description: Verify application readiness and complete feature-specific upgrade checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-12
+updated: 2026-12-15
 ---
 
 # Verify deployment readiness
@@ -13,6 +13,12 @@ updated: 2026-12-12
 Continue from [Deployment requirements](/en/docs/operations/deployment-requirements).
 
 ## Verify readiness and upgrades
+
+Upgrade all Core replicas before Assistant and other apps that render the
+shared Code page. The page requests up to 20 calls per
+[`core.code.run.read` request](/en/docs/platform/code-data-model#read-through-core-queries).
+Older Core replicas reject the new `limit` field. Older pages continue to
+receive one call per request from the updated Core.
 
 Resource readers may now return optional localized `context` and `status`
 presentation strings. Upgrade Core and capability consumers before provider

@@ -1,7 +1,7 @@
 import { fileIcons } from "@k2b/stdlib";
 import { getFileViewPreviewKind } from "@k2b/ui";
 import { apiClient } from "../api/client";
-import { ErrorSchema, type FileEntry } from "../contracts";
+import { type DownloadLease, ErrorSchema, type FileEntry } from "../contracts";
 
 export const fileIcon = (entry: FileEntry) =>
   `ti ${fileIcons.getFileIcon({ name: entry.name, type: entry.directory ? "directory" : "file" })}`;
@@ -62,7 +62,10 @@ export async function contentLease(
 ) {
   const response = await apiClient.bases[":baseId"].download.$post({ param: { baseId }, json: { path, intent } }, { init: { signal } });
   if (!response.ok) return apiFailure(response, fallback);
-  const lease = await response.json();
+  return checkedLease(await response.json(), fallback);
+}
+
+export function checkedLease(lease: DownloadLease, fallback: string) {
   const url = new URL(lease.url);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || lease.method !== "GET") throw new Error(fallback);
   return lease;

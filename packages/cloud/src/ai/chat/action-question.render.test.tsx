@@ -256,7 +256,7 @@ describe("ApprovalCard at the public rendering seam", () => {
     const body = render({ onEditDraft: async () => true });
     expect(body.querySelector('.cloud-approval-frame[data-mode="edit"]')).not.toBeNull();
     expect(body.querySelector(".cloud-approval-frame")?.getAttribute("aria-label")).toBe("Freigabe · Mail");
-    expect(words(body)).toContain("Nichts geht raus, bevor du freigibst.");
+    expect(words(body)).toContain("Ohne Freigabe wird nichts versendet.");
     expect(words(body)).not.toContain("Verwerfen");
     expect(words(body)).toContain("Alles ansehen");
     expect(words(body)).toContain("An Lea Berg senden …");
@@ -278,7 +278,7 @@ describe("ApprovalCard at the public rendering seam", () => {
     const body = render({
       card: toolActionCard(source, { locale: "de", timeZone: "UTC", outcome: legacyOutcomeWords(source, "de", "UTC") }),
     });
-    expect(words(body)).toContain("Lies vor der Freigabe den vollständigen Vorschlag.");
+    expect(words(body)).toContain("Vor der Freigabe den vollständigen Vorschlag lesen.");
     expect(body.querySelector(".cloud-action-details")).toBeNull();
     expect(words(body)).toContain("Alles ansehen");
     expect(body.querySelector("[data-approval-primary]")?.hasAttribute("disabled")).toBe(true);

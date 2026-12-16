@@ -5,7 +5,7 @@ section: Platform services
 order: 683
 description: Generate files, attach them to app resources, and return checked Code pages.
 tags: [code, capabilities, sdk, handles]
-updated: 2026-12-12
+updated: 2026-12-15
 ---
 
 # Code files and pages
@@ -416,6 +416,38 @@ Core serves the kit below
 exactly that path for styles, `/public/fonts.css` and `/public/fonts/` of the public Cloud
 origin (`app.url`).
 
+### HTML classes and Web Components
+
+For new pages, use the same `k2-` classes and elements as standalone
+`@k2b/ui` HTML pages. The original class names above continue to work.
+A page with a `k2-` class gets the native control styles even without a
+script grant. Use `k2-field`, `k2-input` and `k2-btn` for a script-free form.
+
+With an approved `page_scripts` grant, Cloud loads the component bundle
+when the HTML contains a `<k2-…>` tag or a call to `ui.toast`, `ui.dismiss`,
+`ui.prompt` or `ui.confirm`. Add `<meta name="k2-ui">` for elements created
+entirely in JavaScript. Cloud supplies the stylesheet, script and theme.
+Only that exact hashed script URL is added to the frame policy above.
+
+```html
+<form method="post">
+  <k2-select name="site" label="Warehouse" required>
+    <option value="north">North</option>
+    <option value="south">South</option>
+  </k2-select>
+  <k2-date-input name="day" label="Arrival"></k2-date-input>
+  <k2-markdown-editor name="note" label="Notes"></k2-markdown-editor>
+  <button class="k2-btn" data-variant="primary">Save</button>
+</form>
+```
+
+Custom fields require JavaScript. The browser submits their text values
+through the existing form bridge. Multiple selections repeat the field name.
+`k2-file-drop` gives the page local File objects. The bridge sends text
+fields only. A page dialog only collects a decision inside the page. Cloud
+still handles its own confirmations outside the frame. The bundle adds no
+network access or permissions.
+
 ### Where a page appears
 
 Each route decides where its pages stand; there is no setting for the whole
@@ -439,19 +471,23 @@ Code.
   with only the label floating over the page above its bottom edge: for a
   screen you hand out or hang up, such as an information board, public or not.
 
-Every Code page, wherever it stands, carries a label: in a footer at the
-bottom edge of the workspace, floating at the bottom of a plain page, and as
-the card's top row in the visitor frame, so visitors read it before the page.
-Cloud draws it outside the page, so a page cannot hide, move,
-restyle or word it. It says whose page it is, decided per viewer on the server:
-everyone sees an app by its name and a mailbox or place only by its type; a
+The feat/code badge opens the page information. It sits at the bottom right
+of the workspace or floats in the same corner on a plain page. In the
+visitor frame it stays above the page so visitors see the warning before
+the first field. Cloud draws the badge outside the page, so page code cannot
+hide it, move it or change what it says.
+
+The information card distinguishes what Cloud checks on each request from
+what falls outside that review. When a page runs its own scripts, the badge says
+so and the card explains that those scripts can send data outside Cloud.
+The server decides which owner details to show each viewer. Everyone sees an app by its name and a mailbox or place only by its type; a
 person's name only members of the Cloud see, while visitors without an account
-and guests see that someone built the page. On every Code page the same label says not to
-enter passwords there, without a press: any page can draw a field at any time. A press opens a card: what Cloud
-checks, the automation and its running version for people who may see the
-Code, what Cloud passes to the page about the account (nothing on a public
-route), and for members **Report page**, which reaches the Cloud's
-administrators and never the owner
+and guests see that someone built the page. The visitor frame also warns
+against entering passwords above the page. Press the label in any frame to
+read the warning and see what Cloud checks, the automation and its running
+version if you can see the Code, and what Cloud passes to the page about the
+account (nothing on a public route). Members can use **Report page** to
+contact the Cloud's administrators without notifying the owner
 ([Reported pages](/en/docs/operations/code-administration#reported-pages)).
 The card asks Core when it opens, admitted like the page itself, and says so
 when a newer version runs by now. A page can draw any field, so the label and

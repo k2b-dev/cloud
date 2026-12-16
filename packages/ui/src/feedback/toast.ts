@@ -10,7 +10,7 @@ export type ToastVariant = "default" | "success" | "warning" | "error";
 export type ToastAction = {
   label: string;
   /**
-   * A framed button (`secondary`, the default) or a quiet text button (`ghost`), as for Undo. Next to a
+   * A single action is an underlined label. The default `secondary` and `ghost` share this quiet style. Next to a
    * `secondaryAction` the first action is the primary button and this is ignored.
    */
   variant?: "secondary" | "ghost";
@@ -48,7 +48,7 @@ export type ToastOptions = {
   link?: ToastLink | null;
   /**
    * Fraction from 0 to 1 with a bar, or `"indeterminate"` for work of unknown length, which shows a spinner in the
-   * icon tile. `update()` turns it into the result in place, with the same rows and height. null removes it.
+   * icon. `update()` turns it into the result in place, with the same rows and height. null removes it.
    */
   progress?: number | "indeterminate" | null;
   dismissLabel?: string;
@@ -67,7 +67,7 @@ export type ToastSlotOptions = {
   /** Names the slot's close button: "Close: {label}". */
   label?: string;
   /**
-   * Shows the round close button and allows a swipe and Escape to close. Leave it off while work runs, so running work
+   * Shows the close button and allows a swipe and Escape to close. Leave it off while work runs, so running work
    * never disappears silently; turn it on through `update` when nothing runs any more.
    */
   closable?: boolean;
@@ -94,7 +94,7 @@ export interface ToastFn {
 }
 
 /**
- * A title names the outcome in at most three words and 32 characters: one semibold line beside the icon tile in the
+ * A title names the outcome in at most three words and 32 characters: one medium-weight line beside the icon in the
  * narrowest toast (about 260 px of text on a 390 px phone). The repository rule `toast-copy` checks the same limits.
  */
 const TITLE_MAX_WORDS = 3;
@@ -111,7 +111,7 @@ const ANIMATION_MS = 200;
 const STACK_PEEK_PX = 10;
 const STACK_SCALE_STEP = 0.05;
 /** Fanned out, the toasts and the pinned custom slots keep this gap. */
-const STACK_GAP_PX = 10;
+const STACK_GAP_PX = 8;
 /** A toast arrives from, and leaves towards, the rail's edge by this distance. */
 const STACK_TRAVEL_PX = 18;
 /** A swipe locks its axis after this distance, and dismisses past the distance or above the speed (px/ms). */
@@ -144,7 +144,7 @@ type VariantStyle = {
 
 const VARIANT_STYLES: Record<ToastVariant, VariantStyle> = {
   default: { tone: "info", iconClass: "ti-info-circle" },
-  success: { tone: "success", iconClass: "ti-check" },
+  success: { tone: "success", iconClass: "ti-circle-check" },
   warning: { tone: "warning", iconClass: "ti-alert-triangle" },
   error: { tone: "danger", iconClass: "ti-alert-circle" },
 };
@@ -282,6 +282,10 @@ function setHold(holds: Set<HTMLElement>, element: HTMLElement, held: boolean): 
 
 const rails = (doc: Document): HTMLElement[] => Array.from(doc.querySelectorAll<HTMLElement>(`[${CONTAINER_ATTRIBUTE}]`));
 
+/** A dialog can already be open when the first toast arrives, or change while the stack is showing. */
+const syncModal = (rail: HTMLElement): boolean =>
+  rail.toggleAttribute("data-modal", rail.ownerDocument.querySelector("dialog:modal") !== null);
+
 /** The rail that shows at least one open toast or custom slot. */
 const shownRail = (doc: Document): HTMLElement | null =>
   rails(doc).find((rail) => Array.from(rail.children).some((slot) => slot instanceof HTMLElement && slot.dataset.state !== "closing")) ??
@@ -367,6 +371,16 @@ const wireDocument = (doc: Document): void => {
   );
   const view = doc.defaultView;
   const relayout = () => scheduleLayout(doc);
+  // A dialog can change the rail's edge on a phone without resizing a single card.
+  doc.addEventListener(
+    "toggle",
+    (event) => {
+      if (!(event.target instanceof Element && event.target.matches("dialog"))) return;
+      for (const rail of rails(doc)) syncModal(rail);
+      relayout();
+    },
+    true,
+  );
   view?.addEventListener("resize", () => {
     resizedDocuments.add(doc);
     relayout();
@@ -416,10 +430,7 @@ const ensureContainer = (): HTMLElement | null => {
   container.tabIndex = -1;
   // Keep the source rail geometry inline: it must defeat UA popover defaults
   // even when a consumer has not loaded the optional package stylesheet yet.
-  // The stylesheet only moves the rail to the top edge, and to the full width
-  // of a phone, through the rail variables. The toasts lie on top of each
-  // other inside it; the stack sets the rail's height to what they cover, so
-  // nothing clips their shadows or the close buttons over their corners.
+  // The stylesheet sets the mobile insets. The stack sets its own height and allows shadows to overflow.
   container.style.cssText =
     "position:fixed;left:var(--k2b-toast-rail-left,auto);right:env(safe-area-inset-right,0px);" +
     "top:var(--k2b-toast-rail-top,auto);bottom:var(--k2b-toast-rail-bottom,env(safe-area-inset-bottom,0px));" +
@@ -456,11 +467,12 @@ const handOverHolds = (from: HTMLElement, to: HTMLElement): void => {
 };
 
 const promoteToTopLayer = (container: HTMLElement): HTMLElement => {
+  const modal = syncModal(container);
   if (typeof container.showPopover !== "function" || !container.isConnected) return wireRail(container);
   let active = container;
   let restore: ((rail: HTMLElement) => void) | null = null;
   try {
-    if (container.matches(":popover-open") || document.querySelector("dialog:modal")) {
+    if (container.matches(":popover-open") || modal) {
       restore = captureViewState(container);
       const next = container.cloneNode(false) as HTMLElement;
       while (container.firstChild) next.appendChild(container.firstChild);
@@ -529,7 +541,7 @@ const observeSize = (card: HTMLElement, observed: boolean): void => {
 
 const slotCard = (slot: HTMLElement): HTMLElement | null => (slot.firstElementChild instanceof HTMLElement ? slot.firstElementChild : null);
 
-/** The rail's edge: the stylesheet moves it to the top on narrow and short viewports. */
+/** The rail's edge: a narrow modal or pinned custom panel may need the top edge. */
 const railAtTop = (style: CSSStyleDeclaration): boolean => style.getPropertyValue("--k2b-toast-rail-direction").trim() === "column-reverse";
 
 /**
@@ -598,13 +610,16 @@ const layoutRail = (rail: HTMLElement): void => {
     base += height + STACK_GAP_PX;
   }
   const stack = present.filter((slot) => slot.dataset.custom !== "true").reverse();
+  // Show every message at rest. Only fold when the available height cannot fit the whole stack.
+  const extentNeeded = stack.reduce((total, slot) => total + (heights.get(slot) ?? 0) + STACK_GAP_PX, base - STACK_GAP_PX);
+  const spread = open || extentNeeded <= room;
   const frontHeight = stack[0] ? (heights.get(stack[0]) ?? 0) : 0;
   let offset = 0;
   let previous = 0;
   let extent = 0;
   stack.forEach((slot, index) => {
     const height = heights.get(slot) ?? 0;
-    if (open) {
+    if (spread) {
       const natural = base + offset;
       const y = index === 0 ? natural : Math.max(previous + STACK_PEEK_PX, Math.min(natural, room - height));
       place(slot, y, { height, layer: 100 - index });
@@ -624,12 +639,18 @@ const layoutRail = (rail: HTMLElement): void => {
   const covered =
     stack.length === 0
       ? Math.max(0, base - STACK_GAP_PX)
-      : open
+      : spread
         ? extent
         : base + frontHeight + Math.min(stack.length - 1, MAX_VISIBLE_TOASTS - 1) * STACK_PEEK_PX;
   for (const [slot, scrolls] of overflowing) slot.toggleAttribute("data-scrolls", scrolls);
   liftRail(rail, { box: railBox, style, top, covered, rest: edge - padBottom });
   rail.style.height = covered > 0 ? `${covered + padTop + padBottom}px` : "0px";
+  // Some pages have a workspace and a document-wide upload or toast rail. Leave the workspace its own stack.
+  const root = rail.ownerDocument.documentElement;
+  if (covered > 0 && !top) {
+    const raised = Number.parseFloat(rail.style.getPropertyValue("--k2b-toast-lift")) || 0;
+    root.style.setProperty("--k2-stack-rail", `${Math.ceil(viewHeight - edge + raised + padBottom + covered + STACK_GAP_PX)}px`);
+  } else root.style.removeProperty("--k2-stack-rail");
 };
 
 /**
@@ -772,7 +793,7 @@ const resisted = (distance: number): number => distance / (1.5 + Math.abs(distan
 
 /**
  * Swiping towards the nearest screen edge dismisses a toast: down or right at the bottom edge, up or sideways at the
- * top. A tap on a touch screen fans the stack out or folds it. Swiping is a shortcut; the close button stays.
+ * top. A tap on a touch screen holds or releases the stack.
  */
 const attachGestures = (
   item: RailItem,
@@ -919,7 +940,7 @@ const showToast = (description: string, options?: ToastOptions): ToastHandle => 
   const toastElement = createToastCard(doc);
   toastElement.dataset.tone = VARIANT_STYLES[currentVariant].tone;
 
-  // The first control in the toast: a round button over its top-left corner.
+  // The close button stays first in the tab order, even on a compact confirmation.
   const closeButton = doc.createElement("button");
   closeButton.type = "button";
   closeButton.className = "k2b-toast__close";
@@ -929,7 +950,7 @@ const showToast = (description: string, options?: ToastOptions): ToastHandle => 
   closeButton.appendChild(closeIcon);
 
   const leadElement = doc.createElement("div");
-  leadElement.className = "k2b-toast__icon k2b-icon-tile";
+  leadElement.className = "k2b-toast__icon";
   leadElement.setAttribute("aria-hidden", "true");
   const leadIconElement = doc.createElement("i");
   leadElement.appendChild(leadIconElement);
@@ -1038,6 +1059,15 @@ const showToast = (description: string, options?: ToastOptions): ToastHandle => 
   const resetDismissTimer = () => {
     clearDismissTimer();
     remainingDuration = effectiveDuration();
+    // Only a timed, short acknowledgement can dispense with a visible close button.
+    toastElement.toggleAttribute(
+      "data-compact",
+      remainingDuration > 0 &&
+        (currentVariant === "success" || currentVariant === "default") &&
+        contentElement.hasAttribute("data-short") &&
+        !currentAction &&
+        !currentSecondary,
+    );
     // A toast that stays until it is closed or its progress ends; a phone shell keeps the end of its content clear of it.
     if (remainingDuration === 0 || currentProgress !== null) toastElement.dataset.persistent = "true";
     else delete toastElement.dataset.persistent;
@@ -1076,7 +1106,7 @@ const showToast = (description: string, options?: ToastOptions): ToastHandle => 
   };
 
   const renderProgress = () => {
-    // Work of unknown length shows the spinner in the tile instead of a bar, so its result keeps the same rows.
+    // Work of unknown length shows a spinner in place of the glyph, so its result keeps the same rows.
     progressElement.hidden = typeof currentProgress !== "number";
     toastElement.dataset.progress = String(currentProgress !== null);
     progressElement.setAttribute("aria-label", currentTitle || currentDescription);
@@ -1212,10 +1242,10 @@ const showToast = (description: string, options?: ToastOptions): ToastHandle => 
   const pressed = pressedControls.get(doc);
   if (pressed?.deref()) landings.set(doc, pressed);
   promoteToTopLayer(initialContainer).appendChild(item.slot);
+  resetDismissTimer();
   item.open();
   say();
   enforceCap();
-  resetDismissTimer();
   return handle;
 };
 

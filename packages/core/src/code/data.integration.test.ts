@@ -3,7 +3,7 @@ import * as cloudRuntime from "@k2b/cloud";
 import { sql } from "@k2b/cloud";
 import { migrateCloudAi } from "@k2b/cloud/ai";
 import * as catalog from "@k2b/cloud/capabilities/server";
-import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
+import { CAPABILITY_MAX_RESULT_BYTES, type CapabilityExecutionContext, type User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { authorizedId, getEffectivePermission } from "@k2b/cloud/server";
 import { canRepairAppAccess, coreSettings } from "@k2b/cloud/services";
@@ -653,7 +653,15 @@ databaseSuite()("Core Code data and Query authorization", () => {
       );
       const runs = await aiCapabilities.queries["code.run.list"].run({ codeId: code.id, limit: 20 }, c);
       const run = await aiCapabilities.queries["code.run.read"].run({ codeId: code.id, runId, cursor: 0, offset: 0, length: 16384 }, c);
-      for (const response of [read, runs, run]) expect(response.ok).toBe(allowed);
+      const batch = await aiCapabilities.queries["code.run.read"].run(
+        { codeId: code.id, runId, cursor: 0, limit: 20, offset: 0, length: 16384 },
+        c,
+      );
+      for (const response of [read, runs, run, batch]) expect(response.ok).toBe(allowed);
+      if (batch.ok) {
+        if (id === ids.reader || id === ids.admin) expect(batch.data.data.contents).toBeNull();
+        else expect(batch.data.data.contents?.calls.map((call) => call.ordinal)).toEqual([1, 2]);
+      }
       expect(version.ok).toBe(id === ids.owner || id === ids.editor);
       if (run.ok) {
         expect(codeQueryContracts.runRead.data.safeParse(run.data.data).success).toBe(true);
@@ -1731,6 +1739,48 @@ databaseSuite()("Core Code data and Query authorization", () => {
           ))(),
       ).rejects.toMatchObject({ code: "BAD_INPUT" });
     expect(await sql`SELECT id FROM code.runs WHERE entrypoint IN ('boundary','invalid-text')`).toHaveLength(0);
+  });
+  test("a run page reads twenty calls with the same SQL as one and advances across byte-limited pages", async () => {
+    const id = await insertCodeRun({ codeId: code.id, versionId, trigger: "manual", entrypoint: "paged", input: null });
+    await sql.begin(async (tx) => {
+      for (let index = 0; index < 20; index++) {
+        const ordinal = await appendCodeCall(
+          { runId: id, kind: "query", call: { capability: "example.item.read", target: null, refs: {}, input: {} } },
+          tx,
+        );
+        await finishCodeCall({ runId: id, ordinal, state: "succeeded", result: true, endedAt: fixed }, tx);
+      }
+    });
+    const read = (limit: number, cursor = 0) =>
+      readCodeRun({ codeId: code.id, runId: id, limit, cursor }, createCodeResourceContext(ctx(ids.owner)));
+    const meter = await meterSql();
+    try {
+      const single = await meter.during(() => read(1));
+      const batch = await meter.during(async () => {
+        const page = await read(20);
+        expect(page.contents?.calls).toHaveLength(20);
+        expect(page.contents?.nextCursor).toBeNull();
+      });
+      expect(batch).toHaveLength(single.length);
+      expect(batch.filter((query) => query.includes("FROM code.calls"))).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
+    await sql`UPDATE code.calls SET result=to_json(repeat('ä',8000)) WHERE run_id=${id}::uuid`;
+    const first = await read(20);
+    const cursor = first.contents?.nextCursor;
+    if (!cursor) throw new Error("Expected a byte-limited page");
+    expect(first.contents?.calls.at(-1)?.ordinal).toBe(cursor);
+    const second = await read(20, cursor);
+    for (const page of [first, second]) {
+      expect(codeQueryContracts.runRead.data.safeParse(page).success).toBe(true);
+      expect(Buffer.byteLength(JSON.stringify({ version: 1, data: { data: page } }))).toBeLessThanOrEqual(CAPABILITY_MAX_RESULT_BYTES);
+    }
+    expect(second.contents?.consoleOutput).toBeNull();
+    expect(second.contents?.nextCursor).toBeNull();
+    expect([first, second].flatMap((page) => page.contents?.calls.map((call) => call.ordinal))).toEqual(
+      Array.from({ length: 20 }, (_, i) => i + 1),
+    );
   });
   test("valid large results finish and remain readable in full through bounded chunks", async () => {
     const largeRun = await insertCodeRun({ codeId: code.id, versionId, trigger: "manual", entrypoint: "large-result", input: null });

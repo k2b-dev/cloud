@@ -215,7 +215,7 @@ for (const theme of ["light", "dark"] as const)
         await page.getByText("14 Positionen erkannt", { exact: true }).waitFor();
         if (!live.revoke) throw new Error("Missing revoke fixture");
         live.revoke();
-        await page.getByText("Zugriff geändert. Lade die Seite neu, um deinen Zugriff zu prüfen.", { exact: false }).waitFor();
+        await page.getByText("Zugriff geändert. Zum Prüfen des Zugriffs die Seite neu laden.", { exact: false }).waitFor();
         expect(await page.getByText("14 Positionen erkannt", { exact: true }).count()).toBe(0);
         expect(await page.locator(".cloud-code__run-summary").count()).toBe(0);
         if (width === 390 && theme === "light") {

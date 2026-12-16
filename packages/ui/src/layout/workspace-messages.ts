@@ -29,7 +29,7 @@ const workspaceMessages = i18n.define({
       sidebarUnread: ({ count }) => `${count} ungelesen`,
       sidebarUnreadMany: "mehr als 99 ungelesen",
       sidebarNewActivity: "neue Aktivität",
-      sidebarMentioned: "erwähnt dich",
+      sidebarMentioned: "persönliche Erwähnung",
       sidebarMuted: "stummgeschaltet",
       resizeNavigation: "Breite der Navigation ändern",
       resizeWorkspacePane: "Breite des Arbeitsbereichs ändern",

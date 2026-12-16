@@ -164,8 +164,8 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
           />
         }
       >
-        <Show when={props.view()} fallback={<ChatColumns />}>
-          {(view) => view()()}
+        <Show when={props.view()} keyed fallback={<ChatColumns />}>
+          {(view) => view()}
         </Show>
       </Workspace>
       <Show when={detailsChat()}>

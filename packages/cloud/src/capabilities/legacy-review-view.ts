@@ -145,7 +145,7 @@ export function legacyReviewView(value: unknown): unknown {
       kind: "Notice",
       tone: "warning",
       title: label("Shortened", "Gekürzt"),
-      text: label("Open the full text through the link below.", "Den ganzen Text öffnest du über den Link unten."),
+      text: label("Open the full text through the link below.", "Der Link unten öffnet den ganzen Text."),
     });
   const { preview: _preview, content: _content, ...rest } = review;
   return {

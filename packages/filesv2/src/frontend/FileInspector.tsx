@@ -2,7 +2,6 @@ import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
 import { query } from "@k2b/stdlib/solid";
 import {
-  Avatar,
   Button,
   DescriptionList,
   DetailPanel,
@@ -15,27 +14,25 @@ import {
   formatFileViewSize,
   IconButton,
   Placeholder,
-  prompts,
   Section,
   StatusBadge,
   Tooltip,
   toast,
   useLocale,
 } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, createUniqueId, For, Match, onCleanup, Show, Switch, untrack } from "solid-js";
-import type { ActivityEntry } from "../activity-contracts";
+import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { apiClient } from "../api/client";
-import type { BaseSummary, EntryResult, FileEntry, FileVersion, SharePage, ShareView } from "../contracts";
+import type { BaseSummary, EntryResult, FileEntry, SharePage, ShareView } from "../contracts";
 import { ENTRY_TYPE, entryRefId, FOLDER_TYPE } from "../resource-ref";
-import { activityVersion } from "./activity-versions";
+import { isCurrentChange } from "./activity-versions";
 import type { InspectorHistory } from "./Browser";
 import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
 import FilePreview from "./FilePreview";
 import FileThumbnail from "./FileThumbnail";
 import { apiFailure, contentLease, inlinePdfHref, previewKind } from "./file-preview";
-import { formatWhen, type HistoryEnvironment } from "./history-actions";
-import { loadItemHistory, loadItemShares, loadShareAccess, restoreVersion, revokeShare } from "./history-api";
+import { formatWhen } from "./history-actions";
+import { loadItemHistory, loadItemShares, loadShareAccess, revokeShare } from "./history-api";
 import { useHistoryMessages } from "./history-messages";
 import { itemHistoryRequest, itemHistorySource, sharePeriod } from "./history-requests";
 import ItemHistory from "./ItemHistory";
@@ -43,7 +40,7 @@ import { useFilesMessages } from "./messages";
 import { previewRevision, previewSource } from "./preview-client";
 import ShareHistory, { createShareAccess, type ShareAccessRequest } from "./ShareHistory";
 
-/** One entry in the shared details outline: header, preview, properties, versions or contents, then technical details; a summary for several. */
+/** One entry in the shared details outline: header, preview, properties, contents, history and technical details; a summary for several. */
 export default function FileInspector(props: {
   base: BaseSummary;
   selected: readonly FileEntry[];
@@ -58,6 +55,7 @@ export default function FileInspector(props: {
   /** Files Collabora can open; the primary action then edits instead of previewing. */
   editable?: (entry: FileEntry) => boolean;
   canEdit?: boolean;
+  canCreate?: boolean;
   onDownload: (entries: readonly FileEntry[]) => void;
   onRename: (entry: FileEntry) => void;
   onDuplicate: (entry: FileEntry) => void;
@@ -66,7 +64,7 @@ export default function FileInspector(props: {
   onTrash: (entry: FileEntry) => void;
   onShare?: (entry: FileEntry) => void;
   onShareInbox?: (entry: FileEntry) => void;
-  onChanged: (selectPath?: string | null) => void;
+  onChanged: (selectPath?: string | null) => void | Promise<void>;
   history?: InspectorHistory;
 }) {
   const t = useBrowserMessages();
@@ -103,6 +101,7 @@ export default function FileInspector(props: {
     }
   };
   const locale = useLocale();
+  let focusAfterRestore: { key: string; revision: string | undefined } | undefined;
   const source = () =>
     JSON.stringify([
       props.base.id,
@@ -233,18 +232,6 @@ export default function FileInspector(props: {
                 item,
                 () => details.refresh(),
               );
-              const versionsId = createUniqueId();
-              const [versionsOpen, setVersionsOpen] = createSignal(false);
-              const versionsLabel = () =>
-                versions.state() === "ready"
-                  ? String((versions.items()?.length ?? 0) + 1)
-                  : versions.state() === "error"
-                    ? h().versionsFailed
-                    : t().loadingDetails;
-              const showVersions = () => {
-                setVersionsOpen(true);
-                requestAnimationFrame(() => document.getElementById(versionsId)?.scrollIntoView({ block: "nearest" }));
-              };
               const currentAuthor = () => {
                 const history = props.history?.initial;
                 const request = itemHistoryRequest(props.base, {
@@ -252,13 +239,7 @@ export default function FileInspector(props: {
                   resourceId: item().resourceId ?? details.data()?.result.resourceId,
                 });
                 if (!item().revision || history?.source !== itemHistorySource(request)) return null;
-                const change = history.page.items.find(
-                  (change) =>
-                    change.state === "done" &&
-                    ["file.create", "file.upload", "file.overwrite", "file.edit", "version.restore"].includes(change.action) &&
-                    change.after.visibility === "full" &&
-                    change.after.revision === item().revision,
-                );
+                const change = history.page.items.find((change) => isCurrentChange(change, item()));
                 return change?.actor.kind === "user" ? change.actor.name : null;
               };
               return (
@@ -270,7 +251,9 @@ export default function FileInspector(props: {
                       <span>
                         {metaLine(item())}
                         {" · "}
-                        <Format.DateTime value={item().modified} />
+                        <Show when={item().directory} fallback={item().path.split("/").at(-2) ?? baseLabel(props.base, t(), locale())}>
+                          <Format.DateTime value={item().modified} />
+                        </Show>
                       </span>
                     }
                     menu={[...headerMenu(item()), ...cloudId.section(entryRef(item()))]}
@@ -404,29 +387,6 @@ export default function FileInspector(props: {
                               </>
                             ),
                           },
-                          ...(!item().directory
-                            ? [
-                                {
-                                  term: t().versions,
-                                  description: (
-                                    <span data-inspector-only="phone">
-                                      <Show when={versions.state() !== "off"} fallback={t().versionsUnavailable}>
-                                        <Button
-                                          size="xs"
-                                          variant="text"
-                                          aria-label={`${h().showVersions} (${versionsLabel()})`}
-                                          aria-expanded={versionsOpen()}
-                                          aria-controls={versionsId}
-                                          onClick={() => (versionsOpen() ? setVersionsOpen(false) : showVersions())}
-                                        >
-                                          {versionsLabel()}
-                                        </Button>
-                                      </Show>
-                                    </span>
-                                  ),
-                                },
-                              ]
-                            : []),
                         ]}
                       />
                     </Section>
@@ -445,16 +405,24 @@ export default function FileInspector(props: {
                       resourceId={details.data()?.result.resourceId}
                       busy={props.busy}
                       onChanged={props.onChanged}
-                      onOpen={props.onOpen}
-                      locale={locale()}
                       history={props.history}
                       versions={versions}
-                      currentAuthor={currentAuthor()}
-                      versionsId={versionsId}
-                      versionsOpen={versionsOpen()}
-                      onShowVersions={showVersions}
+                      canCreate={props.canCreate}
+                      onDownload={() => props.onDownload([item()])}
+                      onRestored={async (restored) => {
+                        const previous = source();
+                        focusAfterRestore = { key: identity(item().path), revision: restored.revision };
+                        await props.onChanged(item().path);
+                        // A changed listing already reloads the detail. A coarse modification time may stay the same.
+                        if (alive && previous === source()) void details.refresh();
+                      }}
+                      onCurrent={(button) => {
+                        if (focusAfterRestore?.key !== identity(item().path) || focusAfterRestore.revision !== item().revision) return;
+                        focusAfterRestore = undefined;
+                        if (document.activeElement === document.body) button.focus();
+                      }}
                     />
-                    <DetailPanel.Group title={item().directory ? t().moreAboutFolder : t().moreAboutFile}>
+                    <DetailPanel.Group title={item().directory ? t().moreAboutFolder : undefined}>
                       <DetailProperties
                         title={t().technicalDetails}
                         summary={t().technicalSummary}
@@ -629,8 +597,8 @@ function FolderContents(props: {
 }
 
 /**
- * The saved versions of a file, read once for the Properties count and the versions list. A second read of the file after
- * the list confirms that the list belongs to the shown file state; on a mismatch the details refresh first.
+ * A second file read after the version list confirms that it belongs to the shown file state.
+ * On a mismatch the details refresh first.
  */
 function createVersions(base: () => BaseSummary, entry: () => FileEntry, onStale: () => Promise<void>) {
   const t = useBrowserMessages();
@@ -697,42 +665,41 @@ function createVersions(base: () => BaseSummary, entry: () => FileEntry, onStale
         : items()
           ? "ready"
           : "loading";
-  return { items, state, refreshing: versions.refreshing, refresh: () => versions.refresh() };
+  const write = () => entry().actions?.write !== false && versions.data()?.file.actions?.write !== false;
+  return { items, state, write, refreshing: versions.refreshing, refresh: () => versions.refresh() };
 }
-type Versions = ReturnType<typeof createVersions>;
+export type Versions = ReturnType<typeof createVersions>;
 
-/**
- * Order of the detail as approved: public links, versions of a file, then the item's history. Versions and history
- * share one version list, so history rows can name "Version 2" with the number the list shows.
- */
 function EntryHistory(props: {
   base: BaseSummary;
   entry: FileEntry;
   resourceId?: string;
   busy?: boolean;
-  onChanged: (selectPath?: string | null) => void;
-  onOpen: (entry: FileEntry) => void;
-  locale: string;
+  onChanged: (selectPath?: string | null) => void | Promise<void>;
   history?: InspectorHistory;
   versions: Versions;
-  currentAuthor?: string | null;
-  versionsId: string;
-  versionsOpen: boolean;
-  onShowVersions: () => void;
+  canCreate?: boolean;
+  onDownload: () => void;
+  onRestored: (entry: FileEntry) => void;
+  onCurrent: (button: HTMLButtonElement) => void;
 }) {
   const h = useHistoryMessages();
   const t = useBrowserMessages();
-  // Numbers count the saved versions, oldest first; the current content comes after them.
-  const ordered = createMemo(() => [...(props.versions.items() ?? [])].sort((a, b) => a.created.localeCompare(b.created)));
-  const versionNumbers = createMemo(() => new Map(ordered().map((version, index) => [version.id, index + 1])));
-  const versionOf = (entry: ActivityEntry) => (props.versions.state() === "ready" ? activityVersion(entry, props.entry, ordered()) : null);
-  const restorePrevious = async (entry: ActivityEntry) => {
-    const previous = ordered().at(-1);
-    if (!previous || !versionOf(entry)?.restorable) throw new Error(h().actionFailed);
-    await restoreVersion(props.base.id, props.entry, previous.id, h().actionFailed);
-    toast.success(t().versionRestored);
-    props.onChanged(props.entry.path);
-  };
+  const file = createMemo(() =>
+    props.entry.directory
+      ? undefined
+      : {
+          baseId: props.base.id,
+          entry: props.entry,
+          versions: props.versions,
+          busy: props.busy,
+          canCreate: props.canCreate,
+          onDownload: props.onDownload,
+          onRestored: props.onRestored,
+          onCurrent: props.onCurrent,
+          onChanged: props.onChanged,
+        },
+  );
   const request = () => itemHistoryRequest(props.base, { ...props.entry, resourceId: props.entry.resourceId ?? props.resourceId });
   const source = () => JSON.stringify([props.base.locationKey ?? null, itemHistorySource(request())]);
   const now = () => props.history?.env.now ?? new Date().toISOString();
@@ -821,34 +788,13 @@ function EntryHistory(props: {
           </>
         )}
       </Show>
-      <Show when={!props.entry.directory}>
-        {/* Phones open this list from the version count in Info; wider panels always show it. */}
-        <div id={props.versionsId} class="filesv2-inspector-versions" data-open={props.versionsOpen ? "true" : undefined}>
-          <VersionsSection
-            base={props.base}
-            entry={props.entry}
-            busy={props.busy}
-            onChanged={props.onChanged}
-            onOpen={props.onOpen}
-            locale={props.locale}
-            versions={props.versions}
-            currentAuthor={props.currentAuthor}
-            env={props.history?.env}
-            number={(version) => versionNumbers().get(version.id)}
-          />
-        </div>
-      </Show>
       <Show when={props.history}>
         {(history) => (
           <ItemHistory
             unavailable={props.base.area === "freeipa"}
             env={history().env}
-            actions={{
-              ...history().actions,
-              version: versionOf,
-              onRestoreVersion: restorePrevious,
-              ...(!props.entry.directory ? { onShowVersions: props.onShowVersions } : {}),
-            }}
+            actions={history().actions}
+            file={file()}
             directory={props.entry.directory}
             source={source()}
             initial={
@@ -862,242 +808,5 @@ function EntryHistory(props: {
         )}
       </Show>
     </>
-  );
-}
-
-function VersionsSection(props: {
-  base: BaseSummary;
-  entry: FileEntry;
-  busy?: boolean;
-  onChanged: (selectPath?: string | null) => void;
-  onOpen: (entry: FileEntry) => void;
-  locale: string;
-  env?: HistoryEnvironment;
-  versions: Versions;
-  currentAuthor?: string | null;
-  number?: (version: FileVersion) => number | undefined;
-}) {
-  const h = useHistoryMessages();
-  const t = useBrowserMessages();
-  const f = useFilesMessages();
-  const [busy, setBusy] = createSignal(false);
-  const items = () => props.versions.items() ?? [];
-  const canAct = () => props.versions.state() === "ready" && !props.versions.refreshing();
-  // Newest first, below the current file, as the approved list reads.
-  const listed = createMemo(() => [...items()].sort((a, b) => b.created.localeCompare(a.created)));
-  const run = async (work: () => Promise<void>) => {
-    if (busy() || props.busy) return;
-    if (!canAct()) {
-      toast.error(h().versionsFailed);
-      return;
-    }
-    setBusy(true);
-    try {
-      await work();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : f().unavailable);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const param = () => ({ baseId: props.base.id });
-  const path = () => props.entry.path;
-  const comment = async (version: FileVersion) => {
-    if (!canAct()) return;
-    const values = await prompts.form({
-      title: t().commentVersion,
-      fields: {
-        comment: { type: "text", label: t().versionComment, default: version.comment ?? "", maxLength: 2000, multiline: true, lines: 3 },
-      },
-    });
-    if (!values) return;
-    await run(async () => {
-      const response = await apiClient.bases[":baseId"].versions.comment.$post({
-        param: param(),
-        json: { path: path(), id: version.id, comment: String(values.comment ?? "") },
-      });
-      if (!response.ok) await apiFailure(response, f().unavailable);
-      toast.success(t().versionCommented);
-      await props.versions.refresh();
-    });
-  };
-  const restore = (version: FileVersion) =>
-    run(async () => {
-      // An in-place restore needs a server-enforced precondition; revisionless storage can restore to a new file.
-      if (!props.entry.revision) throw new Error(h().versionsFailed);
-      const response = await apiClient.bases[":baseId"].versions.restore.$post({
-        param: param(),
-        json: { path: path(), id: version.id, expectedRevision: props.entry.revision },
-      });
-      if (!response.ok) await apiFailure(response, f().unavailable);
-      toast.success(t().versionRestored);
-      props.onChanged(path());
-    });
-  const restoreAs = async (version: FileVersion) => {
-    if (!canAct()) return;
-    const dot = props.entry.name.lastIndexOf(".");
-    const suggested =
-      dot > 0
-        ? `${props.entry.name.slice(0, dot)} (${t().versions.toLowerCase()})${props.entry.name.slice(dot)}`
-        : `${props.entry.name} (${t().versions.toLowerCase()})`;
-    const values = await prompts.form({
-      title: t().restoreVersionAs,
-      fields: { name: { type: "text", label: t().restoreAsName, default: suggested, required: true, maxLength: 255 } },
-    });
-    if (!values) return;
-    await run(async () => {
-      const response = await apiClient.bases[":baseId"].versions["restore-as"].$post({
-        param: param(),
-        json: { path: path(), id: version.id, name: values.name },
-      });
-      if (!response.ok) await apiFailure(response, f().unavailable);
-      toast.success(t().versionRestored);
-      props.onChanged((await response.json()).entry.path);
-    });
-  };
-  const downloadVersion = (version: FileVersion) =>
-    run(async () => {
-      const response = await apiClient.bases[":baseId"].versions.download.$post({ param: param(), json: { path: path(), id: version.id } });
-      if (!response.ok) await apiFailure(response, f().downloadFailed);
-      const lease = await response.json();
-      const link = document.createElement("a");
-      link.href = lease.url;
-      link.download = props.entry.name;
-      link.rel = "noreferrer";
-      document.body.append(link);
-      link.click();
-      link.remove();
-    });
-  const when = (iso: string) =>
-    props.env
-      ? formatWhen(iso, props.locale, h(), props.env)
-      : new Date(iso).toLocaleString(props.locale, { dateStyle: "medium", timeStyle: "short" });
-  return (
-    <DetailPanel.Group label={t().versions}>
-      <Section
-        title={t().versions}
-        icon="ti ti-versions"
-        actions={
-          <span class="inline-flex size-4" role="status">
-            <Show when={props.versions.state() === "ready" && props.versions.refreshing()}>
-              <i class="ti ti-loader-2 motion-safe:animate-spin" aria-hidden="true" />
-              <span class="sr-only">{t().loadingDetails}</span>
-            </Show>
-          </span>
-        }
-        count={props.versions.state() === "ready" ? items().length + 1 : undefined}
-      >
-        <Show when={props.versions.state() === "error"}>
-          <Placeholder
-            state="error"
-            align="left"
-            class="px-0 py-1"
-            description={h().versionsFailed}
-            action={
-              <Button size="xs" variant="text" onClick={() => void props.versions.refresh()}>
-                {t().retry}
-              </Button>
-            }
-          />
-        </Show>
-        <Switch>
-          <Match when={props.versions.state() === "off"}>
-            <p class="text-xs text-dimmed">{t().versionsUnavailable}</p>
-          </Match>
-          <Match when={props.versions.state() === "loading"}>
-            <Placeholder state="loading" align="left" class="px-0 py-1" description={t().loadingDetails} />
-          </Match>
-          <Match when={props.versions.items() !== null}>
-            <div class="flex flex-col">
-              {/* The file as it is now, numbered after the saved versions as the history counts it. */}
-              <DetailPanel.Action
-                type="button"
-                title={
-                  props.versions.state() === "ready"
-                    ? `${h().versionN.replace("{n}", String(items().length + 1))} · ${h().versionCurrent}`
-                    : h().versionCurrent
-                }
-                leading={
-                  <span aria-hidden="true" class="flex">
-                    <Avatar
-                      name={props.currentAuthor ?? h().versionCurrent}
-                      icon={props.currentAuthor ? undefined : "ti ti-file"}
-                      size="xs"
-                      style={{ width: "20px", height: "20px" }}
-                    />
-                  </span>
-                }
-                trailing={
-                  <time dateTime={props.entry.modified} title={when(props.entry.modified)}>
-                    {when(props.entry.modified)}
-                  </time>
-                }
-                disabled={props.busy}
-                onClick={() => props.onOpen(props.entry)}
-              />
-              <For each={listed()}>
-                {(version) => (
-                  <DetailPanel.Action
-                    type="button"
-                    title={
-                      props.number?.(version)
-                        ? h().versionN.replace("{n}", String(props.number(version)))
-                        : t().versionLabel(when(version.created))
-                    }
-                    description={[version.comment, version.author, formatFileViewSize(version.size, props.locale)]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    // Filegate's author metadata names the comment editor, not the content author.
-                    leading={
-                      <span aria-hidden="true" class="flex">
-                        <Avatar name={t().versions} icon="ti ti-history" size="xs" style={{ width: "20px", height: "20px" }} />
-                      </span>
-                    }
-                    trailing={
-                      <time dateTime={version.created} title={when(version.created)}>
-                        {when(version.created)}
-                      </time>
-                    }
-                    disabled={busy() || props.busy || !canAct()}
-                    onClick={() => (props.entry.actions?.write === false ? void downloadVersion(version) : void comment(version))}
-                    menuLabel={`${t().actions}: ${when(version.created)}`}
-                    menuItems={[
-                      {
-                        disabled: !canAct() || props.entry.actions?.write === false,
-                        label: t().commentVersion,
-                        icon: "ti ti-message",
-                        action: () => void comment(version),
-                      },
-                      {
-                        disabled: !canAct(),
-                        label: t().downloadVersion,
-                        icon: "ti ti-download",
-                        action: () => void downloadVersion(version),
-                      },
-                      {
-                        disabled: !canAct() || !props.entry.revision || props.entry.actions?.write === false,
-                        label: t().restoreVersion,
-                        description: !props.entry.revision ? t().restoreNeedsRevision : undefined,
-                        icon: "ti ti-arrow-back-up",
-                        action: () => void restore(version),
-                      },
-                      {
-                        disabled: !canAct(),
-                        label: t().restoreVersionAs,
-                        icon: "ti ti-file-plus",
-                        action: () => void restoreAs(version),
-                      },
-                    ]}
-                  />
-                )}
-              </For>
-            </div>
-            <Show when={!items().length}>
-              <p class="text-xs text-dimmed">{t().noVersions}</p>
-            </Show>
-          </Match>
-        </Switch>
-      </Section>
-    </DetailPanel.Group>
   );
 }

@@ -87,6 +87,7 @@ describe("generated public App-PWA assets", () => {
     expect(offline?.status).toBe(503);
     const html = await offline!.text();
     expect(html).toBe(installableOfflineHtml(kiosk));
+    expect(html).toContain('<p lang="de">Keine Internetverbindung. Verbindung herstellen und erneut versuchen.</p>');
     expect(html).not.toMatch(/private|token|123/);
     expect(offline?.headers.get("cache-control")).toBe("no-store");
     for (const [path, mode, method] of [

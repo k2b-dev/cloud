@@ -5,9 +5,9 @@ import { hasPanelLeaveGuard, panelLinkDestination } from "../browser/panel-leave
 import { watchUserSignOut } from "../browser/user-storage";
 import { syncTimezoneCookie } from "./timezone-cookie";
 
-export default function PanelRuntime(props: { provider?: string; scope?: string }) {
+export default function PanelRuntime(props: { renderedTimeZone?: string; provider?: string; scope?: string }) {
   onMount(() => {
-    syncTimezoneCookie(true);
+    syncTimezoneCookie(true, props.renderedTimeZone);
     onCleanup(watchUserSignOut());
     const disposeInput = installInputModeController();
     // The SSR body hands workspace controller ownership to the page runtime, as Layout's ShellRuntime does. A panel

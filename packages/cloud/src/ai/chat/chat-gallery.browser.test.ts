@@ -344,7 +344,7 @@ test("a stopped answer ends with a quiet line and Answer again; a failed one say
       // The answer it had begun stays in its place, not folded into the work line.
       expect(await stopped.page.locator(".ai-turn__text").innerText()).toContain("Jana Berger fragt zwei Dinge");
       const line = stopped.page.locator(".ai-turn__stopped");
-      expect(await line.innerText()).toContain("Du hast gestoppt. Der Text bis hier bleibt.");
+      expect(await line.innerText()).toContain("Manuell gestoppt. Der bisherige Text bleibt erhalten.");
       // "Answer again" follows the sentence instead of standing at the far edge.
       const sentence = await line.locator(".k2b-chat-activity__copy").boundingBox();
       const again = await line.getByRole("button", { name: "Neu antworten" }).boundingBox();

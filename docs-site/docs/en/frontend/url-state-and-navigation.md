@@ -460,9 +460,11 @@ page swap of the current URL. While unsaved work defers it, the shell shows
 "Newer data available" with a Refresh action until the page refreshed.
 
 Back and Forward restore the page scroller; a link opens the next page at the
-top, or at its hash target. When a swap takes longer than 200 ms, a thin bar at the top of
-the window shows that the page is changing; the old content stays until the
-new page arrives.
+top, or at its hash target. When a swap takes longer than 200 ms, a thin blue bar at the top of
+the window shows that the page is changing. The old content stays until the
+new page arrives. The bar fills the remaining width before fading out. With
+reduced motion it stays full width while visible. Local state changes that
+do not start a page swap have no progress bar.
 
 The panel follows the arriving page's consent answer, and the rail and phone
 tab bar follow its rail preferences.

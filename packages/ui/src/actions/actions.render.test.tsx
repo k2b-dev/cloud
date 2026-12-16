@@ -205,8 +205,10 @@ describe("@k2b/ui complete action migrations", () => {
     expect(button).toContain('data-variant="subtle"');
     expect(button).toContain('type="button"');
     expect(rule('.k2b-ui .k2b-button[data-size="xs"]')).toContain("min-height: 1.5rem");
-    // Subtle and secondary share one look: white with a light 1 px border.
-    const quiet = rule('.k2b-ui .k2b-button:is([data-variant="secondary"], [data-variant="subtle"])');
+    const secondary = rule('.k2b-ui .k2b-button[data-variant="secondary"]');
+    expect(secondary).toContain("border-color: var(--k2b-secondary)");
+    expect(secondary).toContain("background: var(--k2b-secondary)");
+    const quiet = rule('.k2b-ui .k2b-button[data-variant="subtle"]');
     expect(quiet).toContain("border-color: var(--k2b-edge)");
     expect(quiet).toContain("background: var(--k2b-surface)");
     const warningRule = rule('.k2b-ui .k2b-button[data-variant="warning"]');
@@ -1128,7 +1130,7 @@ describe("@k2b/ui action geometry parity", () => {
     expect(actionsCss).toContain("@media (prefers-reduced-motion: reduce)");
     expect(disabled).toContain("opacity: 0.4");
     // A focusable aria-disabled button looks disabled and gets no hover or press feedback.
-    for (const variant of ["", '[data-variant="ghost"]', ':is([data-variant="secondary"], [data-variant="subtle"])'])
+    for (const variant of ["", '[data-variant="ghost"]', '[data-variant="secondary"]', '[data-variant="subtle"]'])
       expect(actionsCss).toContain(`.k2b-ui .k2b-button${variant}:not(:disabled, [aria-disabled="true"]):hover {`);
     expect(actionsCss).not.toMatch(/\.k2b-button[^{}\n]*:not\(:disabled\):(hover|active)/);
   });

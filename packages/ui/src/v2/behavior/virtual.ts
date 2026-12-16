@@ -6,7 +6,11 @@ import { heights } from "../tokens";
 import { layerOrigin } from "./layer-origin";
 
 /** The app owns query pages and rows; UI consumes only its continuation state. */
-export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
+export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore"> & {
+  /** Return true while older rows are available. Resolve after prepending them, reject on failure. */
+  hasPrevious?: () => boolean;
+  loadPrevious?: () => Promise<void>;
+};
 
 /** What a `ref` of a `VirtualList` or a `Table` can do. */
 export type RowsHandle = {
@@ -211,6 +215,8 @@ export const VIRTUAL_FIRST_VIEW_PX = 1_600;
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
 
 export type VirtualOptions = {
+  /** Start at this loaded row key, unless a saved place takes precedence. */
+  initialKey?: string;
   /**
    * Names what the list shows, and the list keeps its place (offset and loaded count, never domain data) under it for
    * reload and Back. Derive it from everything that changes the rows, such as the route, a folder's ID or a filter: two
@@ -291,6 +297,8 @@ export const useVirtualRows = (options: {
   observe?: () => boolean;
   sticky?: (index: number) => boolean;
   restoreKey?: () => string | undefined;
+  initialKey?: () => string | undefined;
+  paging?: () => VirtualPaging | undefined;
   more?: () => boolean;
   load?: () => void;
   failed?: () => boolean;
@@ -370,6 +378,11 @@ export const useVirtualRows = (options: {
   // A key derived from the rows (`list.pages()[0]?.source`, a model object made anew on each live change) is read again
   // whenever they change: only a new value is a new name, else every change would replay the stored place.
   const named = createMemo(() => options.restoreKey?.());
+  const initialPlace = (): Place | undefined => {
+    const row = options.initialKey?.();
+    if (row === undefined || !positions().has(row)) return undefined;
+    return { offset: 0, count: 0, row, at: 0 };
+  };
   createComputed(
     on(
       named,
@@ -386,7 +399,7 @@ export const useVirtualRows = (options: {
           /* An unavailable snapshot keeps the list where it is. */
         }
         // the old name's restore, if one still runs, is over
-        setRestore(place);
+        setRestore(place ?? untrack(initialPlace));
       },
       { defer: true },
     ),
@@ -489,7 +502,7 @@ export const useVirtualRows = (options: {
       held = [];
       if (!options.key || offset === undefined || !scroller || !inSight()) return;
       const top = offset - origin;
-      if (top <= 0) return;
+      if (top <= 0 && !options.paging?.()?.loadPrevious) return;
       const at = starts();
       const row = (index: number) => index >= 0 && index < at.length && !options.sticky?.(index);
       const focused = focusIndex();
@@ -679,6 +692,7 @@ export const useVirtualRows = (options: {
           /* An unavailable snapshot starts at the server's first page. */
         }
       }
+      if (!restore()) setRestore(initialPlace());
       const stop = core?.subscribe(sync);
       measure();
       setMounted(true);
@@ -871,6 +885,27 @@ export const useVirtualRows = (options: {
     settleFrame = 0;
     settling = undefined;
   });
+  // Only the visible list requests the preceding page. Keep holding the visible row
+  // even at scrollTop zero. A completed page must advance the leading key or finish.
+  const [previousBusy, setPreviousBusy] = createSignal(false);
+  const [previousFailed, setPreviousFailed] = createSignal(false);
+  createEffect(on(named, () => setPreviousFailed(false), { defer: true }));
+  const previous = async () => {
+    const page = options.paging?.();
+    if (!page?.loadPrevious || !page.hasPrevious?.() || previousBusy() || options.loading?.()) return;
+    const name = named();
+    const first = options.key?.(0);
+    setPreviousBusy(true);
+    hold();
+    try {
+      await page.loadPrevious();
+      if (named() === name) setPreviousFailed(Boolean(page.hasPrevious() && options.key?.(0) === first));
+    } catch {
+      if (named() === name) setPreviousFailed(true);
+    } finally {
+      setPreviousBusy(false);
+    }
+  };
   // (a server render disposes too, and has no frames)
   onCleanup(() => {
     if (settleFrame) cancelAnimationFrame(settleFrame);
@@ -879,7 +914,7 @@ export const useVirtualRows = (options: {
     if (!mounted() || !visible()) return;
     const failed = options.failed?.();
     const loading = options.loading?.();
-    if (loading) return;
+    if (loading || previousBusy()) return;
     const restoring = restore();
     if (restoring) {
       // Replay at the loaded edge so tree tails are requested only while actually in the viewport.
@@ -898,11 +933,21 @@ export const useVirtualRows = (options: {
         // browser would clamp the offset to the old height
         settleFrame = requestAnimationFrame(() => settle(restoring));
       }
+    } else if (
+      options.count() &&
+      view().top <= VIRTUAL_PREFETCH_PX &&
+      !previousFailed() &&
+      options.paging?.()?.loadPrevious &&
+      options.paging?.()?.hasPrevious?.()
+    ) {
+      untrack(() => void previous());
     } else if (total() - view().top - view().height <= VIRTUAL_PREFETCH_PX && !failed && options.more?.())
       untrack(() => batch(() => options.load?.()));
   });
   return {
     indices,
+    previousFailed,
+    retryPrevious: () => void previous(),
     restoring: () => visible() && restore() !== undefined,
     tail,
     sticky,

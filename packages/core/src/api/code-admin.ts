@@ -11,6 +11,7 @@ import {
 import { Hono } from "hono";
 import { z } from "zod";
 import { type CodeContext, CodeDataError } from "../code/access";
+import { approveAndUpdateCode } from "../code/activation";
 import { CodeExplanationUnavailableError, codeAdminOwnerNames, explainCodeVersion } from "../code/admin";
 import { CodeIdSchema } from "../code/contracts";
 import { codePageReportContracts } from "../code/page-report-contracts";
@@ -25,6 +26,7 @@ import { CodeVersionDecisionError, CodeVersionError, decideCodeVersion, revokeCo
 
 /** Browser routes for Administration › Code. They call the same C7/C8 services as the `core.code.*` capabilities. */
 export const codeAdminContracts = {
+  approveAndUpdate: { input: z.object({ binding: CodeVersionBindingSchema, replaceVersionId: z.uuid() }).strict() },
   decide: {
     input: z
       .object({
@@ -101,6 +103,16 @@ export const createCodeAdminRoutes = () => {
       middleware.openapi({ tags: ["Code"], summary: "Read a bounded page of version review comments as an administrator" }),
       v("json", codeAdminContracts.commentList.input),
       (c) => run(() => listCodeReviewComments(c.req.valid("json"), context(c))),
+    )
+    .post(
+      "/approve-and-update",
+      auth.requireOAuthScope("write", "admin"),
+      middleware.openapi({ tags: ["Code"], summary: "Approve a version and replace the specified running version" }),
+      v("json", codeAdminContracts.approveAndUpdate.input),
+      (c) => {
+        const input = c.req.valid("json");
+        return run(() => approveAndUpdateCode(input.binding, input.replaceVersionId, createCodeResourceContext(context(c))));
+      },
     )
     .post(
       "/decide",

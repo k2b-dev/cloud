@@ -26,7 +26,7 @@ export type Loaded<T> = T | "failed" | "missing" | null;
 export type CodeAreaData = {
   summary: Loaded<CodeAdminSummary>;
   approvals: Loaded<{ items: CodeAdminApproval[]; nextCursor: string | null }>;
-  decided: Loaded<CodeAdminDecided[]>;
+  decided: Loaded<{ items: CodeAdminDecided[]; nextCursor: string | null }>;
   approval: Loaded<CodeAdminApprovalDetail>;
   codes: Loaded<{ items: CodeAdminCode[]; total: number; owners: number; nextCursor: string | null }>;
   code: Loaded<CodeAdminCodeDetail>;

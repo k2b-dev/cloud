@@ -6,7 +6,7 @@ import type { MailWorkspaceMessage } from "../../../service/workspace";
 import type { MailboxController } from "../../mail-workspace";
 import MailReplyBox, { type MailReplyBoxApi } from "../MailReplyBox";
 import { deriveReplyRecipients } from "../mail-compose-derivation";
-import { createMailConversationNotes } from "../mail-conversation-notes";
+import type { createMailConversationNotes } from "../mail-conversation-notes";
 import { quoteOriginalOf } from "../mail-quote-original";
 import type { MailReplyMode } from "../mail-reply-box";
 import { mailReplyBoxMessages } from "../mail-reply-box-messages";
@@ -34,6 +34,7 @@ export type MailV2Session = {
  */
 export function createMailV2Reply(props: {
   controller: MailboxController;
+  createNote: ReturnType<typeof createMailConversationNotes>["create"];
   session: MailV2Session;
   dateConfig: DateContext;
   text: () => MailV2Text;
@@ -100,12 +101,6 @@ export function createMailV2Reply(props: {
     }
     return null;
   };
-  const notes = createMailConversationNotes({
-    mailboxId: () => data().mailbox.id,
-    conversationId: () => data().selectedConversationId,
-    comments: () => data().comments,
-    cursor: () => data().commentsCursor,
-  });
   // No verified sender: the reply's place says why and who can change it, at rest and in the open box (the approved
   // mockup's state). An internal note needs no sender, so it stays one press away.
   const canSend = () => identities().some((identity) => identity.status === "verified");
@@ -209,7 +204,7 @@ export function createMailV2Reply(props: {
           // A message whose text has not arrived yet is loaded by the composer, as in the v1 reader.
           return message && message.hydrationStatus === "complete" ? quoteOriginalOf(message, props.dateConfig) : null;
         }}
-        createNote={notes.create}
+        createNote={props.createNote}
         onReconcile={c().requireWorkspaceReconcile}
         onExplainSenderUnavailable={() => props.explainSenderUnavailable()}
         register={register}

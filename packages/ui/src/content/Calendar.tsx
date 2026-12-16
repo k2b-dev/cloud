@@ -269,14 +269,14 @@ export type CalendarProps<V extends string = never> = {
   range?: CalendarRange;
   /**
    * Called once when the reader nears the first loaded day, again once `range.from` moved.
-   * May return a promise that settles once the range has grown; when it settles without moving that end, the
-   * continuous month treats the end as reached, and Next/Previous past it go through the host's navigation.
+   * Return a promise for an asynchronous load. If it resolves without moving that end, the day view's load button
+   * offers to open the adjacent day and the continuous month's Next/Previous use the host's navigation.
    */
   onLoadEarlier?: () => unknown;
   /**
    * Called once when the reader nears the last loaded day, again once `range.to` moved.
-   * May return a promise that settles once the range has grown; when it settles without moving that end, the
-   * continuous month treats the end as reached, and Next/Previous past it go through the host's navigation.
+   * Return a promise for an asynchronous load. If it resolves without moving that end, the day view's load button
+   * offers to open the adjacent day and the continuous month's Next/Previous use the host's navigation.
    */
   onLoadLater?: () => unknown;
   /**

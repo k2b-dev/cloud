@@ -44,10 +44,19 @@ const V = {
 };
 export const FIXTURE_VERSIONS = V;
 
-export const fixtureSummary = (): CodeAdminSummary => ({ approvals: 4, reports: 1, codes: 14, groups: 2, cleanup: 2 });
+export const fixtureSummary = (): CodeAdminSummary => ({
+  approvals: 4,
+  decisions: 7,
+  reports: 1,
+  paused: 3,
+  codes: 14,
+  groups: 2,
+  cleanup: 2,
+});
 
 export const fixtureApprovals = (): CodeAdminApproval[] => [
   {
+    activeNumber: 2,
     approvalId: "e0000000-0000-4000-8000-000000000001",
     codeId: "c_rueck",
     versionId: V.rueckruf3,
@@ -385,6 +394,13 @@ export const fixtureApprovalDetail = (variant: FixtureReviewVariant = "normal"):
       variant === "cli"
         ? { kind: "cli" }
         : { kind: "ai_chat", conversationId: "c0ffee00-0000-4000-8000-000000000001", automaticAfterReview: false },
+    access: first
+      ? []
+      : [
+          { title: "Mails auflisten", kind: "query", area: "Postfach info@moebel-beispiel.de", file: "code.ts", line: 5 },
+          { title: "Aufgaben anlegen", kind: "action", area: "Space Logistik", file: "code.ts", line: 11 },
+        ],
+    summary: "Legt für eingehende Mails Aufgaben in der Logistik an.",
     activeVersion: first ? null : { id: V.rueckruf2, number: 2 },
     comments: {
       items: variant === "nocomments" || first ? [] : fixtureComments(),
@@ -579,11 +595,20 @@ const code = (
   title,
   owner,
   ownerName,
+  activeVersionNumber: status === "draft" ? null : 1,
+  pending:
+    status === "waiting"
+      ? { id: id === "c_rechn" ? FIXTURE_VERSIONS.rechnungen2 : FIXTURE_VERSIONS.rueckruf3, number: id === "c_rechn" ? 2 : 3 }
+      : null,
+  createdBy: "Lea Muster",
+  reported: id === "c_rechn",
   state: status === "waiting" ? "active" : status,
   status,
   pauseReason,
   pausedByName: null,
-  lastRun: lastRun ? { at: lastRun, state: "succeeded" } : null,
+  lastRun: lastRun
+    ? { at: lastRun, state: "succeeded", trigger: id === "c_auftrag" ? "path" : id === "c_woche" ? "schedule" : "event" }
+    : null,
 });
 export const fixtureCodes = (): CodeAdminCode[] => [
   code(
@@ -657,9 +682,10 @@ export const fixtureCodeDetail = (codeId = "c_rechn"): CodeAdminCodeDetail => {
       state: "ready",
       owner: { reserved: 209715200, limit: 1048576000 },
     },
-    pendingVersionId: V.rechnungen2,
+    pendingVersionId: base.pending?.id ?? null,
     versions: [
       {
+        authorName: "Tom Beispiel",
         version: {
           id: V.rechnungen2,
           codeId: base.id,
@@ -688,6 +714,7 @@ export const fixtureCodeDetail = (codeId = "c_rechn"): CodeAdminCodeDetail => {
         decision: null,
       },
       {
+        authorName: "Tom Beispiel",
         version: {
           id: "c0000000-0000-4000-8000-000000000001",
           codeId: base.id,
@@ -942,7 +969,7 @@ export const fixtureHistory = (): CodeAdminPolicyChange[] => [
 export const fixtureData = (): CodeAreaData => ({
   summary: fixtureSummary(),
   approvals: { items: fixtureApprovals(), nextCursor: null },
-  decided: fixtureDecided(),
+  decided: { items: fixtureDecided(), nextCursor: null },
   approval: null,
   codes: { items: fixtureCodes(), total: 14, owners: 7, nextCursor: null },
   code: null,
@@ -1061,9 +1088,9 @@ export function codeFixtureData(state: CodeFixtureState, query: Record<string, s
   if (state === "empty")
     return {
       ...data,
-      summary: { approvals: 0, reports: 0, codes: 0, groups: 0, cleanup: 0 },
+      summary: { approvals: 0, decisions: 0, reports: 0, paused: 0, codes: 0, groups: 0, cleanup: 0 },
       approvals: { items: [], nextCursor: null },
-      decided: [],
+      decided: { items: [], nextCursor: null },
       codes: { items: [], total: 0, owners: 0, nextCursor: null },
       databases: { items: [], nextCursor: null },
       cleanup: { items: [], nextCursor: null },
@@ -1115,19 +1142,25 @@ export function codeFixtureData(state: CodeFixtureState, query: Record<string, s
       nextCursor: null,
     };
   // In the decided list the chips are short: a title as long as the walkthrough's fits beside them.
-  if (state === "long" && (query.sec ?? "approvals") === "approvals" && query.tab === "decided" && Array.isArray(data.decided))
-    data.decided = data.decided.map((entry, index) =>
+  if (
+    state === "long" &&
+    (query.sec ?? "approvals") === "approvals" &&
+    query.tab === "decided" &&
+    data.decided &&
+    typeof data.decided !== "string"
+  )
+    data.decided.items = data.decided.items.map((entry, index) =>
       index === 0 ? { ...entry, title: "Backups prüfen – wöchentliche Aufgabe im Space Betrieb" } : entry,
     );
   if (state === "long" && query.sec === "history") data.history = { items: [...fixtureHistory(), ...fixtureHistory()], nextPage: 2 };
   if (query.sec === "code" && query.id) data.code = state === "missing" ? "missing" : fixtureCodeDetail(query.id);
-  if (query.sec === "code" && query.status) {
+  if ((query.list ?? query.sec) === "code" && (query.status || query.view)) {
     const codes = data.codes;
     if (codes !== null && codes !== "failed" && codes !== "missing")
       data.codes = {
         ...codes,
-        items: codes.items.filter((code) => code.status === query.status),
-        total: codes.items.filter((code) => code.status === query.status).length,
+        items: codes.items.filter((code) => (!query.status || code.status === query.status) && (!query.view || code.reported)),
+        total: codes.items.filter((code) => (!query.status || code.status === query.status) && (!query.view || code.reported)).length,
       };
   }
   if (query.sec === "effective" && query.id) data.effective = state === "missing" ? "missing" : fixtureEffective();
@@ -1156,13 +1189,13 @@ function worstData(data: CodeAreaData, query: Record<string, string | undefined>
     { ...codes[0]!, title: LONG, ownerName: UNBROKEN },
     { ...codes[1]!, title: "Q", ownerName: null },
     { ...codes[2]!, title: "Ежедневный отчёт для склада 🏭" },
-    { ...codes[3]!, title: "😀", lastRun: { at: ago(1), state: "failed" } },
+    { ...codes[3]!, title: "😀", lastRun: { at: ago(1), state: "failed", trigger: "manual" } },
     ...codes.slice(4),
   ];
   const runners = fixtureRunners();
   return {
     ...data,
-    summary: { approvals: 12_345, reports: 987, codes: 1_234_567, groups: 999, cleanup: 10_001 },
+    summary: { approvals: 12_345, decisions: 98_765, reports: 987, paused: 654, codes: 1_234_567, groups: 999, cleanup: 10_001 },
     approvals: { items: worstApprovals, nextCursor: "2026-11-01T11:10:00.123456Z|e0000000-0000-4000-8000-000000000001" },
     codes: { items: worstCodes, total: 1_234_567, owners: 98_765, nextCursor: "eyJ0IjoiWiJ9" },
     approval:
@@ -1265,7 +1298,7 @@ function hugeData(data: CodeAreaData): CodeAreaData {
     });
   return {
     ...data,
-    summary: { approvals: 980, reports: 12, codes: 25_000, groups: 40, cleanup: 4_000 },
+    summary: { approvals: 980, decisions: 250, reports: 12, paused: 8, codes: 25_000, groups: 40, cleanup: 4_000 },
     codes: { items: page(0), total: 25_000, owners: 640, nextCursor: "eyJ0IjoiSCJ9" },
     approvals: { items: fixtureApprovals(), nextCursor: "2026-11-01T11:10:00.123456Z|e0000000-0000-4000-8000-000000000001" },
   };

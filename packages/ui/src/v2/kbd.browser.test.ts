@@ -119,7 +119,7 @@ test("the error screen's invitation key is the shortcut's quiet chip on the word
         if (compact) host.className = "k2-errorscreen";
         if (compact) host.dataset.compact = "";
         host.style.cssText = "position: fixed; top: 20px; left: 20px; min-height: 0; display: block";
-        host.innerHTML = `<button type="button" class="k2-es-invite"><span class="k2-es-invite-keys">${key ? '<kbd class="k2-es-key">Leertaste</kbd>' : "Leertaste"} drücken, um dir die Zeit zu vertreiben</span></button>`;
+        host.innerHTML = `<button type="button" class="k2-es-invite"><span class="k2-es-invite-keys">${key ? '<kbd class="k2-es-key">Leertaste</kbd>' : "Leertaste"} drücken, um zu spielen</span></button>`;
         document.body.append(host);
         return host;
       };

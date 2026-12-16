@@ -55,6 +55,10 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 Use `RecordHead` as the `head` of a record's pane. The expanded head shows a 40 px sign, the record name (18/600) and its actions on the app's tint. The name and supporting text (`meta`) wrap. On a phone, actions with icons show just the icon. A `Button closes` moves to the way back.
 
+To link a customer under the name, pass `meta={<Text href={customer.url}>{customer.name}</Text>}`. The link appears once, outside the heading. A scrolling head repeats only plain text in its compact summary.
+
+For a long generated title, `<RecordHead name={title} clampName />` shows up to two lines in an expanded pane head or a head bar. The heading and its native tooltip keep the complete text. Leave `clampName` off to show the full name in the expanded pane head.
+
 Put the key facts under the name, usually up to four. Each label sits above its value. Text wraps, and a `Chip` amount keeps its arrow, number and currency together. Phones show two facts per row where they fit. A wide amount can use a row of its own.
 
 Follow the facts with `steps` for progress, a problem or a `note` with its action, then tabs along the bottom edge. Keep these details in the head so readers find them together.
@@ -99,7 +103,7 @@ Use it only where the figure answers the question the page is for, once per scre
 
 ### Section
 
-A titled part with a count, at most two text buttons, a summary and one link to all of it at the end. On the phone one button alone keeps its words beside the title. Where both do not fit, the button takes a line of its own under the title, which keeps its words, and words longer than that line end in "…". Two buttons keep only their leading symbol, and their words stay their names.
+A titled part with a count, at most two text buttons, a summary and one link to all of it at the end. On touch screens each action has at least 44 × 44 px of its own. On the phone one button alone keeps its words beside the title. Where both do not fit, the button takes a line of its own under the title, which keeps its words, and words longer than that line end in "…". Two buttons keep only their leading symbol, and their words stay their names.
 
 <Props of="Section" />
 

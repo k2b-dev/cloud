@@ -5,6 +5,8 @@ export const chatV2Messages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      devicePrefix: "On this device,",
+      deviceAction: "turn on notifications",
       sidebarWidth: "Width of the sidebar",
       infoPane: "Chat info",
       moreDiscussions: "Show more discussions",
@@ -24,6 +26,8 @@ export const chatV2Messages = i18n.define({
       noDiscussionYet: "No discussion yet",
     },
     de: {
+      devicePrefix: "Benachrichtigungen auf diesem",
+      deviceAction: "Gerät einschalten",
       sidebarWidth: "Breite der Seitenleiste",
       infoPane: "Chatinfo",
       moreDiscussions: "Weitere Diskussionen anzeigen",

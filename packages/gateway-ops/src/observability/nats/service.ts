@@ -225,6 +225,7 @@ const nextOffset = (offset: number, count: number, total: number) => (count > 0 
 export const getNatsClusterDiagnostics = async (
   config: NatsDiagnosticsConfig | Promise<NatsDiagnosticsConfig> = natsDiagnosticsConfig(),
   dependencies = defaultDependencies,
+  mode: "full" | "overview" = "full",
 ): Promise<NatsDiagnostics["cluster"]> => {
   config = await config;
   if (config.adminSettingsUnavailable)
@@ -249,7 +250,24 @@ export const getNatsClusterDiagnostics = async (
     connection = await dependencies.connect(config.admin, "system");
     const system = connection;
     const processMemory = new Map<string, number>();
-    const results = await Promise.allSettled([
+    // The overview can stop a broadcast once every expected JetStream node has answered both requests.
+    // Bootstrap URLs do not describe membership. Only a standalone server or an explicit cluster size does.
+    const complete = mode === "overview" ? Promise.withResolvers<void>() : null;
+    const checkComplete = () => {
+      if (!complete || nodes.size !== processMemory.size || incomplete) return;
+      const first = nodes.values().next().value;
+      if (!first) return;
+      for (const node of nodes.values()) {
+        const expected = !node.clusterName && !node.meta ? 1 : node.expectedNodes;
+        if (node.clusterName !== first.clusterName || !node.jetstreamEnabled || expected !== nodes.size || !processMemory.has(node.id))
+          return;
+      }
+      complete.resolve();
+    };
+    const failed = () => {
+      incomplete = true;
+    };
+    const reads = Promise.all([
       (async () => {
         const replies = await system.requestMany("$SYS.REQ.SERVER.PING.VARZ", "{}", {
           strategy: "timer",
@@ -259,8 +277,9 @@ export const getNatsClusterDiagnostics = async (
           const parsed = processSchema.safeParse(reply.json());
           if (parsed.success) processMemory.set(parsed.data.server.id, parsed.data.data.mem);
           else incomplete = true;
+          checkComplete();
         }
-      })(),
+      })().catch(failed),
       (async () => {
         const replies = await system.requestMany("$SYS.REQ.SERVER.PING.JSZ", JSON.stringify({}), {
           strategy: "timer",
@@ -289,10 +308,12 @@ export const getNatsClusterDiagnostics = async (
             meta: cluster(data.meta_cluster),
             expectedNodes: data.meta_cluster?.cluster_size ?? null,
           });
+          checkComplete();
         }
-      })(),
+      })().catch(failed),
     ]);
-    if (results.some((result) => result.status === "rejected")) incomplete = true;
+    // Closing this dedicated connection in finally ends both reply streams on early completion.
+    await (complete ? Promise.race([reads, complete.promise]) : reads);
     for (const node of nodes.values()) {
       node.processMemory = processMemory.get(node.id) ?? null;
       if (node.processMemory === null) incomplete = true;

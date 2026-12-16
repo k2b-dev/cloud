@@ -9,6 +9,8 @@ import { type AuthContext, auth } from "../server/middleware/auth";
 import { announcements } from "../services/announcements";
 import { serviceAccountCredentials } from "../services/service-account-credentials";
 import { session } from "../services/session";
+import { appPwaMessages } from "./app-pwa-messages";
+import { codePageMessages } from "./code-page/messages";
 import { pageErrorMessages } from "./page-error-messages";
 import type { RuntimeContext } from "./runtime";
 
@@ -131,6 +133,23 @@ describe("shared page access and error responses", () => {
     }
   });
   test("catalog is complete", () => expect(pageErrorMessages.check()).toEqual([]));
+  test("German error and offline messages describe the state without addressing the reader", () => {
+    const locale = ["de-CH"];
+    const page = pageErrorMessages.resolve(locale).t;
+    const code = codePageMessages.resolve(locale).t;
+    const pwa = appPwaMessages.resolve(locale).t;
+    for (const message of [
+      ...Object.values(page),
+      code.noAccessTitle,
+      code.noAccessDescription({ name: "Lager" }),
+      code.personalNoAccessDescription,
+      pwa.workerFailed,
+    ]) {
+      expect(message).not.toMatch(/\b(du|dich|dir|dein(?:e[rmns]?)?|versuche?|verbinde)\b/i);
+    }
+    expect(code.noAccessTitle).toBe("Kein Zugriff auf diesen Code");
+    expect(pwa.workerFailed).toContain("Online fortfahren oder erneut versuchen");
+  });
   for (const path of ["/admin?tab=details", "/user", "/account", "/resource"]) {
     test(`anonymous ${path} retains its login return path`, async () => {
       const response = await server.request(path);
@@ -158,7 +177,7 @@ describe("shared page access and error responses", () => {
         expect(response.headers.get("location")).toBeNull();
         expect(response.headers.get("cache-control")).toBe("private, no-store");
         expect(body).toContain(`lang="${locale}" class="${theme}"`);
-        expect(body).toContain(locale === "en" ? "have access to this" : "Dafür fehlt dir der Zugriff");
+        expect(body).toContain(locale === "en" ? "have access to this" : "Kein Zugriff auf diese Seite");
         // the Cloud shell's error page is a v2 screen (approved direction A): the code large, title, sentence, ways out
         expect(body).toContain('data-k2-part="ErrorScreen"');
         expect(body).not.toContain("authorized handler");
@@ -264,7 +283,7 @@ describe("shared page access and error responses", () => {
     // motif 34: the way home with its symbol, the play sign, and the key as a key cap
     expect(html).toContain('class="ti ti-home k2-icon"');
     expect(html).toContain('class="ti ti-player-play k2-icon"');
-    expect(html).toContain('<kbd class="k2-es-key">Leertaste</kbd> drücken, um dir die Zeit zu vertreiben');
+    expect(html).toContain('<kbd class="k2-es-key">Leertaste</kbd> drücken, um zu spielen');
   });
   test("error responses returned inside SSR retain security headers", async () => {
     const response = await server.request("/status");

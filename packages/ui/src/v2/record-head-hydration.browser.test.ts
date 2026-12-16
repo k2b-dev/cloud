@@ -30,7 +30,7 @@ afterAll(async () => {
 });
 
 test("a record's head with actions, a problem, tabs and a switcher hydrates without a mismatch, and its deeds stay once", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 }, hasTouch: true });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
@@ -38,6 +38,7 @@ test("a record's head with actions, a problem, tabs and a switcher hydrates with
       `<!doctype html><html lang="de"><head><meta charset="utf-8">${server.script}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${server.html}</div></body></html>`,
     );
     const before = await page.locator("#root").innerHTML();
+    for (const id of ["customer", "company"]) expect(before.match(new RegExp(`href="#${id}"`, "g"))).toHaveLength(1);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Hydrated === true);
     await settled(page);
@@ -66,6 +67,17 @@ test("a record's head with actions, a problem, tabs and a switcher hydrates with
     expect(await scrolling.locator(".k2-ohead-tabs[data-sticks] .k2-tab:not([hidden])").count()).toBe(2);
     expect(await scrolling.locator(".k2-tab:not([hidden])").count()).toBe(2);
     expect(await scrolling.getByRole("link", { name: "Prüfen", exact: true }).count()).toBe(1);
+    expect(await page.locator(".k2-ohead-meta > a[href='#customer']").count()).toBe(1);
+    const company = page.locator(".k2-record-meta > a[href='#company']");
+    expect(await company.count()).toBe(1);
+    expect(
+      await company.evaluate((link) => {
+        const box = link.getBoundingClientRect();
+        const bar = link.closest(".k2-bar")!.getBoundingClientRect();
+        return box.height >= 44 && box.width >= 44 && box.bottom <= bar.bottom && box.top >= bar.top;
+      }),
+    ).toBe(true);
+    expect(await page.locator(".k2-ohead-line-facts a, a a").count()).toBe(0);
     // and the hydrated head still answers: its menu opens
     await page.getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
     await page.getByRole("menuitem", { name: "Stornieren" }).waitFor();

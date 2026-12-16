@@ -97,6 +97,10 @@ Reference: [Schedules](/en/docs/platform/code-sdk#schedule-a-recurring-local-tim
 
 ## Give a team a form that files tasks
 
+Use a native field for a form that must work without scripts. With a script
+grant, [Web Components](/en/docs/platform/code-files-and-pages#html-classes-and-web-components)
+can add a calendar, formatted notes and a searchable table to the page.
+
 Code pages are HTML with Cloud's kit: key figures, tables, forms and charts in
 Cloud's look, in light and dark and on phones. Cloud shows them in a sandboxed
 frame. Every signed-in person can open a non-public route, so the Code decides
@@ -160,8 +164,8 @@ app.get("/", () => survey(), { public: true, layout: "plain" });
 
 A public route has no visitor (`c.user` is always `null`), so it checks
 something else, such as a closing date. Public routes need the administrator's
-approval by default, and every Code page carries a **Made with feat/code** label
-that warns never to enter passwords.
+approval by default. Press the label on a Code page to check who owns the
+page and what Cloud verifies. Never enter a password on a Code page.
 
 Reference: the complete survey in [Where a page appears](/en/docs/platform/code-sdk#where-a-page-appears).
 

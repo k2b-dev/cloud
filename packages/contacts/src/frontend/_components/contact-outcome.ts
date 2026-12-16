@@ -1,4 +1,4 @@
-import { announce } from "@k2b/ui";
+import { toast } from "@k2b/ui";
 import type { Contact } from "../../service";
 
 export const contactOutcomeHref = (contact: Pick<Contact, "bookId" | "id">, outcome: "created" | "updated" | "moved") => {
@@ -17,5 +17,5 @@ export const announceContactOutcome = (
   if (outcome !== "created" && outcome !== "updated" && outcome !== "moved") return;
   url.searchParams.delete("contactOutcome");
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  announce(outcome === "created" ? text.contactCreated : outcome === "updated" ? text.contactUpdated : text.contactMoved);
+  toast.success(outcome === "created" ? text.contactCreated : outcome === "updated" ? text.contactUpdated : text.contactMoved);
 };

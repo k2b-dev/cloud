@@ -419,15 +419,6 @@ a.cpo-lrow:hover {
   font-size: inherit;
   line-height: inherit;
 }
-.cpo-empty {
-  padding: 56px 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  max-width: 520px;
-  color: var(--k2-n600);
-}
 
 @container (max-width: 1080px) {
   .cpo-ctx {

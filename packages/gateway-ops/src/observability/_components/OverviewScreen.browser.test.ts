@@ -164,12 +164,23 @@ describe("the operations overview on v2", () => {
     [desktop, "light"],
     [tablet, "dark"],
   ] as const) {
-    test(`${view.width}px, ${theme}: the route hover extends into both gutters without moving the columns`, async () => {
+    test(`${view.width}px, ${theme}: routes align with their headers and hover extends into both gutters`, async () => {
       const { context, tab } = await open(view, "/admin/observability", "worst");
       try {
         await tab.evaluate((theme) => {
           window.document.documentElement.className = theme;
         }, theme);
+        const [headers, ...routes] = await tab.locator(".gw-ov-tbl tr").evaluateAll((rows) =>
+          rows.map((row) =>
+            [...row.children].map((cell) => {
+              const { left, right } = cell.getBoundingClientRect();
+              return [left, right];
+            }),
+          ),
+        );
+        if (!headers) throw new Error("Missing route headers");
+        expect(headers).toHaveLength(5);
+        for (const route of routes) expect(route).toEqual(headers);
         const rows = tab.locator(".gw-ov-tbl tbody tr");
         const row = view === desktop ? rows.first() : rows.last();
         await expectRowHover(row);

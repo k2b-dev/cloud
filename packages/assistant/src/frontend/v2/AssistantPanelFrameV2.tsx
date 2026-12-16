@@ -22,7 +22,7 @@ const drawing = { position: "absolute", inset: "0", display: "flex", "flex-direc
  * The panel's frame on v2 (`/app/assistant/panel`, `PanelLayout ui="v2"`): the chat and, while one is open, its tabs;
  * "Waiting for you" and Code take the chat's place as on the page, with the way back to the chat.
  * The panel is a narrow column beside the app, so it has no sidebar: the place bar, the place's Code, "Neuer Chat" and
- * "Alle Chats" (which opens the app) stand with the chat, as in v1's panel. The chat and those parts are Cloud's shared
+ * "Alle Chats" (which opens the history here) stand with the chat, as in v1's panel. The chat and those parts are Cloud's shared
  * chat parts and the panel's own, drawn in the Canvas.
  */
 export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspaceParts }) {
@@ -73,74 +73,77 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
   // "Waiting for you" and Code take the chat's place beside the tabs, which stay mounted behind them: a run, or an
   // edited file that is not saved yet, is there again on the way back.
   return (
-    <Workspace>
-      <Pane.Split>
-        {/* One pane at a time in the panel, as in v1: the pane in front is the detail, and v2 hides the other one (still
+    <>
+      <Workspace>
+        <Pane.Split>
+          {/* One pane at a time in the panel, as in v1: the pane in front is the detail, and v2 hides the other one (still
             mounted, so a run or an editor in a tab keeps its state). */}
-        <Switch
-          fallback={
-            <Pane label={v2().chatPane} detail={tabsOpen() && !focused()}>
-              <Canvas label={v2().chatPane} height="fill">
-                {/* The chat's own layout reads its width from this container (`assistant-chat`). */}
-                <div class="assistant-chat-pane" style={drawing}>
-                  <w.MainContent />
+          <Switch
+            fallback={
+              <Pane label={v2().chatPane} detail={tabsOpen() && !focused()}>
+                <Canvas label={v2().chatPane} height="fill">
+                  {/* The chat's own layout reads its width from this container (`assistant-chat`). */}
+                  <div class="assistant-chat-pane" style={drawing}>
+                    <w.MainContent />
+                  </div>
+                </Canvas>
+              </Pane>
+            }
+          >
+            <Match when={w.mainView() === "approvals"}>
+              <AssistantWaitingV2
+                detail={tabsOpen()}
+                back={backToChat()}
+                end={chatLinks()}
+                initial={w.approvalsRendered() ? w.props.approvals.page : undefined}
+                questions={() => w.waiting().entries}
+                questionsPage={w.openQuestions}
+                onJump={(question) => void w.jumpToQuestion(question)}
+                initialAutomations={w.approvalsRendered() ? w.props.initialAutomations : undefined}
+                timeZone={w.props.timeZone}
+              />
+            </Match>
+            <Match when={codeOpen()}>
+              <AssistantAppsV2
+                detail={tabsOpen()}
+                back={backToChat()}
+                end={chatLinks()}
+                onCreateInChat={(prompt) => void w.createFromCodeView(prompt)}
+                userId={w.props.userId}
+                timeZone={w.props.timeZone}
+                initial={w.codeRendered() ? w.props.code?.page : undefined}
+                managed={w.codeRendered() ? w.props.code?.managed : undefined}
+                stats={w.codeRendered() ? w.props.code?.stats : undefined}
+              />
+            </Match>
+          </Switch>
+          <Show when={tabsOpen()}>
+            <Pane
+              label={v2().tabsPane}
+              detail={focused()}
+              back={
+                focused()
+                  ? {
+                      label: w.activeConversation()?.title ?? w.artifactCopy().chat,
+                      onClick: () => {
+                        w.artifactWorkspace.setMobile("chat");
+                        w.focusComposer();
+                      },
+                    }
+                  : undefined
+              }
+              width={{ min: 320, default: 680 }}
+            >
+              <Canvas label={v2().tabsPane} height="fill">
+                <div style={drawing}>
+                  <w.TabsContent />
                 </div>
               </Canvas>
             </Pane>
-          }
-        >
-          <Match when={w.mainView() === "approvals"}>
-            <AssistantWaitingV2
-              detail={tabsOpen()}
-              back={backToChat()}
-              end={chatLinks()}
-              initial={w.approvalsRendered() ? w.props.approvals.page : undefined}
-              questions={() => w.waiting().entries}
-              questionsPage={w.openQuestions}
-              onJump={(question) => void w.jumpToQuestion(question)}
-              initialAutomations={w.approvalsRendered() ? w.props.initialAutomations : undefined}
-              timeZone={w.props.timeZone}
-            />
-          </Match>
-          <Match when={codeOpen()}>
-            <AssistantAppsV2
-              detail={tabsOpen()}
-              back={backToChat()}
-              end={chatLinks()}
-              onCreateInChat={(prompt) => void w.createFromCodeView(prompt)}
-              userId={w.props.userId}
-              timeZone={w.props.timeZone}
-              initial={w.codeRendered() ? w.props.code?.page : undefined}
-              managed={w.codeRendered() ? w.props.code?.managed : undefined}
-              stats={w.codeRendered() ? w.props.code?.stats : undefined}
-            />
-          </Match>
-        </Switch>
-        <Show when={tabsOpen()}>
-          <Pane
-            label={v2().tabsPane}
-            detail={focused()}
-            back={
-              focused()
-                ? {
-                    label: w.activeConversation()?.title ?? w.artifactCopy().chat,
-                    onClick: () => {
-                      w.artifactWorkspace.setMobile("chat");
-                      w.focusComposer();
-                    },
-                  }
-                : undefined
-            }
-            width={{ min: 320, default: 680 }}
-          >
-            <Canvas label={v2().tabsPane} height="fill">
-              <div style={drawing}>
-                <w.TabsContent />
-              </div>
-            </Canvas>
-          </Pane>
-        </Show>
-      </Pane.Split>
-    </Workspace>
+          </Show>
+        </Pane.Split>
+      </Workspace>
+      <w.ChatHistory />
+    </>
   );
 }

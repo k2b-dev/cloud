@@ -200,11 +200,11 @@ describe("PermissionEditor last manager in a browser", () => {
           const box = await remove.boundingBox();
           expect(box?.width).toBe(36);
           expect(box?.height).toBe(36);
-          expect(await row.textContent()).toContain("Person · du");
+          expect(await row.textContent()).toContain("Person · eigenes Konto");
           const explanation = row
             .locator("..")
             .getByRole("paragraph")
-            .filter({ hasText: /Gib zuerst einer anderen Person oder Gruppe/ });
+            .filter({ hasText: /Zuerst einer anderen Person oder Gruppe/ });
           expect(await explanation.isVisible()).toBe(true);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
           const status = (await row.getByRole("status").boundingBox())!;

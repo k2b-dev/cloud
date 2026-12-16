@@ -297,10 +297,11 @@ const pairPlace = (left: HTMLElement, right: HTMLElement, observe: () => Element
 };
 
 const placeOf = (grip: HTMLElement): GripPlace | undefined => {
-  // a table's column grip, at the start of a column head: it moves the column before it, whose <col> holds its width
+  // The same edge as ColumnGrip. The matching <col> holds the width and its persistence index.
   if (grip.classList.contains("k2-cgrip")) {
     const cell = grip.parentElement;
-    const head = cell?.previousElementSibling;
+    const start = grip.hasAttribute("data-start");
+    const head = start ? cell : cell?.previousElementSibling;
     const index = head && cell?.parentElement ? [...cell.parentElement.children].indexOf(head) : -1;
     const col = grip.closest("table")?.querySelector(":scope > colgroup")?.children[index];
     const scroller = grip.closest(".k2-table-scroll");
@@ -311,7 +312,7 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
       write: (px) => {
         col.style.width = `${px}px`;
       },
-      direction: 1,
+      direction: start ? -1 : 1,
       // at most the table's visible width; the table scrolls sideways when its columns need more
       measure: () => {
         const now = head.getBoundingClientRect().width;

@@ -63,11 +63,11 @@ export type ErrorScreenInviteProps = {
   icon: string;
   /** The deed in one sentence, its name for assistive technology: "Mini-Spiel starten". */
   label: string;
-  /** The invitation on a device with a pointer and keys: "Leertaste drücken, um dir die Zeit zu vertreiben". */
+  /** The invitation on a device with a pointer and keys: "Leertaste drücken, um zu spielen". */
   keys: string;
   /** The key the invitation names, drawn as a key cap where it stands in `keys`, such as "Leertaste". */
   keyCap?: string;
-  /** The invitation on a touch device: "Tippen, um dir die Zeit zu vertreiben". */
+  /** The invitation on a touch device: "Tippen, um zu spielen". */
   touch: string;
   onClick: () => void;
 };

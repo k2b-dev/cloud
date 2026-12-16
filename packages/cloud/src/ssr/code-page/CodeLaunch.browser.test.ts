@@ -292,8 +292,8 @@ for (const theme of ["light", "dark"])
           expect(await button.evaluate((element) => element === document.activeElement)).toBe(true);
         }
         if (state.startsWith("reader") || state === "paused-reader") {
-          expect(await page.locator(".cloud-code").textContent()).not.toContain("Dein Code");
-          expect(await page.locator(".cloud-code").textContent()).not.toContain("Läuft als du");
+          expect(await page.locator(".cloud-code").textContent()).not.toContain("Eigener Code");
+          expect(await page.locator(".cloud-code").textContent()).not.toContain("Läuft als eigenes Konto");
           expect(await page.locator(".cloud-code").textContent()).not.toMatch(/deine Postfächer|dein Kontingent|Deine Seiten/);
         }
         if (state === "pages" || state === "both") {
@@ -510,7 +510,7 @@ for (const theme of ["light", "dark"])
             }),
           HEAD_RUN_ID,
         );
-        expect(await page.locator(".cloud-code__lage-cell").nth(1).textContent()).toContain("Läuft gerade · von dir gestartet");
+        expect(await page.locator(".cloud-code__lage-cell").nth(1).textContent()).toContain("Läuft gerade · selbst gestartet");
         expect(await boxes(page)).toEqual(before);
         expect(await timingBoxes(page)).toEqual(timingBefore);
         await shot(page, "running", width);
@@ -595,8 +595,8 @@ for (const theme of ["light", "dark"])
           window.codeHead.run({ id: second, state: "succeeded", entrypoint: "wochenbericht", createdAt });
           return { waiting, running: label() };
         }, HEAD_RUN_ID);
-        expect(labels.waiting).toContain("dein Lauf wartet");
-        expect(labels.running).toContain("von dir gestartet");
+        expect(labels.waiting).toContain("eigener Lauf wartet");
+        expect(labels.running).toContain("selbst gestartet");
         expect(harnessErrors.get(page)).toEqual([]);
       },
     );
@@ -653,7 +653,7 @@ for (const theme of ["light", "dark"])
           .waitFor();
         expect(await page.getByText("Lauf startet, sobald der laufende Lauf fertig ist.", { exact: true }).count()).toBe(0);
         expect(await boxes(page)).toEqual(before);
-        expect(await page.locator(".cloud-code__lage-cell").nth(1).textContent()).toContain("Läuft gerade · dein Lauf wartet");
+        expect(await page.locator(".cloud-code__lage-cell").nth(1).textContent()).toContain("Läuft gerade · eigener Lauf wartet");
         await shot(page, "waiting-for-run", width);
       },
     );

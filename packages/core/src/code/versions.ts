@@ -892,6 +892,7 @@ export async function decideCodeVersion(
   raw: CodeVersionBinding,
   rawDecision: CodeReviewDecision,
   context: CodeResourceContext,
+  requireNewDecision = false,
 ): Promise<CodeVersionSubmission> {
   const decision = CodeReviewDecisionSchema.parse(rawDecision);
   const input = CodeVersionBindingSchema.parse(raw);
@@ -918,6 +919,9 @@ export async function decideCodeVersion(
       authority: context.authority,
     },
   );
+  // An idempotent approval read must never trigger a second side effect from a stale review.
+  if (requireNewDecision && (result.ok ? result.replay : result.code === "ALREADY_DECIDED"))
+    throw new CodeDataError("CONFLICT", "The version was already decided.");
   if (!result.ok && result.code !== "ALREADY_DECIDED") {
     switch (result.code) {
       case "SELF_APPROVAL":

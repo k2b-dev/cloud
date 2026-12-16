@@ -623,7 +623,8 @@ export const Workspace = (incoming: WorkspaceProps) => {
       <Show when={attachFailed()}>
         <div class="k2-ui" data-k2-ws-failed="" style={{ display: "contents" }}>
           <section
-            class="k2-toasts"
+            class="k2-ui k2-toasts"
+            data-theme="light"
             data-k2-part="Toast"
             role="alert"
             popover="manual"
@@ -1295,7 +1296,8 @@ const SplitBody = (props: {
   const grip = (index: number): SeamGrip | undefined => {
     const left = entryOf(index);
     const right = entryOf(index + 1) ?? (props.empty && !props.empty.widen && index === panes().length - 1 ? emptyDetail : undefined);
-    if (!right) return undefined;
+    // A fixed neighbour cannot give way. A grip here would move the next seam instead.
+    if (!right || (left?.width && !draggable(left.width))) return undefined;
     // Two columns with a width at the grip: the grip moves the line between them, one grows as the other gives way, and
     // no other column changes (#5387).
     if (left && pairable(left) && pairable(right)) return pairGrip(left, right, index);

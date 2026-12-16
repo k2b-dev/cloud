@@ -391,7 +391,7 @@ const ToastDemo = () => {
     <DemoCard
       id="toast"
       chip={{ kind: "component", name: "toast", from: "@k2b/ui" }}
-      description="A stack: the newest toast in front, up to two older edges behind it. It fans out under the pointer or with focus (Alt+T), and every timer waits meanwhile. Icon tile, title and message, one action beside them or two below, a link, and loading that turns into its result in place."
+      description="Up to three messages stay visible when space allows. Hover or focus (Alt+T) to pause their timers. Short confirmations show just an icon and text. Try an action, a link or progress that turns into a result in place."
       code={`toast.success("Contact created");
 toast("1.2 GB of 50 GB free.", { title: "Storage almost full", variant: "warning" });
 toast.error("The server is not reachable.", { title: "Draft not saved" });

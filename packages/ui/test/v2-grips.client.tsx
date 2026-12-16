@@ -23,6 +23,11 @@ render(
   () => (
     <Workspace sidebar={<Text>Ordner</Text>} sidebarWidth={{ min: 200, default: 248 }} sidebarLabel="Breite der Ordner">
       <Pane.Split>
+        {root.hasAttribute("data-fixed") && (
+          <Pane label="Stand" width={{ fixed: 180 }}>
+            <Text>Stand</Text>
+          </Pane>
+        )}
         <Pane label="Liste" width={{ min: 280, default: 360 }}>
           <Text>Nachrichten</Text>
         </Pane>

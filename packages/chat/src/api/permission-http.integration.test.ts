@@ -393,7 +393,8 @@ suite("conversation HTTP admission parity", () => {
 
   test("message mutations keep fixed statement budgets (DATA-13)", async () => {
     const owner = await f.person();
-    const chat = await f.fixture(owner);
+    const reader = await f.person();
+    const chat = await f.fixture(owner, [{ person: reader, permission: "read" }]);
     const sent = await f.request(owner.headers, `/${chat.shortId}/messages`, "POST", { clientId: "budget-message", body: "Original" });
     expect(sent.status).toBe(201);
     const message = MessageViewSchema.parse(await sent.json());
@@ -409,7 +410,7 @@ suite("conversation HTTP admission parity", () => {
       ] as const) {
         const statements = await meter.during(async () => {
           const response = await f.request(
-            owner.headers,
+            operation === "reaction" ? reader.headers : owner.headers,
             operation === "reaction" ? `${path}/reactions/${encodeURIComponent("👍")}` : path,
             method,
             body ? { ...body, revision } : undefined,

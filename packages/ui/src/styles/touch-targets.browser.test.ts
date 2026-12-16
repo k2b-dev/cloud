@@ -812,14 +812,14 @@ describe("@k2b/ui touch hit areas on a phone", () => {
   });
 
   test("give a toast's action and close button 44 px hit areas that keep each other's and the next toast's edges", async () => {
-    // Two toasts fanned out on a phone. "Neu laden" after a notebook session expiry, a one-line "OK", and a toast with
+    // Two toasts on a phone. "Neu laden" after a notebook session expiry, a one-line "OK", and a toast with
     // a progress bar, where only the close button dismisses.
     const reload = `toast("Live updates need a new sign-in.", { title: "Session expired", duration: 0, action: { label: "Reload", onClick: () => {} } });`;
     const ok = `toast("Saved.", { duration: 0, action: { label: "OK", href: "#ok" } });`;
     const progress = `toast("500 / 1000 records saved", { title: "Import", progress: 0.5, action: { label: "Cancel", onClick: () => {} } });`;
     const page = await browser.newPage(phone);
     try {
-      // Each toast: its round close button first, named after the toast, then its action.
+      // Each toast: its close button first, named after the toast, then its action.
       for (const [toasts, labels] of [
         [`${reload}\n${ok}`, ["Close: Session expired", "Reload", "Close: Saved.", "OK"]],
         [`${ok}\n${progress}`, ["Close: Saved.", "OK", "Close: Import", "Cancel"]],
@@ -830,8 +830,7 @@ describe("@k2b/ui touch hit areas on a phone", () => {
         const reach = await page.evaluate(() =>
           Array.from(document.querySelectorAll<HTMLElement>(".k2b-toast__action, .k2b-toast__close")).map((control) => {
             const box = control.getBoundingClientRect();
-            // The screen's edge ends the close button's area over the first toast's corner, and the neighbouring toast's
-            // edge ends it over the 10 px gap: the area never takes a pixel of the next toast.
+            // No target can take a pixel from a neighbouring control.
             const own = control.closest(".k2b-toast");
             const reaches = (x: number, y: number) => {
               if (x < 0 || y < 0) return true;
@@ -858,7 +857,7 @@ describe("@k2b/ui touch hit areas on a phone", () => {
     }
   });
 
-  test("let the toast shadow and close button reach past the rail, and order a titled progress toast like the upload panel", async () => {
+  test("let the shadow reach past the rail, keep Close inside and order progress like the upload panel", async () => {
     const page = await browser.newPage(phone);
     try {
       await page.setContent(phonePage("<main></main>"));
@@ -878,9 +877,9 @@ describe("@k2b/ui touch hit areas on a phone", () => {
           ".k2b-toast__close",
         ].map(box);
         return {
-          // The rail clips nothing: the shadow below the card and the close button over its corner stay whole.
+          // The shadow stays whole, with separate room for the action and the close button.
           unclipped: getComputedStyle(document.querySelector("[data-k2b-toast-container]")!).overflow === "visible",
-          closeOverCorner: close!.left < card!.left && close!.top < card!.top && close!.top >= rail!.top,
+          closeInside: close!.left > action!.right && close!.right < card!.right && close!.top >= rail!.top,
           order: title!.bottom <= bar!.top && bar!.bottom <= summary!.top,
           // The action stays beside the text column, centred on it.
           actionBeside: action!.left >= bar!.right && Math.abs(action!.top + action!.height / 2 - (card!.top + card!.height / 2)) <= 1,
@@ -889,7 +888,7 @@ describe("@k2b/ui touch hit areas on a phone", () => {
       });
       expect(layout).toEqual({
         unclipped: true,
-        closeOverCorner: true,
+        closeInside: true,
         order: true,
         actionBeside: true,
         tabular: "tabular-nums",

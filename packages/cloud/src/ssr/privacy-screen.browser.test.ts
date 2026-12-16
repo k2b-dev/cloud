@@ -208,7 +208,7 @@ describe("privacy screen", () => {
       // settled: transitions are off and the fake clock holds animation frames; covering is the moment measured.
       expect(await page.evaluate(measure)).toEqual(before);
       await page.clock.runFor(100);
-      expect(await live(page)).toBe("Sichtschutz an, weil du Cloud eine Weile nicht benutzt hast.");
+      expect(await live(page)).toBe("Sichtschutz nach längerer Inaktivität eingeschaltet.");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -359,7 +359,8 @@ describe("privacy screen", () => {
           const dialog = document.createElement("dialog");
           dialog.id = "warning";
           dialog.setAttribute("role", "alertdialog");
-          dialog.innerHTML = '<p>Du wirst gleich abgemeldet.</p><button type="button" data-cloud-idle-continue="">Weiterarbeiten</button>';
+          dialog.innerHTML =
+            '<p>Automatische Abmeldung steht bevor.</p><button type="button" data-cloud-idle-continue="">Weiterarbeiten</button>';
           dialog.querySelector("button")!.addEventListener("click", () => dialog.close());
           document.body.append(dialog);
           dialog.showModal();

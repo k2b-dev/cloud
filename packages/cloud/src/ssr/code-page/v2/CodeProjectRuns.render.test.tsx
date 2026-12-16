@@ -99,7 +99,7 @@ describe("the v2 runs tab (mockup v4)", () => {
     const data = codeRunsFixture("usual", { run: "failed" });
     const markup = html({ ...data, owner: codePageFixture("personal").owner });
     expect(words(part(markup, 'class="cp-what"', "</p>"))).toBe(
-      "Kein Zugriff mehr auf das Postfach Vertrieb. Wer das Ziel verwaltet, kann dir das Recht geben. Der nächste Lauf versucht es erneut.",
+      "Kein Zugriff mehr auf das Postfach Vertrieb. Wer das Ziel verwaltet, kann diesem Konto die Berechtigung erteilen. Der nächste Lauf versucht es erneut.",
     );
   });
 

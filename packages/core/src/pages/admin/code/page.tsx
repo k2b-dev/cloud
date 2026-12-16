@@ -44,7 +44,7 @@ export default ssr<AuthContext>(async (c) => {
   const limits = data && ok(data.limits) ? data.limits : null;
 
   return () => (
-    <AdminLayout c={c} ui="v2" title={t.sectionLabel({ s: sec })}>
+    <AdminLayout c={c} ui="v2" title={t.sectionLabel({ s: sec === "approvals" ? "code" : sec })}>
       <CodeScreen
         nav={codeNav(c, locale, sec, data && ok(data.summary) ? data.summary : null)}
         query={query}

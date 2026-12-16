@@ -61,7 +61,6 @@ packages/ui/src/base/base.browser.test.ts | 6
 packages/ui/src/chat/chat-activity-motion.browser.test.ts | 1
 packages/ui/src/chat/chat-composer.browser.test.ts | 20
 packages/ui/src/chat/chat-decision.browser.test.ts | 5
-packages/ui/src/content/calendar-days.browser.test.ts | 1
 packages/ui/src/content/calendar-month.browser.test.ts | 4
 packages/ui/src/content/content-styles.browser.test.ts | 2
 packages/ui/src/content/data-panel-header.browser.test.ts | 1

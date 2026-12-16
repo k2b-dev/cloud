@@ -2885,10 +2885,10 @@ describe("Mail on the v2", () => {
     }, 60_000);
   }
 
-  // Composer v4 (cloud-dev/mail-composer-v4 v2): "Kurz gesagt" is a flat band in Gustav's plum across the reader, and
+  // Composer v4 (cloud-dev/mail-composer-v4 v2): "Kurz gesagt" is a flat band in light blue across the reader, and
   // the reply's band stands right under it. `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
   for (const width of [1440, 390] as const)
-    test(`at ${width} px the summary is a flat band in Gustav's plum, the reply right under it`, async () => {
+    test(`at ${width} px the summary is a flat band in light blue, the reply right under it`, async () => {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
       const shots = process.env.MAIL_V2_SCREENSHOTS;
       try {
@@ -2903,7 +2903,7 @@ describe("Mail on the v2", () => {
           const style = getComputedStyle(element);
           // the AI's colours as the v2 tokens resolve them on this page
           const probe = document.createElement("span");
-          probe.style.cssText = "color: var(--k2-ai); background: var(--k2-ai-tint)";
+          probe.style.cssText = "color: var(--k2-blue-ink); background: var(--k2-blue-tint)";
           element.append(probe);
           const ai = getComputedStyle(probe);
           const tokens = { ink: ai.color, tint: ai.backgroundColor };

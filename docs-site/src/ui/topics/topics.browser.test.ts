@@ -95,6 +95,10 @@ describe("Example on Lists and tables", () => {
     try {
       const example = page.locator("figure.ui-example#table");
       await page.locator("figure.ui-example#table[data-measured]").waitFor();
+      // Introductory text can put the switches below the fold. Measure after bringing them into view,
+      // so the first click does not include Playwright's own scroll to the target.
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await example.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
       await settled(page);
       const box = (selector: string) => example.locator(selector).boundingBox();
       const view = await box(".ui-example__stage");

@@ -111,7 +111,7 @@ describe("MapView server frame", () => {
       { selectedId: "two", onLocate() {}, ownLocation: { point: { lat: 48.4, lon: 10 } }, infoTile: (marker) => marker.label },
       "de",
     );
-    for (const label of ["Karte", "Orte auf der Karte", "Dein Standort", "Ich bin hier", "Vergrößern"])
+    for (const label of ["Karte", "Orte auf der Karte", "Eigener Standort", "Ich bin hier", "Vergrößern"])
       expect(html).toContain(`aria-label="${label}"`);
     expect(html).toContain("Karte mit 3 Orten");
     expect(html).toMatch(/aria-label="2 Park" aria-pressed="true" tabindex="0"/);

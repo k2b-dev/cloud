@@ -1,6 +1,6 @@
 import { createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Chip, List, Nav, Pane, Row, Text, Workspace } from "../src/v2";
+import { Avatar, Bar, Chip, List, Nav, Pane, Row, Text, Workspace } from "../src/v2";
 
 // A mail app's mailbox whose empty reader gives its place to the list (`detailEmpty widen`): rows of three lines with a
 // face, a count, marks and a time. `__k2Open()` opens the reader beside the list and `__k2Close()` closes it again.
@@ -66,11 +66,13 @@ render(
             <For each={mails}>
               {(mail) => (
                 <Row
+                  href="#mail"
+                  select={{ selected: false, active: false, onChange: () => {} }}
                   avatar={{ name: mail.from }}
                   lines={[mail.from, mail.subject, mail.preview]}
                   meta={mail.count}
                   time={mail.time}
-                  marks={mail.tag ? <Chip tag>{mail.tag}</Chip> : undefined}
+                  marks={mail.tag ? <Chip tag>{mail.tag}</Chip> : <Avatar name="Valentin Demo" />}
                 />
               )}
             </For>

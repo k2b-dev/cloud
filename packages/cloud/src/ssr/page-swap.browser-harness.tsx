@@ -115,12 +115,19 @@ export const server = new Hono<FixtureEnvironment>()
         <Layout
           c={c}
           title={page === "A" ? label : [{ title: "Regular page A", href: "/app/fixture/A" }, { title: label }]}
-          fullPage={page === "B"}
+          fullPage={page === "B" || page === "runs"}
           fullWidth={page === "B"}
           focusMode={page === "focus"}
           context={{ scope: { type: "fixture.page", id: page } }}
         >
           <h1>{label}</h1>
+          {page === "runs" && (
+            <>
+              <a href="?tab=runs&run=first">First run</a>
+              <a href="?tab=runs&run=second">Second run</a>
+              <output id="run">{c.req.query("run")}</output>
+            </>
+          )}
           <Column page={page} historyProbe={page === "order"} />
           <a id="to-A" href="/app/fixture/A">
             A

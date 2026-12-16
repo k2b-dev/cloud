@@ -8,7 +8,7 @@ import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
 import { codeRunsFixture, codeRunsPage, RUNS_NOW, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
 import { FIXTURE_NOW as APPS_NOW, myAppsFixture } from "../code-overview.fixture";
 import {
   type AssistantV2FixtureState,
@@ -1516,6 +1516,16 @@ describe("Assistant on v2", () => {
       await settled(page);
       await shoot(page, "panel-390-new");
       expect(await layoutProblems(page)).toEqual([]);
+      await page.getByRole("button", { name: "Alle Chats", exact: true }).click();
+      const history = page.getByRole("dialog", { name: "Alle Chats" });
+      const chat = history.locator("a.gc-r__main").first();
+      await chat.waitFor();
+      const href = await chat.getAttribute("href");
+      expect(href).toContain("/app/assistant/panel?");
+      await chat.click();
+      await history.waitFor({ state: "detached" });
+      await page.waitForURL(new URL(href!, page.url()).href);
+      await page.locator(".k2b-chat-composer").waitFor();
       expect(errors).toEqual([]);
       expect(unanswered).toEqual([]);
     } finally {
@@ -1540,10 +1550,10 @@ describe("Assistant on v2", () => {
         expect(card).not.toBeNull();
         expect(secrets!.y).toBeGreaterThanOrEqual(card!.y + card!.height);
         // "New chat" and "All chats" end the view, as they stand under the chat.
-        await pane.getByRole("link", { name: "Alle Chats" }).scrollIntoViewIfNeeded();
+        await pane.getByRole("link", { name: "In Gustav öffnen" }).scrollIntoViewIfNeeded();
         await settled(page);
         await shoot(page, `${view.name}-waiting-end`);
-        expect(await pane.getByRole("link", { name: "Alle Chats" }).getAttribute("href")).toBe("/app/assistant?approvals=1");
+        expect(await pane.getByRole("link", { name: "In Gustav öffnen" }).getAttribute("href")).toBe("/app/assistant?approvals=1");
         expect(await pane.getByRole("button", { name: "Neuer Chat" }).count()).toBe(1);
         const back = page.locator('[data-k2-part="Back"]');
         await back.waitFor({ state: "visible" });
@@ -1758,7 +1768,7 @@ describe("Assistant on v2", () => {
           await settled(page);
           await shoot(page, `${view.name}-code-${state}`);
           expect(await layoutProblems(page)).toEqual([]);
-          const links = pane.getByRole("link", { name: "Alle Chats" });
+          const links = pane.getByRole("link", { name: "In Gustav öffnen" });
           await links.scrollIntoViewIfNeeded();
           await settled(page);
           await shoot(page, `${view.name}-code-${state}-end`);
@@ -1932,7 +1942,7 @@ describe("Assistant on v2", () => {
         const improve = answer.getByRole("button", { name: "Verbesserungswürdig", exact: true });
         await improve.focus();
         await page.keyboard.press("Enter");
-        await shownAndFocused("Hilf, diese Antwort zu verbessern");
+        await shownAndFocused("Feedback zur Antwort");
         const send = dialog.getByRole("button", { name: "Feedback senden" });
         expect(await send.isDisabled()).toBe(true);
         await dialog.getByText("Unvollständig", { exact: true }).click();
@@ -2125,8 +2135,23 @@ describe("Assistant on v2", () => {
         const orders = pane.getByRole("link", { name: "Bestellungen", exact: true });
         expect(await orders.getAttribute("href")).toBe("/code/c_werk01/orders");
         if (view === wide) {
+          const title = pane.locator("a.cp-ttl:visible").first();
+          await hoverInPlace(title);
+          await settled(page);
+          expect(await title.evaluate((node) => getComputedStyle(node).textDecorationLine)).toBe("underline");
+          expect(
+            await title.evaluate((node) => {
+              const lead = node.closest(".cp-lead")!;
+              const delta = Array.from(lead.children, (child) => {
+                const box = child.getBoundingClientRect();
+                return box.y + box.height / 2;
+              });
+              return Math.max(...delta) - Math.min(...delta);
+            }),
+          ).toBeLessThanOrEqual(1);
           const pages = pane.locator(".cp-pages:visible").first();
           expect((await pages.textContent())?.trim()).toBe("Bestellungen, Archiv");
+          await settled(page);
           expect(await pages.locator("a").evaluateAll((links) => new Set(links.map((link) => link.getBoundingClientRect().top)).size)).toBe(
             1,
           );
@@ -2134,6 +2159,7 @@ describe("Assistant on v2", () => {
         if (view === phone) {
           // On the phone the shell's bar holds the one search; "Anlegen" is the list's one main action.
           expect(await page.locator(".k2-fab:visible").count()).toBe(0);
+          await settled(page);
           expect(await visibleSearchControls(page)).toHaveLength(1);
           await pane.locator(".cp-why:visible", { hasText: "Mail hat das Senden abgelehnt" }).waitFor();
           await pane.getByRole("button", { name: "Anlegen" }).waitFor();
@@ -3424,6 +3450,27 @@ describe("Assistant on v2", () => {
       expect(posted.some((entry) => entry.path.endsWith("/draft") && JSON.stringify(entry.body).includes("Und die Anfahrt?"))).toBe(true);
       expect(sent).toHaveLength(1);
       expect(await field.inputValue()).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Waiting for you and Code replace each other on click, Back and Forward", async () => {
+    const { context, page, errors } = await open(wide, "/app/assistant?approvals=1", { waiting: true });
+    try {
+      const nav = page.locator('[data-k2-part="Nav"]');
+      const code = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
+      const waiting = page.locator('[data-k2-part="Pane"][aria-label="Wartet auf dich"]');
+      await waiting.waitFor();
+      await nav.locator('a[href="/app/assistant?code=1"]').click();
+      await code.waitFor();
+      expect(await waiting.count()).toBe(0);
+      await page.goBack();
+      await waiting.waitFor();
+      expect(await code.count()).toBe(0);
+      await page.goForward();
+      await code.waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();

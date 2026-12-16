@@ -97,7 +97,7 @@ export const homePage = ssr<AuthContext>(async (c) => {
     ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
     : undefined;
   return () => (
-    <Layout c={c} fullWidth ui="v2" headTitle="page" title={base.data.name}>
+    <Layout c={c} context={{ scope: { type: "grids.base", id: base.data.id } }} fullWidth ui="v2" headTitle="page" title={base.data.name}>
       <BaseHome
         assistant={assistant ? { provider: assistant.id, label: assistant.label } : undefined}
         base={base.data}

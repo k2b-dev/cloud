@@ -201,7 +201,7 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
   });
   const origin = `http://127.0.0.1:${server.port}`;
   const url = (file: string) => `${origin}/public/code-kit/${file}`;
-  kit = { origin, css: url(files.css) };
+  kit = { origin, css: url(files.css), html: url(files.html), elements: url(files.elements), script: url(files.script) };
   browser = await launchBrowser();
 }, 120_000);
 afterAll(async () => {
@@ -855,3 +855,36 @@ test("with a script grant the page's scripts run, and the label outside the fram
     await page.close();
   }
 }, 20_000);
+
+test("the built HTML kit styles native buttons and upgrades fields only with a script grant", async () => {
+  state.pages.set("POST", "<title>Saved</title><p>Saved</p>");
+  const body = `<form method="post" action="./save"><label class="k2-field">Note<input class="k2-input"></label><k2-select name="place" label="Place"><option selected>North</option></k2-select><button class="k2-btn" data-variant="primary">Save</button></form>`;
+  for (const scripts of [true, false]) {
+    state.scripts = scripts;
+    const { page, frame } = await open(body);
+    try {
+      expect(
+        await frame()
+          .locator("form > button")
+          .evaluate((el) => getComputedStyle(el).height),
+      ).toBe("36px");
+      expect(
+        await frame()
+          .locator("form > label")
+          .evaluate((el) => getComputedStyle(el).alignSelf),
+      ).toBe("stretch");
+      expect(await frame().evaluate(() => !!customElements.get("k2-select"))).toBe(scripts);
+      expect(await frame().evaluate(() => new FormData(document.forms[0]!).get("place"))).toBe(scripts ? "North" : null);
+      await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
+      await frame().waitForFunction(() => document.documentElement.classList.contains("dark"));
+      if (scripts) {
+        await frame().click("form > button");
+        await page.waitForFunction(() => document.querySelector("iframe")?.title === "Saved");
+        expect(state.seen.find((seen) => seen.method === "POST")?.body).toBe("place=North");
+      }
+      expect(state.leaks).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+}, 30000);

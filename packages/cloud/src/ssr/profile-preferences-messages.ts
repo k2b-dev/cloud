@@ -27,7 +27,7 @@ export const profilePreferencesMessages = i18n.define({
       profileSettings: "Profileinstellungen",
       app: "App",
       signOut: "Abmelden",
-      signOutFailed: "Abmelden fehlgeschlagen. Bitte versuche es erneut.",
+      signOutFailed: "Abmelden fehlgeschlagen. Bitte erneut versuchen.",
       themeLight: "Hell",
       themeDark: "Dunkel",
       themeSystem: "Automatisch",

@@ -327,7 +327,7 @@ test("a pasted time is read in the forms people write it; one that is no time sa
       }
       await paste(hour, "abends");
       await moment.getByRole("alert").waitFor();
-      expect(await moment.getByRole("alert").textContent()).toBe("Keine Uhrzeit. Schreib sie wie 14:30.");
+      expect(await moment.getByRole("alert").textContent()).toBe("Keine gültige Uhrzeit. Beispiel: 14:30.");
       expect(await moment.locator(".k2-time").getAttribute("data-invalid")).toBe("");
       expect([await hour.inputValue(), await minute.inputValue()]).toEqual(["17", "05"]);
       // the next time clears the mark
@@ -778,7 +778,7 @@ test("DateInput: a typed date applies on Enter, text that is no date marks the f
       const valid = () => page.evaluate(() => document.querySelector("form")?.checkValidity());
       expect(await valid()).toBe(false);
       expect(await input.evaluate((element: HTMLInputElement) => element.validationMessage)).toBe(
-        "Kein Datum. Schreib es wie im Kalender, etwa 24.11.2026.",
+        "Kein gültiges Datum. Bitte im Kalenderformat eingeben, etwa 24.11.2026.",
       );
       // the next readable date clears the mark
       await input.fill("heute");

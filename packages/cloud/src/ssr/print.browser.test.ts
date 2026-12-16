@@ -179,7 +179,7 @@ for (const locale of ["en", "de"])
             custom
               ? hint
               : locale === "de"
-                ? "Öffne den Eintrag, den du drucken möchtest, oder nutze den Export der App."
+                ? "Zum Drucken den gewünschten Eintrag öffnen oder den Export der App nutzen."
                 : "Open the item you want to print, or use the app's export.",
           ]);
         } finally {

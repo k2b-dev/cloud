@@ -1,0 +1,178 @@
+/* Native HTML shares the controls and tokens of v2. Never change the inner inputs of a composite control. */
+.k2-ui .k2-page {
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: var(--k2-edge);
+}
+.k2-ui :is(.k2-page, .k2-section) {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+.k2-ui .k2-section + .k2-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--k2-line);
+}
+.k2-ui :is(.k2-grid, .k2-stats) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 16px;
+}
+.k2-ui .k2-stat {
+  display: grid;
+  gap: 4px;
+  font: var(--k2-t-row);
+}
+.k2-ui .k2-stat strong {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-muted {
+  color: var(--k2-muted);
+}
+.k2-ui .k2-badge {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--k2-secondary);
+  font-size: 0.875em;
+}
+.k2-ui .k2-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui form > .k2-field {
+  align-self: stretch;
+}
+.k2-ui :is(input, textarea, select).k2-input {
+  display: block;
+  width: 100%;
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+}
+.k2-ui textarea.k2-input {
+  height: auto;
+  padding-block: 8px;
+  resize: vertical;
+}
+.k2-ui :is(input, textarea, select).k2-input:disabled {
+  background: var(--k2-n100);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-input:is([aria-invalid="true"], :user-invalid) {
+  border-color: var(--k2-bad);
+}
+.k2-ui .k2-scroll-x {
+  overflow-x: auto;
+}
+.k2-ui
+  :is(
+    k2-table,
+    k2-select,
+    k2-date-input,
+    k2-date-time-input,
+    k2-combobox,
+    k2-file-drop,
+    k2-money,
+    k2-markdown-editor,
+    k2-chart,
+    k2-tabs,
+    k2-disclosure
+  ) {
+  display: block;
+  min-width: 0;
+}
+.k2-ui :is(k2-copy, k2-menu) {
+  display: inline-block;
+}
+.k2-ui k2-dialog:not(:defined) {
+  display: none;
+}
+.k2-ui .k2-dialog-content {
+  padding-inline: var(--k2-edge);
+}
+.k2-ui k2-tabs section {
+  padding-block: 12px;
+}
+.k2-ui k2-table .k2-inline {
+  margin-block-end: 8px;
+  justify-content: space-between;
+}
+.k2-ui k2-table output {
+  white-space: nowrap;
+  color: var(--k2-muted);
+}
+.k2-ui k2-table .k2-th-sort::after {
+  content: "↕";
+  margin-inline-start: 6px;
+}
+.k2-ui k2-table [aria-sort="ascending"] .k2-th-sort::after {
+  content: "↑";
+}
+.k2-ui k2-table [aria-sort="descending"] .k2-th-sort::after {
+  content: "↓";
+}
+.k2-ui k2-table tr[hidden] {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .k2-ui :is(input, textarea, select).k2-input {
+    font-size: 16px;
+  }
+}
+.k2-ui k2-table .k2-inline > .k2-input {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+.k2-ui k2-table .k2-inline > output {
+  flex: none;
+}
+.k2-ui p.k2-notice {
+  display: block;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-secondary);
+}
+.k2-ui :is(.k2-badge, p.k2-notice)[data-tone="ok"] {
+  color: var(--k2-ok);
+  background: var(--k2-ok-tint);
+}
+.k2-ui :is(.k2-badge, p.k2-notice)[data-tone="warn"] {
+  color: var(--k2-warn);
+  background: var(--k2-warn-tint);
+}
+.k2-ui :is(.k2-badge, p.k2-notice)[data-tone="bad"] {
+  color: var(--k2-bad);
+  background: var(--k2-bad-tint);
+}
+.k2-ui :is(.k2-badge, p.k2-notice)[data-tone="info"] {
+  color: var(--k2-blue-ink);
+  background: var(--k2-blue-tint);
+}
+.k2-ui :is(k2-select, k2-date-input, k2-date-time-input, k2-combobox, k2-file-drop, k2-money, k2-markdown-editor):disabled {
+  opacity: 0.65;
+}
+.k2-ui fieldset.k2-element-field {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+html.k2-ui body,
+body.k2-ui {
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  font: var(--k2-t-body);
+  margin: 0;
+}
+.k2-ui .k2-page[data-narrow] {
+  max-width: 46rem;
+}
+.k2-ui .k2-error {
+  color: var(--k2-bad);
+  font: var(--k2-t-meta);
+}

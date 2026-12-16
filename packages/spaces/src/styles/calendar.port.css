@@ -20,6 +20,10 @@
   --k2b-action-solid: var(--k2-app-text, var(--k2-blue));
   --k2b-calendar-line: var(--sp-cal-hair);
 }
+.sp-cal[data-view] .k2b-calendar-month[data-continuous] {
+  --k2b-calendar-line: var(--sp-cal-hair);
+  --k2b-calendar-month-edge: var(--sp-cal-hair);
+}
 .sp-cal[data-view] > .sp-cal-main {
   flex: 1;
 }
@@ -256,7 +260,6 @@
 }
 .sp-cal[data-view] .k2b-calendar-month__day {
   background: var(--k2-surface);
-  box-shadow: none;
 }
 .sp-cal[data-view] .k2b-calendar-month__day[data-weekend="true"] {
   background: var(--sp-cal-n25);
@@ -264,8 +267,17 @@
 .sp-cal[data-view] .k2b-calendar-month__day[aria-current="date"] {
   background: var(--k2-app-tint, var(--k2-blue-tint));
 }
-.sp-cal[data-view] .k2b-calendar-month[data-continuous] .k2b-calendar-month__day:is([data-month-top="true"], [data-month-first="true"]) {
-  box-shadow: none;
+/* The engine draws both grid lines inside each day, including the first week. */
+.sp-cal[data-view] .k2b-calendar-days__track {
+  max-width: none;
+}
+.sp-cal[data-view] .k2b-calendar-year__month {
+  background: var(--sp-cal-n25);
+}
+.sp-cal[data-view] .k2b-calendar-year__day[data-today="true"] {
+  background: var(--k2-blue-tint);
+  color: var(--k2-blue-ink);
+  font-weight: 600;
 }
 .sp-cal[data-view] .k2b-calendar-month__day-header {
   height: 30px;

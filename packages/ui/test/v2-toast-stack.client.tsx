@@ -1,5 +1,6 @@
 import { createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
+import { toast as classicToast } from "../src/feedback/toast";
 import { Band, Bar, Button, Field, Input, List, Pane, Row, SelectionBar, Text, UnsavedBar, useToast, Workspace } from "../src/v2";
 
 // The toasts on the stack of what stands at the bottom of a column, also on a wide screen. The hash names the page:
@@ -14,6 +15,7 @@ declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2StackToast: () => void;
+    __k2ClassicFeedback: () => void;
     __k2Bottom: (on: boolean) => void;
   }
 }
@@ -24,6 +26,7 @@ const fields = Array.from({ length: fieldCount }, (_, index) => `Angabe ${index 
 const suppliers = Array.from({ length: 30 }, (_, index) => `Lieferant ${index + 1}`);
 const said = ["Lieferant angelegt", "Entwurf gespeichert", "3 Lieferanten exportiert"];
 
+window.__k2ClassicFeedback = () => void classicToast.success("Link kopiert", { duration: 0 });
 const ToastHook = () => {
   const toast = useToast();
   let count = 0;

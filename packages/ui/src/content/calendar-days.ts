@@ -400,11 +400,16 @@ export const markerLanes = <T>(markers: readonly DayMarker<T>[], wake: number) =
 export type DayGroup = { kind: "day"; key: string } | { kind: "empty"; keys: string[] };
 
 /**
- * The days of the stream: each day with something in it alone, runs of empty days as one. The days in `keep`, such
+ * The days of the stream: each day with something in it alone, empty runs grouped within each week. The days in `keep`, such
  * as today, the day the reader opened, and every day of a run the reader unfolded, never fold, so days that load
  * next to an unfolded run fold on their own and leave it open.
  */
-export const dayGroups = (keys: readonly string[], empty: (key: string) => boolean, keep: ReadonlySet<string>): DayGroup[] => {
+export const dayGroups = (
+  keys: readonly string[],
+  empty: (key: string) => boolean,
+  keep: ReadonlySet<string>,
+  firstDayOfWeek: 0 | 1 = 1,
+): DayGroup[] => {
   const groups: DayGroup[] = [];
   let run: string[] = [];
   const flush = () => {
@@ -413,8 +418,11 @@ export const dayGroups = (keys: readonly string[], empty: (key: string) => boole
     run = [];
   };
   for (const key of keys) {
-    if (empty(key) && !keep.has(key)) run.push(key);
-    else {
+    if (empty(key) && !keep.has(key)) {
+      // A loaded week must add scroll room even when empty. Fixed boundaries keep existing rows in place on prepend.
+      if (run.length && new Date(`${key}T00:00:00Z`).getUTCDay() === firstDayOfWeek) flush();
+      run.push(key);
+    } else {
       flush();
       groups.push({ kind: "day", key });
     }

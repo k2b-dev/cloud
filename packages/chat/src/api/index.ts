@@ -1045,11 +1045,12 @@ const app = new Hono<AuthContext>()
       tags: ["Chat"],
       summary: "Add a message reaction",
       ...requiresAuth,
-      description: "Idempotent. Requires message read access and write/admin credential scope. One emoji grapheme, at most 32 UTF-8 bytes.",
+      description:
+        "Idempotent. Only another sender’s message can receive a new reaction. Requires message read access and write/admin credential scope. One emoji grapheme, at most 32 UTF-8 bytes.",
       responses: {
         204: { description: "Reaction state saved" },
         400: jsonResponse(z.object({ code: z.string(), message: z.string() }), "Invalid emoji"),
-        403: jsonResponse(z.object({ code: z.string(), message: z.string() }), "Credential lacks write scope"),
+        403: jsonResponse(z.object({ code: z.string(), message: z.string() }), "Own message or credential lacks write scope"),
         404: jsonResponse(z.object({ code: z.literal("NOT_FOUND"), message: z.string() }), "Message unavailable"),
         409: jsonResponse(
           z.object({ code: z.enum(["REACTION_PERSON_LIMIT", "REACTION_MESSAGE_LIMIT"]), message: z.string() }),
@@ -1086,7 +1087,8 @@ const app = new Hono<AuthContext>()
       tags: ["Chat"],
       summary: "Remove a message reaction",
       ...requiresAuth,
-      description: "Idempotent. Requires message read access and write/admin credential scope. One emoji grapheme, at most 32 UTF-8 bytes.",
+      description:
+        "Idempotent. Only another sender’s message can receive a new reaction. Requires message read access and write/admin credential scope. One emoji grapheme, at most 32 UTF-8 bytes.",
       responses: {
         204: { description: "Reaction state saved" },
         400: jsonResponse(z.object({ code: z.string(), message: z.string() }), "Invalid emoji"),

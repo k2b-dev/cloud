@@ -341,20 +341,19 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-/* Let the tint reach halfway into the 24px section gutters. The outer cells stay aligned with the heading. */
+/* Keep the 12px extensions on the cells. Generated content on tr would add a column. */
 .gw-ov-tbl tbody tr {
-  position: relative;
-  isolation: isolate;
+  --gw-ov-tint: transparent;
+  background: var(--gw-ov-tint);
 }
-.gw-ov-tbl tbody tr::before {
-  content: "";
-  position: absolute;
-  inset: 0 -12px;
-  z-index: -1;
-  pointer-events: none;
+.gw-ov-tbl tbody tr:hover {
+  --gw-ov-tint: var(--k2-n50);
 }
-.gw-ov-tbl tbody tr:hover::before {
-  background: var(--k2-n50);
+.gw-ov-tbl tbody td:first-child {
+  box-shadow: -12px 0 0 var(--gw-ov-tint);
+}
+.gw-ov-tbl tbody td:last-child {
+  box-shadow: inset 1px 0 0 var(--k2-line-subtle), 12px 0 0 var(--gw-ov-tint);
 }
 .gw-ov-route {
   display: block;

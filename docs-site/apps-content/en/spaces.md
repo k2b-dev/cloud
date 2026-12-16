@@ -74,7 +74,10 @@ loaded rows and offer **Retry**; an initial failure offers retry instead of an
 empty list. Failed saves keep dialogs and entered values; failed automatic-column
 changes restore the saved state.
 
-In Kanban, **Show n more** extends a column's first five cards. Drop beneath a
+In Kanban, press **+** in a column to open a new task in that column.
+The form starts blank. If the Space has task templates, you can choose one above the title.
+
+**Show n more** extends a column's first five cards. Drop beneath a
 card to keep that position after reload; hold a card to drag on touchscreens.
 **Overdue** orders by urgency, then deadline; **Blocked** follows status order.
 
@@ -82,6 +85,10 @@ The calendar has day, week, month, and year views. Day view also links to overdu
 tasks and your undated tasks (up to five each). Week and month retain completed
 tasks, struck through. Day/week run 06:00–06:00 with empty nights folded; scrolling
 loads neighboring weeks and preserves your position when opening an item.
+In month view, click a day and choose **Event** to edit the start and end times.
+**With details** carries both times into the full form. A selection in day or week
+view keeps the time slot you chose.
+
 Month scrolls through weeks, keeps weekday headers visible, and holds at most
 366 days; use the arrows to continue beyond that. Old `cv=timeline` links open month.
 See [Day and week views](/en/ui/content/calendar#day-and-week-views-with-dayhours).
@@ -202,9 +209,8 @@ write to GitHub. Without a token, private URLs remain plain links.
 
 ## Templates
 
-Choose a template from any **+** menu, the create form's **Template** chips, or
-calendar quick create. Everything stays editable; replacing typed input asks
-first. **Save as template** in an item's **…** menu starts from that item.
+Choose a template in the create form or in calendar quick create.
+You can edit every field. Spaces asks before replacing your text. **Save as template** in an item's **…** menu starts from that item.
 Manage templates under **Space settings → Templates** with write access;
 read access can list/read them.
 

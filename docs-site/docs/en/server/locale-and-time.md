@@ -64,8 +64,10 @@ preference is browser-local; it is not an account setting.
 
 `getTimeZone(c)` resolves the viewer's timezone from the `cloud.timezone`
 cookie, then the operator's `app.timezone` setting, then `"UTC"`. Browsers
-write the cookie from their own timezone, and `cld` sends it with every
-request from the machine's timezone. Locale and timezone are independent
+write their own timezone to the cookie. When the server already used that
+zone, a first visit keeps the page in place. If the zones differ, the shell
+reloads once to correct the displayed times. `cld` sends the machine's
+timezone with every request. Locale and timezone are independent
 values: a visitor in Zurich may read English pages in `Europe/Zurich`, and a
 German-speaking visitor may live in `UTC`.
 

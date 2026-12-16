@@ -273,12 +273,14 @@ databaseSuite()("Administration › Code: statements per first view and the inde
     const views: Partial<Record<"policy" | "history", CodeAreaData["history"]>> = {};
     try {
       const sections: [string, Record<string, string>][] = [
-        ["approvals", {}],
+        ["approvals", { sec: "approvals" }],
         ["approval open", { sec: "approvals", id: versions.c_pins01v2!.version.id }],
         ["decided", { sec: "approvals", tab: "decided" }],
         ["decided open", { sec: "approvals", id: versions.c_pins03!.version.id }],
         ["automations", { sec: "code" }],
         ["automation open", { sec: "code", id: "c_pins01" }],
+        ["review from list", { sec: "approvals", id: versions.c_pins01v2!.version.id, list: "code" }],
+        ["runs from approvals", { sec: "code", id: "c_pins01", tab: "runs", list: "approvals" }],
         ["policy", { sec: "policy" }],
         ["groups", { sec: "groups", id: groups.einkauf }],
         ["effective", { sec: "effective", id: people.mia }],
@@ -319,6 +321,8 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       "decided open": 13,
       automations: 3,
       "automation open": 16,
+      "review from list": 26,
+      "runs from approvals": 17,
       // the policy also names its three newest changes beside it, in one statement (`readCodeAdminRecentPolicyChanges`)
       policy: 9,
       groups: 8,
@@ -391,7 +395,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
     const meter = await meterSql();
     try {
       const before = {
-        approvals: (await measure(meter, {})).statements,
+        approvals: (await measure(meter, { sec: "approvals" })).statements,
         decided: (await measure(meter, { sec: "approvals", tab: "decided" })).statements,
         history: (await measure(meter, { sec: "history" })).statements,
         policy: (await measure(meter, { sec: "policy" })).statements,
@@ -418,7 +422,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
         VALUES('c_pins07','code_c_pins07','http://rsql.test',104857600,TRUE,1024)`;
       await sql`UPDATE code.databases SET unused_since=now()-interval '3 days' WHERE code_id='c_pins07'`;
       const after = {
-        approvals: await measure(meter, {}),
+        approvals: await measure(meter, { sec: "approvals" }),
         decided: await measure(meter, { sec: "approvals", tab: "decided" }),
         history: await measure(meter, { sec: "history" }),
         policy: await measure(meter, { sec: "policy" }),
@@ -528,11 +532,16 @@ databaseSuite()("Administration › Code: statements per first view and the inde
         explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT * FROM (SELECT b.*,CASE WHEN b.state IN ('deleting','paused') THEN b.state WHEN b.waiting THEN 'waiting' ELSE b.state END AS status
         FROM (SELECT c.id,c.title,c.state,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
           COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name,
-          EXISTS(SELECT 1 FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
-            WHERE s.code_id=c.id AND r.status='pending' AND r.expires_at>now()) AS waiting,
-          last.created_at AS last_run_at,last.state AS last_run_state,active.number AS active_number
+          COALESCE(NULLIF(author.display_name,''),author.uid) AS author_name,
+          pending.id IS NOT NULL AS waiting,pending.id AS pending_id,pending.number AS pending_number,
+          EXISTS(SELECT 1 FROM code.page_reports report WHERE report.code_id=c.id AND report.state='open') AS reported,
+          last.created_at AS last_run_at,last.state AS last_run_state,last.trigger AS last_trigger,active.number AS active_number
         FROM code.codes c LEFT JOIN auth.users u ON u.id=c.owner_user_id
-          LEFT JOIN LATERAL (SELECT created_at,state FROM code.runs r WHERE r.code_id=c.id ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
+          LEFT JOIN auth.users author ON author.id=c.created_by
+          LEFT JOIN LATERAL (SELECT v.id,v.number FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
+            JOIN code.versions v ON v.id=s.version_id
+            WHERE v.code_id=c.id AND s.code_id=v.code_id AND r.status='pending' AND r.expires_at>now() ORDER BY r.created_at DESC,r.id DESC LIMIT 1) pending ON true
+          LEFT JOIN LATERAL (SELECT created_at,state,trigger FROM code.runs r WHERE r.code_id=c.id ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
           LEFT JOIN code.versions active ON active.id=c.active_version_id) b) x
         ORDER BY lower(x.title),x.id LIMIT 21`),
       "automation runs": explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT id,state FROM code.runs WHERE code_id='c_bulk00007'

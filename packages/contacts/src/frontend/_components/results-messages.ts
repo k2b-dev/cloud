@@ -86,7 +86,8 @@ export const resultsMessages = i18n.define({
       deleteContactsTitle: "Delete contacts",
       deleteContactsConfirm: ({ count }: { count: number }) =>
         `Permanently delete ${count} selected contact${count === 1 ? "" : "s"}? Notes and contact details will also be deleted.`,
-      tagsAddedToContacts: ({ count }: { count: number }) => `Tags added to ${count} contact${count === 1 ? "" : "s"}`,
+      tagsAdded: "Tags added",
+      tagsAddedToContacts: ({ count }: { count: number }) => `${count} contact${count === 1 ? "" : "s"} updated`,
       contactsMoved: ({ count }: { count: number }) => `${count} contact${count === 1 ? "" : "s"} moved`,
       contactsDeleted: ({ count }: { count: number }) => `${count} contact${count === 1 ? "" : "s"} deleted`,
       couldNotAddTags: "Could not add tags",
@@ -175,7 +176,8 @@ export const resultsMessages = i18n.define({
       deleteContactsTitle: "Kontakte löschen",
       deleteContactsConfirm: ({ count }) =>
         `${count} ausgewählte${count === 1 ? "n" : ""} Kontakt${count === 1 ? "" : "e"} endgültig löschen? Kommentare und Kontaktdaten werden ebenfalls gelöscht.`,
-      tagsAddedToContacts: ({ count }) => `Tags zu ${count} Kontakt${count === 1 ? "" : "en"} hinzugefügt`,
+      tagsAdded: "Tags hinzugefügt",
+      tagsAddedToContacts: ({ count }) => `${count} Kontakt${count === 1 ? "" : "e"} aktualisiert`,
       contactsMoved: ({ count }) => `${count} Kontakt${count === 1 ? "" : "e"} verschoben`,
       contactsDeleted: ({ count }) => `${count} Kontakt${count === 1 ? "" : "e"} gelöscht`,
       couldNotAddTags: "Tags konnten nicht hinzugefügt werden",

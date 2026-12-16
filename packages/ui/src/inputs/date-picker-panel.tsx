@@ -1,9 +1,8 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { createEffect, createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
-import { resolveUiMessages, useUiMessages } from "../intl/messages";
 import { isWeekendKey } from "../intl/weekend";
 import { formatDateInput } from "./date-input";
-import { resolveDateInputMessages } from "./date-input-messages";
+import { resolveDateInputMessages, useDateInputMessages } from "./date-input-messages";
 import {
   type DateRangeValue,
   dateKey,
@@ -46,7 +45,7 @@ export function DatePickerPanel(props: {
   /** Where keyboard navigation looks for the day to focus; the panel itself by default. */
   focusRoot?: () => HTMLElement | undefined;
 }): JSX.Element {
-  const messages = useUiMessages();
+  const messages = useDateInputMessages();
   const [view, setView] = createSignal<PanelView>("days");
   const context = createMemo(() => pickerContext(props.dateConfig));
   const month = createMemo(() => yearMonth(props.visibleMonth(), context()));
@@ -100,7 +99,7 @@ export function DatePickerPanel(props: {
   });
   const todayKey = createMemo(() => dateKey(now(), context()));
   // The day's name is formatted in the date locale, so "today" joins it in the same language.
-  const todayLabel = (date: string) => resolveUiMessages(context().locale).todayDate({ date });
+  const todayLabel = (date: string) => inputMessages().todayDate({ date });
   createEffect(() => {
     const timer = window.setTimeout(() => checkClock(), msUntilNextDay(now(), context()));
     onCleanup(() => window.clearTimeout(timer));

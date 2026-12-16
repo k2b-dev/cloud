@@ -1007,7 +1007,7 @@ export const chatMessages = i18n.define({
       markAllRead: "Alle als gelesen markieren",
       markAllReadTitle: "Alle Chats als gelesen markieren?",
       markAllReadDescription: "Alle Chats in der Liste werden auf allen deinen Geräten als gelesen markiert.",
-      markedRead: "Chat als gelesen markiert",
+      markedRead: "Als gelesen markiert",
       readStateFailed: "Der Lesestand konnte nicht geändert werden.",
       backToChats: "Zurück zu den Chats",
       backToChatsUnread: ({ count }) => `Zurück zu den Chats, ${count} ungelesen`,

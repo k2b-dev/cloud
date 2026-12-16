@@ -6,7 +6,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { buildIslands } from "../../../ssr/src/build";
 import { islandIdFromFile } from "../../../ssr/src/island-id";
-import { launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser, storedCookie } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 setDefaultTimeout(30_000);
@@ -259,6 +259,130 @@ test("20 regular/fullPage swaps keep the slot, provider, draft, pending work and
     expect(await provider.getByRole("textbox", { name: "Provider draft" }).inputValue()).toBe("Unsent provider draft");
     expect(providerRequests - before).toBe(1);
     expect(providerNavigations).toBe(1);
+    expect(f.documents).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a first visit in the server zone mounts once and keeps the document on the first click", async () => {
+  const context = await browser.newContext({ timezoneId: "UTC" });
+  try {
+    const page = await context.newPage();
+    const documents = trackDocuments(page);
+    await page.goto(`${origin}/app/fixture/A`);
+    await column(page, "A");
+    await swapTo(page, "B");
+    expect(documents).toEqual(["/app/fixture/A"]);
+    expect((await storedCookie(page, "cloud.timezone"))?.value).toBe("UTC");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a first visit in a different zone reloads once to correct displayed times", async () => {
+  const context = await browser.newContext({ timezoneId: "Europe/Berlin" });
+  try {
+    const page = await context.newPage();
+    const documents = trackDocuments(page);
+    const correction = page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame() && documents.length === 2);
+    await page.goto(`${origin}/app/fixture/A`, { waitUntil: "commit" });
+    await correction;
+    await page.waitForLoadState("load");
+    await column(page, "A");
+    await swapTo(page, "B");
+    expect(documents).toEqual(["/app/fixture/A", "/app/fixture/A"]);
+    expect((await storedCookie(page, "cloud.timezone"))?.value).toBe("Europe%2FBerlin");
+  } finally {
+    await context.close();
+  }
+});
+
+test("the shell skips fast swaps and finishes a visible progress bar before fading", async () => {
+  const f = await fixture(1440, "/app/fixture/runs");
+  try {
+    await f.page.emulateMedia({ reducedMotion: "no-preference" });
+    const canvas = f.page.locator(".cloud-app-canvas[data-nav-shell]");
+    const progress = () =>
+      canvas.evaluate((el) => {
+        const bar = getComputedStyle(el, "::before");
+        return { width: new DOMMatrix(bar.transform).a, opacity: Number(bar.opacity) };
+      });
+    await canvas.evaluate((el) => {
+      el.setAttribute("data-nav-pending", "");
+      el.removeAttribute("data-nav-pending");
+    });
+    // settled: a synchronous start and end must never flash, even in the first frame.
+    expect((await progress()).opacity).toBe(0);
+    await canvas.evaluate((el) => el.setAttribute("data-nav-pending", ""));
+    await f.page.waitForFunction(() => {
+      const el = document.querySelector("[data-nav-progress]");
+      return el && new DOMMatrix(getComputedStyle(el, "::before").transform).a > 0;
+    });
+    const running = await progress();
+    expect(running.width).toBeLessThan(1);
+    expect(running.opacity).toBe(1);
+    const completed = await canvas.evaluate((el) => {
+      el.removeAttribute("data-nav-pending");
+      return new Promise<boolean>((resolve) => {
+        const check = () => {
+          const bar = getComputedStyle(el, "::before");
+          if (Number(bar.opacity) === 0) return resolve(false);
+          if (new DOMMatrix(bar.transform).a === 1) return resolve(true);
+          requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      });
+    });
+    expect(completed).toBe(true);
+    await f.page.waitForFunction(() => {
+      const el = document.querySelector(".cloud-app-canvas[data-nav-shell]");
+      return el && !el.hasAttribute("data-nav-progress") && Number(getComputedStyle(el, "::before").opacity) === 0;
+    });
+    await f.page.emulateMedia({ reducedMotion: "reduce" });
+    await canvas.evaluate((el) => el.setAttribute("data-nav-pending", ""));
+    await f.page.locator("[data-nav-progress]").waitFor();
+    expect(await progress()).toEqual({ width: 1, opacity: 1 });
+    await canvas.evaluate((el) => el.removeAttribute("data-nav-pending"));
+    expect((await progress()).opacity).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
+test("switching runs on a full page replaces the result for a query-only link without reloading", async () => {
+  const f = await fixture(1440, "/app/fixture/runs");
+  try {
+    const see = (run: string) => f.page.locator("#run").filter({ hasText: run }).waitFor();
+    await f.page.getByRole("link", { name: "First run" }).click();
+    await see("first");
+    const second = f.page.getByRole("link", { name: "Second run" });
+    const resume = Promise.withResolvers<void>();
+    await f.page.route(
+      /run=second$/,
+      async (route) => {
+        await resume.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      await second.click();
+      await f.page.locator("a[data-nav-loading]").waitFor();
+      expect(await second.evaluate((link) => [getComputedStyle(link).cursor, getComputedStyle(link).textDecorationLine])).toEqual([
+        "progress",
+        "underline",
+      ]);
+      expect(await f.page.locator("#run").textContent()).toBe("first");
+    } finally {
+      resume.resolve();
+    }
+    await see("second");
+    expect(await f.page.locator("[data-nav-loading]").count()).toBe(0);
+    await f.page.goBack();
+    await see("first");
+    await f.page.goForward();
+    await see("second");
     expect(f.documents).toEqual([]);
   } finally {
     await f.close();

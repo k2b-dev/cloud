@@ -707,7 +707,7 @@ describe("models-only OpenAI-compatible API", () => {
       expect((await response.json()).error).toMatchObject({
         code: "insufficient_quota",
         type: "insufficient_quota",
-        message: expect.stringContaining("Dein Nutzungslimit im Assistenten"),
+        message: expect.stringContaining("Das Nutzungslimit im Assistenten"),
       });
       expect(f.requests).toHaveLength(0);
       expect(tracked.bookings).toHaveLength(0);

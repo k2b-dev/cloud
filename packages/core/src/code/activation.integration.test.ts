@@ -12,6 +12,7 @@ import {
   type User,
 } from "@k2b/cloud/contracts";
 import { codeVersionCardsContract } from "@k2b/cloud/contracts/code-version-cards";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { auth } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
@@ -21,6 +22,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { codeVersionCardTransport } from "../../test/code-version-cards.transport.test-fixture";
 import { createCodeActivationRoutes } from "../api/code-activation";
+import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAppEvents } from "../migrate/core/app-events";
 import { migrate as migrateAudit } from "../migrate/core/audit";
@@ -34,7 +36,14 @@ import { migrate as migratePwa } from "../migrate/core/pwa";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
 import { type CodeContext, CodeOwnerUnavailableError } from "./access";
-import { activateCodeVersion, cancelCodeActivation, previewCodeActivation, processCodeActivation, readCodeActivation } from "./activation";
+import {
+  activateCodeVersion,
+  approveAndUpdateCode,
+  cancelCodeActivation,
+  previewCodeActivation,
+  processCodeActivation,
+  readCodeActivation,
+} from "./activation";
 import { cleanupCodeActivation, codeActivationCleanupOutbox } from "./activation-maintenance";
 import * as authoringChecks from "./authoring-check";
 import { chatPageManifest } from "./chat-pages.test-fixture";
@@ -44,7 +53,7 @@ import * as explanations from "./read-model/explanation";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { codeBundleHash, codeSourceHash, findCode, insertCodeRun, readCode } from "./store";
 import { readCodeVersionCards } from "./version-cards";
-import { listCodeVersions, submitCodeVersion } from "./versions";
+import { listCodeVersions, startCodeVersionApprovals, submitCodeVersion } from "./versions";
 
 const fixed = new Date("2026-10-31T12:00:00.000Z");
 const ownerId = "11111111-1111-4111-8111-111111111111",
@@ -923,6 +932,44 @@ suiteFor("database", "nats")("durable Code activation", () => {
     expect(await changes()).toEqual(after);
   });
 
+  test("an admin can replace only the running version reviewed, even if a pause races the worker", async () => {
+    createAppEventTestHarness("core", aiCapabilities);
+    const dispose = startCodeVersionApprovals();
+    const [rule] = await sql<{ value: string }[]>`SELECT value FROM code.policy_rules WHERE row='silent_draft' AND group_id IS NULL`;
+    try {
+      const code = await newCode();
+      const first = await version(code, []);
+      await run((await start(code, first.version.id)).id);
+      await sql`UPDATE code.policy_rules SET value='admin' WHERE row='silent_draft' AND group_id IS NULL`;
+      const next = await version(code, [], first.version.id);
+      expect(next.status).toBe("pending");
+      const update = (expected: string) =>
+        approveAndUpdateCode(next.binding, expected, createCodeResourceContext(administrator, deps.readOwner));
+      await expect(update(next.version.id)).rejects.toThrow("running version changed");
+      await expect(
+        approveAndUpdateCode(next.binding, first.version.id, createCodeResourceContext(owner, deps.readOwner)),
+      ).rejects.toThrow();
+      expect((await update(first.version.id)).started).toBe(true);
+      await expect(update(first.version.id)).rejects.toThrow();
+      const queued = await sql<{ id: string }[]>`SELECT id FROM code.activations WHERE version_id=${next.version.id}::uuid`;
+      expect(queued).toHaveLength(1);
+      await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.id}`;
+      await run(queued[0]!.id);
+      expect(await status(code, queued[0]!.id)).toMatchObject({ state: "failed", failure: { code: "CONFLICT" } });
+      expect(await findCode(code.id)).toMatchObject({ activeVersionId: first.version.id, state: "paused" });
+      await sql`UPDATE code.codes SET state='active',pause_reason=NULL WHERE id=${code.id}`;
+      const third = await version(code, [], next.version.id);
+      expect(
+        (await approveAndUpdateCode(third.binding, first.version.id, createCodeResourceContext(administrator, deps.readOwner))).started,
+      ).toBe(true);
+      const [job] = await sql<{ id: string }[]>`SELECT id FROM code.activations WHERE version_id=${third.version.id}::uuid`;
+      await run(job!.id);
+      expect(await findCode(code.id)).toMatchObject({ activeVersionId: third.version.id, state: "active" });
+    } finally {
+      dispose();
+      await sql`UPDATE code.policy_rules SET value=${rule!.value} WHERE row='silent_draft' AND group_id IS NULL`;
+    }
+  });
   test("legacy mandate keeps its policy, asks for confirmation, and pauses at the next version switch", async () => {
     const code = await newCode();
     const first = await version(code);

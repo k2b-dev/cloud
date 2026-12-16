@@ -16,7 +16,8 @@ let origin: string;
 let islandId: string;
 
 // The island's server markup, as the page sends it before the island's script runs.
-const markup = `<section><h2>Chart</h2><div class="chart" tabindex="0" id="target">Values</div><button id="other">Other</button></section>`;
+const link = `<a href="?section=history"><span>History</span></a>`;
+const markup = `<section>${link}<h2>Chart</h2><div class="chart" tabindex="0" id="target">Values</div><button id="other">Other</button></section>`;
 
 beforeAll(async () => {
   root = makeTempRoot(".ssr-focus-engine-");
@@ -27,7 +28,7 @@ beforeAll(async () => {
     export default function Focus() {
       onMount(() => { document.documentElement.dataset.mounted = "yes"; });
       const count = () => { document.documentElement.dataset.focusins = String(Number(document.documentElement.dataset.focusins ?? 0) + 1); };
-      return <section><h2>Chart</h2><div class="chart" tabindex="0" id="target" data-client="yes" onFocusIn={count}>Values</div><button id="other">Other</button></section>;
+      return <section>${link}<h2>Chart</h2><div class="chart" tabindex="0" id="target" data-client="yes" onFocusIn={count}>Values</div><button id="other">Other</button></section>;
     }`,
   );
   islandId = islandIdFromFile(island, root);
@@ -45,7 +46,8 @@ beforeAll(async () => {
       }
       // The island loads only when the test calls mountIsland(), like a script that runs late on a slow device.
       return new Response(
-        `<!doctype html><html><body><solid-island data-id="${islandId}"><!--ssr-props:${JSON.stringify(toJSON({}))}-->${markup}</solid-island>
+        `<!doctype html><html><head><style>solid-island{display:contents}</style></head><body>
+        <solid-island data-id="${islandId}"><!--ssr-props:${JSON.stringify(toJSON({}))}-->${markup}</solid-island>
         <script type="module">window.mountIsland = () => import('/_ssr/v1/${islandId}.js');</script></body></html>`,
         { headers: { "content-type": "text/html" } },
       );
@@ -100,6 +102,29 @@ test("an island that renders without focus inside leaves the focus where it is",
       true,
       undefined,
     ]);
+  } finally {
+    await page.close();
+  }
+});
+
+test.each(["on", "outside"])("the island loads during a press released %s the server link", async (release) => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`${origin}/?section=groups`);
+    // Let the pointer leave the link without starting a native drag.
+    if (release === "outside") await page.evaluate(() => document.addEventListener("dragstart", (event) => event.preventDefault()));
+    await page.locator("a span").hover();
+    await page.mouse.down();
+    await page.evaluate(() => (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland());
+    expect(await page.locator("[data-client]").count()).toBe(0);
+    if (release === "outside") await page.mouse.move(1, 1);
+    await page.mouse.up();
+    if (release === "on") {
+      await page.waitForURL(`${origin}/?section=history`);
+    } else {
+      await page.locator("[data-client]").waitFor();
+      expect(page.url()).toBe(`${origin}/?section=groups`);
+    }
   } finally {
     await page.close();
   }

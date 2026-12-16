@@ -521,8 +521,11 @@ describe("where a Code page stands", () => {
             expect(card.top).toBe(0);
             expect(card.bottom).toBeGreaterThanOrEqual(height);
             const pill = (await box(tab, "[data-code-provenance] .code-page-provenance__pill"))!;
-            expect(Math.abs((pill.left + pill.right) / 2 - width / 2)).toBeLessThanOrEqual(1);
+            expect(width - pill.right).toBeLessThanOrEqual(16);
+            expect(width - pill.right).toBeGreaterThanOrEqual(8);
             expect(pill.bottom).toBeLessThanOrEqual(height - 12);
+            await tab.locator("[data-code-provenance-warning]").waitFor({ state: "hidden" });
+            await tab.locator(".code-page-provenance__owner").waitFor({ state: "visible" });
             // Only the pill covers the page: the label paints no strip or fade, the pill its own surface and edge.
             const paint = await tab.evaluate(() => {
               const label = document.querySelector("[data-code-provenance]")!;
@@ -556,6 +559,11 @@ describe("where a Code page stands", () => {
         try {
           expect(await tab.locator("[data-layout-authenticated='true']").count()).toBe(1);
           expect(await tab.locator(".k2b-app-workspace__main .code-page-host[data-frame='workspace']").count()).toBe(1);
+          const badge = tab.locator(".code-page-provenance__pill");
+          await badge.locator('[data-variant="wordmark"]').waitFor({ state: "visible" });
+          const footer = (await box(tab, "[data-code-provenance]"))!;
+          const button = (await box(tab, ".code-page-provenance__pill"))!;
+          expect(footer.right - button.right).toBeLessThanOrEqual(17);
           expect(await tab.locator("[data-reception], .minimal-reception-plate").count()).toBe(0);
         } finally {
           await tab.close();

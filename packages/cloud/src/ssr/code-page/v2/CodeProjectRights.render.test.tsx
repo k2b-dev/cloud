@@ -261,7 +261,7 @@ describe("CodeProject rights tab", () => {
     expect(text).toContain("Code ansehen und bearbeiten wer info@moebel-beispiel.de verwaltet");
     expect(text).toContain("Öffentliche Routen keine");
     // Secrets: the explanation stands on the left, on the right the state and the deed.
-    expect(text).toContain("Secrets Die Werte sieht niemand, auch du nicht. Im Log sind sie geschwärzt. Keine. Secret hinzufügen");
+    expect(text).toContain("Secrets Niemand kann die Werte nach dem Speichern lesen. Im Log sind sie geschwärzt. Keine. Secret hinzufügen");
     // No approval without a waiting version, and no dot on the tab.
     expect(markup).not.toContain('id="cp-rx-approval"');
     expect(rightsTab(markup)).not.toContain("cp-dot");
@@ -340,7 +340,7 @@ describe("CodeProject rights tab", () => {
     expect(own).toContain("„Code von info@moebel-beispiel.de“ hat keinen Zugriff auf Space Lg8x2q.");
     expect(own).toMatch(ran);
     const mine = note(personalRefused());
-    expect(mine).toContain("Du hast keinen Zugriff auf Space Lg8x2q.");
+    expect(mine).toContain("Das eigene Konto hat keinen Zugriff auf Space Lg8x2q.");
     expect(mine).toMatch(ran);
     expect(mine).toContain("Rechte ansehen");
   });
@@ -348,13 +348,13 @@ describe("CodeProject rights tab", () => {
   test("personal Code runs as its person, shows its Code ID and belongs to that person alone", () => {
     const markup = html({ data: rights("personal") });
     const text = words(markup);
-    expect(text).toContain("Persönlicher Code läuft als die Person, der er gehört. Er kann nie mehr als du.");
-    expect(text).toContain("Läuft als du");
+    expect(text).toContain("Persönlicher Code läuft unter dem eigenen Konto und hat höchstens dessen Rechte.");
+    expect(text).toContain("Läuft als eigenes Konto");
     expect(text).toContain("Code-ID");
-    expect(text).toContain("Persönlicher Code gehört nur dir.");
-    expect(text).toContain("Code ansehen und bearbeiten nur du");
+    expect(text).toContain("Dieser persönliche Code gehört allein dem eigenen Konto.");
+    expect(text).toContain("Code ansehen und bearbeiten nur das eigene Konto");
     const missing = html({ data: rights("personal", { attentionReasons: ["access_missing"] }) });
-    expect(words(missing)).toContain("Zugriff fehlt: Ein Lauf ist fehlgeschlagen, weil du etwas nicht darfst, das dein Code braucht.");
+    expect(words(missing)).toContain("Ein Lauf ist fehlgeschlagen, weil dem eigenen Konto eine erforderliche Berechtigung fehlt.");
     expect(words(missing)).toContain("Rechte ansehen");
   });
 });

@@ -66,7 +66,12 @@ document whose only policy is `frame-src 'none'`, so the frame cannot navigate
 anywhere, and a blocked navigation sends no request. The Cloud page's own
 frames, such as the side panel, stay outside that wrapper. A reverse proxy that adds its own `Content-Security-Policy` to Cloud
 pages also applies it inside the frame; keep `script-src 'unsafe-inline'`
-possible there, or Code pages lose their scripts. Page HTML and visitor
+possible there, or Code pages lose their scripts. Core builds the native
+HTML stylesheet and optional Web Components with its page kit. Serve the
+content-hashed CSS and JavaScript files under `/public/code-kit/` with their
+original MIME types and public CORS headers. A page using the components
+also needs the specific script URL in its frame policy. Keep the manifest
+and assets from the same Core build together. Page HTML and visitor
 identities are transient; the retained run records the outcome and timings.
 
 ## Mail capability compatibility

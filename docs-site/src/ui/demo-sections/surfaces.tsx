@@ -1799,7 +1799,7 @@ export const CalendarDemo = () => {
     <DemoCard
       id="calendar"
       chip={{ kind: "component", name: "Calendar", from: "@k2b/ui" }}
-      description="A controlled calendar with overlapping, crowded, all-day, and multi-day events generated for every visible month, and a Timeline added as a fifth view. With dayHours, the day view runs down through the month's days from 06:00 and the week view scrolls sideways through them."
+      description="A controlled calendar with overlapping, crowded, all-day, and multi-day events generated for every visible month, and a Timeline added as a fifth view. With dayHours, each day starts at 06:00. Day view groups empty days by week. Select Nothing planned to open them. Week view scrolls sideways."
       code={`const initialDate = calendarDemoDate();
 const [date, setDate] = createSignal(initialDate);
 const [events, setEvents] = createSignal(calendarDemoEvents(initialDate));

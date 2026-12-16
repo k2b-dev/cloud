@@ -5,7 +5,7 @@ section: Work
 order: 150
 description: Browse Cloud and FreeIPA storage, manage directories, and download files directly through Filegate.
 tags: [files, storage, freeipa, filegate]
-updated: 2026-12-08
+updated: 2026-12-14
 ---
 
 # Files
@@ -14,6 +14,9 @@ Files (`filesv2`) is a separate application for personal and group storage. It p
 Cloud and FreeIPA directories in one file browser. Administrators manage
 directory creation, assignments, and archives separately from everyday browsing.
 File transfers use short-lived Filegate leases.
+
+On a phone, tap the title on Recent, Shares or Trash to open the Files menu.
+Choose a storage location there or switch to another view without returning to the start page.
 
 The details panel shows five text lines or CSV data rows, followed by the number
 of remaining lines. Open the expanded preview to read more; CSV tables paginate
@@ -166,15 +169,23 @@ contexts require distinct Filegate roots. Deleting moves entries into the reserv
 `trash` folder with a restorable record; only administrators empty it.
 Renaming, duplicating and moving reuse Filegate transfers.
 
-The details panel shows a compact preview, actions, facts, versions, and history.
-On phones, the preview is hidden and the version count opens the versions list.
+The details panel shows a compact preview, actions, facts, and history.
+The file header names the type, size, and containing folder or storage area.
+If an image or PDF fails in the full preview, choose **Try again** or use
+**Download** when available.
 Folder details show the number of loaded items; “at least” means more items
 may remain. If the count cannot load, **Try again** retries it.
 
-Where storage keeps versions, the count includes the current file and retained
-versions. Each saved version offers a comment, download, restore in place, and
-restore as a new file. If refreshing the list fails, the last loaded versions
-remain visible with a retry; their actions stay disabled until the list loads.
+Where storage keeps versions, **History** shows saved versions alongside
+file activity on both desktop and phone. The version marked **Current** comes
+after the retained versions in the numbering. Expand a version to see its size
+and download it. For an earlier version, open the menu to add a comment or
+restore a copy as a new file where permitted. To restore in place, choose
+**Restore** and confirm the version. Files checks write access and the
+displayed revision again. Without a revision, use **Restore as new file**.
+If refreshing the list fails, the last loaded versions remain visible.
+Choose **Try again** to refresh them before using their actions.
+
 A person's name beside the current modification appears only when the recorded
 change matches the file's current revision. A version comment's author identifies
 the person who wrote the comment, not the content's author. Restoring as a new file
@@ -436,8 +447,10 @@ A search in Activity matches names and old paths. Its top result shows where
 the item is now, from the movement chain: confirmed by stable identity, or
 marked probable with path evidence only. **Go there** resolves the item again
 through `/api/filesv2/entries/:id` or the entry endpoint, so a stale entry
-never opens a place the person can no longer read. An empty ordinary search
-offers **Search in history** with the same words. An old folder address can
+never opens a place the person can no longer read. If a folder search finds
+nothing, the message shows the full search term, wrapping long names to fit.
+Choose **Search in history** to try the same words in Activity or **Clear
+search** to return to the folder. An old folder address can
 show **This folder has moved** when visible history records its move or a move
 of an ancestor folder. A location inferred from an ancestor move is marked
 probable and checked at the opened folder’s current address. The old address
@@ -460,16 +473,13 @@ creates no chat and sends no message. If Chat cannot open, Files shows an error;
 try the action again when Chat is available. Cancel stays in Chat; browser Back
 returns to the Files view and its history filters.
 
-The details panel lists the four newest entries of the selected item below
-its versions, then older entries and **All in Activity**, filtered to that
-item. A folder includes changes to its descendants, such as uploaded files;
-**All in Activity** keeps that folder scope across reload and Back. A file
-keeps its exact item scope. Rows name version numbers for entries that carry
-a version ID, counted over the versions the list holds; the current content is the next number. An
-overwrite or editor save whose new revision is the file's current revision
-offers **Restore version N** for the newest retained version, through the
-existing version restore. In-place restoration in the details panel requires a current storage revision;
-without one, restore as a new file to preserve newer content. A revision is never treated as a version ID. For public links the person created, the
+The details panel shows the four newest entries first. Expand the list to
+see older entries. For a file, **All activity** opens Activity filtered to
+that file. A folder includes changes to its descendants, such as uploaded
+files. **All in Activity** keeps that folder scope across reload and Back.
+A completed change that matches the current file revision appears in the
+current version row. A restore names the source version only when its saved
+ID is still in the list. For public links the person created, the
 panel shows page views, released downloads, the period's page networks when
 exact, networks by use, and access over time with older periods on request,
 for the last 30 days, next to **Revoke link**.

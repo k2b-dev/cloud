@@ -188,7 +188,7 @@ test("cld admin maintenance bypass prints the sentence and the link on its own l
   const link = { url: "https://cloud.musterverein.test/?cloud-maintenance-bypass=abc.def", expiresAt: at(2, 2, 17) };
   // The link ends with the maintenance, but never later than Core's cap; the sentence names that time.
   expect(maintenanceBypassLines(link, { locale: "de-DE", now })).toEqual([
-    "Link für dich, gilt bis zum Ende dieser Wartung, längstens bis 17.11., 02:02 Uhr:",
+    "Persönlicher Link, gültig bis zum Ende dieser Wartung, längstens bis 17.11., 02:02 Uhr:",
     link.url,
   ]);
   expect(maintenanceBypassLines({ ...link, expiresAt: at(23, 30) }, { locale: "en", now })).toEqual([
@@ -229,7 +229,7 @@ test("cld admin maintenance bypass prints the sentence and the link on its own l
   expect(calls).toEqual([{ path: "/api/admin/maintenance/bypass", method: "POST" }]);
   expect(printed).toEqual(maintenanceBypassLines(link, { locale: "de" }));
   expect(printed[1]).toBe(link.url);
-  expect(printed[0] ?? "").toStartWith("Link für dich, gilt bis zum Ende dieser Wartung, längstens bis ");
+  expect(printed[0] ?? "").toStartWith("Persönlicher Link, gültig bis zum Ende dieser Wartung, längstens bis ");
   await expect(invoke(Response.json({ error: "Maintenance mode is not active" }, { status: 409 }))).rejects.toThrow(
     "Kein Link nötig: Der Wartungsmodus ist aus.",
   );

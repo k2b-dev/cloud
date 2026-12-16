@@ -6,7 +6,7 @@ import { copyText } from "../actions/CopyButton";
 import { Dropdown, type DropdownAction } from "../actions/Dropdown";
 import { type GestureKind, GestureMenu, type GestureMenuAction } from "../actions/GestureMenu";
 import { type ChatMessages, useChatMessages } from "../chat/chat-messages";
-import { announce } from "../feedback/announce";
+import { toast } from "../feedback/toast";
 import { useLocale } from "../intl/locale";
 import { type UiMessages, useUiMessages } from "../intl/messages";
 import { Avatar } from "../surfaces/Avatar";
@@ -533,11 +533,14 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
       () => {
         for (const other of text?.querySelectorAll<HTMLElement>(".k2b-message-row__copy[data-copied]") ?? []) delete other.dataset.copied;
         button.dataset.copied = "";
-        announce(messages().copied);
+        toast.success(messages().copied);
         clearTimeout(copiedTimer);
         copiedTimer = setTimeout(() => delete button.dataset.copied, COPIED_MS);
       },
-      () => {},
+      () => {
+        delete button.dataset.copied;
+        toast.error(messages().notCopied);
+      },
     );
   };
 

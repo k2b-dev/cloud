@@ -118,6 +118,10 @@ or address) is a quiet underlined link: `Text href` keeps the text's ink
 and draws the underline. Link the value, not its label; do not turn it blue
 or give it a button frame. A value with no destination stays text.
 
+When the whole entry opens, `Row` (`href` or `onOpen`) and `Table` (`open`)
+underline its title for you. The line strengthens on hover and keyboard
+focus, as it does on `Text href`. Completed tasks stay struck through.
+
 Every overview number, in a hero or a strip of figures, leads to what it
 counts with a quiet “›” after it. These limits apply to both rules:
 
@@ -247,8 +251,8 @@ has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
 make it taller. The starter keeps a 56 px minimum on the phone. List titles
 follow the same rule: they wrap between words, two lines are the aim, a
 longer title wraps and is never cut. `Row` does that with one and two
-`lines`; a row of three `lines` keeps its 72 px, a virtual row its fixed
-slot, and both cut the title to one line (the full text still names the
+`lines`. A three-line row keeps its 72 px unless `wrapMiddle` lets a note
+grow. A virtual row keeps its fixed slot. Both cut the title to one line (the full text still names the
 row), so choose fewer lines or no virtualization where it must stay whole.
 
 In multi-line rows an amount (`time`) and its action keep separate aligned
@@ -337,10 +341,11 @@ hydration. Break between words; break a token only when it cannot fit.
 
 The object a person opened gets a head in the owner tint:
 
-Its complete name wraps on desktop and phone; no ellipsis or line cap.
-`RecordHead` as a pane's `head` always draws that; its deeds fold into
-"…" first while the name would need more than two lines. In a head
-`Bar`, `RecordHead wrap` draws it.
+The complete name wraps on desktop and phone. In a pane's `head`,
+`RecordHead` folds actions into "…" first when the name needs more than
+two lines. In a head `Bar`, use `RecordHead wrap` to show the full name.
+For long generated titles only, `clampName` limits either heading to two
+lines and shows the full text in its tooltip.
 
 - `RecordHead`: 20 px above, 18 px below, `--k2-edge` at both sides;
   on the phone 14 px above and below;
@@ -595,7 +600,7 @@ page even when every value is right.
   `SegmentedControl`, never a row of coloured text links; switching views
   or panels stays `Tabs`.
 - **Framed buttons are rare.** Beside the page's one primary, deeds are
-  `ghost` or `text`. A head never shows a row of framed (`secondary`)
+  `ghost` or `text`. A head never shows a row of neutral (`secondary`)
   buttons.
 - **Editable values look like values.** A category or owner that can be
   changed in place is the plain value with a quiet selector sign; hover

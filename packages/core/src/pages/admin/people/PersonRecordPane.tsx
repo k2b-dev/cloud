@@ -106,11 +106,14 @@ export default function PersonRecordPane(props: {
           if (need) return need;
           return core() ? undefined : { tone: "note", icon: "building-fortress", title: t().freeIpaTitle, text: t().freeIpaText };
         };
-        const copied = (value: string) =>
-          void navigator.clipboard.writeText(value).then(
-            () => toast(t().copied),
-            () => toast(t().notCopied, { status: "bad" }),
-          );
+        const copied = async (value: string) => {
+          try {
+            await navigator.clipboard.writeText(value);
+            toast(t().copied, { status: "ok" });
+          } catch {
+            toast(t().notCopied, { status: "bad" });
+          }
+        };
         return (
           <Pane
             detail
@@ -269,7 +272,9 @@ export default function PersonRecordPane(props: {
                 />
               </Match>
             </Switch>
-            <Show when={token()}>{(link) => <TokenDialog t={t()} name={record().name} link={link()} close={() => setToken(null)} />}</Show>
+            <Show when={token()}>
+              {(link) => <TokenDialog t={t()} name={record().name} link={link()} onCopy={copied} close={() => setToken(null)} />}
+            </Show>
           </Pane>
         );
       }}

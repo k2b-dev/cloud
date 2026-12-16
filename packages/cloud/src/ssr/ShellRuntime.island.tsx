@@ -46,6 +46,7 @@ import { shellShortcuts } from "./shell-shortcuts";
 import { syncTimezoneCookie } from "./timezone-cookie";
 
 export type ShellRuntimeProps = {
+  renderedTimeZone?: string;
   appAccess?: { id: string; routes: readonly string[] };
   /** This page has an authorized panel slot. */
   panel?: boolean;
@@ -94,8 +95,45 @@ const searchItems = () => {
   );
 };
 
+// The swap owns pending, including superseded requests. Only a bar that became visible needs a finish.
+function installNavigationProgress(canvas: Element) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let frame = 0;
+  let pending = false;
+  const sync = () => {
+    const next = canvas.hasAttribute("data-nav-pending");
+    if (next === pending) return;
+    pending = next;
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    if (pending) {
+      if (!canvas.hasAttribute("data-nav-progress")) {
+        timer = setTimeout(() => canvas.setAttribute("data-nav-progress", ""), 200);
+      }
+    } else if (canvas.hasAttribute("data-nav-progress")) {
+      // Give the full bar a paint even on throttled displays before fading it out.
+      timer = setTimeout(() => {
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => canvas.removeAttribute("data-nav-progress"));
+        });
+      }, 160);
+    }
+  };
+  const observer = new MutationObserver(sync);
+  observer.observe(canvas, { attributeFilter: ["data-nav-pending"] });
+  sync();
+  return () => {
+    observer.disconnect();
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    canvas.removeAttribute("data-nav-progress");
+  };
+}
+
 export default function ShellRuntime(props: ShellRuntimeProps) {
-  if (!isServer && document.querySelector(".cloud-app-canvas[data-nav-shell]")) {
+  const canvas = !isServer && document.querySelector(".cloud-app-canvas[data-nav-shell]");
+  if (canvas) {
+    onCleanup(installNavigationProgress(canvas));
     // A page the gateway would not answer within its idle timeout loads as a document rather than staying pending.
     // A pressed link starts its request early; the session generation cookie keeps every page of an earlier session out.
     onCleanup(
@@ -111,7 +149,7 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
   const locale = useLocale();
   const t = () => platformMessages.resolve([locale()]).t;
   onMount(() => {
-    syncTimezoneCookie(true);
+    syncTimezoneCookie(true, props.renderedTimeZone);
     onCleanup(watchUserSignOut());
   });
   // A soft refresh that waits for unsaved work says so, with a way to try again.

@@ -8,7 +8,7 @@ export default function NoAccessScreen(props: { nav: NavProps }) {
   return (
     <AdminWorkspace nav={props.nav}>
       <Pane label={t().area}>
-        <Empty icon="lock" text={`${t().nopermTitle}. ${t().nopermSub}`} action={{ label: t().toStart, href: "/" }} />
+        <Empty fill icon="lock" text={`${t().nopermTitle}. ${t().nopermSub}`} action={{ label: t().toStart, href: "/" }} />
       </Pane>
     </AdminWorkspace>
   );

@@ -122,7 +122,7 @@ else {
     // The same toast now says that it is over; the page did not reload.
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toContain("Wartung beendet");
-    expect(notices()[0]).toContain("Du kannst jetzt wieder speichern.");
+    expect(notices()[0]).toContain("Speichern ist wieder möglich.");
   });
 
   test("an action is blocked with its reason and never sent again on its own", async () => {
@@ -216,14 +216,14 @@ else {
     );
     state.status = { maintenance: { active: true, until: null, bypass: true } };
     expect(notices()[0]).toContain("Wartungsmodus aktiv");
-    expect(notices()[0]).toContain("Nur du siehst die Cloud.");
+    expect(notices()[0]).toContain("Die Cloud ist nur in diesem Browser sichtbar.");
     expect((await window.fetch("/api/mail/threads")).status).toBe(200);
 
     const end = () => document.querySelector<HTMLButtonElement>("[data-k2b-toast] .k2b-toast__action");
     expect(end()?.textContent).toBe("Wartung beenden");
     end()?.click();
     await Bun.sleep(5);
-    expect(notices()[0]).toContain("Die Wartung läuft noch. Versuch es noch einmal.");
+    expect(notices()[0]).toContain("Die Wartung läuft noch. Bitte erneut versuchen.");
     end()?.click();
     await Bun.sleep(5);
     expect(notices()[0]).toContain("Wartung beendet");
@@ -233,7 +233,7 @@ else {
 
   test("a bypass without the admin role offers no way to end it; the end of maintenance shows", async () => {
     const { state, check } = page({}, { bypass: true });
-    expect(notices()[0]).toContain("Nur du siehst die Cloud.");
+    expect(notices()[0]).toContain("Die Cloud ist nur in diesem Browser sichtbar.");
     expect(document.querySelector("[data-k2b-toast] .k2b-toast__action")).toBeNull();
     state.status = { maintenance: null };
     await check();

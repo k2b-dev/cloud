@@ -31,12 +31,15 @@ const open = async (
   run: (page: Page) => Promise<void>,
   { height = 700, more = "", still = false }: { height?: number; more?: string; still?: boolean } = {},
 ) => {
+  // Place the column beneath the right-aligned stack for the overlap cases. A centred bar
+  // on a wide page has no overlap, as checked separately below.
+  const column = width >= 1024 && (hash.startsWith("select") || hash.startsWith("unsaved")) ? "#root { left: auto; width: 340px; }" : "";
   const page = await browser.newPage({ viewport: { width, height } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}${more}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}${column}${more}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.evaluate((hash) => (window.location.hash = hash), hash);
     if (still) {
@@ -194,11 +197,11 @@ test("1440 px: in a 340 px column under the toasts the UnsavedBar takes its narr
       await show(page);
       expect(await place(page, ".k2-scroll > .k2-unsaved")).toEqual({ where: "above", clear: true });
     },
-    { more: "#root { left: 550px; right: auto; width: 340px; }" },
+    { more: "#root { left: auto; width: 340px; }" },
   );
 }, 20_000);
 
-test("1440 px: a 340 px column beside the toasts leaves them 16 px above the window's bottom", async () => {
+test("1440 px: a centred bar beside the toasts leaves them 16 px above the window's bottom", async () => {
   await open(
     1440,
     "unsaved",
@@ -207,7 +210,7 @@ test("1440 px: a 340 px column beside the toasts leaves them 16 px above the win
       await show(page);
       expect(await place(page, ".k2-scroll > .k2-unsaved")).toEqual({ where: "rest", clear: true });
     },
-    { more: "#root { right: auto; width: 340px; }" },
+    { more: "#root { left: 0; width: auto; }" },
   );
 }, 20_000);
 
@@ -250,7 +253,8 @@ for (const height of [700, 400])
         // stay at rest over the bar; in the high one they always find room
         expect({ height, over: over > 0 }).toEqual({ height, over: height === 400 });
       },
-      { height, still: true },
+      // Position the split under the stack, with the sentences wrapping as in a narrow layout.
+      { height, still: true, more: "#root { left: 630px; right: -630px; } .k2-ui .k2-toast[data-compact] { width: 140px; }" },
     );
   }, 60_000);
 
@@ -262,7 +266,7 @@ test("1440 px: a bar moved by a transform counts where it is drawn, and one that
       await show(page);
       expect(await place(page, ".k2-selbar[data-on]")).toEqual({ where: "above", clear: true });
     },
-    { more: ".k2-ui .k2-selbar[data-on] { transform: translateY(-40px); }" },
+    { more: ".k2-ui .k2-selbar[data-on] { transform: translateY(-30px); }" },
   );
   await open(
     1440,
@@ -292,7 +296,7 @@ test("1440 px: a bar that hides, shows or moves itself while a toast stands move
     await style("visibility", "visible");
     await drawn(page);
     expect(await place(page, bar)).toEqual({ where: "above", clear: true });
-    await style("transform", "translateY(-40px)");
+    await style("transform", "translateY(-30px)");
     await drawn(page);
     expect(await place(page, bar)).toEqual({ where: "above", clear: true });
   });
@@ -319,7 +323,7 @@ test("1440 px: toasts never leave the window: under a bar as high as the column,
       const at = await among(page);
       expect({ where: at.where, inside: at.inside, covers: at.covered.length > 0 }).toEqual({ where: "rest", inside: true, covers: true });
     },
-    { height: 220 },
+    { height: 195 },
   );
 }, 20_000);
 
@@ -356,7 +360,9 @@ test("1440 px: a page that scrolls a workspace of its own moves only its place, 
       await drawn(page);
       expect(await place(page, ".k2-selbar[data-on]")).toEqual({ where: "above", clear: true });
     },
-    { more: "html, body { height: auto; } body { min-height: 1600px; } #root { position: absolute; inset: 200px 0 auto; height: 700px; }" },
+    {
+      more: "html, body { height: auto; } body { min-height: 1600px; } #root { position: absolute; inset: 200px 0 auto auto; height: 700px; }",
+    },
   );
 }, 20_000);
 
@@ -376,3 +382,26 @@ for (const [mode, line] of lines)
       expect({ mode, clear: (await place(page, line)).clear }).toEqual({ mode, clear: true });
     });
   }, 20_000);
+
+for (const width of [390, 1440]) {
+  test(`mixed page keeps both toast stacks reachable at ${width} px`, async () => {
+    await open(width, "plain", async (page) => {
+      await page.addStyleTag({ content: readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8") });
+      await page.evaluate(() => document.body.classList.add("k2b-ui"));
+      await show(page);
+      const modern = page.locator(".k2-toast").first();
+      const rest = await modern.boundingBox();
+      await page.evaluate(() => window.__k2ClassicFeedback());
+      const legacy = page.locator(".k2b-toast[data-open]");
+      await legacy.waitFor();
+      await drawn(page);
+      const above = await modern.boundingBox();
+      const below = await legacy.boundingBox();
+      expect(above!.y + above!.height).toBeLessThanOrEqual(below!.y - 7);
+      await legacy.locator(".k2b-toast__close").click();
+      await legacy.waitFor({ state: "detached" });
+      await drawn(page);
+      expect((await modern.boundingBox())!.y).toBeCloseTo(rest!.y, 0);
+    });
+  }, 20_000);
+}

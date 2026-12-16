@@ -20,8 +20,8 @@ const target = async (db: typeof sql, input: Input, conversation: AuthorizedConv
   if (!MessageIdSchema.safeParse(input.messageId).success) return fail(err.badInput(catalog(input).invalidInput));
   // Item threads also require their resource reader, exactly like messages.get.
   const [message] = await db<
-    { id: string; kind: string; thread_id: string | null; deleted_at: Date | null }[]
-  >`SELECT id, kind, thread_id, deleted_at FROM chat.messages
+    { id: string; kind: string; author_type: string; author_id: string | null; thread_id: string | null; deleted_at: Date | null }[]
+  >`SELECT id, kind, author_type, author_id, thread_id, deleted_at FROM chat.messages
     WHERE conversation_id = ${conversation.id}::uuid AND short_id = ${input.messageId}`;
   return message?.kind === "text" && !message.deleted_at && (await canReadThread(db, input, message.thread_id))
     ? ok({ conversation, message })
@@ -59,7 +59,8 @@ const set = async (input: Input & { emoji: string; on: boolean }): Promise<Resul
     if (!allowed.ok) return allowed;
     const current = await target(db, input, allowed.data);
     if (!current.ok) return current;
-    const messageId = current.data.message.id;
+    const { id: messageId, author_type, author_id } = current.data.message;
+    if (input.on && author_type === self.type && author_id === self.id) return fail(err.forbidden(catalog(input).forbidden));
     const [existing] = await db<{ emoji: string }[]>`SELECT emoji FROM chat.message_reactions
       WHERE message_id = ${messageId}::uuid AND principal_type = ${self.type} AND principal_id = ${self.id}::uuid AND emoji = ${input.emoji}`;
     if (!!existing === input.on) return ok(false);

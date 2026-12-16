@@ -4,6 +4,7 @@ import { aiLive } from "@k2b/cloud/ai/live";
 import { getCapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
 import { type CodeOutputWindow, CodeOutputWindowSchema, type CodeRunEntries, emptyCodeOutput } from "@k2b/cloud/code";
 import {
+  CAPABILITY_MAX_RESULT_BYTES,
   CodeAutomationTitleSchema,
   CodeCheckedVersionManifestSchema,
   cloudResourceRefAppId,
@@ -593,6 +594,23 @@ type CallRow = {
   started_at: Date;
   ended_at: Date | null;
 };
+const inlineCall = (row: CallRow) => {
+  const callChunked = bytes(jsonText(row.call)) > CODE_INLINE_JSON_BYTES;
+  const resultChunked = bytes(jsonText(row.result)) > CODE_INLINE_JSON_BYTES;
+  return {
+    ordinal: row.ordinal,
+    kind: row.kind,
+    capability: row.call.capability,
+    refusalKind: row.refusal_kind,
+    call: callChunked ? null : row.call,
+    result: resultChunked ? null : row.result,
+    callChunked,
+    resultChunked,
+    state: row.state,
+    startedAt: row.started_at.toISOString(),
+    endedAt: row.ended_at?.toISOString() ?? null,
+  };
+};
 const runOutput = (run: { id: string; state: string; generation: number; console_output: CodeOutputWindow | null }) =>
   run.console_output
     ? Promise.resolve(CodeOutputWindowSchema.parse(run.console_output))
@@ -629,7 +647,7 @@ export const readCodeRunEntries = async (
   };
 };
 
-/** Readers receive contents:null. Editors page one bounded call at a time in invocation order. */
+/** Readers receive contents:null. Editors page calls in invocation order, one by default. */
 export const readCodeRun = async (input: z.input<typeof codeQueryContracts.runRead.input>, context: CodeResourceContext) => {
   const { permission } = await readCode(input.codeId, context);
   const [row] = await sql<
@@ -652,9 +670,10 @@ export const readCodeRun = async (input: z.input<typeof codeQueryContracts.runRe
       : await sql<CodeRefusedCall[]>`
     SELECT ordinal,kind,call->>'capability' AS capability,call->'target' AS target FROM code.calls
     WHERE run_id=${input.runId}::uuid AND ordinal=${row.first_refused_call_ordinal} AND refusal_kind='target_refused'`;
-  const calls = await sql<
+  const limit = input.limit ?? 1;
+  const rows = await sql<
     CallRow[]
-  >`SELECT * FROM code.calls WHERE run_id = ${input.runId}::uuid AND ordinal > ${input.cursor ?? 0} ORDER BY ordinal LIMIT 2`;
+  >`SELECT * FROM code.calls WHERE run_id = ${input.runId}::uuid AND ordinal > ${input.cursor ?? 0} ORDER BY ordinal LIMIT ${limit + 1}`;
   let selected: string | undefined;
   if (input.content?.kind === "input") selected = jsonText(payload.input);
   if (input.content?.kind === "output") selected = jsonText(payload.output);
@@ -665,32 +684,36 @@ export const readCodeRun = async (input: z.input<typeof codeQueryContracts.runRe
   }
   const inputChunked = bytes(jsonText(payload.input)) > CODE_INLINE_JSON_BYTES;
   const outputChunked = bytes(jsonText(payload.output)) > CODE_INLINE_JSON_BYTES;
-  return {
-    run: mapRun(row, viewer),
-    contents: {
-      firstRefusedCall: firstRefusedCall ?? null,
-      input: inputChunked ? null : payload.input,
-      output: outputChunked ? null : payload.output,
-      consoleOutput: (input.cursor ?? 0) === 0 ? await runOutput({ ...payload, id: input.runId, state: row.state }) : null,
-      inputChunked,
-      outputChunked,
-      content: selected === undefined ? null : codeTextChunk(selected, input.offset ?? 0, input.length ?? 16_384),
-      calls: calls.slice(0, 1).map((call) => ({
-        ordinal: call.ordinal,
-        kind: call.kind,
-        capability: call.call.capability,
-        refusalKind: call.refusal_kind,
-        call: bytes(jsonText(call.call)) > CODE_INLINE_JSON_BYTES ? null : call.call,
-        result: bytes(jsonText(call.result)) > CODE_INLINE_JSON_BYTES ? null : call.result,
-        callChunked: bytes(jsonText(call.call)) > CODE_INLINE_JSON_BYTES,
-        resultChunked: bytes(jsonText(call.result)) > CODE_INLINE_JSON_BYTES,
-        state: call.state,
-        startedAt: call.started_at.toISOString(),
-        endedAt: call.ended_at?.toISOString() ?? null,
-      })),
-      nextCursor: calls.length > 1 ? calls[0]!.ordinal : null,
-    },
+  const run = mapRun(row, viewer);
+  const contents = {
+    firstRefusedCall: firstRefusedCall ?? null,
+    input: inputChunked ? null : payload.input,
+    output: outputChunked ? null : payload.output,
+    consoleOutput: (input.cursor ?? 0) === 0 ? await runOutput({ ...payload, id: input.runId, state: row.state }) : null,
+    inputChunked,
+    outputChunked,
+    content: selected === undefined ? null : codeTextChunk(selected, input.offset ?? 0, input.length ?? 16_384),
   };
+  // Allow for the provider and dispatcher envelopes, including a continuation even if all the rows might fit.
+  const calls: ReturnType<typeof inlineCall>[] = [];
+  let remaining =
+    CAPABILITY_MAX_RESULT_BYTES -
+    bytes(
+      JSON.stringify({
+        version: 1,
+        data: { data: { run, contents: { ...contents, calls, nextCursor: Number.MAX_SAFE_INTEGER } } },
+      }),
+    );
+  for (const row of rows.slice(0, limit)) {
+    const call = inlineCall(row);
+    remaining -= bytes(JSON.stringify(call)) + (calls.length ? 1 : 0);
+    if (remaining < 0) {
+      if (!calls.length) throw new Error("A Code call exceeds the response byte budget.");
+      break;
+    }
+    calls.push(call);
+  }
+  return { run, contents: { ...contents, calls, nextCursor: rows.length > calls.length ? calls.at(-1)!.ordinal : null } };
 };
 /** Internal scheduler seam: pins version and admission budgets. C13 owns authorization, leasing and dispatch.
  * entrypoint is the declared handler name, including path handlers; never store concrete URLs, IDs or query strings.

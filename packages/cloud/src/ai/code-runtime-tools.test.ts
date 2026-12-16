@@ -508,7 +508,7 @@ test("a code call stops retrying a stalled issuance after one refresh window and
       ),
     ).rejects.toMatchObject({
       message:
-        "Der Identitätsdienst hat nicht rechtzeitig geantwortet. Prüfe, ob dieser Aufruf schon gestartet ist, bevor du ihn erneut ausführst.",
+        "Der Identitätsdienst hat nicht rechtzeitig geantwortet. Vor einer erneuten Ausführung prüfen, ob dieser Aufruf schon gestartet ist.",
       cause: expect.objectContaining({ name: "TimeoutError" }),
     });
     expect(signer).toHaveBeenCalledTimes((IDENTITY_REFRESH_TIMEOUT_MS + 5_000) / 5_000);

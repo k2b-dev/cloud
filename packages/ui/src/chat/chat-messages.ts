@@ -163,10 +163,10 @@ export const chatMessages = i18n.define({
       messageMoreAttachments: ({ count }) => `${count} weitere`,
       messageReactions: "Reaktionen",
       messageReaction: ({ emoji, count, names, own }) =>
-        `${emoji} ${own && count === 1 ? "deine Reaktion" : `${count} ${count === 1 ? "Reaktion" : "Reaktionen"}${own ? ", einschließlich deiner" : ""}`}${names ? `: ${names}` : ""}`,
+        `${emoji} ${own && count === 1 ? "eigene Reaktion" : `${count} ${count === 1 ? "Reaktion" : "Reaktionen"}${own ? ", davon eine eigene" : ""}`}${names ? `: ${names}` : ""}`,
       messageAddReaction: "Reaktion hinzufügen",
       moreReactions: ({ count }) => (count === 1 ? "1 weitere Reaktion" : `${count} weitere Reaktionen`),
-      reactionYou: "Du",
+      reactionYou: "Eigenes Konto",
       reactionAnd: "und",
       reactionMorePeople: ({ count }) => `und ${count} weitere`,
       messageReplies: ({ count }) => (count === 1 ? "1 Antwort" : `${count} Antworten`),

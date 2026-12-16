@@ -125,7 +125,7 @@ describe("AppWorkspace.SidebarItemStatus", () => {
   });
 
   test("describes the state in German", () => {
-    expect(render({ unread: 4, mention: true, muted: true }, "de")).toContain(", 4 ungelesen, erwähnt dich, stummgeschaltet");
+    expect(render({ unread: 4, mention: true, muted: true }, "de")).toContain(", 4 ungelesen, persönliche Erwähnung, stummgeschaltet");
     expect(render({ unread: true }, "de")).toContain(", neue Aktivität");
     expect(render({ unread: 100 }, "de")).toContain(", mehr als 99 ungelesen");
   });

@@ -1,6 +1,7 @@
 import { createComponent, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import * as actions from "../skills/k2b-ui/recipes/actions";
+import * as calendar from "../skills/k2b-ui/recipes/calendar";
 import * as codeField from "../skills/k2b-ui/recipes/code-field";
 import * as content from "../skills/k2b-ui/recipes/content";
 import * as conversations from "../skills/k2b-ui/recipes/conversations";
@@ -43,6 +44,7 @@ type Recipe = { default: (props: Record<string, never>) => JSX.Element; states?:
 
 const recipes: Record<string, Recipe> = {
   "actions.tsx": actions,
+  "calendar.tsx": calendar,
   "code-field.tsx": codeField,
   "content.tsx": content,
   "conversations.tsx": conversations,

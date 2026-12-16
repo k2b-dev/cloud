@@ -1,9 +1,7 @@
 import { z } from "zod";
+import { CODE_RUN_CALL_PAGE_LIMIT } from "../../contracts/code-runs";
 import { type CodePageCall, type CodePageInvoke, coreQuery, RunReadSchema } from "./data";
 import { codePageMessages } from "./messages";
-
-/** Calls load in batches; "Show more calls" continues. Core returns one call per request. */
-export const CODE_PAGE_CALL_BATCH = 20;
 
 /** A short readable line for a call result: an error message, or a compact preview of the returned data. */
 export const summarizeCallResult = (result: unknown, locale = "en"): string | null => {
@@ -22,71 +20,59 @@ export const summarizeCallResult = (result: unknown, locale = "en"): string | nu
   return text.length > 160 ? `${text.slice(0, 159)}…` : text;
 };
 
-const callRefs = (call: unknown): { type: string; id: string }[] => {
-  const parsed = z.object({ refs: z.record(z.string(), z.object({ type: z.string(), id: z.string() })) }).safeParse(call);
-  return parsed.success ? Object.values(parsed.data.refs) : [];
+const RefSchema = z.object({ type: z.string(), id: z.string() });
+const CallRefsSchema = z.object({ refs: z.record(z.string(), RefSchema) });
+const CallTargetSchema = z.object({ target: RefSchema });
+const BudgetRefusalSchema = z.object({
+  error: z.object({ code: z.enum(["code_ai_budget_limit", "code_ai_daily_budget_limit", "code_ai_owner_daily_budget_limit"]) }),
+});
+
+type RunContents = NonNullable<z.infer<typeof RunReadSchema>["contents"]>;
+
+const presentCall = (call: RunContents["calls"][number], locale: string): CodePageCall => {
+  const target = CallTargetSchema.safeParse(call.call);
+  const refs = CallRefsSchema.safeParse(call.call);
+  // Only the bridge's classification counts. Read the specific budget code only for a policy refusal.
+  const refusal = call.state === "failed" ? (call.refusalKind ?? null) : null;
+  const budget = refusal === "policy" ? BudgetRefusalSchema.safeParse(call.result) : null;
+  return {
+    ordinal: call.ordinal,
+    kind: call.kind,
+    capability: call.capability,
+    target: target.success ? target.data.target : null,
+    refs: refs.success ? Object.values(refs.data.refs) : [],
+    refusal,
+    ...(budget?.success ? { refusalCode: budget.data.error.code } : {}),
+    state: call.state,
+    summary: summarizeCallResult(call.result, locale),
+    startedAt: call.startedAt,
+  };
 };
 
-const callTarget = (call: unknown): { type: string; id: string } | null => {
-  const parsed = z.object({ target: z.object({ type: z.string(), id: z.string() }) }).safeParse(call);
-  return parsed.success ? parsed.data.target : null;
-};
-
-/** One batch of calls, read in parallel: a call page starts after the given ordinal. */
+/** Fill one batch from Core's actual cursors. A reader or a short run needs just the first request. */
 export const loadCodeRunCalls = async (
   invoke: CodePageInvoke,
   codeId: string,
   runId: string,
   after: number,
-  size = CODE_PAGE_CALL_BATCH,
+  size = CODE_RUN_CALL_PAGE_LIMIT,
   locale = "en",
-): Promise<{
-  run: z.infer<typeof RunReadSchema>["run"];
-  calls: CodePageCall[];
-  next: number | null;
-  input: unknown;
-  inputTooLarge: boolean;
-  readable: boolean;
-  consoleOutput: NonNullable<z.infer<typeof RunReadSchema>["contents"]>["consoleOutput"] | null;
-  /** The run's first target refusal with its target, for editors; null otherwise. */
-  firstRefusedCall: NonNullable<z.infer<typeof RunReadSchema>["contents"]>["firstRefusedCall"] | null;
-} | null> => {
-  const pages = await Promise.all(
-    Array.from({ length: size }, (_, index) => invoke(coreQuery("code.run.read", { codeId, runId, cursor: after + index }), RunReadSchema)),
-  );
-  const first = pages[0];
-  if (!first?.ok) return null;
-  const contents = first.data.data.contents;
-  const run = first.data.data.run;
+) => {
+  const page = (cursor: number, limit: number) => invoke(coreQuery("code.run.read", { codeId, runId, cursor, limit }), RunReadSchema);
+  const first = await page(after, size);
+  if (!first.ok) return null;
+  const { run, contents } = first.data.data;
   if (!contents)
     return { run, calls: [], next: null, input: null, inputTooLarge: false, readable: false, consoleOutput: null, firstRefusedCall: null };
-  const calls: CodePageCall[] = [];
-  let next: number | null = null;
-  for (const page of pages) {
-    if (!page.ok || !page.data.data.contents) break;
-    const call = page.data.data.contents.calls[0];
-    if (!call) break;
-    const budgetRefusal = z
-      .object({
-        error: z.object({ code: z.enum(["code_ai_budget_limit", "code_ai_daily_budget_limit", "code_ai_owner_daily_budget_limit"]) }),
-      })
-      .safeParse(call.result);
-    calls.push({
-      ordinal: call.ordinal,
-      kind: call.kind,
-      capability: call.capability,
-      target: callTarget(call.call),
-      refs: callRefs(call.call),
-      // Only the bridge's classification counts; the page never guesses from a result.
-      refusal: call.state === "failed" ? (call.refusalKind ?? null) : null,
-      ...(call.state === "failed" && call.refusalKind === "policy" && budgetRefusal.success
-        ? { refusalCode: budgetRefusal.data.error.code }
-        : {}),
-      state: call.state,
-      summary: summarizeCallResult(call.result, locale),
-      startedAt: call.startedAt,
-    });
-    next = page.data.data.contents.nextCursor;
+  const calls = contents.calls.map((call) => presentCall(call, locale));
+  let next = contents.nextCursor;
+  while (next !== null && calls.length < size) {
+    const more = await page(next, size - calls.length);
+    if (!more.ok || !more.data.data.contents) return null;
+    const batch = more.data.data.contents;
+    if (!batch.calls.length || (batch.nextCursor !== null && batch.nextCursor <= next)) return null;
+    calls.push(...batch.calls.map((call) => presentCall(call, locale)));
+    next = batch.nextCursor;
   }
   return {
     run,
@@ -113,7 +99,7 @@ export const loadCodeRunCallsForDetail = async (invoke: CodePageInvoke, codeId: 
   let result = first;
   for (let batch = 1; batch < CLASSIFY_BATCHES && result.next !== null && !result.calls.some((call) => call.kind === "action"); batch++) {
     const more = await loadCodeRunCalls(invoke, codeId, runId, result.next, undefined, locale);
-    if (!more) break;
+    if (!more || !more.readable) return null;
     result = { ...result, calls: [...result.calls, ...more.calls], next: more.next };
   }
   return result;

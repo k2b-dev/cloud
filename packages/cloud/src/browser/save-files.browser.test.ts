@@ -467,7 +467,7 @@ describe("saving files into a provider in a browser", () => {
       expect(await page.locator("dialog h2").textContent()).toBe("„report.pdf“ speichern");
       await row(page, "Team").click();
       await row(page, "plan.txt").waitFor();
-      expect(await status(page)).toBe("In diesem Ordner kannst du nicht speichern");
+      expect(await status(page)).toBe("In diesem Ordner ist Speichern nicht möglich");
       expect(await page.locator(".cloud-file-chooser__actions").getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
       await page.keyboard.press("Escape");
       await waitSaved(page, 1);

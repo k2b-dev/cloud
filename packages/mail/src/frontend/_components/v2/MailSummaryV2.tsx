@@ -128,7 +128,7 @@ export default function MailSummaryV2(props: {
             behind "…"; new messages since the text keep "Fortschreiben" in sight, the one thing to do then */}
         <Brief
           title={props.title}
-          tone={mailSummaryIsAi(props.state) ? "ai" : "note"}
+          tone={mailSummaryIsAi(props.state) ? "ai" : "person"}
           deeds={[]}
           primary={update()}
           more={more().length > 0 ? props.menu(more()) : undefined}
@@ -143,7 +143,7 @@ export default function MailSummaryV2(props: {
 /** The mockup's `.brief` (PORT, cloud-dev/m-mail-v2 v2): a sign and the name, where it comes from, its deeds, then its words. */
 function Brief(props: {
   title: string;
-  tone: "ai" | "note" | "bad" | "warn";
+  tone: "ai" | "person" | "bad" | "warn";
   meta?: string | undefined;
   deeds: Deed[];
   primary?: Deed | undefined;

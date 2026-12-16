@@ -96,17 +96,17 @@ test("page-head URLs follow content and Core's release across real process resta
     }
 
     const [development] = await start("sha-0123456789ab", { nodeEnv: "development" });
-    // Exactly the five original development hrefs, in their original order, with one shared start stamp.
+    // Only app-owned development assets carry the app process stamp.
     const stamp = /\?v=(\d+)$/.exec(development!.fixture!.hrefs[0]!)?.[1];
     expect(stamp).toMatch(/^\d+$/);
     for (const id of ["fixture", "mail"]) {
       expect(development![id]!.status).toBe(200);
       expect(development![id]!.hrefs).toEqual([
         `/public/${id}/favicon.svg?v=${stamp}`,
-        `/public/fonts.css?v=${stamp}`,
-        `/public/tabler-icons.css?v=${stamp}`,
+        "/public/fonts.css",
+        "/public/tabler-icons.css",
         `/public/${id}/app.css?v=${stamp}`,
-        `/public/global.css?v=${stamp}`,
+        "/public/global.css",
       ]);
     }
     expect(development!.core!.hrefs[0]).toBe("/branding/favicon");

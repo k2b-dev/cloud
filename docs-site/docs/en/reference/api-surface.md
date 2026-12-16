@@ -820,6 +820,8 @@ For [Code run snapshots and live entries](/en/docs/platform/code-runs#read-one-r
 the selected run's snapshot and live channel.
 The browser-safe `@k2b/cloud/contracts/code-runs` entry point also exports
 `CodeRunEntriesInputSchema`, `CodeRunEntriesSchema` and `CodeRunEntries`.
+Its `CODE_RUN_CALL_PAGE_LIMIT` is the maximum number of calls per
+[`core.code.run.read` page](/en/docs/platform/code-data-model#read-through-core-queries).
 `@k2b/cloud/code` exports `CodeCallEventSchema`, `codeDetailsKey`, the
 `CodeOutput*` schemas/types (`CodeOutputWindowSchema` and its type are also
 available from browser-safe `@k2b/cloud/contracts`), `emptyCodeOutput`, `appendCodeOutput` and
