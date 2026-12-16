@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../../ui/test/browser";
 import { renderNotebookBook } from "../../../lib/book-renderer";
 import type { FullWidthHarness } from "./full-width.browser-harness";
 
@@ -375,6 +375,8 @@ for (const width of [390, 1440]) {
   test(`notebook settings keep a private change and a notebook name in the same window at ${width}`, async () => {
     const page = await open("book", width, width === 390);
     try {
+      await page.keyboard.press("Escape");
+      await toggle(page).waitFor({ state: "hidden" });
       await page.evaluate(() => window.harness.preferences());
       const dialog = page.getByRole("dialog");
       const widthOption = dialog.getByRole("checkbox", { name: /Volle Breite/ });
@@ -387,10 +389,26 @@ for (const width of [390, 1440]) {
       expect(await dialog.getByRole("button", { name: "Speichern", exact: true }).isEnabled()).toBe(true);
       expect(await dialog.count()).toBe(1);
       expect(await dialog.locator("select:visible").count()).toBe(0);
+      expect(await name.evaluate((el) => el.hasAttribute("required"))).toBe(true);
+      expect(await dialog.locator('textarea[name="template"][required]').count()).toBe(1);
+      await settled(page);
+      if (width >= 1024) {
+        const offset = await name.evaluate((el) => {
+          const label = el.closest('[data-k2-part="Setting"]')!.querySelector("label")!.getBoundingClientRect();
+          const control = el.getBoundingClientRect();
+          return (label.top + label.bottom - control.top - control.bottom) / 2;
+        });
+        closeTo(offset, 0);
+      }
+      const variables = dialog.getByRole("button", { name: "Variablen" });
+      expect(await variables.getAttribute("aria-expanded")).toBe("false");
       if (process.env.CLOUD_NOTEBOOK_SETTINGS_SHOTS) {
         await settle(page);
         await page.screenshot({ path: process.env.CLOUD_NOTEBOOK_SETTINGS_SHOTS + "/notebook-" + width + ".png" });
       }
+      await variables.waitFor({ state: "visible" });
+      await variables.click();
+      await dialog.getByText(/parent\.path/).waitFor({ state: "visible" });
       await dialog.getByRole("tab", { name: "Ansicht und Verhalten" }).click();
       expect(await widthOption.isChecked()).toBe(!stored);
       await dialog.getByRole("button", { name: "Verwerfen", exact: true }).click();

@@ -1,7 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { IconInput } from "@k2b/ui";
-import { Combobox, createDraft, describeChanges, Field, Input, Section, type Settings, Text, useLocale } from "@k2b/ui/v2";
+import { Combobox, createDraft, Disclosure, describeChanges, Input, Section, Setting, type Settings, Text, useLocale } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { buildNoteTitleTemplateContext, renderNoteTitleTemplate } from "@/lib/note-title-template";
@@ -145,11 +145,11 @@ export function GeneralSection(props: {
   });
   return (
     <>
-      <Section title={t().identity} summary={t().identityDescription}>
-        <Field name="name" label={t().name} hint={t().nameDescription} error={!name().trim() ? t().nameRequired : undefined} required>
+      <Section title={t().identity}>
+        <Setting required name="name" label={t().name} error={!name().trim() ? t().nameRequired : undefined}>
           <Input label={t().name} value={name()} onInput={setName} disabled={!props.canWrite} />
-        </Field>
-        <Field name="icon" label={t().icon} hint={t().iconDescription}>
+        </Setting>
+        <Setting name="icon" label={t().icon}>
           <IconInput
             aria-label={t().icon}
             value={icon}
@@ -157,8 +157,8 @@ export function GeneralSection(props: {
             placeholder={t().searchIcons}
             disabled={!props.canWrite}
           />
-        </Field>
-        <Field name="description" label={t().description} hint={t().descriptionHelp}>
+        </Setting>
+        <Setting name="description" label={t().description}>
           <Input
             value={description()}
             onInput={setDescription}
@@ -167,10 +167,10 @@ export function GeneralSection(props: {
             placeholder={t().descriptionPlaceholder}
             disabled={!props.canWrite}
           />
-        </Field>
+        </Setting>
       </Section>
-      <Section title={t().newNotes} summary={t().newNotesDescription}>
-        <Field name="homepage" label={t().homepage} hint={t().homepageDescription}>
+      <Section title={t().newNotes}>
+        <Setting name="homepage" label={t().homepage} hint={t().homepageDescription}>
           <Combobox
             label={t().homepage}
             value={typed() ?? selectedLabel() ?? ""}
@@ -195,30 +195,32 @@ export function GeneralSection(props: {
             placeholder={t().selectNote}
             disabled={!props.canWrite}
           />
-        </Field>
-        <Field
+        </Setting>
+        <Setting
           name="template"
+          required
           label={t().defaultTitle}
           hint={t().defaultTitleDescription}
-          required
           error={titlePreview().error ?? undefined}
         >
           <Input
             multiline
-            rows={3}
+            rows={2}
             value={defaultNoteTitleTemplate()}
             onInput={setDefaultNoteTitleTemplate}
             disabled={!props.canWrite}
             maxLength={2000}
           />
-        </Field>
-        <Text>
+        </Setting>
+        <Text muted>
           {t().preview} · {titlePreview().title ?? t().unavailable}
         </Text>
-        <Text muted>
-          {t().variables} · notebook.id, notebook.name, note.id, note.depth, parent.exists, parent.id, parent.title, parent.path, date,
-          time, datetime {t().and} timezone.
-        </Text>
+        <Disclosure title={t().variables}>
+          <Text muted>
+            notebook.id, notebook.name, note.id, note.depth, parent.exists, parent.id, parent.title, parent.path, date, time, datetime{" "}
+            {t().and} timezone.
+          </Text>
+        </Disclosure>
       </Section>
       <Show when={!props.canWrite}>
         <Text muted>{t().readOnlySettings}</Text>

@@ -126,7 +126,7 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
   ),
 });
 
-export type SettingProps = Omit<FieldProps, "optional" | "required" | "label"> & {
+export type SettingProps = Omit<FieldProps, "optional" | "label"> & {
   /** The name of the setting. */
   label: JSX.Element;
   /**

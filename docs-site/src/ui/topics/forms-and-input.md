@@ -98,7 +98,7 @@ Names one control with a label, a hint or an error, and "optional" or a unit, or
 
 ### Setting
 
-Use `compact` for a short value aligned to the end of the row. Pass the previous value as `was` while the draft differs.
+Use `compact` for a short value aligned to the end of the row. Pass the previous value as `was` while the draft differs. Set `required` on the `Setting` to mark its control as required, just as on a `Field`. A label without a hint or error sits level with its value.
 
 One setting of a settings page: name and hint on the left, the control in a column of 300 px beside them, "geändert · vorher …" under it; one column on the phone.
 

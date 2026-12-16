@@ -8246,6 +8246,12 @@
   color: var(--k2-text);
   white-space: normal;
 }
+/* When a label has no second line, centre it on the value spanning both tracks. */
+@container k2-pane (min-width: 600px) {
+  .k2-ui .k2-field[data-setting]:not([data-action], [data-was], :has(> .k2-field-message)) > .k2-field-label {
+    grid-row: 1 / span 2;
+  }
+}
 .k2-ui .k2-field[data-setting] > .k2-field-message {
   grid-area: message;
   align-self: start;
