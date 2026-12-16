@@ -1442,7 +1442,6 @@ export default function KanbanBoard(props: Props) {
           variant="ghost"
           icon="plus"
           label={column() ? t.createMenuInColumn({ column: column()!.name }) : controller.label()}
-          disabled={controller.pending()}
           onClick={() => void controller.createItem({ type: "task" })}
         />
       </span>
