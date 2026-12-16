@@ -13,7 +13,7 @@ html {
 }
 /* A short kit page leaves some of the frame below its body. Paint that space without
    stretching the measured body, so the frame can still shrink after navigation. */
-:where(html:has(.k2-page)) {
+:where(html) {
   background-color: var(--k2-surface);
 }
 body {
