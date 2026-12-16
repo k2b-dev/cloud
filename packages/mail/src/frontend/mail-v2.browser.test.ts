@@ -1157,6 +1157,16 @@ describe("Mail on the v2", () => {
       await trigger.and(page.locator(":focus")).waitFor({ timeout: 5000 });
       await settled(page);
       expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
+      // A late boundary event from lowering the menu must not undo the keyboard return.
+      await parent.evaluate((menu) => {
+        menu.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse", relatedTarget: document.body }));
+      });
+      expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
+      const archive = parent.getByRole("menuitem", { name: "Archivieren", exact: true });
+      await archive.hover();
+      await archive.and(page.locator(":focus")).waitFor({ timeout: 5000 });
+      await page.mouse.move(1, 1);
+      await parent.and(page.locator(":focus")).waitFor({ timeout: 5000 });
     } finally {
       await page.close();
     }

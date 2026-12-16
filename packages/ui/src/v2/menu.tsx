@@ -746,21 +746,35 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
         return new DOMRect(item.x, bottom - lift, item.width, 0);
       },
     };
+    // React only to changes in visibility. Highlight and focus also update the menu store.
+    const shown = createMemo(() => props.item.submenuBelow && sub.shown());
+    let lowered = false;
     createEffect(() => {
-      if (!props.item.submenuBelow || !sub.shown()) return;
+      const open = shown();
+      if (!open && !lowered) return;
       const parent = trigger?.closest<HTMLElement>(".k2-menu");
       if (!parent || parent.dataset.presentation === "sheet") return;
+      if (open) {
+        onCleanup(() => {
+          lowered = lift > 0;
+          lift = 0;
+          parent.style.translate = "";
+          parent.style.maxHeight = "";
+        });
+        return;
+      }
+      // Restoring the parent can send pointerleave under a stationary mouse even
+      // after the next frame. That event is not cancelable. Keep keyboard focus
+      // on the returning trigger until the mouse moves over the menu again.
+      const leave = (event: PointerEvent) => {
+        if (event.target === parent && document.activeElement === trigger) event.stopImmediatePropagation();
+      };
+      const moved = () => parent.removeEventListener("pointerleave", leave, true);
+      parent.addEventListener("pointerleave", leave, true);
+      parent.addEventListener("pointermove", moved, { once: true });
       onCleanup(() => {
-        // Moving the open menu back under a stationary pointer can leave keyboard
-        // focus on the menu itself in Chromium. Keep it on the row it came from.
-        if (lift > 0) {
-          requestAnimationFrame(() => {
-            if (document.activeElement === parent && parent.matches(":focus-visible")) trigger?.focus();
-          });
-        }
-        lift = 0;
-        parent.style.translate = "";
-        parent.style.maxHeight = "";
+        moved();
+        parent.removeEventListener("pointermove", moved);
       });
     });
     // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
