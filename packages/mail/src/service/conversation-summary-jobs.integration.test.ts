@@ -11,6 +11,7 @@ import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess } from "./access";
 import { getAiDailySourceStats, updateMailboxAiDailyLimit } from "./ai-daily-budget";
 import type { MailRequestContext } from "./auth";
+import { createConversationComment, listConversationComments, updateConversationComment } from "./collaboration";
 import {
   getConversationSummary,
   loadConversationSummary,
@@ -27,6 +28,7 @@ import {
 } from "./conversation-summary-jobs";
 import { discardConversationSummaries, reconcileConversationSummaryTasks } from "./conversation-summary-lifecycle";
 import { migrateConversationSummaries } from "./conversation-summary-migrate";
+import { mergeConversations, splitConversation } from "./conversations";
 import { createMailbox, deleteMailbox } from "./mailboxes";
 
 const suite = suiteFor("database", "nats", "valkey");
@@ -148,7 +150,106 @@ suite("durable conversation summaries", () => {
       ),
     );
     expect(mutation.value.summary).toBe("Continued summary");
+    const previous = unwrap(await listConversationComments({ ...workflow, context, includeSummaries: true }));
+    expect(previous.items).toHaveLength(1);
+    expect(previous.items[0]).toMatchObject({ body: "Old summary", revision: 2, summary: { source: "workflow" } });
+    expect(await state(unknown)).toMatchObject({ summary: "Unknown summary", author: null });
     expect(unwrap(await scheduleConversationSummary({ ...human, context, source })).skipped).toBe("edited_by_person");
+  });
+
+  test("clearing removes the selected text and keeps earlier entries and the manual decision", async () => {
+    const scope = await conversation();
+    const update = (summary: string | null, expectedSummaryRevision: number, actor = context) =>
+      updateConversationSummary({ ...scope, context: actor, input: { summary, expectedSummaryRevision } });
+    unwrap(await update("Retained", 1));
+    unwrap(await update("Remove me", 2));
+    expect((await update(null, 3, reader)).ok).toBe(false);
+    expect((await update(null, 2)).ok).toBe(false);
+    expect(await state(scope)).toMatchObject({ summary: "Remove me", summaryRevision: 3 });
+    expect(unwrap(await update(null, 3))).toMatchObject({ summary: null, summaryRevision: 4, source: "person" });
+    const entries = unwrap(await listConversationComments({ ...scope, context: reader, includeSummaries: true }));
+    expect(entries.items.map((entry) => entry.body)).toEqual(["Retained"]);
+    expect(unwrap(await scheduleConversationSummary({ ...scope, context, source })).skipped).toBe("edited_by_person");
+  });
+
+  test("merge retains both histories and split keeps conversation-wide entries on their parent", async () => {
+    const target = await conversation();
+    const other = await conversation();
+    const [message] = await sql<
+      { id: string }[]
+    >`SELECT message_id AS id FROM mail.conversation_messages WHERE conversation_id=${other.conversationId}::uuid`;
+    if (!message) throw new Error("Missing message");
+    const write = async (scope: typeof target, summary: string) =>
+      unwrap(await updateConversationSummary({ ...scope, context, input: { summary, expectedSummaryRevision: 1 } }));
+    const first = await write(target, "Target text");
+    const second = await write(other, "Source text");
+    const merged = unwrap(
+      await mergeConversations({
+        context,
+        mailboxId,
+        targetConversationId: target.conversationId,
+        input: {
+          sourceConversationId: other.conversationId,
+          expectedTargetRevision: first.conversationRevision,
+          expectedSourceRevision: second.conversationRevision,
+          confirm: true,
+          reason: "Messages belong together",
+        },
+      }),
+    );
+    expect(await state(target)).toMatchObject({ summary: "Target text", summaryRevision: 2 });
+    const history = async (conversationId: string) =>
+      unwrap(await listConversationComments({ context, mailboxId, conversationId, includeSummaries: true })).items.map((item) => item.body);
+    expect(await history(target.conversationId)).toEqual(["Source text"]);
+    expect((await getConversationSummary({ ...other, context })).ok).toBe(false);
+    const split = unwrap(
+      await splitConversation({
+        ...target,
+        context,
+        input: { messageIds: [message.id], expectedRevision: merged.target.revision, confirm: true, reason: "Separate request" },
+      }),
+    );
+    expect(await history(split.created.id)).toEqual([]);
+    expect(await state({ mailboxId, conversationId: split.created.id })).toMatchObject({ summary: null });
+    expect(await state(target)).toMatchObject({ summary: "Target text" });
+    expect(await history(target.conversationId)).toEqual(["Source text"]);
+  });
+
+  test("a new summary preserves the previous entry in the shared timeline, with the same revision guard for two writers", async () => {
+    const scope = await conversation();
+    const write = (summary: string, expectedSummaryRevision: number) =>
+      updateConversationSummary({ ...scope, context, input: { summary, expectedSummaryRevision } });
+    unwrap(await write("First", 1));
+    unwrap(await createConversationComment({ ...scope, context, input: { body: "Note" } }));
+    const results = await Promise.all([write("Second", 2), write("Concurrent", 2)]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    expect(await state(scope)).toMatchObject({ summaryRevision: 3 });
+    const history = unwrap(await listConversationComments({ ...scope, context, includeSummaries: true, order: "newest" }));
+    expect(history.items.map((entry) => entry.body)).toEqual(["First", "Note"]);
+    const first = history.items[0]!;
+    expect(first).toMatchObject({
+      revision: 2,
+      canEdit: false,
+      canDelete: false,
+      summary: { source: "person", ai: false },
+      author: { id: userIds[0] },
+    });
+    const changed = await updateConversationComment({
+      ...scope,
+      context,
+      commentId: first.id,
+      input: { body: "Overwritten", expectedRevision: 2 },
+    });
+    expect(changed.ok).toBe(false);
+    expect(unwrap(await listConversationComments({ ...scope, context })).items.map((item) => item.body)).toEqual(["Note"]);
+    const page = unwrap(await listConversationComments({ ...scope, context, includeSummaries: true, order: "newest", limit: 1 }));
+    expect(page.items[0]?.body).toBe("Note");
+    expect(
+      unwrap(
+        await listConversationComments({ ...scope, context, includeSummaries: true, order: "newest", limit: 1, cursor: page.nextCursor! }),
+      ).items[0]?.body,
+    ).toBe("First");
   });
 
   test("summary locking permits sync's conversation key-share then mailbox update", async () => {

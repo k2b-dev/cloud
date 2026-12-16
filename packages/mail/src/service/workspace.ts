@@ -528,6 +528,7 @@ const loadConversationDetails = async (
     mailboxId: string;
     conversationId: string;
     preferredFolderId?: string | null;
+    includeSummaries?: boolean;
     locale?: string | null;
   },
   access: MailboxAccess,
@@ -621,6 +622,7 @@ export const loadMailboxConversationDetail = async ({
   mailboxId: string;
   conversationId: string;
   preferredFolderId?: string | null;
+  includeSummaries?: boolean;
   locale?: string | null;
 }): Promise<MailConversationDetailData | null> => {
   const context = forMailboxView(params.context);
@@ -656,6 +658,7 @@ const loadSelectionDetail = async (params: {
   conversationId: string | null;
   messageId: string | null;
   preferredFolderId?: string | null;
+  includeSummaries?: boolean;
   locale?: string | null;
 }): Promise<MailSelectionDetail> => {
   if (params.conversationId) {
@@ -665,6 +668,7 @@ const loadSelectionDetail = async (params: {
         mailboxId: params.mailboxId,
         conversationId: params.conversationId,
         preferredFolderId: params.preferredFolderId,
+        includeSummaries: params.includeSummaries,
         locale: params.locale,
       },
       params.access,
@@ -1191,6 +1195,7 @@ export const loadMailboxPageData = async (pageParams: {
   search: ResolvedMailSearchRoute;
   publicSearch: ResolvedMailSearchRoute;
   listMode?: MailListMode;
+  includeSummaries?: boolean;
   locale?: string | null;
   /**
    * "keep": the browser already holds the drag's people for this mailbox, so a reload of the same mailbox skips them
@@ -1294,6 +1299,7 @@ export const loadMailboxPageData = async (pageParams: {
           conversationId: selectedConversationId,
           messageId: selectedMessageId,
           preferredFolderId,
+          includeSummaries: params.includeSummaries,
           locale: params.locale,
         });
 

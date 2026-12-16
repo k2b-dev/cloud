@@ -1066,12 +1066,35 @@ describe("Mail on the v2", () => {
       await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/comments**", async (route) => {
         const request = route.request();
         sent.push(`${request.method()} ${new URL(request.url()).pathname} ${request.postData() ?? ""}`);
-        if (request.method() === "GET") return route.fulfill({ json: { items: [], nextCursor: null } });
+        if (request.method() === "GET")
+          return route.fulfill({
+            json: {
+              items: [
+                {
+                  id: "Hist01",
+                  conversationId: "Demo01",
+                  body: "**Angebot** besprochen. ![Beleg](https://example.invalid/image.png)",
+                  summary: { source: "person", ai: false, generatedAt: "2026-03-05T12:00:00Z" },
+                  author: { kind: "user", id: "user-ada", displayName: "Ada Renz", avatarHash: null },
+                  revision: 2,
+                  canEdit: false,
+                  canDelete: false,
+                  referencedMessageId: null,
+                  editedAt: null,
+                  deletedAt: null,
+                  createdAt: "2026-03-05T12:00:00Z",
+                  updatedAt: "2026-03-05T12:00:00Z",
+                },
+              ],
+              nextCursor: null,
+            },
+          });
         return route.fallback();
       });
       const own = page.locator('[role="note"]', { hasText: "Ich rufe Brandt morgen früh an" });
       const other = page.locator('[role="note"]', { hasText: "zwei Tage zu spät" });
       expect(await other.getByRole("button").count()).toBe(0);
+      expect(await other.locator("strong").innerText()).toBe("schriftlich");
       expect(await page.locator('[role="note"]', { hasText: "Notiz von Jonas Weber gelöscht" }).count()).toBe(1);
 
       await own.getByRole("button", { name: "Bearbeiten" }).click();
@@ -1089,6 +1112,11 @@ describe("Mail on the v2", () => {
       const earlier = page.waitForRequest((request) => request.method() === "GET" && request.url().includes("/comments"));
       await page.getByRole("button", { name: "Frühere Notizen laden" }).click();
       expect((await earlier).url()).toContain("notes-earlier");
+      expect(new URL((await earlier).url()).searchParams.get("includeSummaries")).toBe("true");
+      const history = page.locator('.brief[role="note"]', { hasText: "Angebot besprochen" });
+      await history.waitFor();
+      expect(await history.locator("strong").innerText()).toBe("Angebot");
+      expect(await history.locator("button,img").count()).toBe(0);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1941,7 +1969,8 @@ describe("Mail on the v2", () => {
       expect(await composer.getAttribute("data-rest")).toBe("line");
       expect(await composer.locator(".k2-composer-start").textContent()).toBe("Antwort an Holzwerk Brandt schreiben …");
       const ways = await composer.locator(".k2-composer-head-end .k2-btn").allTextContents();
-      expect(ways.at(-2)).toBe("Weiterleiten");
+      expect(ways.at(-3)).toBe("Weiterleiten");
+      expect(ways.at(-2)).toBe("Interne Notiz");
       expect(ways.at(-1)).toStartWith("Antworten");
       expect(
         await composer
@@ -2327,6 +2356,33 @@ describe("Mail on the v2", () => {
       await page.close();
     }
   }, 60_000);
+
+  test("an internal note grows with its text and can become a summary without sending a reply", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
+    try {
+      const writes: unknown[] = [];
+      await answerReplyApi(page);
+      await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary", async (route) => {
+        writes.push(route.request().postDataJSON());
+        await route.fulfill({ json: summaryState({ summary: "Neue Zusammenfassung", summaryRevision: 2 }) });
+      });
+      const reply = page.locator('[data-k2-part="Composer"]').first();
+      await reply.getByRole("button", { name: "Interne Notiz" }).click();
+      const note = page.locator('[data-mail-reply-box="note"]');
+      const field = note.getByRole("textbox");
+      await field.fill("Eine **interne** Notiz.\n".repeat(50));
+      await settled(page);
+      expect(await field.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      await field.fill("Neue Zusammenfassung");
+      await note.getByRole("button", { name: "Speicheroptionen" }).click();
+      await page.getByRole("menuitem", { name: "Als Zusammenfassung speichern" }).click();
+      await note.waitFor({ state: "hidden" });
+      expect(writes).toEqual([{ summary: "Neue Zusammenfassung", expectedSummaryRevision: 1 }]);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
 
   test("the reply's mode is one choice at the top of More: choosing the note closes the menu and shows the note", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);

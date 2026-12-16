@@ -13,6 +13,7 @@ import {
   Menu,
   Notice,
   Pane,
+  Prose,
   type RecordFact,
   RecordHead,
   Text,
@@ -20,10 +21,12 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { type ComponentProps, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
+import { apiClient } from "../../../api/client";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
 import type { ConversationComment } from "../../../service/collaboration";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
 import type { MailboxController } from "../../mail-workspace";
+import { readApiError } from "../api-response";
 import MailMessageBody from "../MailMessageBody";
 import { createMailMessageMenu } from "../MailSenderMessageActions";
 import { useMailCloudUrl } from "../mail-cloud-id";
@@ -367,6 +370,21 @@ export default function MailReaderV2(props: {
         data().selectedConversationId
           ? createMailV2Reply({
               createNote: notes.create,
+              summaryWriter: () => {
+                const state = data().conversationSummary;
+                const conversationId = data().selectedConversationId;
+                if (!state || !conversationId || !c().canWrite()) return;
+                const target = { mailboxId: data().mailbox.id, conversationId, revision: state.summaryRevision, text: state.summary };
+                return async (body) => {
+                  const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].summary.$put({
+                    param: { mailboxId: target.mailboxId, conversationId },
+                    json: { expectedSummaryRevision: target.revision, summary: body },
+                  });
+                  if (!response.ok)
+                    throw new Error(await readApiError(response, mailConversationUiMessages.resolve([locale()]).t.updateSummaryFailed));
+                  await menus.summary.saved(target, await response.json());
+                };
+              },
               controller: c(),
               session: props.session,
               dateConfig: props.dateConfig,
@@ -691,7 +709,9 @@ export default function MailReaderV2(props: {
                 onGenerate={menus.summaryGenerate.generate}
                 onRemind={c().canWrite() ? menus.remind : undefined}
                 menu={(items) => <Menu items={items} />}
-              />
+              >
+                <Prose compact markdown={summary().summary ?? ""} />
+              </MailSummaryV2>
             )}
           </Show>
           <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
@@ -739,12 +759,36 @@ export default function MailReaderV2(props: {
                     />
                   }
                 >
-                  <ReaderNote
-                    title={`${props.text.noteBy({ name: entry.note.author.displayName })} · ${mailV2MessageTime(entry.note.createdAt, props.dateConfig)}`}
-                    deeds={noteActions(entry.note)}
+                  <Show
+                    when={entry.note.summary}
+                    fallback={
+                      <ReaderNote
+                        title={`${props.text.noteBy({ name: entry.note.author.displayName })} · ${mailV2MessageTime(entry.note.createdAt, props.dateConfig)}`}
+                        deeds={noteActions(entry.note)}
+                      >
+                        <Prose compact markdown={entry.note.body ?? ""} />
+                      </ReaderNote>
+                    }
                   >
-                    {entry.note.body ?? ""}
-                  </ReaderNote>
+                    {(summary) => (
+                      <div class="brief" role="note" aria-label={props.text.shortly}>
+                        <div class="bh">
+                          <b>
+                            <i class="ti ti-sparkles" aria-hidden="true" />
+                          </b>
+                          <span class="bm">
+                            {[
+                              entry.note.author.displayName,
+                              summary().generatedAt ? mailV2MessageTime(summary().generatedAt!, props.dateConfig) : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </div>
+                        <Prose compact markdown={entry.note.body ?? ""} />
+                      </div>
+                    )}
+                  </Show>
                 </Show>
               )
             }

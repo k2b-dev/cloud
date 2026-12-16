@@ -525,12 +525,16 @@ export default function MailReplyBox(props: {
     }
   };
 
+  let writeSummary: ((body: string) => Promise<void>) | undefined;
+  let retrySummary = false;
   const enterNote = () => {
     if (mode() === "note") return;
-    // The note keeps the box's height, so nothing below or above moves.
+    writeSummary = props.frame?.summaryWriter?.();
+    retrySummary = false;
+    // The classic box reserves its height. In the thread a note only needs room for its own text.
     const composer = frame?.querySelector<HTMLElement>("[data-mail-reply-box='mail']");
     batch(() => {
-      setNoteMinHeight(composer?.offsetHeight ?? null);
+      setNoteMinHeight(props.frame ? null : (composer?.offsetHeight ?? null));
       setMode("note");
       setNoteError(null);
     });
@@ -547,8 +551,8 @@ export default function MailReplyBox(props: {
     void switchMailMode(next);
   };
 
-  /** Saves the note through the comments API only; then the box returns to the reply, its draft unchanged. */
-  const saveNote = async () => {
+  /** Both internal actions leave the reply draft intact and never send a message. */
+  const saveNote = async (asSummary = false) => {
     // A note is only ever saved from note mode; mail modes never create a comment.
     if (mode() !== "note" || noteSaving()) return;
     const body = noteText().trim();
@@ -556,7 +560,11 @@ export default function MailReplyBox(props: {
     setNoteSaving(true);
     setNoteError(null);
     try {
-      await props.createNote(body, t().noteSaveFailed);
+      retrySummary = asSummary;
+      if (asSummary) {
+        if (!writeSummary) throw new Error(t().noteSaveFailed);
+        await writeSummary(body);
+      } else await props.createNote(body, t().noteSaveFailed);
       if (disposed) return;
       storeText("note", "");
       batch(() => {
@@ -564,7 +572,7 @@ export default function MailReplyBox(props: {
         setNoteMinHeight(null);
         setMode(mailMode());
       });
-      announce(t().noteSaved);
+      if (!asSummary) announce(t().noteSaved);
       setPending({ kind: "focus" });
     } catch (error) {
       if (disposed) return;
@@ -586,6 +594,7 @@ export default function MailReplyBox(props: {
 
   const updateNote = (value: string) => {
     setNoteText(value);
+    setNoteError(null);
     storeText("note", value);
   };
 
@@ -1081,7 +1090,7 @@ export default function MailReplyBox(props: {
               <ModeMenu />
               <span class="mail-reply-box-note-audience">{audience()}</span>
               <span class="mail-note-badge mail-reply-box-note-badge">
-                <i class="ti ti-lock" aria-hidden="true" />
+                <i class="ti ti-note" aria-hidden="true" />
                 {t().noteBadge}
               </span>
             </header>
@@ -1099,26 +1108,44 @@ export default function MailReplyBox(props: {
               onValueChange={updateNote}
               disabled={noteSaving()}
             />
-            <div class="mail-reply-box-space" aria-hidden="true" onClick={() => noteField?.focus()} />
+            <Show when={!props.frame}>
+              <div class="mail-reply-box-space" aria-hidden="true" onClick={() => noteField?.focus()} />
+            </Show>
             <Show
               when={noteError()}
               fallback={
                 <footer class="mail-reply-box-foot mail-reply-box-note-foot">
-                  <Button
-                    type="button"
-                    size="sm"
-                    class="mail-reply-box-note-save"
-                    data-mail-note-save
-                    loading={noteSaving()}
-                    disabled={!noteText().trim()}
-                    onClick={() => void saveNote()}
+                  <Show
+                    when={writeSummary && props.frame?.noteActions}
+                    fallback={
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          class="mail-reply-box-note-save"
+                          data-mail-note-save
+                          loading={noteSaving()}
+                          disabled={!noteText().trim()}
+                          onClick={() => void saveNote()}
+                        >
+                          <i class="ti ti-lock" aria-hidden="true" />
+                          {t().noteSave}
+                        </Button>
+                        <span class="mail-reply-box-status" role="status">
+                          {t().noteDraftKept}
+                        </span>
+                      </>
+                    }
                   >
-                    <i class="ti ti-lock" aria-hidden="true" />
-                    {t().noteSave}
-                  </Button>
-                  <span class="mail-reply-box-status" role="status">
-                    {t().noteDraftKept}
-                  </span>
+                    {(actions) =>
+                      actions()({
+                        disabled: () => !noteText().trim(),
+                        busy: noteSaving,
+                        save: () => void saveNote(),
+                        summarize: () => void saveNote(true),
+                      })
+                    }
+                  </Show>
                 </footer>
               }
             >
@@ -1128,7 +1155,7 @@ export default function MailReplyBox(props: {
                   <span class="mail-reply-box-failure">
                     <strong>{t().noteNotSavedLead}</strong> {reason()}
                   </span>
-                  <Button type="button" size="sm" data-mail-note-retry loading={noteSaving()} onClick={() => void saveNote()}>
+                  <Button type="button" size="sm" data-mail-note-retry loading={noteSaving()} onClick={() => void saveNote(retrySummary)}>
                     {t().noteRetry}
                   </Button>
                 </footer>

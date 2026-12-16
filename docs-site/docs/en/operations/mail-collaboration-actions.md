@@ -22,13 +22,48 @@ conversation; existing `open` status calls keep deriving the next step from
 verified mail flow. Existing person-written summaries stay protected from the
 new summary Action, including summaries a person cleared.
 
-No database migration, provider configuration, or operator action is required.
+These capability additions require no provider configuration.
 The summary response's `source` can now also be `automation`; clients that
 validate this enum must accept the new value. The capability schemas advertise
 the additional inputs and status values.
 
 See [Mail conversation actions](/en/docs/platform/mail-conversation-actions)
 for inputs, conflicts, retry behavior, and CLI examples.
+
+## Upgrade Mail to summary history
+
+Stop the previous Mail instances, including workers. Take a consistent backup
+of the database and the associated Mail file storage before starting the new
+image. Keep the matching image and configuration with the backup. Record the
+number of nonempty values in `mail.conversations.summary` before the upgrade.
+
+On startup, migration 6 (`summary_entries`) moves each stored summary into
+`mail.conversation_comments` and links it from the conversation. It preserves
+the summary revision and the available author and source. Earlier versions
+that were never stored cannot be recovered. Pending AI requests retain their
+revision checks. The migration runs after the earlier draft and rule migrations
+succeed. Start one instance first and check the migration before resuming writes.
+
+```sql
+SELECT count(*) FILTER (WHERE c.summary IS NOT NULL) AS unmigrated,
+       count(e.id) AS linked,
+       count(*) FILTER (WHERE c.summary_entry_id IS NOT NULL AND e.id IS NULL) AS broken
+FROM mail.conversations c
+LEFT JOIN mail.conversation_comments e
+  ON e.id = c.summary_entry_id AND e.conversation_id = c.id
+ AND e.summary_metadata IS NOT NULL AND e.revision = c.summary_revision;
+```
+
+Both `unmigrated` and `broken` must be zero. Before new writes, `linked` must
+match the previous count. Verify a known conversation in the reader.
+
+**Rollback.** Older images reject this schema. Stop Mail and preserve a separate
+snapshot of the upgraded state, including new internal entries, before reverting.
+Restore the pre-upgrade backup with its matching image. Check messages, drafts,
+and pending deliveries against the preserved state before resuming workers.
+A restore alone loses writes since the backup. Reconcile those writes and
+already completed deliveries first. Never remove the migration marker to
+force an older image to start.
 
 ## Mail reader data and personal workspace preferences
 

@@ -74,7 +74,7 @@ export function createMailConversationNotes(props: {
     try {
       const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].comments.$get({
         param: { mailboxId: props.mailboxId(), conversationId },
-        query: { cursor: current, limit: "100", order: "newest" },
+        query: { cursor: current, limit: "100", order: "newest", includeSummaries: "true" },
       });
       if (!response.ok) throw new Error(await readApiError(response, t().loadCommentsFailed));
       const page = await response.json();

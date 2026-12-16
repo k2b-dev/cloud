@@ -33,7 +33,7 @@ import {
   useLocale,
 } from "@k2b/ui";
 import type { TextEditorController } from "@k2b/ui/text-editor";
-import { Avatar, type MenuChoiceItem, type MenuItem, Popover, Text, Button as ToolButton } from "@k2b/ui/v2";
+import type { MenuChoiceItem, MenuItem } from "@k2b/ui/v2";
 import {
   type Accessor,
   createEffect,
@@ -112,6 +112,7 @@ import { mailReplyBoxMessages } from "./mail-reply-box-messages";
 import { frameMenuEntries, type MailReplyFrame, type MailReplyFrameChoice, type MailReplyFrameParts } from "./mail-reply-frame";
 import { writeMailSenderPreference } from "./mail-sender-preference";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
+import { DraftFormatting, DraftWriters } from "./v2/MailDraftToolsV2";
 
 class ComposeSafetyCancelled extends Error {}
 class ComposeSafetyAttachmentRequested extends Error {}
@@ -2100,25 +2101,6 @@ export default function MailComposer(props: {
     onCleanup(() => client.awareness.off("change", changed));
     changed();
   });
-  // The document's remote writers are distinct from people looking at the conversation.
-  const DraftWriters = () => {
-    const label = () =>
-      t().writingAlong({
-        names: sharedPeers()
-          .map((peer) => peer.name)
-          .join(", "),
-        count: sharedPeers().length,
-      });
-    return (
-      <Show when={sharedPeers().length}>
-        <span class="mail-inline-draft-peers" data-mail-draft-peers role="status" title={label()}>
-          <Popover variant="ghost" label={label()} content={<Text>{label()}</Text>}>
-            <Avatar.Stack people={sharedPeers().map(({ name }) => ({ name }))} label={label()} />
-          </Popover>
-        </span>
-      </Show>
-    );
-  };
   /** Where a shared draft's hint stands in the current layout: right above its bar. */
   const [hintSlot, setHintSlot] = createSignal<HTMLElement>();
   /**
@@ -2478,26 +2460,11 @@ export default function MailComposer(props: {
     /** Formatting in a v2 frame's bar, for Markdown text only. */
     const formattingTool = () => (
       <Show when={format() === "markdown"}>
-        <For
-          each={
-            [
-              { command: "bold", icon: "bold", label: t().formatBold },
-              { command: "italic", icon: "italic", label: t().formatItalic },
-              { command: "bulletList", icon: "list", label: t().formatList },
-              { command: "link", icon: "link", label: t().formatLink },
-            ] as const
-          }
-        >
-          {(tool) => (
-            <ToolButton
-              variant="ghost"
-              icon={tool.icon}
-              label={tool.label}
-              disabled={!readyEditor() || !editable() || inlinePreview()}
-              onClick={() => editorActions?.format(tool.command)}
-            />
-          )}
-        </For>
+        <DraftFormatting
+          text={t()}
+          disabled={!readyEditor() || !editable() || inlinePreview()}
+          run={(command) => editorActions?.format(command)}
+        />
       </Show>
     );
     if (host.box) {
@@ -2813,7 +2780,7 @@ export default function MailComposer(props: {
                   ),
                 };
               },
-              peers: <DraftWriters />,
+              peers: <DraftWriters peers={sharedPeers()} text={t()} />,
               ccShown: showCc,
               showCc: () => setShowCc(true),
               top: (
@@ -3607,7 +3574,7 @@ export default function MailComposer(props: {
               readOnly={paused()}
             />
           ),
-          peers: <DraftWriters />,
+          peers: <DraftWriters peers={sharedPeers()} text={t()} />,
           top: (
             <div class="mail-compose-head mail-compose-frame-top">
               <Show when={suggestionUntouched()}>

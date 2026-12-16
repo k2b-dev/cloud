@@ -33,6 +33,7 @@ export default function MailSummaryV2(props: {
   onRemind?: (due: string) => void;
   /** Draws "…" with its entries: the reader's v2 `Menu`, placed in its drawing. */
   menu: (items: MenuEntry[]) => JSX.Element;
+  children: JSX.Element;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailSummaryMessages.resolve([locale()]).t);
@@ -75,7 +76,7 @@ export default function MailSummaryV2(props: {
   // "Fortschreiben" takes in, and an update that failed or waits.
   const body = () => (
     <>
-      {props.state.summary}
+      {props.children}
       <Show when={props.state.nextStep}>
         {(next) => (
           <span class="next">

@@ -1,6 +1,6 @@
 import { Composer } from "@k2b/editor/composer";
 import type { DateContext } from "@k2b/stdlib";
-import { Button, Icon, Kbd, Notice, useLocale } from "@k2b/ui/v2";
+import { Button, Icon, Kbd, Notice, SplitButton, useLocale } from "@k2b/ui/v2";
 import { type Accessor, createEffect, createMemo, createSignal, on, Show } from "solid-js";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
 import type { MailboxController } from "../../mail-workspace";
@@ -34,6 +34,7 @@ export type MailV2Session = {
  */
 export function createMailV2Reply(props: {
   controller: MailboxController;
+  summaryWriter: NonNullable<MailReplyFrame["summaryWriter"]>;
   createNote: ReturnType<typeof createMailConversationNotes>["create"];
   session: MailV2Session;
   dateConfig: DateContext;
@@ -128,6 +129,17 @@ export function createMailV2Reply(props: {
     return more.length > 0 ? `${first} +${more.length}` : (first ?? "");
   };
   const frame: MailReplyFrame = {
+    summaryWriter: props.summaryWriter,
+    noteActions: (actions) => (
+      <SplitButton
+        variant="primary"
+        label={words().saveOptions}
+        action={{ label: words().noteSave, icon: "note", onClick: actions.save, disabled: actions.disabled(), busy: actions.busy() }}
+        items={[
+          { label: words().summarySave, icon: "sparkles", onClick: actions.summarize, disabled: actions.disabled() || actions.busy() },
+        ]}
+      />
+    ),
     render: (parts) => <MailReplyFrameV2 parts={parts} text={props.text()} />,
     placeholder: () => props.text().writeReply({ name: toLabel() }),
     pending: () => rest(),
@@ -152,6 +164,9 @@ export function createMailV2Reply(props: {
           </Show>
           <Button variant="text" onClick={() => respond("forward")}>
             {words().modeForward}
+          </Button>
+          <Button variant="text" onClick={() => respond("note")}>
+            {words().modeNote}
           </Button>
           <Button variant="text" onClick={start}>
             {words().modeReply}

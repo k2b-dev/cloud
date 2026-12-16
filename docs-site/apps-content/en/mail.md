@@ -57,11 +57,11 @@ Pinned mailboxes come first. Expand **More** for Archive, Trash and Junk.
 
 ### Read and reply
 
-- **Done**, **Archive**, **Delete**, **Later** and **Assign** appear above the conversation. Open **…** for hidden actions, **Link**, **Show activity**, **Copy reference** and the newest message’s `.eml`.
+- **Done** and **Later** appear above the conversation. Open **…** for **Archive**, **Link**, **Show activity**, **Copy reference** and the newest message’s `.eml`.
 - Click a status, tag or linked item to change it. **+n** reveals the remaining chips. **Later** can also set a private reminder.
 - Use **… → Reply box → Bottom** for oldest first. The default puts the reply above the newest message. Expand **n older messages** beyond the first three. Focus the box or drop a file to expand it.
 - Click an address to edit it or **×** to remove it. Correct invalid addresses in place.
-- Expand the summary above the timeline. Yellow **internal** notes appear between messages, including notes from automations.
+- The current summary appears above the reply. Choose **Internal note** to write a private Markdown note for your team. Use the arrow beside **Save note** to save a summary instead. Earlier summaries stay visible between messages. Neither action sends mail.
 - Open an attachment to browse the conversation’s files. **Download all** creates a ZIP for two or more attachments.
 - Choose a sender for contact details, up to five earlier conversations and sender actions. Open the message’s **… → Technical details** for headers and source.
 
@@ -1169,16 +1169,23 @@ If the sending content changes after your check, Mail stops and queues no messag
 
 ## Reader notes, sender history, and workspace preferences
 
-The initial workspace data and `GET /api/mail/mailboxes/{mailboxId}/workspace-detail/{conversationId}`
-include `comments` and `commentsCursor`. These are the existing internal notes:
-plain text, author name and avatar, creation and edit times, deletion markers,
-and `canEdit`/`canDelete`. Only the author can edit or delete within ten minutes.
-Deleted notes have `body: null`. Saving a note never creates a draft or sends mail.
-The newest 100 notes arrive in creation order. Fetch older notes through
-`GET /api/mail/mailboxes/{mailboxId}/conversations/{conversationId}/comments`
-with `order=newest`, `limit`, and `cursor=commentsCursor`. Each page is in creation
-order; prepend it to the timeline. Note changes invalidate the open reader through
-Mail's existing live channel, including for assigned-only readers.
+The reader loads the newest 100 internal entries in creation order. The
+`comments` array includes Markdown notes, authors, timestamps, deletion markers
+and edit permissions. Only the author can edit or delete a note within ten
+minutes. Deleted notes have `body: null`.
+
+The `workspace-route`, `workspace-detail/{conversationId}` and
+`conversations/{conversationId}/comments` reads under
+`/api/mail/mailboxes/{mailboxId}/` return notes by default. Pass
+`includeSummaries=true` to include earlier summaries in the same page. Each
+has a `summary` object with `source`, `ai` and `generatedAt`. An unknown author
+has `kind: "unknown"` and `id: null`. These entries are read-only.
+The current summary appears once, in `conversationSummary`.
+
+Fetch older entries from the comments route with `order=newest`, `limit`,
+`cursor=commentsCursor` and the same `includeSummaries` setting. Prepend each
+page in creation order. The open reader receives live updates, including for
+people with access only to assigned conversations.
 
 For earlier conversations from one sender, use
 `GET /api/mail/mailboxes/{mailboxId}/sender-conversations?email=ada%40example.test`.

@@ -32,7 +32,7 @@ import {
 import baselineSchema from "./schema.sql" with { type: "text" };
 import { MAIL_ACTIVITY_FEED_ACTIONS } from "./service/activity-feed";
 import { migrateAttachmentFiles } from "./service/attachment-file-index";
-import { migrateConversationSummaries } from "./service/conversation-summary-migrate";
+import { migrateConversationSummaries, SUMMARY_ENTRIES_NAME, SUMMARY_ENTRIES_VERSION } from "./service/conversation-summary-migrate";
 import { migrateRoomAccessEvents, ROOM_ACCESS_INDEXES } from "./service/room-access-events";
 import { MAIL_RULE_RETIREMENT_NAME, MAIL_RULE_RETIREMENT_VERSION, retireMailRules } from "./service/rule-retirement-migrate";
 import { migrateSourceNames } from "./service/source-names-migrate";
@@ -72,6 +72,7 @@ const assertSupportedSchema = (applied: readonly { version: number; name: string
   const baseline = applied.some((row) => row.version === BASELINE_VERSION && row.name === BASELINE_NAME);
   const foreign = applied.filter(
     (row) =>
+      !(row.version === SUMMARY_ENTRIES_VERSION && row.name === SUMMARY_ENTRIES_NAME) &&
       !(row.version === BASELINE_VERSION && row.name === BASELINE_NAME) &&
       !(row.version === PRINCIPAL_ASSIGNEES_VERSION && row.name === PRINCIPAL_ASSIGNEES_NAME) &&
       !(row.version === SUGGESTIONS_PER_AUTHOR_VERSION && row.name === SUGGESTIONS_PER_AUTHOR_NAME) &&
@@ -914,7 +915,6 @@ export const migrate = async (): Promise<ReplyDraftMigrationResult> => {
         await migrateBackfillActivity(tx);
         await migrateAiDailyBudget(tx);
         await migrateSourceNames(tx);
-        await migrateConversationSummaries(tx);
         await migrateAttachmentFiles(tx);
         await migrateWorkspacePreferences(tx);
         await migrateWorkflowAi(tx);
@@ -959,6 +959,10 @@ export const migrate = async (): Promise<ReplyDraftMigrationResult> => {
         await tx`SET LOCAL lock_timeout = '10s'`;
         await tx`SELECT pg_advisory_xact_lock(hashtextextended(${MIGRATION_LOCK_KEY}, 0))`;
         await retireMailRules(tx);
+        // Keep the old image usable if it still has to drain pending effects.
+        const [history] = await tx`SELECT 1 FROM mail.schema_migrations
+          WHERE version = ${SUMMARY_ENTRIES_VERSION} AND name = ${SUMMARY_ENTRIES_NAME}`;
+        if (!history) await migrateConversationSummaries(tx);
       });
       return replyDrafts;
     } catch (error) {

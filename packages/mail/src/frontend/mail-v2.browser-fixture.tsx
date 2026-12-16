@@ -644,7 +644,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
           {
             id: "DemoNote1",
             conversationId: "Demo01",
-            body: "Brandt war bei der letzten Lieferung zwei Tage zu spät. Bitte Termin schriftlich bestätigen lassen.",
+            body: "Brandt war bei der letzten Lieferung zwei Tage zu spät. Bitte Termin **schriftlich** bestätigen lassen.",
             author: { kind: "user" as const, id: "user-ada", displayName: "Ada Renz", avatarHash: null },
             referencedMessageId: null,
             revision: 1,

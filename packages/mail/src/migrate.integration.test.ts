@@ -107,6 +107,7 @@ suite("mail baseline schema", () => {
       { version: 3, name: "suggestions_per_author" },
       { version: 4, name: "one_reply_draft" },
       { version: 5, name: "rules_retired" },
+      { version: 6, name: "summary_entries" },
     ]);
     await migrate();
     expect(
@@ -261,7 +262,7 @@ suite("mail baseline schema", () => {
     const suggestionsAt = new Date("2026-11-02T12:00:00Z");
     try {
       // Earlier Code-branch history: retirement at 3, suggestions at 4, F6 not yet run.
-      await sql`DELETE FROM mail.schema_migrations WHERE version IN (3, 4, 5)`;
+      await sql`DELETE FROM mail.schema_migrations WHERE version IN (3, 4, 5, 6)`;
       await sql`INSERT INTO mail.schema_migrations(version, name, applied_at)
         VALUES (3, 'rules_retired', ${retiredAt}), (4, 'suggestions_per_author', ${suggestionsAt})`;
       await migrate();
@@ -273,6 +274,7 @@ suite("mail baseline schema", () => {
         { version: 3, name: "suggestions_per_author" },
         { version: 4, name: "one_reply_draft" },
         { version: 5, name: "rules_retired" },
+        { version: 6, name: "summary_entries" },
       ]);
       expect(after.find((row) => row.name === "suggestions_per_author")!.applied_at).toEqual(suggestionsAt);
       expect(after.find((row) => row.name === "rules_retired")!.applied_at).toEqual(retiredAt);
@@ -293,7 +295,7 @@ suite("mail baseline schema", () => {
   test("serializes concurrent runs behind a transaction-scoped guard", async () => {
     await Promise.all([migrate(), migrate(), migrate()]);
     const rows = await sql<{ version: number }[]>`SELECT version FROM mail.schema_migrations ORDER BY version`;
-    expect(rows).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }]);
+    expect(rows).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }]);
     // pg_locks spans the whole server; other databases on it may hold advisory locks of their own.
     const [locks] = await sql<{ held: number }[]>`
       SELECT count(*)::int AS held
@@ -320,7 +322,7 @@ suite("mail baseline schema", () => {
     const [mailbox] = await sql<{ id: string }[]>`INSERT INTO mail.mailboxes (short_id, name)
       VALUES (${newShortId()}, 'Newer schema data') RETURNING id`;
     if (!mailbox) throw new Error("Newer schema fixture missing");
-    await sql`INSERT INTO mail.schema_migrations (version, name) VALUES (6, 'future_schema')`;
+    await sql`INSERT INTO mail.schema_migrations (version, name) VALUES (7, 'future_schema')`;
     try {
       const before = await sql`SELECT * FROM mail.schema_migrations ORDER BY version`;
       const live = await liveFunctionDefinition();
@@ -329,7 +331,7 @@ suite("mail baseline schema", () => {
         (error: unknown) => error,
       );
       expect(failure).toBeInstanceOf(Error);
-      expect(String(failure)).toContain("6 (future_schema)");
+      expect(String(failure)).toContain("7 (future_schema)");
       expect(String(failure)).toContain("Use an image compatible with this schema");
       expect(String(failure)).not.toContain("DROP SCHEMA");
       expect(await liveFunctionDefinition()).toBe(live);
@@ -338,7 +340,7 @@ suite("mail baseline schema", () => {
         { name: "Newer schema data" },
       ]);
     } finally {
-      await sql`DELETE FROM mail.schema_migrations WHERE version = 6`;
+      await sql`DELETE FROM mail.schema_migrations WHERE version = 7`;
       await sql`DELETE FROM mail.mailboxes WHERE id = ${mailbox.id}::uuid`;
     }
     await migrate();
@@ -451,7 +453,7 @@ suite("mail baseline schema", () => {
       receipt_pending: "false",
       signature_template_id: true,
       signature_template_fk: true,
-      versions: 5,
+      versions: 6,
     });
   });
 
@@ -504,7 +506,7 @@ suite("mail baseline schema", () => {
       await sql`ALTER TABLE mail.conversation_assignees ALTER COLUMN user_id SET NOT NULL`;
       await sql`ALTER TABLE mail.conversation_assignees ADD PRIMARY KEY (conversation_id, user_id)`;
       // The schema before both compatibility markers.
-      await sql`DELETE FROM mail.schema_migrations WHERE version IN (2, 3, 4, 5)`;
+      await sql`DELETE FROM mail.schema_migrations WHERE version IN (2, 3, 4, 5, 6)`;
       // This is the preceding function body: only people receive assignment updates.
       const previousLive = (await liveFunctionDefinition()).replaceAll("assignee.principal_id", "assignee.user_id");
       expect(previousLive).toContain("assignee.user_id");
@@ -523,6 +525,7 @@ suite("mail baseline schema", () => {
         { version: 3, name: "suggestions_per_author" },
         { version: 4, name: "one_reply_draft" },
         { version: 5, name: "rules_retired" },
+        { version: 6, name: "summary_entries" },
       ]);
       // The marker excludes the predecessor even before the first account assignment.
       await expect(previousMailStartup(previousLive)).rejects.toThrow("Previous Mail refuses non-baseline schema history");
@@ -967,7 +970,7 @@ suite("mail baseline schema", () => {
       expect((await displays())[older]).toBe("everywhere");
 
       const [shape] = await sql<{ versions: number }[]>`SELECT count(*)::int AS versions FROM mail.schema_migrations`;
-      expect(shape).toEqual({ versions: 5 });
+      expect(shape).toEqual({ versions: 6 });
       const invalid = await sql`UPDATE mail.folders SET display = 'sidebar' WHERE id = ${shown}::uuid`.then(
         () => null,
         (error: unknown) => error,

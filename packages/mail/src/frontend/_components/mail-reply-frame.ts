@@ -9,6 +9,9 @@ import type { Accessor, JSX } from "solid-js";
  * places them; it never sends, saves or decides on its own. Without a frame the box draws v1, unchanged.
  */
 export type MailReplyFrame = {
+  /** Capture the conversation and revision when entering note mode, before someone else edits it. */
+  summaryWriter?: () => ((body: string) => Promise<void>) | undefined;
+  noteActions?: (actions: { disabled: Accessor<boolean>; busy: Accessor<boolean>; save: () => void; summarize: () => void }) => JSX.Element;
   render: (parts: MailReplyFrameParts) => JSX.Element;
   /** The words in the empty text, the same as the resting composer's, so opening changes nothing but the caret. */
   placeholder: () => string;

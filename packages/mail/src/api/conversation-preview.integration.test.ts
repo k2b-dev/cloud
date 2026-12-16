@@ -9,6 +9,7 @@ import { newShortId } from "../lib/short-id";
 import type { MailRequestContext } from "../service/auth";
 import { writeConversationAssignees } from "../service/collaboration";
 import { MAIL_CONVERSATION_PREVIEW_EXCERPT_MAX_LENGTH, MAIL_CONVERSATION_PREVIEW_NAME_MAX_LENGTH } from "../service/conversation-preview";
+import { migrateConversationSummaries } from "../service/conversation-summary-migrate";
 import { createMailbox } from "../service/mailboxes";
 import app from ".";
 
@@ -127,6 +128,7 @@ suite("Mail conversation quick look", () => {
       VALUES (${newShortId()}, ${mailboxId}::uuid, 'Offer', 'Mara Beispiel', now(), ${params.summary ?? null})
       RETURNING id, short_id
     `;
+    if (params.summary) await migrateConversationSummaries(sql);
     await sql.begin((tx) =>
       writeConversationAssignees(tx, { mailboxId, conversationId: conversation!.id, userIds: params.assigneeUserIds ?? [] }),
     );

@@ -274,7 +274,12 @@ const cursorQuerySchema = z.object({
   cursor: z.string().max(2_000).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
+const includeSummaries = z
+  .enum(["true", "false"])
+  .optional()
+  .transform((value) => value === "true");
 const conversationCommentsQuerySchema = cursorQuerySchema.extend({
+  includeSummaries,
   order: z.enum(["oldest", "newest"]).default("oldest"),
 });
 const conversationMessagesQuerySchema = cursorQuerySchema.extend({
@@ -352,6 +357,7 @@ const activityQuerySchema = cursorQuerySchema.extend({
     ),
 });
 const workspaceRouteQuerySchema = z.object({
+  includeSummaries,
   href: z.string().trim().min(1).max(MAX_MAIL_WORKSPACE_HREF_LENGTH),
   listMode: z.enum(["conversations", "messages"]).default("conversations"),
   /** "keep": the browser already holds the drag's people for this mailbox; the answer then leaves them out (null). */
@@ -1205,6 +1211,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
         locale: getLocale(c),
         dropAssignees: query.dropAssignees,
         receivedPerDay: query.receivedPerDay,
+        includeSummaries: query.includeSummaries,
         timeZone: getTimeZone(c),
       });
       return respondAggregate(
@@ -1259,7 +1266,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
         conversationId: ResourceShortIdSchema,
       }),
     ),
-    v("query", z.object({ folder: ResourceShortIdSchema.optional() })),
+    v("query", z.object({ folder: ResourceShortIdSchema.optional(), includeSummaries })),
     async (c) => {
       const params = internalParams(c, c.req.valid("param"));
       const { folder } = c.req.valid("query");
@@ -1269,6 +1276,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
         context: requestContext(c),
         ...params,
         preferredFolderId,
+        includeSummaries: c.req.valid("query").includeSummaries,
         locale: getLocale(c),
       });
       return respondAggregate(c, detail ? { ok: true, data: detail } : fail(err.notFound("Conversation")));
