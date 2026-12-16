@@ -125,6 +125,20 @@ test("three events fit, a link and free day space act independently, Escape retu
   });
 });
 
+const checkSeparators = async (page: Page, selector: string) => {
+  const edges = await page.locator(selector).evaluateAll((rows) =>
+    rows.map((row) => {
+      const style = getComputedStyle(row);
+      return { top: parseFloat(style.borderTopWidth), bottom: parseFloat(style.borderBottomWidth) };
+    }),
+  );
+  expect(edges.length).toBeGreaterThan(1);
+  expect(edges.at(-1)?.bottom).toBe(0);
+  for (const [i, edge] of edges.entries()) {
+    if (i > 0) expect(edge.top + edges[i - 1]!.bottom).toBe(1);
+  }
+};
+
 test("equal weeks at 800 px, agenda in a narrower container on the same wide page in both themes", async () => {
   await withPage(async (page) => {
     for (const theme of ["light", "dark"]) {
@@ -135,6 +149,7 @@ test("equal weeks at 800 px, agenda in a narrower container on the same wide pag
       await root.evaluate((el) => {
         el.style.width = "800px";
       });
+      await checkSeparators(page, ".k2-calendar-grid > [role=row]");
       const heights = await page.locator(".k2-calendar-week").evaluateAll((weeks) => weeks.map((week) => week.clientHeight));
       expect(Math.min(...heights)).toBeGreaterThan(140);
       expect(new Set(heights).size).toBe(1);
@@ -145,6 +160,7 @@ test("equal weeks at 800 px, agenda in a narrower container on the same wide pag
         el.style.width = "799px";
       });
       expect(await page.getByRole("grid").count()).toBe(0);
+      await checkSeparators(page, ".k2-calendar-agenda > section");
       expect(await page.locator(".k2-calendar-agenda [data-event]:visible").count()).toBe(7);
       expect(await page.locator(".k2-calendar-empty:visible").textContent()).toBe("Nichts geplant");
     }
