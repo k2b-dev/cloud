@@ -1905,6 +1905,10 @@ describe("Mail on the v2", () => {
     try {
       const pane = '[data-k2-part="Pane"][data-detail]';
       await page.locator(`${pane}[data-head-scrolls] [data-k2-part="RecordHead"]`).waitFor();
+      // Measure the same content on both sides of the scroll. The reply and its two-line signature load separately.
+      await answerReplyApi(page);
+      await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
+      await page.locator(`${pane} [data-mail-draft-signature]`).getByText("Tischlerei Solberg & Kramer").waitFor();
       await settled(page);
       if (shots) await page.screenshot({ path: `${shots}/head-top-light-1440.png` });
       const height = await page.evaluate((pane) => {
@@ -1944,8 +1948,6 @@ describe("Mail on the v2", () => {
         onTop: true,
         scrollHeight: height,
       });
-      await answerReplyApi(page);
-      await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
       await page.evaluate((pane) => {
         document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!.scrollTop = 0;
       }, pane);
