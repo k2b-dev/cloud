@@ -3629,44 +3629,44 @@
 @media (min-width: 64rem) {
   @container k2-host (width >= 768px) {
     /* the heights and faces of rows come from these values, also in the rules for lists of people */
-    .k2-ui .k2-split[data-widen] > .k2-pane {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) {
       --k2-h-row3: 44px;
       --k2-flush-lead: 24px;
       --k2-flush-lead-type: 9px;
       --k2-flush-lead-icon: 14px;
     }
-    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] {
       grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px minmax(92px, max-content);
       grid-template-areas: "lead l1 l2 l3 marks time";
       align-items: center;
       column-gap: 14px;
       padding-block: 0;
     }
-    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-lead {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-lead {
       align-self: center;
       height: auto;
     }
-    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"][data-end] {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"][data-end] {
       grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px minmax(92px, max-content) auto;
       grid-template-areas: "lead l1 l2 l3 marks time end";
     }
-    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l1 {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-l1 {
       grid-area: l1;
     }
-    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l2 {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-l2 {
       grid-area: l2;
     }
-    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l3 {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-l3 {
       grid-area: l3;
     }
-    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-marks {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-marks {
       grid-area: marks;
       justify-content: flex-end;
       /* In a wide row the marks share one line. Keep the full 20px face inside the clip. */
       height: 20px;
       overflow: hidden;
     }
-    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-time {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-time {
       grid-area: time;
     }
   }

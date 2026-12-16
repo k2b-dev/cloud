@@ -7,7 +7,7 @@ import type { ConversationContentSummary } from "../../../service/conversation-s
 import type { MailboxController } from "../../mail-workspace";
 import { useMailCloudId } from "../mail-cloud-id";
 import { createMailConversationLinks } from "../mail-conversation-links";
-import { type MailRespondIntent, mailActionLabel, mailConversationMenuItems } from "../mail-conversation-menu";
+import { type MailRespondIntent, mailConversationMenuItems } from "../mail-conversation-menu";
 import { createMailConversationState } from "../mail-conversation-state";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { createRetryToasts } from "../mail-feedback";
@@ -272,7 +272,6 @@ export function createMailV2ReaderMenus(props: {
   const phone = () => typeof window !== "undefined" && window.matchMedia(phoneQuery).matches;
   /** On the phone, Archive and Later have no place but "…" while the foot is away. */
   const footAway = () => phone() && !(props.footDeeds?.() ?? false);
-  const headActionLabels = () => new Set(footAway() ? [] : [mailActionLabel(t(), "archive")]);
 
   const moreItems = (): DropdownItem[] => {
     const reply = props.reply?.();
@@ -357,14 +356,12 @@ export function createMailV2ReaderMenus(props: {
         ...cloudId.actions({ conversationId: data().selectedConversationId }),
       ],
     });
-    const shown = headActionLabels();
-    return items.map((item) =>
-      "items" in item && !("label" in item) ? { ...item, items: item.items.filter((entry) => !shown.has(entry.label)) } : item,
-    );
+    return items;
   };
 
   return {
     later: laterItems,
+    reminder: conversationState.reminderDueAt,
     // its frequent parts side by side (`Menu columns`), each under its heading with its sign; the rare ones (the
     // conversation, links, the rest) open beside it from a short row at its foot, so the menu stays about half a screen
     more: (): MenuEntry[] => {

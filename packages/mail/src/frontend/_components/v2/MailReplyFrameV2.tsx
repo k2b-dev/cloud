@@ -2,6 +2,7 @@ import { Composer } from "@k2b/editor/composer";
 import { Button, Icon, Menu, type MenuEntry, phoneQuery, Text } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { MailReplyFrameChoice, MailReplyFrameParts } from "../mail-reply-frame";
+import { MailComposeSendV2 } from "./MailComposeFrameV2";
 import type { MailV2Text } from "./mail-v2-messages";
 
 /**
@@ -9,8 +10,7 @@ import type { MailV2Text } from "./mail-v2-messages";
  * sender, with Cc and Bcc; the text is Mail's editor; the foot holds the four tools, "More", the status, Discard and
  * Send. Every deed is the composer's own (`MailComposer`): the frame places it and decides nothing.
  *
- * k2b-ui gaps, until v2 has them: no recipient field (Mail's chips stand in the head), no split button (Send later
- * waits under "More"), no pressed or pending state of a button (Formatting and a running Send show only through the
+ * k2b-ui gaps, until v2 has them: no recipient field (Mail's chips stand in the head), no pressed or pending state of a button (Formatting and a running Send show only through the
  * text they change and the status).
  */
 export function MailReplyFrameV2(props: { parts: MailReplyFrameParts; text: MailV2Text }) {
@@ -100,17 +100,7 @@ export function MailReplyFrameV2(props: { parts: MailReplyFrameParts; text: Mail
       }
       tools={
         <>
-          <Show when={parts().tools.formatting()}>
-            {(formatting) => (
-              <Button
-                variant="ghost"
-                icon="typography"
-                label={formatting().label}
-                disabled={formatting().disabled}
-                onClick={() => formatting().toggle()}
-              />
-            )}
-          </Show>
+          {parts().tools.formatting()}
           <Button
             variant="ghost"
             icon="paperclip"
@@ -154,15 +144,7 @@ export function MailReplyFrameV2(props: { parts: MailReplyFrameParts; text: Mail
             disabled={parts().discard.disabled()}
             onClick={() => parts().discard.run()}
           />
-          <Button
-            variant="primary"
-            icon="send"
-            disabled={parts().send.disabled()}
-            title={parts().send.blocked() ?? undefined}
-            onClick={() => parts().send.run()}
-          >
-            {parts().send.label()}
-          </Button>
+          <MailComposeSendV2 send={parts().send} later={parts().sendLater} text={props.text} />
         </>
       }
     >

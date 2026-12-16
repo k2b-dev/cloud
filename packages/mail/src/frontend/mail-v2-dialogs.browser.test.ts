@@ -76,9 +76,9 @@ const open = async (query = "", before?: (page: Page) => Promise<void>) => {
 /** The open v2 dialog (never v1's, which has no `data-k2-part`). */
 const dialog = (page: Page) => page.locator('[data-k2-part="Dialog"]');
 const reader = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail]');
-/** "Kurz gesagt" keeps its deeds behind "…" (cloud-dev/mail-v3-study v3, V5): its trigger, and Bearbeiten from it. */
+/** "Zusammenfassung" keeps its deeds behind "…" (cloud-dev/mail-v3-study v3, V5): its trigger, and Bearbeiten from it. */
 const summaryMore = (page: Page) =>
-  reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Weitere Aktionen" });
+  reader(page).locator('[role="note"][aria-label="Zusammenfassung"]').getByRole("button", { name: "Weitere Aktionen" });
 const editSummary = async (page: Page) => {
   await summaryMore(page).click();
   await page.getByRole("menuitem", { name: "Bearbeiten" }).click();

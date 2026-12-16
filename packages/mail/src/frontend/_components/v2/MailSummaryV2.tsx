@@ -159,7 +159,7 @@ function Brief(props: {
             class={`ti ti-${props.tone === "bad" ? "alert-circle" : props.tone === "warn" ? "clock-pause" : "sparkles"}`}
             aria-hidden="true"
           />
-          {props.title}
+          <Show when={props.tone === "bad" || props.tone === "warn"}>{props.title}</Show>
         </b>
         <Show when={props.meta}>
           <span class="bm">{props.meta}</span>

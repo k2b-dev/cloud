@@ -703,6 +703,8 @@ export type PaneProps = {
    * 1080 px, such as a list of 432 px that gives an open record more room at 340; `{ fixed }`: one width, no grip. Only
    * inside `Pane.Split`.
    */
+  /** Let three-line list rows read as a table from 768 px of desktop column width. Reports changes for the column's controls. */
+  onTabularChange?: (tabular: boolean) => void;
   width?: PaneWidth;
   /** Stable cookie slot (0–63) inside a persistent split. Omit to keep this pane transient; never reuse a slot. */
   persistIndex?: number;
@@ -1024,6 +1026,26 @@ const PaneColumn = (incoming: PaneProps) => {
     </>
   );
   let section: HTMLElement | undefined;
+  const [tabular, setTabular] = createSignal(false);
+  onMount(() => {
+    const pane = section;
+    if (!pane || !props.onTabularChange) return;
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    const update = () => {
+      const wide = desktop.matches && pane.clientWidth >= 768;
+      if (wide === tabular()) return;
+      setTabular(wide);
+      props.onTabularChange?.(wide);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(pane);
+    desktop.addEventListener("change", update);
+    update();
+    onCleanup(() => {
+      observer.disconnect();
+      desktop.removeEventListener("change", update);
+    });
+  });
   const sheet = () => props.detail === true && !props.detailDefault && props.phone === "sheet" && props.back !== undefined;
   // `phone="sheet"`: the detail watches the phone's sheet (pane-sheet.ts), loaded only for such a detail
   createEffect(() => {
@@ -1095,6 +1117,7 @@ const PaneColumn = (incoming: PaneProps) => {
       data-k2-column=""
       aria-label={props.label}
       data-width={props.width ? "" : undefined}
+      data-tabular={tabular() ? "" : undefined}
       data-narrow={narrow() !== undefined && size() === undefined ? "" : undefined}
       data-k2-width-key={entry.persistence?.["data-k2-width-key"]}
       data-k2-width-index={entry.persistence?.["data-k2-width-index"]}

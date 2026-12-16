@@ -1815,7 +1815,7 @@
 }
 /* A minimized window lies over the bottom of the list: the list scrolls its last row above the bars. */
 .k2b-ui .mail-windows-docked .mail-columns-area {
-  padding-bottom: calc(2.625rem + 1.5rem);
+  padding-bottom: calc(3.125rem + 1.5rem);
 }
 
 /* An upload fills a thin bar on its chip's lower edge; the chip keeps its size. */

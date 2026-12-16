@@ -16,18 +16,17 @@ const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-serv
 const mockup: Record<number, Record<string, [selector: string, box: string]>> = {
   1440: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "250,1 1125x56"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,125 432x73"],
-    hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
+    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,57 432x73"],
     // the reader head is `RecordHead` (its measures since #5517; it scrolls away with the thread, cloud-dev/mail-composer-v4 v2)
     // without a row of its own for who reads along (cloud-dev/mail-v3-study v3, V4)
     readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x140"],
-    // "Kurz gesagt" as the band of cloud-dev/mail-composer-v4 v2: right under the reader's head, its whole width
+    // "Zusammenfassung" as the band of cloud-dev/mail-composer-v4 v2: right under the reader's head, its whole width
     brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,197 692x100"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x44"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "0,108 390x73"],
+    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "0,44 390x73"],
   },
 };
 
@@ -380,7 +379,7 @@ describe("Mail on the v2", () => {
         await settled(page);
         expect(await position(), "the list really scrolls").toBe(y);
       };
-      await scrollTo(120);
+      await scrollTo(96);
       await page.locator('[data-k2-part="Nav.Item"][href="/app/mail/Box002"]').click();
       await page.waitForURL(/\/app\/mail\/Box002$/);
       await settled(page);
@@ -389,7 +388,7 @@ describe("Mail on the v2", () => {
       await page.goBack();
       await page.waitForURL(/\/app\/mail\/Box001$/);
       await settled(page);
-      expect(await position(), "Back restores the first mailbox's place").toBe(120);
+      expect(await position(), "Back restores the first mailbox's place").toBe(96);
       await page.goForward();
       await page.waitForURL(/\/app\/mail\/Box002$/);
       await settled(page);
@@ -464,7 +463,7 @@ describe("Mail on the v2", () => {
     const page = await open(MAIL_V2_PATH);
     try {
       const hero = page.locator('[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero');
-      expect((await hero.locator(".aside").textContent())?.replace(/\s+/g, " ").trim()).toBe("heute 12 erledigt");
+      expect(await hero.count()).toBe(0);
       const status = page.locator('[data-k2-part="StatusRow"]');
       expect(await status.count()).toBe(0);
       const boxes = page.locator('[data-k2-part="List"] > [data-k2-part="Row"]').getByRole("checkbox");
@@ -477,7 +476,7 @@ describe("Mail on the v2", () => {
       for (let index = 0; index < count; index += 1) expect(await boxes.nth(index).isChecked()).toBe(true);
       await status.getByRole("checkbox").click();
       await status.waitFor({ state: "detached" });
-      expect(await hero.count()).toBe(1);
+      expect(await hero.count()).toBe(0);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -916,7 +915,7 @@ describe("Mail on the v2", () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
       const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
-      await head.getByRole("button", { name: "Später" }).click();
+      await head.getByRole("button", { name: "Erinnere mich" }).click();
       await page.getByRole("menuitem", { name: "Erinnere mich", exact: true }).waitFor();
       await page.keyboard.press("Escape");
       await head.getByRole("button", { name: "Weitere Aktionen" }).click();
@@ -924,7 +923,7 @@ describe("Mail on the v2", () => {
       await page.getByRole("menuitem", { name: "Weitere", exact: true }).click();
       await page.getByRole("menuitem", { name: "Aktivität anzeigen" }).waitFor();
       // "…" holds the rare deeds: what the head shows as a button is not repeated there.
-      expect(await page.getByRole("menuitem", { name: "Archivieren" }).count()).toBe(0);
+      expect(await page.getByRole("menuitem", { name: "Archivieren" }).count()).toBe(1);
       await page.keyboard.press("Escape");
       const message = page.locator('[data-k2-part="Pane"][data-detail] article').first();
       await message.getByRole("button", { name: "Nachrichtenaktionen" }).click();
@@ -977,7 +976,7 @@ describe("Mail on the v2", () => {
         await phone.getByRole("menuitem", { name: "In Papierkorb verschieben", exact: true }).waitFor({ state: "hidden" });
         return count;
       };
-      expect(await inMore()).toEqual({ archive: 0, later: 0 });
+      expect(await inMore()).toEqual({ archive: 1, later: 0 });
       await foot.getByRole("button", { name: "Antworten" }).click();
       await phone.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor({ state: "visible" });
       await foot.waitFor({ state: "hidden" });
@@ -1117,7 +1116,7 @@ describe("Mail on the v2", () => {
           await answered;
           await route.fulfill({ json: summaryState({ status: "writing", canGenerate: true }) });
         });
-        const summary = page.locator('[role="note"][aria-label="Kurz gesagt"]');
+        const summary = page.locator('[role="note"][aria-label="Zusammenfassung"]');
         await Promise.all([page.waitForRequest("**/summary/generate"), summary.getByRole("button", { name: button }).click()]);
         await page.waitForFunction(() => document.body.textContent?.includes("wird geschrieben"));
         await Promise.all([page.waitForResponse("**/summary/generate"), Promise.resolve().then(answer)]);
@@ -1185,9 +1184,8 @@ describe("Mail on the v2", () => {
       expect(frame.title).toBe(frame.subject || "Neue Nachricht");
       expect(frame.headButtons.map((button) => button.words)).toEqual(["", "", ""]);
       expect(frame.headButtons.every((button) => Boolean(button.label))).toBe(true);
-      const calendar = frame.tools.indexOf("Kalendereinladung");
-      expect(calendar).toBeGreaterThan(0);
-      expect(frame.tools[calendar + 1]).toBe("Entwurf verwerfen");
+      expect(frame.tools).not.toContain("Kalendereinladung");
+      expect(frame.tools).toContain("Entwurf verwerfen");
       expect(frame.tools.slice(-2)).toEqual(["Senden", "Weitere Sendeoptionen"]);
       expect(frame.tools).not.toContain("Später senden");
       // one quiet "Cc · Bcc": two words around a dot, spaced by the row end's gap
@@ -1253,17 +1251,14 @@ describe("Mail on the v2", () => {
               optionsWidth: Math.round(chevron.width),
               laterButton: buttons.some((button) => button.textContent?.includes("Später senden")),
               statusName: text.textContent,
-              formattingPressed: buttons
-                .find((button) => button.getAttribute("aria-label") === "Formatierung")
-                ?.getAttribute("aria-pressed"),
+              formatting: buttons.map((button) => button.getAttribute("aria-label")).slice(0, 4),
             };
           },
           { width, longest },
         );
       const smallest = await bar(null);
       expect(smallest.frameWidth).toBeLessThanOrEqual(420);
-      // Formatting is a toggle: it says whether it is on
-      expect(smallest.formattingPressed).toBe("false");
+      expect(smallest.formatting).toEqual(["Fett", "Kursiv", "Aufzählung", "Link einfügen"]);
       for (const width of [420, 599, 600, 601, 900]) {
         const measured = await bar(width);
         expect({ width, frameWidth: measured.frameWidth }).toEqual({ width, frameWidth: width });
@@ -1478,7 +1473,7 @@ describe("Mail on the v2", () => {
       await page.keyboard.press("Enter");
       await page.waitForURL((url) => !url.searchParams.has("q"));
       await settled(page);
-      expect(await page.locator(".mhero:not(.msearch)").count()).toBe(1);
+      expect(await page.locator(".mhero:not(.msearch)").count()).toBe(0);
       expect(await page.locator('[data-k2-part="List"] [data-k2-part="Hit"]').count()).toBe(0);
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
       expect(errorsOf.get(page)).toEqual([]);
@@ -1962,7 +1957,7 @@ describe("Mail on the v2", () => {
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
       expect(await composer.count()).toBe(1);
       expect(await page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]').count()).toBe(1);
-      const send = composer.locator('[data-k2-part="Button"][data-variant="primary"]');
+      const send = composer.getByRole("button", { name: "Senden", exact: true });
       expect(await send.textContent()).toBe("Senden");
       // v1's green split button and its tool row are not drawn in the frame.
       expect(await composer.locator(".k2b-split-button, .mail-reply-box-foot").count()).toBe(0);
@@ -2069,7 +2064,7 @@ describe("Mail on the v2", () => {
       const api = await answerReplyApi(page);
       const composer = await openReply(page, "Danke, KW 49 passt uns.");
       const sent = api.nextSend();
-      await composer.locator('[data-k2-part="Button"][data-variant="primary"]').click();
+      await composer.getByRole("button", { name: "Senden", exact: true }).click();
       const command = (await sent) as { draftId?: string };
       // The draft that was sent is the one the seed became, with the typed text saved before the send.
       expect(command.draftId).toBe("DrfNew");
@@ -2087,7 +2082,7 @@ describe("Mail on the v2", () => {
     try {
       const api = await answerReplyApi(page, { sendFails: true });
       const composer = await openReply(page, "Danke, KW 49 passt uns.");
-      const send = composer.locator('[data-k2-part="Button"][data-variant="primary"]');
+      const send = composer.getByRole("button", { name: "Senden", exact: true });
       const first = api.nextSend();
       // The pointer stays on Send, as a person's does after the press.
       await send.click();
@@ -2885,7 +2880,7 @@ describe("Mail on the v2", () => {
     }, 60_000);
   }
 
-  // Composer v4 (cloud-dev/mail-composer-v4 v2): "Kurz gesagt" is a flat band in light blue across the reader, and
+  // Composer v4 (cloud-dev/mail-composer-v4 v2): "Zusammenfassung" is a flat band in light blue across the reader, and
   // the reply's band stands right under it. `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
   for (const width of [1440, 390] as const)
     test(`at ${width} px the summary is a flat band in light blue, the reply right under it`, async () => {

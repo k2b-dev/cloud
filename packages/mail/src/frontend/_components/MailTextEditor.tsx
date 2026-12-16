@@ -5,7 +5,7 @@ import { EditorView } from "@codemirror/view";
 import { createLiveDictationSource } from "@k2b/cloud/ai/browser";
 import { isolateYjsHistory } from "@k2b/editor/collab";
 import { Button, type Completion, useLocale } from "@k2b/ui";
-import { type TableHost, TextEditor, type TextEditorController, type TextEditorControls } from "@k2b/ui/text-editor";
+import { type TableHost, TextEditor, type TextEditorController, type TextEditorControls, textEditorCommands } from "@k2b/ui/text-editor";
 import { type Accessor, createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { Portal } from "solid-js/web";
 import { yCollab } from "y-codemirror.next";
@@ -20,6 +20,7 @@ const liveDictationSource = createLiveDictationSource({ app: "mail" });
 
 /** Edits the composer starts for the person, such as an inserted attachment link. */
 export type MailTextEditorActions = {
+  format: (command: "bold" | "italic" | "bulletList" | "link") => void;
   /** Appends text after a blank line, as one step of the person's undo history, also in a shared draft. */
   appendText: (text: string) => void;
 };
@@ -287,6 +288,11 @@ export default function MailTextEditor(props: {
               onCleanup(() => value.view.dom.removeEventListener("focusout", blur));
             }
             props.onEditorReady(value, {
+              format: (command) => {
+                if (!props.editable()) return;
+                textEditorCommands[command](value.view);
+                value.view.focus();
+              },
               appendText: (text) => {
                 const doc = value.view.state.doc;
                 const before = doc.toString();

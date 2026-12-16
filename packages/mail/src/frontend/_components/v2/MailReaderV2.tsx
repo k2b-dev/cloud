@@ -30,7 +30,7 @@ import { useMailCloudUrl } from "../mail-cloud-id";
 import { deriveReplyRecipients } from "../mail-compose-derivation";
 import { preloadMailComposer } from "../mail-composer-preload";
 import { isOutgoingMessage } from "../mail-conversation-history";
-import { type MailRespondIntent, mailConversationMenuItems } from "../mail-conversation-menu";
+import { type MailRespondIntent, mailActionLabel, mailConversationMenuItems } from "../mail-conversation-menu";
 import { createMailConversationNotes } from "../mail-conversation-notes";
 import { buildMailConversationTimeline } from "../mail-conversation-timeline";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
@@ -405,6 +405,14 @@ export default function MailReaderV2(props: {
   const assignees = () => data().collaborationState?.assignees ?? [];
   // who else reads along: the server counts this person too, so they leave out themselves, as v1's head does
   const phone = usePhone();
+  const [wideActions, setWideActions] = createSignal(false);
+  onMount(() => {
+    const wide = window.matchMedia("(min-width: 100rem)");
+    const update = () => setWideActions(wide.matches);
+    update();
+    wide.addEventListener("change", update);
+    onCleanup(() => wide.removeEventListener("change", update));
+  });
   const readers = () =>
     c()
       .presence()
@@ -474,7 +482,7 @@ export default function MailReaderV2(props: {
     loadSummaryDialog();
     menus.summary.edit();
   };
-  const run = (actionId: "archive" | "trash") => {
+  const run = (actionId: "move" | "junk" | "not_spam" | "trash") => {
     const open = item();
     const target = open ? c().actionTargetForItem(open, actionId) : null;
     if (target) void c().runAction(actionId, { targets: [target] });
@@ -621,19 +629,38 @@ export default function MailReaderV2(props: {
               </Show>
               <Show when={c().canWrite() && workStatus()}>
                 <Button
+                  label={workStatus() === "done" ? props.text.reopen : props.text.done_}
                   icon={workStatus() === "done" ? "arrow-back-up" : "check"}
                   onClick={() => c().setOpenConversationCompletion(workStatus() === "done" ? "open" : "done")}
                   disabled={c().completion.loading()}
                 >
-                  {workStatus() === "done" ? props.text.reopen : props.text.done_}
+                  {phone() ? undefined : workStatus() === "done" ? props.text.reopen : props.text.done_}
                 </Button>
               </Show>
-              <Show when={c().canWrite()}>
-                {/* the phone keeps Erledigt and "…" at its way back: Archive and Later stand in its foot; Delete waits in
-                    "…" on every width (cloud-dev/mail-v3-study v3, V4) */}
-                <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} wideOnly />
+              <Show when={c().canWrite() && wideActions()}>
+                <Button
+                  variant="ghost"
+                  icon="folder-share"
+                  label={mailActionLabel(c().conversationText(), "move")}
+                  onClick={() => run("move")}
+                  wideOnly
+                />
+                <Button
+                  variant="ghost"
+                  icon="alert-octagon"
+                  label={mailActionLabel(c().conversationText(), c().selectedInJunk() ? "not_spam" : "junk")}
+                  onClick={() => run(c().selectedInJunk() ? "not_spam" : "junk")}
+                  wideOnly
+                />
               </Show>
-              <Menu icon="clock" label={props.text.later} items={menus.later()} wideOnly />
+              <Menu
+                icon={menus.reminder() ? "alarm" : "bell"}
+                variant={menus.reminder() ? "secondary" : "ghost"}
+                label={menus.reminder() ? props.text.changeReminder : props.text.remindMe}
+                items={menus.later()}
+              >
+                {menus.reminder() && !phone() ? mailV2MessageTime(menus.reminder()!, props.dateConfig) : undefined}
+              </Menu>
               <Menu items={menus.more()} columns={3} />
               <Button
                 variant="ghost"
@@ -741,8 +768,6 @@ export default function MailReaderV2(props: {
               <Button icon="arrow-back-up" onClick={answer}>
                 {props.text.reply}
               </Button>
-              <Menu icon="clock" label={props.text.later} items={menus.later()} />
-              <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} />
             </ReaderFoot>
           </Show>
         </div>

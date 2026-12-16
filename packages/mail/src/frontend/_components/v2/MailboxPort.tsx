@@ -8,11 +8,6 @@ import { For, type JSX, Show } from "solid-js";
  */
 
 /**
- * The list's figure (the mockup's `.mhero`): how many conversations need the person today, and how many wait for an
- * answer. The mockup's 14-day inbound spark is left out on purpose: it answers no question of the inbox. `figure` is
- * "–" while the counts are still cold, so the head keeps its height.
- */
-/**
  * The list's one head row during a search (cloud-dev/mail-v3-study v3, V6): how many hits, quietly for what and where,
  * and at its end the way back to the list the search started from.
  */
@@ -230,7 +225,9 @@ export function ReaderNote(props: {
   return (
     <div class={props.gone ? "note gone" : "note"} role="note">
       <div class="nh">
-        <b>{props.title}</b>
+        <b>
+          <i class="ti ti-note" aria-hidden="true" /> {props.title}
+        </b>
         <Show when={props.deeds?.length}>
           <span class="deeds">
             <For each={props.deeds}>

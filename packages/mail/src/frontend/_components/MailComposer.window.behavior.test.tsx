@@ -812,7 +812,7 @@ describe("MailComposer in a floating window", () => {
       socket.open();
       socket.message({ type: "replayReady", payload: { docId: "Draft1", generation: "1", cursor, peerId: "peer1" } });
       const position = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(document.getText(DRAFT_BODY), 4));
-      peer.setLocalState({ user: { name: "Tom Berg", color: "#2f6fb2" }, cursor: { head: position, anchor: position } });
+      peer.setLocalState({ user: { userId: "Usr002", name: "Tom Berg", color: "#2f6fb2" }, cursor: { head: position, anchor: position } });
       socket.message({
         type: "awarenessPush",
         payload: {

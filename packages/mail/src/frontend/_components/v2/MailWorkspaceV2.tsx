@@ -40,7 +40,7 @@ import { createMailboxManagement } from "../mail-mailbox-management";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
 import { buildMailListHref, buildMailSearchClearHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
-import { ListHero, SearchHead } from "./MailboxPort";
+import { SearchHead } from "./MailboxPort";
 import { type MailDraftReaderData, MailDraftReaderV2 } from "./MailDraftReaderV2";
 import MailDraftsListV2 from "./MailDraftsListV2";
 import MailEventsListV2, { createMailEventsLead, MailEventsFiltersV2 } from "./MailEventsListV2";
@@ -478,12 +478,6 @@ export default function MailWorkspaceV2(props: {
   /** A list of conversations (not Drafts, the Outbox or Events). */
   const conversations = () =>
     c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode;
-  // The empty inbox (or all mail) says it once, in its own place (V7): no figure above it.
-  const emptyStart = () => {
-    if (items().length > 0 || c().data.listError) return false;
-    const empty = emptyList();
-    return empty.kind === "inbox" || empty.kind === "all";
-  };
   /** A search or a filter of the list: its head row says its hits instead of the figure (V6). */
   const searching = () => Boolean(c().data.query || c().data.search.expression);
   /** The words searched for, which the rows mark where they stand (V6): free words, not a field's "from:" and the like. */
@@ -544,6 +538,31 @@ export default function MailWorkspaceV2(props: {
     bulkAction("mark_read"),
   ];
 
+  const [tabular, setTabular] = createSignal(false);
+  const [refreshing, setRefreshing] = createSignal(false);
+  const refresh = async () => {
+    if (refreshing()) return;
+    setRefreshing(true);
+    try {
+      await c().refreshList();
+    } catch {
+      // The controller already reports the reason with a toast.
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  const searchField = () => (
+    <Input
+      type="search"
+      icon="search"
+      label={text().search}
+      placeholder={text().search}
+      value={search()}
+      onInput={setSearch}
+      onKeyDown={searchKey}
+      end={<Menu icon="adjustments-horizontal" label={filter.label()} items={mailV2MenuEntries(filter.items())} />}
+    />
+  );
   return (
     <>
       <V2WorkspaceNavigation label={c().data.mailbox.name} groups={navGroups()} foot={navFoot()} />
@@ -561,24 +580,28 @@ export default function MailWorkspaceV2(props: {
             ? { label: text().newShort, icon: "pencil", href: composeHref() }
             : undefined
         }
-        sidebar={<Nav title="Mail" icon="mail" primary={newMessage()} groups={navGroups()} foot={navFoot()} />}
+        sidebar={
+          <Nav
+            title="Mail"
+            icon="mail"
+            actions={[{ label: text().refreshList, icon: "refresh", busy: refreshing(), onClick: () => void refresh() }]}
+            primary={newMessage()}
+            groups={navGroups()}
+            foot={navFoot()}
+          />
+        }
         head={
           <Bar
             // the same head in every folder (mockup 05: Drafts too): the views and the search lead on from here; the list's
             // own head names the place, so the head never repeats it (head only with real value)
-            start={<Tabs label={text().views} items={tabs()} />}
+            start={
+              <Show when={conversations()}>
+                <Tabs label={text().views} items={tabs()} />
+              </Show>
+            }
             end={
               <>
-                <Input
-                  type="search"
-                  icon="search"
-                  label={text().search}
-                  placeholder={text().search}
-                  value={search()}
-                  onInput={setSearch}
-                  onKeyDown={searchKey}
-                  end={<Menu icon="adjustments-horizontal" label={filter.label()} items={mailV2MenuEntries(filter.items())} />}
-                />
+                <Show when={!tabular()}>{searchField()}</Show>
                 <Menu items={mailboxMenu()} />
               </>
             }
@@ -588,51 +611,37 @@ export default function MailWorkspaceV2(props: {
         <Pane.Split>
           <Pane
             label={text().listWidth}
-            // The list keeps its width, open mail or not: the reader's empty place holds the rest.
+            onTabularChange={setTabular}
             width={{ min: 320, default: 432 }}
             scrollKey={`mail-list-${c().data.mailbox.id}`}
-            // The mockup's figure above a list of conversations: who needs the person today, who waits, and quietly at
-            // its end how many were done today. It is the list's one head row (cloud-dev/mail-v3-study v3, V2).
             head={
-              conversations() && searching() ? (
-                <Canvas label={text().resetSearch}>
-                  <SearchHead
-                    hits={text().searchHits({ count: formatCount(items().length), more: Boolean(c().data.nextListCursor) })}
-                    scope={text().searchScope({ query: c().data.query, place: c().data.mailbox.name })}
-                    reset={{
-                      label: text().resetSearch,
-                      href: buildMailSearchClearHref(requestUrl()),
-                      onOpen: () => void c().openWorkspaceHref(buildMailSearchClearHref(requestUrl())),
-                    }}
-                  />
-                </Canvas>
-              ) : conversations() && !emptyStart() ? (
-                <Canvas label={text().needYouToday}>
-                  <ListHero
-                    figure={c().data.viewCountsPending ? "–" : formatCount(c().data.viewCounts.needs_action)}
-                    title={text().needYouToday}
-                    line={
-                      !c().data.viewCountsPending && c().data.viewCounts.waiting > 0
-                        ? text().waitingCount({ count: c().data.viewCounts.waiting })
-                        : undefined
-                    }
-                    aside={
-                      c().data.doneTodayCounts.doneToday > 0
-                        ? {
-                            before: text().doneTodayBefore,
-                            value: formatCount(c().data.doneTodayCounts.doneToday),
-                            after: text().doneTodayAfter,
-                          }
-                        : undefined
-                    }
-                  />
-                </Canvas>
+              tabular() || (conversations() && searching()) ? (
+                <>
+                  <Show when={tabular()}>
+                    <Canvas label={text().search}>
+                      <div class="mail-rp list-search">{searchField()}</div>
+                    </Canvas>
+                  </Show>
+                  <Show when={conversations() && searching()}>
+                    <Canvas label={text().resetSearch}>
+                      <SearchHead
+                        hits={text().searchHits({ count: formatCount(items().length), more: Boolean(c().data.nextListCursor) })}
+                        scope={text().searchScope({ query: c().data.query, place: c().data.mailbox.name })}
+                        reset={{
+                          label: text().resetSearch,
+                          href: buildMailSearchClearHref(requestUrl()),
+                          onOpen: () => void c().openWorkspaceHref(buildMailSearchClearHref(requestUrl())),
+                        }}
+                      />
+                    </Canvas>
+                  </Show>
+                </>
               ) : undefined
             }
             // Conversations have a status row only while a selection is under way: its box chooses all, its deeds act
             // on the chosen ones (V2). Drafts, the Outbox and Events keep theirs, which names them.
             status={
-              <Show when={!conversations() || selecting()}>
+              <Show when={(!conversations() && !c().data.draftsMode) || selecting()}>
                 <StatusRow
                   select={
                     c().canWrite() &&

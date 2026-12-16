@@ -82,7 +82,7 @@ export type MailReplyFrameParts = {
   hint: JSX.Element;
   tools: {
     /** Formatting is offered for Markdown text only. */
-    formatting: () => { pressed: boolean; disabled: boolean; toggle: () => void; label: string } | null;
+    formatting: Accessor<JSX.Element>;
     attach: { label: () => string; disabled: () => boolean; run: () => void };
     signature: () => MailReplyFrameChoice | null;
     assistant: { label: () => string; disabled: () => boolean; run: () => void };
@@ -97,6 +97,7 @@ export type MailReplyFrameParts = {
   /** What happens to the text right now (saving, saved, offline, uploading), at its fixed place; a phone shows the symbol. */
   status: JSX.Element;
   discard: { label: () => string; disabled: () => boolean; run: () => void };
+  sendLater: MailReplyFrameMenu;
   send: {
     label: () => string;
     /** The same Send as v1's, with every review and guard; after a failure it repeats the failed delivery. */
