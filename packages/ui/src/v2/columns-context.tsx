@@ -3,11 +3,11 @@ import type { NavItem, NavProps } from "./components";
 import type { RailWords } from "./rail-messages";
 
 /**
- * A column of the workspace and what it needs at least: its minimum, or 400 px for a column without a width; a detail
+ * A column of the workspace: its minimum (400 px without a width) and the preferred room reserved for it; a detail
  * says so, since the workspace counts it once, open or closed. A context column beside a single main column (`away`)
  * needs no room: where there is none beside, it stands under the main column.
  */
-export type Column = { readonly need: number; readonly detail: boolean; readonly away?: boolean };
+export type Column = { readonly need: number; readonly preferred: number; readonly detail: boolean; readonly away?: boolean };
 /**
  * The columns of a workspace register here: the panes at its top, alone or side by side in a `Pane.Split`. The split
  * at the top also learns what stands in the place of a declared detail while none is open.
@@ -18,7 +18,7 @@ export type Columns = { register: (column: Column) => void; empty: () => DetailE
 export const ColumnsContext = createContext<Columns | undefined>();
 
 /**
- * A split inside a column tells that column what its panes need beside each other (a list beside a main column), so
+ * A split inside a column tells that column its panes' minimum and preferred widths beside each other, so
  * the column asks the workspace for that much, not for 400 px. A detail in it counts nothing: its room is the
  * workspace's declared `detail`, open or closed. The column answers with where the split tells it what it renders (its
  * box, and its rule's `<style>` before it while there is one): the column then knows, on the server and in the browser
@@ -27,7 +27,10 @@ export const ColumnsContext = createContext<Columns | undefined>();
  * every change (shell-restyle.browser.test).
  */
 export type HostedSplit = { box: unknown; styled: Accessor<unknown> };
-export const InnerContext = createContext<(need: Accessor<number>) => (split: HostedSplit) => unknown>();
+export const InnerContext =
+  createContext<
+    (need: Accessor<number>, preferred: Accessor<number>, hasPreference: Accessor<boolean>) => (split: HostedSplit) => unknown
+  >();
 
 /**
  * What stands over the page (a dialog, a popover's panel) is no column of the workspace behind it: a pane or a split in
