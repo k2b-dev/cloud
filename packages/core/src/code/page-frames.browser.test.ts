@@ -796,7 +796,7 @@ const exercised = [
 ].sort();
 
 for (const embedded of [false, true])
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 728, 390]) {
     const theme = (width === 390) === embedded ? "dark" : "light";
     const name = `delivery-${embedded ? "grids" : "code"}-${theme}-${width}`;
     test(
@@ -844,6 +844,11 @@ for (const embedded of [false, true])
               "toast",
             ]);
             expect(await at("html").getAttribute("data-theme")).toBe(theme);
+            expect(
+              await at("html").evaluate(
+                (root) => getComputedStyle(root).backgroundColor === getComputedStyle(document.body).backgroundColor,
+              ),
+            ).toBe(true);
             expect(await at("body").evaluate((el) => getComputedStyle(el).fontFamily)).toContain("Onest");
             expect(
               await at("k2-copy i")
@@ -857,6 +862,13 @@ for (const embedded of [false, true])
             await text("Über die Lieferung").click();
             await text("Beispiel ohne Speicherung.").waitFor();
             await tab.keyboard.press("Escape");
+            // Escape returns focus before the exiting dialog and its menu leave the document.
+            await at('[role="dialog"], [role="menu"]').first().waitFor({ state: "detached" });
+            expect(
+              await at("k2-menu button")
+                .first()
+                .evaluate((button) => button === document.activeElement),
+            ).toBe(true);
             await text("Aktionen").click();
             await text("Referenz ergänzen").click();
             await at('[role="dialog"] input').fill("WE-1042");
