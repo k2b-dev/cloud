@@ -9397,9 +9397,12 @@
 .k2-ui .k2-nav-primary .k2-icon[data-name="refresh"] ~ .k2-btn-busy {
   display: none;
 }
-@media (prefers-reduced-motion: no-preference) {
+.k2-ui .k2-nav-primary [data-busy] > .k2-icon[data-name="refresh"] {
+  animation: k2-spin 900ms linear infinite reverse;
+}
+@media (prefers-reduced-motion: reduce) {
   .k2-ui .k2-nav-primary [data-busy] > .k2-icon[data-name="refresh"] {
-    animation: k2-spin 900ms linear infinite reverse;
+    animation: none;
   }
 }
 .k2-ui .k2-nav-search > .k2-input {

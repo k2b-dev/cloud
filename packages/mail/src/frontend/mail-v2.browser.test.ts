@@ -139,7 +139,11 @@ describe("Mail on the v2", () => {
       await action.focus();
       await action.press("Enter");
       await page.locator('.k2-nav-primary [aria-busy="true"]').waitFor();
+      expect(await arrows.evaluate((el) => getComputedStyle(el).animationName)).toBe("k2-spin");
       expect(await arrows.evaluate((el) => getComputedStyle(el).animationDirection)).toBe("reverse");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      expect(await arrows.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+      expect(await arrows.boundingBox()).toEqual(before);
       expect(await action.evaluate((el) => el === document.activeElement)).toBe(true);
       held.resolve();
       await page.locator('.k2-nav-primary [aria-busy="true"]').waitFor({ state: "hidden" });
