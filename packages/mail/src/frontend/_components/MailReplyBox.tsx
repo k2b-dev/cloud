@@ -309,9 +309,10 @@ export default function MailReplyBox(props: {
       setNoSender(false);
     });
     try {
-      const parts = await loadComposerParts(props.mailboxId);
+      // Draft data is independent of the editor bundle and mailbox signature choices.
+      const editor = loadComposerParts(props.mailboxId);
       if (target.kind === "draft") {
-        const loaded = await loadDraft(target.id, target.known);
+        const [parts, loaded] = await Promise.all([editor, loadDraft(target.id, target.known)]);
         if (disposed || generation !== loadGeneration) return false;
         // A window of this tab took the draft meanwhile, such as after a reload: the box offers it back instead.
         if (draftWindowOpen(loaded.draft.id)) {
@@ -340,7 +341,10 @@ export default function MailReplyBox(props: {
         }
         return true;
       }
-      const seed = target.prepared ?? (await prepareSeed(target.intent, target.message, target.withText, target.quoted));
+      const [parts, seed] = await Promise.all([
+        editor,
+        target.prepared ?? prepareSeed(target.intent, target.message, target.withText, target.quoted),
+      ]);
       if (disposed || generation !== loadGeneration) return false;
       // Read before the composer mounts: text typed while an earlier send held the place.
       const buffered = storedText("pending");

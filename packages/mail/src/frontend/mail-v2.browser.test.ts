@@ -2147,7 +2147,17 @@ describe("Mail on the v2", () => {
     const page = await open(MAIL_V2_PATH);
     try {
       const api = await answerReplyApi(page);
-      await rowLink(page, "Holzwerk Brandt").click();
+      // A slow signature list must not delay the request for the reply's recipients and quote.
+      const releaseDefaults = Promise.withResolvers<void>();
+      await page.route("**/Box001/compose-signature-defaults", async (route) => {
+        await releaseDefaults.promise;
+        await route.fulfill({ json: [] });
+      });
+      try {
+        await Promise.all([page.waitForRequest("**/Box001/draft-seeds"), rowLink(page, "Holzwerk Brandt").click()]);
+      } finally {
+        releaseDefaults.resolve();
+      }
       const composer = page.locator('[data-k2-part="Composer"]');
       // Mail's own composer writes there, in the same frame: its editor takes text, the head and the foot stay v2's.
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
