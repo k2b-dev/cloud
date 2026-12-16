@@ -6318,7 +6318,10 @@
 .k2-ui .k2-calendar-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-calendar-week,
+.k2-ui .k2-calendar-agenda > section + section {
+  border-top: var(--k2-hairline);
 }
 .k2-ui .k2-calendar-head {
   color: var(--k2-muted);
@@ -6446,7 +6449,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   padding: 4px var(--k2-edge) 12px;
-  border-bottom: var(--k2-hairline);
 }
 .k2-ui .k2-calendar-date,
 .k2-ui .k2-calendar-agenda .k2-calendar-event {
