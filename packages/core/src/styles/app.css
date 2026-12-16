@@ -652,6 +652,22 @@ main > .code-page-host {
   }
 }
 
+/* A scripted workspace page can open a fixed dialog or phone sheet. Its viewport must end
+   above the label, even on a form taller than the window. Keep document sizing for print. */
+@media screen {
+  .code-page-host[data-frame="workspace"][data-scripts],
+  .code-page-host[data-frame="workspace"][data-scripts] > .code-page-host__frame {
+    min-height: 0;
+    flex: 1 1 0;
+  }
+  main > .code-page-host[data-frame="workspace"][data-scripts] {
+    height: 100dvh;
+  }
+  .code-page-host[data-frame="workspace"][data-scripts] > .code-page-provenance::before {
+    display: none;
+  }
+}
+
 /* Administration › Code › Approvals (concept gustav-ui-neu v12, section 3f). Two type
    styles per surface plus one quiet meta step: 12 / 13 / 14 / 18 px. Comments and
    counts keep their room, so nothing moves when one is added. */

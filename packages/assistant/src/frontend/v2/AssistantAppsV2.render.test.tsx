@@ -187,7 +187,7 @@ describe("Code list on v2", () => {
     row.pageCount = 3;
     const html = renderList(fixture, locale);
     expect(html).not.toContain("/code/c_werk01/untitled");
-    expect(html).toMatch(/href="\/code\/c_werk01\/orders"[^>]*>Orders</);
+    expect(html).toMatch(/href="\/code\/c_werk01\/orders" target="_blank" rel="noopener"[^>]*>Orders<i class="ti ti-external-link"/);
     expect(visible(html)).toContain(more);
     expect(html).toMatch(new RegExp(`href="/app/grids/b_werk01/code"[^>]*>${more.replace("+", "\\+")}<`));
     expect(html).toContain('class="cp-hp cp-pages"');

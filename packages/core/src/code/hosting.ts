@@ -29,7 +29,7 @@ import { admitCodePage, isCodePageNavigation } from "./page-admission";
 import { codePageLabel } from "./page-provenance";
 import type { CodePageProvenanceSeed } from "./page-provenance-contracts";
 import { CodeRouteReadsUnavailable, checkCodeRouteReads } from "./page-reads";
-import { type CodePageHostingContext, codePageHandlers } from "./render-page";
+import { type CodePageHostingContext, codePageHandlers, embeddedCodePage } from "./render-page";
 import { waitCodeRequest } from "./request-deadline";
 import {
   CodeRequestError,
@@ -115,17 +115,18 @@ const unavailablePage = (c: Context, status: number) => {
   const url = new URL(c.req.url);
   if (status === 409 || status === 429 || status >= 500)
     return ssr.error(c, status === 429 ? 429 : status === 504 ? 504 : 503, {
+      layout: embeddedCodePage(c) ? "minimal" : undefined,
       title: t.title,
       description: t.later,
       action: { label: t.retry, href: url.pathname + url.search, icon: "refresh" },
     });
-  return ssr.error(c, 404, { title: t.title, description: t.gone });
+  return ssr.error(c, 404, { title: t.title, description: t.gone, layout: embeddedCodePage(c) ? "minimal" : undefined });
 };
 
 /** G1: the route read data this visitor may not read. The shared no-access page, without naming the data. */
 const noAccessPage = (c: Context) => {
   const { t } = unavailableMessages.resolve([getLocale(c)]);
-  return ssr.error(c, 403, { title: t.noAccessTitle, description: t.noAccess });
+  return ssr.error(c, 403, { title: t.noAccessTitle, description: t.noAccess, layout: embeddedCodePage(c) ? "minimal" : undefined });
 };
 
 /** The public Cloud origin (`app.url`), which names the kit's files. */
@@ -221,7 +222,7 @@ export function createCodeHostingRoutes(
     async (c, next) => {
       c.header("Cache-Control", "no-store");
       c.header("X-Content-Type-Options", "nosniff");
-      c.header("Vary", "X-Code-Page");
+      c.header("Vary", "X-Code-Page, Sec-Fetch-Dest");
       const codeId = c.req.param("codeId");
       const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(CODE_REQUEST_LIMITS.timeoutMs)]);
       let pendingFile: CodeFileTransfer | undefined;

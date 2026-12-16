@@ -324,8 +324,9 @@ export default function AssistantAppsV2(
                                     {(page, index) => (
                                       <>
                                         <Show when={index() > 0}>, </Show>
-                                        <a href={page.href} title={page.title ?? undefined}>
+                                        <a href={page.href} target="_blank" rel="noopener" title={page.title ?? undefined}>
                                           {page.title}
+                                          <i class="ti ti-external-link" aria-hidden="true" />
                                         </a>
                                       </>
                                     )}

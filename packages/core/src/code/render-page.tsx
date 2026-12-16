@@ -1,9 +1,13 @@
 import { type AuthContext, getLocale } from "@k2b/cloud/server";
 import { Layout, MinimalLayout } from "@k2b/cloud/ssr";
 import { AppWorkspace } from "@k2b/ui";
+import type { Context } from "hono";
 import { ssr } from "../config";
 import CodePageHost from "./PageHost";
 import type { CodePageProvenanceSeed } from "./page-provenance-contracts";
+
+/** Fetch metadata chooses only the surrounding layout. Admission and route execution stay identical. */
+export const embeddedCodePage = (c: Context) => c.req.header("Sec-Fetch-Dest") === "iframe";
 
 export type HostedCodePage = {
   /** The frame's whole document, with Cloud's policy in front of the page's HTML. */
@@ -36,8 +40,11 @@ export const codePageHandlers = ssr<CodePageHostingContext>((context) => {
   const { frame, ...page } = context.get("hostedCodePage");
   context.get("page").title = page.title;
   const view = () => <CodePageHost {...page} frame={frame} locale={getLocale(context)} />;
+  // An owner app already supplies the workspace. Keep the canonical URL, frame kind, label and bridge
+  // (including relative form actions). Fetch metadata only chooses chrome after normal admission.
+  const embedded = frame === "workspace" && embeddedCodePage(context);
   return () =>
-    frame === "plain" ? (
+    frame === "plain" || embedded ? (
       <MinimalLayout c={context} preferences={false}>
         <main>{view()}</main>
       </MinimalLayout>

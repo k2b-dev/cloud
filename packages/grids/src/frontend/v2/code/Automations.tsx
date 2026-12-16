@@ -1,7 +1,7 @@
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
 import CodeProject, { type CodeProjectAccess } from "@k2b/cloud/ssr/code-project";
 import { Canvas, Notice, Pane, useLocale } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import GridsV2Frame, { AUTOMATIONS } from "../_frame/GridsV2Frame";
 import type { BaseLink, BaseView } from "../bases/api";
 import { basesApi } from "../bases/api";
@@ -38,6 +38,24 @@ export default function Automations(props: AutomationsProps) {
     // Keep Unicode spelling: JavaScript and database case mappings can differ.
     return `grids/${duplicate ? props.base.id : props.base.name.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`;
   };
+  // Keep the Code project's downloads and copyable route URLs intact. Only owner pages
+  // that this base can also resolve from a direct link open inside the workspace.
+  const project = createMemo((): CodePageData => {
+    const { state } = props.code;
+    const local = <T extends { href: string }>(page: T) =>
+      props.nav?.pages.some((item) => item.href === page.href) ? { ...page, href: v2Paths.codePage(props.base.id, page.href) } : page;
+    if (state.kind === "no-access" && state.pages)
+      return { ...props.code, state: { ...state, pages: { ...state.pages, pages: state.pages.pages.map(local) } } };
+    if (state.kind === "ready" && state.automations)
+      return {
+        ...props.code,
+        state: {
+          ...state,
+          automations: state.automations.map((item) => (item.pageLink ? { ...item, pageLink: local(item.pageLink) } : item)),
+        },
+      };
+    return props.code;
+  });
   const [installing, setInstalling] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
   const install = async () => {
@@ -73,7 +91,7 @@ export default function Automations(props: AutomationsProps) {
       <Pane label={label()} back={{ label: props.base.name, href: v2Paths.base(props.base.id) }} ownHead>
         <Canvas label={label()} height="fill">
           <CodeProject
-            data={props.code}
+            data={project()}
             access={access}
             empty={{
               text: t().emptyText,

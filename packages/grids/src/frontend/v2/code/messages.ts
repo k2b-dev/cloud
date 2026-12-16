@@ -12,6 +12,7 @@ export const codeMessages = i18n.define({
       templateFailed: "Installation failed. Your base and existing Code were kept. Try again or review the Code with Gustav.",
       installTemplate: "Install Code",
       automations: "Automations",
+      separate: "Open separately",
       /** A Code page whose root route has no title of its own. */
       homePage: "Home page",
       emptyText:
@@ -30,6 +31,7 @@ export const codeMessages = i18n.define({
         "Die Installation ist fehlgeschlagen. Base und vorhandener Code bleiben erhalten. Versuche es erneut oder prüfe den Code mit Gustav.",
       installTemplate: "Code installieren",
       automations: "Automationen",
+      separate: "Separat öffnen",
       homePage: "Startseite",
       emptyText:
         "Mit Code bekommt die Base eigene Seiten, Automationen bei Änderungen und Webhooks für andere Dienste. Gustav schreibt ihn, du schaltest ihn ein.",
