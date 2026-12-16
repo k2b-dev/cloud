@@ -82,7 +82,7 @@ const head = (page: Page) =>
     .locator((page.viewportSize()?.width ?? 1024) < 768 ? ".k2-ohead-line-end" : '[data-k2-part="RecordHead"]');
 const reminder = (page: Page) => head(page).getByRole("button", { name: /^(Erinnere mich|Erinnerung ändern)/ });
 /** The open menus, outermost first (a submenu is a menu of its own). */
-const menus = (page: Page) => page.locator('[role="menu"]');
+const menus = (page: Page) => page.locator('.k2-menu[role="menu"]');
 /** The calendar panel: a dialog beside its entry, not a menu. */
 const panel = (page: Page) => page.getByRole("dialog", { name: "Datum und Uhrzeit …" });
 /** Moves the page's clock to `at` (and on from there as the real one), without running its timers. */
@@ -93,11 +93,11 @@ const setPageNow = (page: Page, at: string) =>
   }, Date.parse(at));
 /** How many menus are open (a submenu is a menu of its own). */
 const openMenus = (page: Page, count: number) =>
-  page.waitForFunction((count) => document.querySelectorAll('[role="menu"]').length === count, count, { timeout: 5_000 });
+  page.waitForFunction((count) => document.querySelectorAll('.k2-menu[role="menu"]').length === count, count, { timeout: 5_000 });
 /** The entries of the open menu at `level` (0 the outermost): their words, and the hint at their end. */
 const entries = (page: Page, level: number) =>
   page
-    .locator('[role="menu"]')
+    .locator('.k2-menu[role="menu"]')
     .nth(level)
     .locator('[role="menuitem"]')
     .evaluateAll((items) =>
@@ -450,7 +450,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
     const { page, errors, sent } = await open(390);
     try {
       await reminder(page).tap();
-      const sheet = page.locator('[role="menu"]:not([data-nested])');
+      const sheet = page.locator('.k2-menu[role="menu"]:not([data-nested])');
       await sheet.waitFor();
       expect(await sheet.getAttribute("data-presentation")).toBe("sheet");
       await sheetAtRest(page);
@@ -458,7 +458,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await page.getByRole("menuitem", { name: /^Montag, 8:00/ }).waitFor();
       await sheetAtRest(page);
       // the step stands on screen in the sheet's place; the entry it came from leads back
-      const step = await page.locator('[role="menu"][data-nested]').boundingBox();
+      const step = await page.locator('.k2-menu[role="menu"][data-nested]').boundingBox();
       expect(step && step.x >= 0 && step.x + step.width <= 390).toBe(true);
       expect(await page.getByRole("menuitem", { name: "Später anzeigen" }).isVisible()).toBe(false);
       expect(await entries(page, 1)).toEqual([

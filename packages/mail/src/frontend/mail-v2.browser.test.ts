@@ -124,6 +124,32 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
 
+  test("refresh keeps focus and turns the arrows in place while the mailbox reloads", async () => {
+    const page = await open(MAIL_V2_PATH, 1440);
+    const held = Promise.withResolvers<void>();
+    try {
+      await page.route(/\/workspace-(route|list)\?/, async (route) => {
+        await held.promise;
+        await route.continue();
+      });
+      const action = page.getByRole("button", { name: "Nachrichten aktualisieren", exact: true });
+      const arrows = action.locator('[data-name="refresh"]');
+      const before = await arrows.boundingBox();
+      await action.focus();
+      await action.press("Enter");
+      await page.locator('.k2-nav-primary [aria-busy="true"]').waitFor();
+      expect(await arrows.evaluate((el) => getComputedStyle(el).animationDirection)).toBe("reverse");
+      expect(await action.evaluate((el) => el === document.activeElement)).toBe(true);
+      held.resolve();
+      await page.locator('.k2-nav-primary [aria-busy="true"]').waitFor({ state: "hidden" });
+      expect(await arrows.boundingBox()).toEqual(before);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      held.resolve();
+      await page.close();
+    }
+  }, 60000);
+
   test("a wide inbox keeps the same search and row heights beside a conversation until the seam moves", async () => {
     const page = await open(MAIL_V2_PATH, 2112);
     try {
@@ -1014,7 +1040,8 @@ describe("Mail on the v2", () => {
       // The head's filter menu at the search field, v1's (F9).
       await page.locator('[data-k2-workspace] [data-slot="head"] [data-k2-part="Input"]').getByRole("button", { name: "Filter" }).click();
       await page.getByRole("menuitem", { name: "Weitere Filter …" }).waitFor();
-      expect(await page.locator("[data-k2-workspace] button[disabled]").count()).toBe(0);
+      // The reply editor keeps disabled editing commands in its hidden menus. Check the workspace actions.
+      expect(await page.locator("[data-k2-workspace] button[disabled]:not([data-mail-reply-box-frame] *)").count()).toBe(0);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1739,7 +1766,9 @@ describe("Mail on the v2", () => {
     const kept = await open(`${MAIL_V2_PATH}?view=kept&conversation=Demo01`);
     try {
       await settled(kept);
-      expect(await kept.locator('[data-k2-workspace] [data-k2-part="Tabs"] [aria-current="page"]').textContent()).toContain("Alle");
+      expect(
+        await kept.locator('[data-k2-workspace] [data-slot="head"] [data-k2-part="Tabs"] [aria-current="page"]').textContent(),
+      ).toContain("Alle");
       await kept.locator('[data-k2-part="Pane"][data-detail] article').first().waitFor();
       expect(kept.url()).toContain("?view=kept&conversation=Demo01");
       expect(errorsOf.get(kept)).toEqual([]);

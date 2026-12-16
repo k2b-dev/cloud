@@ -535,6 +535,17 @@ export default function MailWorkspaceV2(props: {
       setRefreshing(false);
     }
   };
+  // Keep the focused button mounted during a refresh.
+  const refreshAction = {
+    get label() {
+      return text().refreshList;
+    },
+    icon: "refresh",
+    get busy() {
+      return refreshing();
+    },
+    onClick: () => void refresh(),
+  };
   const searchField = () => (
     <Input
       type="search"
@@ -567,14 +578,7 @@ export default function MailWorkspaceV2(props: {
             ? { label: text().newShort, icon: "pencil", href: composeHref() }
             : undefined
         }
-        sidebar={
-          <MailNavMailbox
-            navigation={navGroups()}
-            actions={[{ label: text().refreshList, icon: "refresh", busy: refreshing(), onClick: () => void refresh() }]}
-            primary={newMessage()}
-            foot={navFoot()}
-          />
-        }
+        sidebar={<MailNavMailbox navigation={navGroups()} actions={[refreshAction]} primary={newMessage()} foot={navFoot()} />}
         head={
           <Show
             when={tabular() && !showTabs()}

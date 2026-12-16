@@ -169,7 +169,10 @@ export const startMailV2Server = async (
     return `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail v2</title><script>${popupPropertiesScript}</script><script>${foldScript}</script><link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-v2.css"><style>${frame}</style><script defer src="/mail-v2-shell.js"></script></head><body class="k2b-ui app-accent-scope" data-theme="light" style="${appAccentStyle("#0f766e")}">${url.searchParams.has("rail") ? `<div class="v2-rail">${rail()}</div>` : ""}<div class="v2-shell"><main class="k2-ui" data-k2-host-navigation${url.searchParams.has("rail") ? " data-k2-host-search" : ""}>${html}</main></div><script type="module">
 try {
 document.documentElement.dataset.mailV2Boot="islands";
-await Promise.all([document.fonts.ready,...Array.from(document.querySelectorAll('main solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js'))]);
+const fonts=document.fonts.ready;
+await Promise.all(Array.from(document.querySelectorAll('main solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js')));
+document.documentElement.dataset.mailV2Boot='fonts';
+await fonts;
 document.documentElement.dataset.mailV2Boot="frame";
 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 document.documentElement.dataset.mailV2Ready='true';

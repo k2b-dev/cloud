@@ -9382,6 +9382,26 @@
   margin-inline-start: auto;
   font-weight: normal;
 }
+/* In a navigation refresh, turn the arrows around their common centre without swapping in a second sign. */
+.k2-ui .k2-nav-primary .k2-btn > .k2-icon[data-name="refresh"] {
+  display: grid;
+  place-items: center;
+  width: 1em;
+  height: 1em;
+  color: var(--k2-muted);
+  opacity: 1;
+}
+.k2-ui .k2-nav-primary .k2-icon[data-name="refresh"]::before {
+  transform: scaleX(-1);
+}
+.k2-ui .k2-nav-primary .k2-icon[data-name="refresh"] ~ .k2-btn-busy {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .k2-ui .k2-nav-primary [data-busy] > .k2-icon[data-name="refresh"] {
+    animation: k2-spin 900ms linear infinite reverse;
+  }
+}
 .k2-ui .k2-nav-search > .k2-input {
   flex: 1;
   min-width: 0;

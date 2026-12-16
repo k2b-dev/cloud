@@ -279,8 +279,7 @@
   padding-inline: var(--k2-edge);
   border-bottom: 1px solid var(--k2-line-subtle);
 }
-.mail-rp .reply [data-mail-reply-box="note"],
-.mail-rp .reply [data-mail-reply-box="blocked"] {
+.mail-rp .reply [data-mail-reply-box="note"] {
   padding: 12px var(--k2-edge);
 }
 .mail-rp .msg {
