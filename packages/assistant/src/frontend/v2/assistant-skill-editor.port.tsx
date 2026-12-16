@@ -1,8 +1,24 @@
-import { openAccessDialog } from "@k2b/cloud/access/v2";
+import { AccessEditor } from "@k2b/cloud/access/v2";
 import type { AiSkill, AiSkillAccess, AiSkillExtraFrontmatter, AiSkillReferenceInput } from "@k2b/cloud/ai";
 import { isAiSkillManualOnly } from "@k2b/cloud/ai/browser";
 import { LocaleProvider, MarkdownEditor, useLocale } from "@k2b/ui";
-import { Button, confirm, createDraft, Dialog, type Draft, Field, Input, Menu, Notice, overlayParent, Prose, useToast } from "@k2b/ui/v2";
+import {
+  Button,
+  confirm,
+  createDraft,
+  createSettings,
+  Dialog,
+  type Draft,
+  describeChanges,
+  Field,
+  Input,
+  Menu,
+  Notice,
+  overlayParent,
+  Prose,
+  type Settings,
+  useToast,
+} from "@k2b/ui/v2";
 import { createEffect, createResource, createSignal, For, type JSX, Show, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
@@ -87,6 +103,8 @@ const REFERENCE_MAX_CHARS = 100_000;
  */
 export const createSkillEditor = (options: {
   skillId: string;
+  access?: boolean;
+  settings?: Settings;
   imported?: AiSkillImport;
   seed?: SkillEditorSeed;
   /**
@@ -163,6 +181,8 @@ export const createSkillEditor = (options: {
     }
   });
   return {
+    settings: options.settings ?? createSettings(),
+    access: options.access,
     creating,
     imported: options.imported,
     current,
@@ -356,34 +376,33 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
       setEnabling(false);
     }
   };
-  const access = async () => {
-    const s = skill();
-    const loaded = e.current();
-    if (!s || !loaded?.access) return;
-    // Changes are collected in the access dialog and saved together.
-    await openAccessDialog({
-      target: { type: "core.ai.skill", id: s.id },
-      resourceName: s.name,
-      subtitle: text("Skill · Assistant"),
-      initialEntries: loaded.access,
-      allowPublic: false,
-      grantAccess: (principal, permission) => assistantApi.grantSkillAccess(s.id, principal, permission),
-      updateAccess: (accessId, permission) => assistantApi.updateSkillAccess(s.id, accessId, permission),
-      revokeAccess: (accessId) => assistantApi.revokeSkillAccess(s.id, accessId),
-      get extraSections() {
-        return (
-          <Show when={loaded.projects?.length}>
-            <SkillProjectsSection
-              projects={loaded.projects!}
-              title={text("Access through projects")}
-              summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
-              unnamed={text("Project without access to its details")}
-            />
-          </Show>
-        );
-      },
+  e.settings.add({
+    changes: () => {
+      const draft = e.draft();
+      if (!draft) return [];
+      // Keep the text of instructions and reference files out of the review.
+      const fields = describeChanges(draft, { name: text("Skill name"), icon: text("Skill icon") });
+      if (draft.changed("description")) fields.push(text("Description"));
+      if (draft.changed("instructions")) fields.push(text("Instructions"));
+      if (draft.changed("manualOnly")) fields.push(text("Start only when selected"));
+      if (draft.changed("references")) fields.push(text("Extra info"));
+      return fields;
+    },
+    discard: () => e.draft()?.discard(),
+    save: async () => {
+      const draft = e.draft();
+      if (!draft) return;
+      const sent = draft.value();
+      draft.saved(await e.save(sent), sent);
+    },
+  });
+  const [editingAccess, setEditingAccess] = createSignal(!!e.access);
+  const accessHeading = (heading: HTMLHeadingElement) => {
+    queueMicrotask(() => {
+      if (!heading.isConnected) return;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start" });
     });
-    e.retry();
   };
   const editReference = async (reference?: AiSkillReferenceInput) => {
     const references = form()?.references ?? skill()?.references ?? [];
@@ -656,32 +675,34 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                   </li>
                 )}
               </Show>
-              <For each={e.current()?.access ?? []}>
-                {(entry) => (
-                  <li class="gs-r">
-                    <span class="gs-mark" aria-hidden="true">
-                      <i class={entry.principal.type === "group" ? "ti ti-users" : "ti ti-user"} />
-                    </span>
-                    <span class="gs-main gs-main--line">
-                      <span class="gs-nm">{entry.displayName ?? text("Unknown")}</span>
-                      <span class="gs-meta">{permissionWord(entry)}</span>
-                    </span>
-                  </li>
-                )}
-              </For>
-              <For each={e.current()?.projects ?? []}>
-                {(project) => (
-                  <li class="gs-r">
-                    <span class="gs-mark" aria-hidden="true">
-                      <i class="ti ti-folder" />
-                    </span>
-                    <span class="gs-main gs-main--line">
-                      <span class="gs-nm">{project.name ?? text("Project without access to its details")}</span>
-                      <span class="gs-meta">{text("through the Project · can view and use")}</span>
-                    </span>
-                  </li>
-                )}
-              </For>
+              <Show when={!editingAccess()}>
+                <For each={e.current()?.access ?? []}>
+                  {(entry) => (
+                    <li class="gs-r">
+                      <span class="gs-mark" aria-hidden="true">
+                        <i class={entry.principal.type === "group" ? "ti ti-users" : "ti ti-user"} />
+                      </span>
+                      <span class="gs-main gs-main--line">
+                        <span class="gs-nm">{entry.displayName ?? text("Unknown")}</span>
+                        <span class="gs-meta">{permissionWord(entry)}</span>
+                      </span>
+                    </li>
+                  )}
+                </For>
+                <For each={e.current()?.projects ?? []}>
+                  {(project) => (
+                    <li class="gs-r">
+                      <span class="gs-mark" aria-hidden="true">
+                        <i class="ti ti-folder" />
+                      </span>
+                      <span class="gs-main gs-main--line">
+                        <span class="gs-nm">{project.name ?? text("Project without access to its details")}</span>
+                        <span class="gs-meta">{text("through the Project · can view and use")}</span>
+                      </span>
+                    </li>
+                  )}
+                </For>
+              </Show>
             </ul>
             {/* A Skill the person manages whose grants could not be read (again): says so beside what it shows, with a
                 retry that runs once at a time. */}
@@ -699,15 +720,56 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                 </button>
               </p>
             </Show>
-            <Show when={e.current()?.access}>
+            <Show when={e.current()?.access && !editingAccess()}>
               <div>
-                <Button icon="users" onClick={() => void access()}>
+                <Button
+                  icon="users"
+                  onClick={() => {
+                    setEditingAccess(true);
+                    e.retry();
+                  }}
+                >
                   {text("Manage access")}
                 </Button>
               </div>
             </Show>
           </div>
         </section>
+        <Show when={editingAccess() && e.current()?.access && skill()?.permission === "admin" && skill()?.id} keyed>
+          {(id) => (
+            <section aria-labelledby="gs-access" class="gs-sec">
+              <div class="gs-shead">
+                <h2 tabindex="-1" ref={accessHeading} id="gs-access">
+                  {text("Manage access")}
+                </h2>
+              </div>
+              <div class="gs-fields gs-wide">
+                <AccessEditor
+                  settings={e.settings}
+                  target={{ type: "core.ai.skill", id }}
+                  resourceName={name()}
+                  initialEntries={e.current()?.access ?? undefined}
+                  loadEntries={() => assistantApi.listSkillAccess(id)}
+                  allowPublic={false}
+                  grantAccess={(principal, permission) => assistantApi.grantSkillAccess(id, principal, permission)}
+                  updateAccess={(accessId, permission) => assistantApi.updateSkillAccess(id, accessId, permission)}
+                  revokeAccess={(accessId) => assistantApi.revokeSkillAccess(id, accessId)}
+                  afterSave={async () => e.retry()}
+                  extraSections={
+                    <Show when={e.current()?.projects?.length}>
+                      <SkillProjectsSection
+                        projects={e.current()?.projects ?? []}
+                        title={text("Access through projects")}
+                        summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
+                        unnamed={text("Project without access to its details")}
+                      />
+                    </Show>
+                  }
+                />
+              </div>
+            </section>
+          )}
+        </Show>
       </Show>
     </div>
   );

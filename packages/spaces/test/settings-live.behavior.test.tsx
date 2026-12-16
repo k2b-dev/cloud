@@ -221,8 +221,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     expect(sections()).toEqual(["identity", "danger"]);
     for (const [label, expected] of [
       ["Workflow", ["statuses", "tags", "templates", "defaults"]],
-      // The API keys are the platform's own section at the end, which takes no anchor yet.
-      ["Integrations", ["calendar", "wormholes", "github"]],
+      ["Integrations", ["calendar", "wormholes", "github", "api-keys"]],
       ["Access", ["access"]],
     ] as const) {
       tabLinks(dom)
@@ -238,39 +237,26 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     }
   });
 
-  test("a tab click with unsaved changes asks first; Cancel keeps the draft, Discard opens the tab", async () => {
+  test("a shared draft survives a tab change and is discarded only on request", async () => {
     await mount();
     type(nameField(dom)!, "My draft");
     await settle();
-    const question = () =>
-      [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')].find((dialog) =>
-        dialog.textContent?.includes("Discard changes?"),
-      );
-    const workflow = () => tabLinks(dom).find((tab) => tab.textContent?.trim() === "Workflow")!;
-    workflow().click();
-    await settle();
-    expect(question()).not.toBeUndefined();
-    [...question()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Cancel")!.click();
-    await settle();
-    expect(currentTab(dom)).toBe("General");
-    expect(nameField(dom)?.value).toBe("My draft");
-    expect(dom.window.location.search).toBe("");
-    workflow().click();
-    await settle();
-    [...question()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Discard")!.click();
+    tabLinks(dom)
+      .find((tab) => tab.textContent?.trim() === "Workflow")!
+      .click();
     await settle();
     expect(currentTab(dom)).toBe("Workflow");
-    expect(dom.window.location.search).toBe("?tab=workflow");
-    // Back on General the saved name stands again, and leaving asks nothing more.
+    expect(dom.document.querySelector('[role="alertdialog"]')).toBeNull();
     tabLinks(dom)
       .find((tab) => tab.textContent?.trim() === "General")!
       .click();
     await settle();
-    expect(nameField(dom)?.value).toBe("Planning");
-    workflow().click();
+    expect(nameField(dom)?.value).toBe("My draft");
+    Array.from(dom.document.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "Discard")!
+      .click();
     await settle();
-    expect(question()).toBeUndefined();
-    expect(currentTab(dom)).toBe("Workflow");
+    expect(nameField(dom)?.value).toBe("Planning");
   });
 
   test("with unsaved changes, a change elsewhere keeps them, says the Space changed, and offers the reload", async () => {
@@ -291,7 +277,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     expect(notice(dom)).toBeNull();
   });
 
-  test("Back and forward between areas ask before unsaved changes go, and Cancel keeps the area and its address", async () => {
+  test("Back and forward preserve the draft while resolving a legacy section address", async () => {
     await mount();
     type(nameField(dom)!, "My draft");
     await settle();
@@ -300,33 +286,14 @@ describe("Spaces settings while the Space changes elsewhere", () => {
       dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
       await settle();
     };
-    const question = () =>
-      [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')].find((dialog) =>
-        dialog.textContent?.includes("Discard changes?"),
-      );
-
     await back("/app/spaces/Space1/settings?tab=tags");
-    expect(question()).not.toBeUndefined();
-    // A second Back while the question is open asks nothing more: one question at a time.
-    await back("/app/spaces/Space1/settings?tab=statuses");
-    expect(
-      [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')].filter((dialog) =>
-        dialog.textContent?.includes("Discard changes?"),
-      ),
-    ).toHaveLength(1);
-    [...question()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Cancel")!.click();
-    await settle();
-    expect(question()).toBeUndefined();
-    expect(nameField(dom)?.value).toBe("My draft");
-    expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe("/app/spaces/Space1/settings");
-
-    await back("/app/spaces/Space1/settings?tab=tags");
-    [...question()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Discard")!.click();
-    await settle();
+    expect(dom.document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(nameField(dom)).toBeNull();
     // An address from before the four tabs opens the tab that holds its area now, at that area.
     expect(dom.window.location.search).toBe("?tab=workflow");
     expect(dom.window.location.hash).toBe("#tags");
     expect(currentTab(dom)).toBe("Workflow");
+    await back("/app/spaces/Space1/settings");
+    expect(nameField(dom)?.value).toBe("My draft");
   });
 });

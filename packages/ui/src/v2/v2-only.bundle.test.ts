@@ -22,6 +22,9 @@ const allowed: Record<string, number> = {
   "inputs/date-input.ts": 6_600, // formatDateInput, parseDateInput
   "inputs/date-picker.ts": 450, // dateKey, isCalendarDay, isDateKey
   "inputs/emoji/emoji-index.ts": 2_600, // every-export island imports standalone `EmojiPicker` directly; Reactions loads it lazily; the data loads on first open (2,050 B, 01.12.2026)
+  // Shared scrolling math and translated strings for SettingsDialog. No layout or control from v1.
+  "internal/reveal-in-scroller.ts": 790, // 631 B, measured 16.12.2026
+  "layout/settings-messages.ts": 2_435, // 1,948 B, measured 16.12.2026
   "surfaces/notice-card-classes.ts": 370, // the notice classes of Markdown's info blocks
   "surfaces/person-color.ts": 270, // personColor for `Avatar`
 };
@@ -253,6 +256,8 @@ const leanBudget =
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
+  expect(modules["internal/reveal-in-scroller.ts"]).toBeUndefined();
+  expect(modules["layout/settings-messages.ts"]).toBeUndefined();
   const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
   console.info(`Workspace, Nav and Menu: ${total} bytes of packages/ui/src (budget ${leanBudget})`);
   expect(

@@ -175,22 +175,16 @@ describe("notebook sidebar", () => {
 
   test("choosing Settings in the footer opens the notebook settings dialog", async () => {
     const view = await mount(ctx(null, { permission: "write" }));
-    const { dialogCore } = await import("@k2b/ui");
+    const dialog = () => view.dom.document.querySelector<HTMLElement>('[data-k2-part="Dialog"]');
     try {
-      expect(view.dom.document.querySelector("dialog[open]")).toBeNull();
+      expect(Boolean(dialog())).toBe(false);
       view.dom.root.querySelector<HTMLButtonElement>(".notebook-sidebar-foot button")!.click();
-      // The shared dialog mounts after the action, without an API preflight; wait for it rather than for a fixed time.
-      let dialog: Element | null = null;
-      for (let tick = 0; tick < 200 && !dialog; tick++) {
-        await Promise.resolve();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        dialog = view.dom.document.querySelector("dialog[open]");
-      }
-      expect(dialog).not.toBeNull();
-      expect(dialog?.querySelector('[role="region"]')?.getAttribute("aria-label")).toBe("Notebook settings");
-      expect(dialog?.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.value).toBe("Journal");
+      await settle();
+      expect(dialog()?.textContent).toContain("Notebook settings");
+      expect(dialog()?.querySelector<HTMLInputElement>('input[name="name"]')?.value).toBe("Journal");
     } finally {
-      while (dialogCore.isOpen()) dialogCore.close();
+      dialog()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
+      await settle();
       view.cleanup();
     }
   });

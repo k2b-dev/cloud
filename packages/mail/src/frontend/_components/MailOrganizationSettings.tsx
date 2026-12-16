@@ -1,12 +1,13 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, IconButton, prompts, SettingsCollection, SettingsGroup, TagEditor, toast, useLocale } from "@k2b/ui";
+import { Button, IconButton, SettingsCollection, SettingsGroup, TagEditor, toast, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { LocalTag } from "../../service/local-tags";
 import type { SavedConversationView } from "../../service/saved-views";
 import type { MailboxSettingsContext } from "../../settings-context";
 import { readApiError } from "./api-response";
-import { openMailSearchBuilder } from "./MailSearchBuilder";
+import { MailSearchBuilderDialog, type MailSearchBuilderResult } from "./MailSearchBuilder";
+import { useMailSettings } from "./MailSettingsControls";
 import { summarizeMailSearchExpression } from "./mail-search-builder-model";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
@@ -19,6 +20,7 @@ export default function MailOrganizationSettings(props: {
   onDirtyChange?: (dirty: boolean) => void;
   onWorkspaceChange: () => void;
 }) {
+  const settings = useMailSettings();
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const [views, setViews] = createSignal(props.initial.savedViews);
@@ -34,14 +36,17 @@ export default function MailOrganizationSettings(props: {
   });
 
   const editView = async (existing?: SavedConversationView) => {
-    const result = await openMailSearchBuilder({
-      mailboxId: props.mailboxId,
-      initialState: existing?.filter ?? null,
-      initialQuery: "",
-      mode: "saved_view",
-      initialSavedView: existing ?? null,
-      canWrite: canWrite(),
-    });
+    const result = await settings.detail<MailSearchBuilderResult>((close) => (
+      <MailSearchBuilderDialog
+        mailboxId={props.mailboxId}
+        initialState={existing?.filter ?? null}
+        initialQuery=""
+        mode="saved_view"
+        initialSavedView={existing ?? null}
+        canWrite={canWrite()}
+        close={close}
+      />
+    ));
     if (disposed || result?.action !== "saved") return;
     const saved = result.view;
     setViews((current) => (existing ? current.map((view) => (view.id === saved.id ? saved : view)) : [...current, saved]));
@@ -65,14 +70,13 @@ export default function MailOrganizationSettings(props: {
       props.onWorkspaceChange();
       toast.success(messages().savedViewDeleted);
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().organization }),
   });
 
   const removeView = async (view: SavedConversationView) => {
-    const confirmed = await prompts.confirm(messages().removeViewDescription({ name: view.name }), {
+    const confirmed = await settings.confirm(messages().removeViewDescription({ name: view.name }), {
       title: messages().deleteSavedView,
       confirmText: messages().deleteView,
-      variant: "danger",
     });
     if (!confirmed || disposed) return;
     await removeViewMutation.mutate(view);
@@ -130,10 +134,9 @@ export default function MailOrganizationSettings(props: {
   });
 
   const removeTag = async (tag: LocalTag) => {
-    const confirmed = await prompts.confirm(messages().removeTagDescription({ name: tag.name }), {
+    const confirmed = await settings.confirm(messages().removeTagDescription({ name: tag.name }), {
       title: messages().deleteTag,
       confirmText: messages().deleteTagAction,
-      variant: "danger",
     });
     if (!confirmed || disposed) return;
     if ((await removeTagMutation.mutate(tag)) === "error") throw removeTagMutation.error();

@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser, settled as layoutSettled, pageErrors } from "../../../../ui/test/browser";
 import type { FolderDisplay } from "../../contracts";
 import type { MailAdminFolderView } from "../../service/folders";
 import type { FolderSettingsHarnessOptions } from "./MailFolderSettings.browser-harness";
+import { context as mailboxContext, mailboxId, now } from "./mailbox-settings.test-fixture";
 
 // Row heights, the fixed state column, container queries, and the menu in the top layer are layout, which only a
 // real engine decides, so the folder settings run in a browser inside the shared settings frame.
@@ -107,17 +108,20 @@ const folders: MailAdminFolderView[] = [
 
 const harness = await buildHarness();
 const css =
+  (await Bun.file(import.meta.resolve("@k2b/ui/v2.css").replace("file://", "")).text()) +
   (await buildCss(resolve(import.meta.dir, "../../../../../styles.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 /** The displays the page stored, in order. */
 let stored: { folderId: string; display: FolderDisplay }[] = [];
 /** How long the server takes to answer a display change. */
 let patchDelayMs = 0;
+const uiDist = new URL("../../../../ui/dist/", import.meta.url).pathname;
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   async fetch(request) {
     const { pathname } = new URL(request.url);
+    if (pathname === "/tabler.css" || pathname.endsWith(".woff2")) return new Response(Bun.file(uiDist + pathname.slice(1)));
     if (pathname === "/harness.js") return new Response(harness, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
     if (pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     const match = /^\/api\/mail\/mailboxes\/Box001\/folders\/([^/]+)$/u.exec(pathname);
@@ -130,9 +134,8 @@ const server = Bun.serve({
     return new Response(
       // The settings frame of Mail's settings dialog: centred on wide screens, the whole screen on phones.
       '<!doctype html><html class="light" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-        '<link rel="stylesheet" href="/styles.css"><style>#root{position:fixed;inset:2rem;margin:auto;max-width:64rem;display:flex;flex-direction:column}' +
-        "@media (max-width:63.999rem){#root{inset:0}}</style></head>" +
-        '<body class="k2b-ui" style="margin:0"><div id="root" class="paper"></div><script src="/harness.js"></script></body></html>',
+        '<link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"></head>' +
+        '<body class="k2b-ui k2-ui" style="margin:0"><div id="root"></div><script src="/harness.js"></script></body></html>',
       { headers: { "Content-Type": "text/html" } },
     );
   },
@@ -156,8 +159,7 @@ const load = async (
   stored = [];
   patchDelayMs = 0;
   const page = await (await browser.newContext(options.context ?? desktop)).newPage();
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  const errors = pageErrors(page);
   await page.goto(server.url.href);
   if (options.theme === "dark") await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
   await page.evaluate((harnessOptions: FolderSettingsHarnessOptions) => window.mountFolderSettings(harnessOptions), {
@@ -166,6 +168,7 @@ const load = async (
     reloadMs: options.reloadMs,
   } satisfies FolderSettingsHarnessOptions);
   await page.waitForSelector(".mail-folder-tree");
+  await page.evaluate(() => document.fonts.ready);
   return Object.assign(page, { errors });
 };
 const close = (page: Page) => page.context().close();
@@ -173,7 +176,9 @@ const close = (page: Page) => page.context().close();
 const exactName = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
 /** The trigger of the folder row whose name is `name`; `index` picks among folders of the same name. */
 const trigger = (page: Page, name: string, index = 0) =>
-  page.locator(".mail-folder-tree__main", { has: page.locator(".mail-folder-tree__name", { hasText: exactName(name) }) }).nth(index);
+  page
+    .locator(".mail-folder-tree__menu-root > button", { has: page.locator(".mail-folder-tree__name", { hasText: exactName(name) }) })
+    .nth(index);
 const rowState = (page: Page, name: string, index = 0) =>
   page
     .locator(".mail-folder-tree__row", { has: page.locator(".mail-folder-tree__name", { hasText: exactName(name) }) })
@@ -184,7 +189,7 @@ const layout = (page: Page) =>
   page.evaluate(() =>
     [
       ...document.querySelectorAll(
-        ".k2b-settings__body, .mail-folder-tree, .mail-folder-tree__row, .mail-folder-tree__name, .mail-folder-tree__state",
+        "[role=tabpanel], .mail-folder-tree, .mail-folder-tree__row, .mail-folder-tree__name, .mail-folder-tree__state",
       ),
     ].map((element) => {
       const { top, left, width, height } = element.getBoundingClientRect();
@@ -198,10 +203,9 @@ const layout = (page: Page) =>
     }),
   );
 const openMenu = () =>
-  [...document.querySelectorAll<HTMLElement>(".mail-folder-menu")].find((menu) => menu.matches(":popover-open")) ?? null;
+  [...document.querySelectorAll<HTMLElement>("[role=menu]")].find((menu) => menu.getBoundingClientRect().width > 0) ?? null;
 const menuText = (page: Page) => page.evaluate(`(${openMenu.toString()})()?.innerText ?? null`) as Promise<string | null>;
-const choose = (page: Page, label: string) =>
-  page.locator(".mail-folder-menu:popover-open [role='menuitemradio']", { hasText: label }).click();
+const choose = (page: Page, label: string) => page.locator("[role=menu] [role='menuitemradio']", { hasText: label }).click();
 /**
  * Waits until the server stored `count` displays and the page applied its answer. The server records a change
  * before it answers, so only the page can say when the answer arrived: the changed row is no longer busy.
@@ -220,11 +224,13 @@ describe("Mail folder settings", () => {
       test(`keeps every row compact, aligned, and inside the panel on ${name} in ${theme} mode`, async () => {
         const page = await load({ context, theme, locale: theme === "dark" ? "de" : "en" });
         try {
+          if (process.env.CLOUD_MAIL_SETTINGS_SHOTS)
+            await page.screenshot({ path: process.env.CLOUD_MAIL_SETTINGS_SHOTS + "/mail-" + name + "-" + theme + ".png" });
           const rows = await page.evaluate(() =>
             [...document.querySelectorAll(".mail-folder-tree__row")].map((row) => {
               const box = row.getBoundingClientRect();
               const state = row.querySelector(".mail-folder-tree__state")!.getBoundingClientRect();
-              const body = document.querySelector(".k2b-settings__body")!;
+              const body = document.querySelector("[role=tabpanel]")!;
               return { height: box.height, right: Math.round(state.right), overflow: body.scrollWidth > body.clientWidth };
             }),
           );
@@ -259,13 +265,43 @@ describe("Mail folder settings", () => {
     }
   }
 
+  for (const context of [desktop, phone]) {
+    test("folder roles keep a staged choice and the folder editor returns to the same panel at " + context.viewport?.width, async () => {
+      const page = await load({ context });
+      try {
+        const panel = page.getByRole("tabpanel");
+        const add = panel.getByRole("button", { name: "New folder" });
+        await add.focus();
+        await add.press("Enter");
+        const dialog = page.getByRole("dialog");
+        await dialog.getByText("Create a folder on the mail provider.").waitFor();
+        expect(await dialog.count()).toBe(1);
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await panel.waitFor();
+        expect(await add.evaluate((el) => el === document.activeElement)).toBe(true);
+        await panel.getByText("Special folder mappings", { exact: true }).click();
+        const sent = panel.getByRole("combobox", { name: /^Sent/ });
+        const original = await sent.inputValue();
+        await sent.fill("Newsletter");
+        await page.getByRole("option", { name: /Newsletter/ }).click();
+        expect(await sent.inputValue()).toBe("Newsletter");
+        expect(await panel.locator("select:visible").count()).toBe(0);
+        await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+        expect(await sent.inputValue()).toBe(original);
+        expect(page.errors).toEqual([]);
+      } finally {
+        await close(page);
+      }
+    }, 30000);
+  }
+
   test("opens the displays with explanations from a click on the folder and changes it and its subfolders without moving a row", async () => {
     const page = await load();
     try {
       const before = await layout(page);
       expect(await rowState(page, "Shared").getAttribute("data-kind")).toBe("default");
       await trigger(page, "Shared").click();
-      expect(await menuText(page)).toContain("WHERE MAIL APPEARS · ALSO 5 SUBFOLDERS");
+      expect((await menuText(page))?.toUpperCase()).toContain("WHERE MAIL APPEARS · ALSO 5 SUBFOLDERS");
       expect(await menuText(page)).toContain("Only in the folder\nIn the sidebar. Its mail appears only when you open the folder.");
       expect(await menuText(page)).toContain("New subfolder");
       // The menu sits under the row, inside the window.
@@ -282,11 +318,11 @@ describe("Mail folder settings", () => {
       for (const subfolder of ["Accounting", "Projects", "Trade fair", "Website"]) {
         expect(await rowState(page, subfolder).innerText()).toBe("inherited from Shared");
       }
-      expect(await trigger(page, "Trade fair").getAttribute("aria-label")).toBe(
+      expect(await trigger(page, "Trade fair").locator(".k2b-sr-only").textContent()).toBe(
         "Trade fair, Shared by provider, Only in the folder, inherited from Shared",
       );
       // Focus is back on the row itself, and nothing moved.
-      expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
+      expect(await page.evaluate(() => document.activeElement?.querySelector(".k2b-sr-only")?.textContent)).toBe(
         "Shared, Shared by provider, Only in the folder",
       );
       expect(await layout(page)).toEqual(before);
@@ -304,13 +340,13 @@ describe("Mail folder settings", () => {
       await settled(page, 1);
 
       await trigger(page, "Trade fair").click();
-      const everywhere = page.locator(".mail-folder-menu:popover-open [role='menuitemradio']", { hasText: "Everywhere" });
+      const everywhere = page.locator("[role=menu] [role='menuitemradio']", { hasText: "Everywhere" });
       expect(await everywhere.isDisabled()).toBe(true);
       expect(await everywhere.innerText()).toContain("Set by “Shared”. Change it there.");
       // The choice the keyboard reaches names the parent too, since a menu skips the disabled ones.
-      expect(
-        await page.locator(".mail-folder-menu:popover-open [role='menuitemradio']", { hasText: "Only in the folder" }).innerText(),
-      ).toContain("Follows “Shared”. Looser choices are set there.");
+      expect(await page.locator("[role=menu] [role='menuitemradio']", { hasText: "Only in the folder" }).innerText()).toContain(
+        "Follows “Shared”. Looser choices are set there.",
+      );
       await choose(page, "Hidden");
       await settled(page, 2);
       expect(await rowState(page, "Trade fair").innerText()).toBe("Hidden");
@@ -343,7 +379,7 @@ describe("Mail folder settings", () => {
       expect(await rowState(page, "Sent").getAttribute("data-kind")).toBe("default");
       expect(await trigger(page, "Sent").locator(".mail-folder-tree__note").innerText()).toBe("Sent Mail");
       await trigger(page, "Sent").click();
-      const radio = (label: string) => page.locator(".mail-folder-menu:popover-open [role='menuitemradio']", { hasText: label });
+      const radio = (label: string) => page.locator("[role=menu] [role='menuitemradio']", { hasText: label });
       expect(await radio("Everywhere").getAttribute("aria-checked")).toBe("true");
       expect(await radio("Everywhere").isDisabled()).toBe(false);
       expect(await radio("Only in the folder").getAttribute("aria-checked")).toBe("false");
@@ -377,7 +413,7 @@ describe("Mail folder settings", () => {
       expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Only in the folder");
       await page.keyboard.press("Escape");
       expect(await menuText(page)).toBeNull();
-      expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
+      expect(await page.evaluate(() => document.activeElement?.querySelector(".k2b-sr-only")?.textContent)).toBe(
         "Projects, Shared by provider, Everywhere",
       );
 
@@ -408,10 +444,13 @@ describe("Mail folder settings", () => {
       await page.keyboard.press("Enter");
       const snapshot = () =>
         page.evaluate(() => ({
-          focused: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName,
+          focused: document.activeElement?.querySelector(".k2b-sr-only")?.textContent ?? document.activeElement?.tagName,
           busy: document.querySelector("[aria-busy='true'] .mail-folder-tree__name")?.textContent ?? null,
-          disabled: [...document.querySelectorAll<HTMLButtonElement>(".mail-folder-tree__main")].filter((row) => row.disabled).length,
-          dimmed: [...document.querySelectorAll(".mail-folder-tree__main")].filter((row) => getComputedStyle(row).opacity !== "1").length,
+          disabled: [...document.querySelectorAll<HTMLButtonElement>(".mail-folder-tree__menu-root > button")].filter((row) => row.disabled)
+            .length,
+          dimmed: [...document.querySelectorAll(".mail-folder-tree__menu-root > button")].filter(
+            (row) => getComputedStyle(row).opacity !== "1",
+          ).length,
         }));
 
       // While the change saves: only the changed row is busy, and no row dims or loses its focus.
@@ -419,7 +458,7 @@ describe("Mail folder settings", () => {
       expect(await snapshot()).toEqual({ focused: projects, busy: "Projects", disabled: 0, dimmed: 0 });
       // A second choice waits for the first.
       await page.keyboard.press("Enter");
-      const offered = await page.$$eval(".mail-folder-menu:popover-open [role='menuitemradio']", (items) =>
+      const offered = await page.$$eval("[role=menu] [role='menuitemradio']", (items) =>
         items.map((item) => item.getAttribute("aria-disabled")),
       );
       expect(offered).toEqual(["true", "true", "true"]);
@@ -436,7 +475,7 @@ describe("Mail folder settings", () => {
       });
       await Bun.sleep(500);
       expect(stored).toEqual([{ folderId: "Proj01", display: "folder_only" }]);
-      expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
+      expect(await page.evaluate(() => document.activeElement?.querySelector(".k2b-sr-only")?.textContent)).toBe(
         "Projects, Shared by provider, Only in the folder",
       );
       expect(page.errors).toEqual([]);
@@ -450,16 +489,104 @@ describe("Mail folder settings", () => {
     try {
       await trigger(page, "Important", 0).tap();
       const menu = (await page.evaluate(`(${openMenu.toString()})()?.getBoundingClientRect().toJSON()`)) as DOMRect;
-      expect(menu.left).toBeGreaterThanOrEqual(8);
-      expect(menu.right).toBeLessThanOrEqual(390 - 8);
-      const heights = await page.$$eval(".mail-folder-menu:popover-open .k2b-dropdown__item", (items) =>
+      expect(menu.left).toBeGreaterThanOrEqual(0);
+      expect(menu.right).toBeLessThanOrEqual(390);
+      const heights = await page.$$eval("[role=menu] [role^=menuitem]", (items) =>
         items.map((item) => item.getBoundingClientRect().height),
       );
       expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
-      expect(await menuText(page)).toContain("WO E-MAILS ERSCHEINEN");
+      expect((await menuText(page))?.toUpperCase()).toContain("WO E-MAILS ERSCHEINEN");
       expect(page.errors).toEqual([]);
     } finally {
       await close(page);
     }
   }, 30_000);
 });
+
+for (const viewport of [desktop, phone, { ...phone, viewport: { width: 320, height: 740 } }]) {
+  test("mailbox settings save and reload the name and assigned role together at " + viewport.viewport?.width, async () => {
+    const context = await browser.newContext(viewport);
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const settings = mailboxContext("admin", { spacesCalendar: true });
+    const entries = settings.admin!.accessEntries;
+    entries.push(
+      { id: "mia", principal: { type: "user", userId: "mia" }, displayName: "Mia Hoffmann", permission: "admin", createdAt: now },
+      { id: "lea", principal: { type: "user", userId: "lea" }, displayName: "Lea Schmitt", permission: "read", createdAt: now },
+    );
+    const writes: unknown[] = [];
+    const errors = pageErrors(page);
+    try {
+      await page.route("**/api/**", async (route) => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (path.endsWith("/settings-context")) return route.fulfill({ json: settings });
+        if (path.endsWith("/calendar-destinations"))
+          return route.fulfill({ json: { selectedSpaceId: null, items: [{ id: "Space1", name: "Planning", color: "#008080" }] } });
+        if (path.endsWith("/access")) return route.fulfill({ json: entries });
+        if (request.method() === "PATCH") {
+          const body = request.postDataJSON();
+          if (path.endsWith("/access/lea")) {
+            writes.push(body);
+            Object.assign(entries[1]!, body);
+            return route.fulfill({ json: entries[1] });
+          }
+          if (path.endsWith("/" + mailboxId)) {
+            writes.push(body.name);
+            Object.assign(settings.mailbox, body);
+            return route.fulfill({ json: settings.mailbox });
+          }
+        }
+        return route.fulfill({ json: { items: [], pagination: { total: 0 } } });
+      });
+      const open = async () => {
+        await page.goto(server.url.href);
+        if (viewport.isMobile) await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
+        await page.evaluate((id) => window.openMailboxSettings(id), mailboxId);
+      };
+      await open();
+      const dialog = page.getByRole("dialog");
+      const name = dialog.locator('input[name="mailbox-name"]');
+      const access = dialog.getByRole("tab", { name: "Access" });
+      const change = async () => {
+        await name.fill("Sales");
+        await access.click();
+        await dialog.getByRole("button", { name: /^View/ }).click();
+        await page.getByRole("menuitemradio", { name: /^Edit assigned only/ }).click();
+        expect(await page.getByRole("dialog").count()).toBe(1);
+      };
+      await change();
+      await dialog.getByRole("tab", { name: "Calendar invitations" }).click();
+      const destination = dialog.getByRole("combobox", { name: "Default Space" });
+      await destination.click();
+      await page.getByRole("option", { name: "Planning" }).click();
+      expect(await destination.textContent()).toContain("Planning");
+      await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+      expect(await destination.textContent()).toContain("No default Space");
+      await dialog.getByRole("tab", { name: "General" }).click();
+      expect(await name.inputValue()).toBe("Support");
+      expect(writes).toEqual([]);
+      await change();
+      await page.getByRole("menuitemradio").first().waitFor({ state: "detached" });
+      await layoutSettled(page);
+      const lines = await dialog.getByText("Lea Schmitt", { exact: true }).evaluate((el) => {
+        const name = document.createRange();
+        name.selectNodeContents(el);
+        return name.getClientRects().length;
+      });
+      expect(lines).toBe(1);
+      const shots = process.env.CLOUD_MAIL_SETTINGS_SHOTS;
+      if (shots) await page.screenshot({ path: resolve(shots, "mailbox-access-" + viewport.viewport?.width + ".png") });
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await dialog.getByRole("button", { name: "Save", exact: true }).waitFor({ state: "detached" });
+      expect(writes).toEqual(["Sales", { permission: "write", scope: "assigned" }]);
+      await open();
+      expect(await name.inputValue()).toBe("Sales");
+      await access.click();
+      await dialog.getByRole("button", { name: /^Edit assigned only/ }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+}

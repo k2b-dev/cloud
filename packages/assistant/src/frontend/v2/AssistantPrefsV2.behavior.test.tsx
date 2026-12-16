@@ -116,7 +116,32 @@ const mount = (start: {
   return { ...dom, requests, setTab, skillId, text: () => dom.document.body.textContent ?? "" };
 };
 
+test("a concurrent personalization edit stops the save before any write", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const read = spyOn(assistantApi, "getPrefs").mockResolvedValue({ ...prefs, memoryEnabled: false });
+  const update = spyOn(assistantApi, "updatePrefs").mockResolvedValue(prefs);
+  cleanups.push(() => {
+    read.mockRestore();
+    update.mockRestore();
+  });
+  const h = mount({ tab: "personalization" });
+  const toggle = () => h.root.querySelector<HTMLButtonElement>('button[role="switch"]');
+  await waitFor(() => !!toggle());
+  toggle()!.click();
+  const save = () =>
+    [...h.root.querySelectorAll<HTMLButtonElement>('[data-k2-part="UnsavedBar"] button')].find(
+      (button) => button.textContent?.trim() === "Save",
+    );
+  await waitFor(() => !!save());
+  save()!.click();
+  await waitFor(() => h.text().includes("Changed elsewhere"));
+  expect(update).not.toHaveBeenCalled();
+  expect(h.root.querySelector('[data-k2-part="UnsavedBar"][data-failed]')).not.toBeNull();
+});
+
 test("saving one personalization switch does not record a choice for learning", async () => {
+  const read = spyOn(assistantApi, "getPrefs").mockResolvedValue(prefs);
+  cleanups.push(() => read.mockRestore());
   spyOn(assistantApi, "listMemories").mockResolvedValue([]);
   const updatePrefs = spyOn(assistantApi, "updatePrefs").mockImplementation(async ({ about, ...input }) => ({
     ...prefs,

@@ -1,5 +1,5 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, ButtonLink, CheckboxCard, prompts, useLocale } from "@k2b/ui";
+import { Button, ButtonLink, CheckboxCard, toast, useLocale } from "@k2b/ui";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { CreateContactInput } from "../../service";
@@ -8,6 +8,7 @@ import { readErrorMessage } from "./api";
 import { bookMessages } from "./book-messages";
 
 type Props = {
+  settings: import("@k2b/ui/v2").Settings;
   bookId: string;
   /** Show the Import button. Read-only users see only Export. */
   canWrite: boolean;
@@ -21,7 +22,7 @@ type ImportCandidate = {
 
 const MAX_IMPORT_FILE_BYTES = 10_000_000;
 
-/** Inline preview + commit for a vCard import. Lives inside a prompts.dialog. */
+/** Inline preview + commit for a vCard import. */
 function ImportDialog(props: { bookId: string; close: (created: number) => void }) {
   const locale = useLocale();
   const t = () => bookMessages.resolve([locale()]).t;
@@ -54,7 +55,7 @@ function ImportDialog(props: { bookId: string; close: (created: number) => void 
       setSelected(new Set<number>(parsed.flatMap((c, i) => (c.match ? [] : [i]))));
       setStage("preview");
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: t().importVcard }),
   });
 
   const commitMutation = mutations.create<{ created: number; failures: string[] }, { bookId: string; contacts: CreateContactInput[] }>({
@@ -71,14 +72,15 @@ function ImportDialog(props: { bookId: string; close: (created: number) => void 
     },
     onSuccess: (result) => {
       if (result.failures.length > 0) {
-        prompts.error(
+        toast.error(
           t().importPartialFailure({ created: result.created, failed: result.failures.length, first: result.failures[0] ?? "" }),
+          { title: t().importVcard },
         );
       }
       props.close(result.created);
     },
     onError: (error) => {
-      prompts.error(error.message);
+      toast.error(error.message, { title: t().importVcard });
       setStage("preview");
     },
   });
@@ -95,7 +97,7 @@ function ImportDialog(props: { bookId: string; close: (created: number) => void 
     const file = input.files?.[0];
     if (!file) return;
     if (file.size > MAX_IMPORT_FILE_BYTES) {
-      prompts.error(t().vcardTooLarge);
+      toast.error(t().vcardTooLarge, { title: t().importVcard });
       input.value = "";
       return;
     }
@@ -108,6 +110,9 @@ function ImportDialog(props: { bookId: string; close: (created: number) => void 
       if (disposed) return;
       const content = String(reader.result ?? "");
       previewMutation.mutate({ bookId, content });
+    };
+    reader.onerror = () => {
+      if (!disposed) toast.error(t().parseVcardFailed, { title: t().importVcard });
     };
     reader.readAsText(file);
   };
@@ -127,7 +132,7 @@ function ImportDialog(props: { bookId: string; close: (created: number) => void 
   const submit = () => {
     const chosen = candidates().filter((_, i) => selected().has(i));
     if (chosen.length === 0) {
-      prompts.error(t().pickAtLeastOne);
+      toast.error(t().pickAtLeastOne, { title: t().importVcard });
       return;
     }
     setStage("committing");
@@ -200,6 +205,9 @@ function ImportDialog(props: { bookId: string; close: (created: number) => void 
         </div>
       </Show>
 
+      <Show when={stage() !== "committing"}>
+        <Button onClick={() => props.close(0)}>{t().cancel}</Button>
+      </Show>
       <Show when={stage() === "committing"}>
         <div class="flex items-center justify-center gap-2 py-8 text-sm text-dimmed">
           <i class="ti ti-loader-2 animate-spin" /> {t().importing}
@@ -212,21 +220,14 @@ function ImportDialog(props: { bookId: string; close: (created: number) => void 
 export default function BookActions(props: Props) {
   const locale = useLocale();
   const t = () => bookMessages.resolve([locale()]).t;
-  const openImport = async () => {
-    const created = await prompts.dialog<number>((close) => <ImportDialog bookId={props.bookId} close={close} />, {
-      title: t().importContactsTitle,
-      icon: "ti ti-upload",
-      size: "large",
-    });
-    if (created && created > 0) {
-      props.onImported?.();
-    }
+  const startImport = async () => {
+    const created = await props.settings.openDetail<number>((close) => <ImportDialog bookId={props.bookId} close={close} />);
+    if (created) props.onImported?.();
   };
-
   return (
     <div class="flex flex-wrap items-center gap-2">
       <Show when={props.canWrite}>
-        <Button variant="secondary" size="sm" onClick={openImport} title={t().importTooltip}>
+        <Button variant="secondary" size="sm" onClick={() => void startImport()} title={t().importTooltip}>
           <i class="ti ti-upload" /> {t().importVcard}
         </Button>
       </Show>

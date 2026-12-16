@@ -16,9 +16,11 @@ import {
   Notice,
   Row,
   Section,
+  type Settings,
   Text,
   UnsavedBar,
   usePhone,
+  VirtualList,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { type AccessEntry, CODE_ACCOUNT_HANDLE_PATTERN, type Principal } from "../contracts/shared";
@@ -26,6 +28,7 @@ import type { AccessDialogProps, AccessInheritance } from "./AccessDialog";
 import { type AccessMark, createAccessDialogState, isCodeAccount } from "./access-dialog-state";
 import type { DraftRow } from "./access-draft";
 import { removeRow, restoreRow } from "./access-draft";
+import { createGroupCoverage } from "./group-coverage";
 import { levelKey } from "./permission-levels";
 import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
@@ -75,8 +78,80 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     finish,
   );
   const t = state.t;
+  // ── Foot ──────────────────────────────────────────────────────────────
+  const foot = (): JSX.Element => (
+    <Show
+      when={state.canEdit() && (state.changes().length > 0 || state.saving())}
+      fallback={<Button onClick={() => void state.dismiss()}>{t().close}</Button>}
+    >
+      <UnsavedBar
+        changes={{
+          count: () => state.changes().length,
+          discard: () => state.discardAll(),
+          save: async () => {
+            await state.save();
+            if (state.failed()) throw new Error(t().saveFailedOpen({ count: state.changes().length }));
+          },
+        }}
+      />
+    </Show>
+  );
+
+  return (
+    <Dialog
+      title={t().title({ name: props.resourceName })}
+      open={open()}
+      // Escape, the close button and Close ask before staged changes are dropped.
+      onOpenChange={(next) => {
+        if (!next) void state.dismiss();
+      }}
+      dismissible={state.changes().length === 0}
+      foot={foot()}
+    >
+      <AccessContent {...props} state={state} />
+    </Dialog>
+  );
+}
+
+/** Keep this controller with the owning form, including when a linked page unmounts its access tab. */
+export function createAccessEditor(props: AccessDialogProps & { afterSave?: () => Promise<void> }, settings: Settings) {
+  // The host reviews removals with every other change before the first write.
+  const state = createAccessDialogState(
+    props,
+    useLocale(),
+    async () => true,
+    () => {},
+  );
+  settings.add({
+    changes: () => state.changeItems().map((item) => item.name + item.text),
+    invalid: () => state.loading() || !state.canEdit(),
+    review: state.review,
+    verify: state.verify,
+    discard: state.discardAll,
+    save: async () => {
+      await state.save();
+      await props.afterSave?.();
+      if (state.failed() || state.changes().length)
+        throw new Error(state.failure() ?? state.t().saveFailedOpen({ count: state.changes().length }));
+    },
+  });
+  return () => <AccessContent {...props} state={state} embedded settings={settings} />;
+}
+
+export function AccessEditor(props: AccessDialogProps & { settings: Settings; afterSave?: () => Promise<void> }) {
+  const Content = createAccessEditor(props, props.settings);
+  return <Content />;
+}
+
+function AccessContent(
+  props: AccessDialogProps & { state: ReturnType<typeof createAccessDialogState>; embedded?: boolean; settings?: Settings },
+) {
+  const state = props.state;
+  const locale = useLocale();
+  const t = state.t;
   const access = state.access;
-  const editable = () => state.canEdit() && !state.saving();
+  const editable = () =>
+    state.canEdit() && !state.saving() && !props.settings?.busy() && !props.settings?.locked() && !props.settings?.question();
   const [summaryOpen, setSummaryOpen] = createSignal(true);
   /** The row a search result pointed at: tinted until the next change, so the person finds it in a long list. */
   const [revealed, setRevealed] = createSignal<string>();
@@ -240,66 +315,129 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
   };
   const AccessRow = (rowProps: { row: DraftRow }): JSX.Element => {
     const row = () => rowProps.row;
+    const [members, setMembers] = createSignal(false);
+    const group = () => {
+      const p = row().principal;
+      return p.type === "group" ? p.groupId : undefined;
+    };
     const alone = () => state.canEdit() && Boolean(row().next) && state.lastManagers().has(row().key);
     return (
-      <Row
-        {...principalFace(row().principal, state.nameOf(row()), row().display)}
-        // the last manager, who can be neither lowered nor removed: its state as a dot and a word leads the second line,
-        // where it fits at every width (the name line gives its note only half the room); the row keeps two lines
-        lines={[
-          state.nameOf(row()),
-          alone() ? (
+      <>
+        <Row
+          {...principalFace(row().principal, state.nameOf(row()), row().display)}
+          // the last manager, who can be neither lowered nor removed: its state as a dot and a word leads the second line,
+          // where it fits at every width (the name line gives its note only half the room); the row keeps two lines
+          lines={[
+            state.nameOf(row()),
+            alone() ? (
+              <>
+                <Chip status="warn" quiet>
+                  {t().managesAlone}
+                </Chip>
+                {` · ${line(row())}`}
+              </>
+            ) : phone() && state.mark(row()) ? (
+              <>
+                {chip(state.mark(row()))}
+                {` · ${line(row())}`}
+              </>
+            ) : (
+              line(row())
+            ),
+          ]}
+          current={revealed() === row().key}
+          meta={state.isViewer(row()) ? t().you : undefined}
+          href={row().display.serviceAccountHref}
+          end={
             <>
-              <Chip status="warn" quiet>
-                {t().managesAlone}
-              </Chip>
-              {` · ${line(row())}`}
-            </>
-          ) : (
-            line(row())
-          ),
-        ]}
-        current={revealed() === row().key}
-        meta={state.isViewer(row()) ? t().you : undefined}
-        href={row().display.serviceAccountHref}
-        end={
-          <>
-            {chip(state.mark(row()))}
-            <Show
-              when={row().next && state.canEdit()}
-              fallback={
-                <Show
-                  when={!row().next && state.canEdit()}
-                  fallback={
-                    <Show when={!isCodeAccount(row().display.serviceAccountKind)}>
-                      <Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>
-                    </Show>
-                  }
-                >
-                  {/* Undo takes the place of the level, so the row keeps its size. */}
-                  <Button
-                    variant="text"
-                    disabled={!editable() || !state.canRestore(row())}
-                    onClick={() => state.edit((draft) => restoreRow(draft, row()))}
-                  >
-                    {t().undo}
-                  </Button>
-                </Show>
-              }
-            >
-              {/* A stored denial is shown, never offered: it can only be removed. */}
-              <Show
-                when={row().next?.permission !== "none"}
-                fallback={<Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>}
-              >
-                <Menu label={t().levelFor({ name: state.nameOf(row()) })} variant="ghost" disabled={!editable()} items={levelMenu(row())}>
-                  {state.levelLabel(row().principal, row().next)}
-                </Menu>
+              <Show when={group()}>
+                <Button variant="text" onClick={() => setMembers(!members())}>
+                  {access().groupMembers}
+                </Button>
               </Show>
-            </Show>
-          </>
-        }
-      />
+              {(!phone() || alone()) && chip(state.mark(row()))}
+              <Show
+                when={row().next && state.canEdit()}
+                fallback={
+                  <Show
+                    when={!row().next && state.canEdit()}
+                    fallback={
+                      <Show when={!isCodeAccount(row().display.serviceAccountKind)}>
+                        <Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>
+                      </Show>
+                    }
+                  >
+                    {/* Undo takes the place of the level, so the row keeps its size. */}
+                    <Button
+                      variant="text"
+                      disabled={!editable() || !state.canRestore(row())}
+                      onClick={() => state.edit((draft) => restoreRow(draft, row()))}
+                    >
+                      {t().undo}
+                    </Button>
+                  </Show>
+                }
+              >
+                {/* A stored denial is shown, never offered: it can only be removed. */}
+                <Show
+                  when={row().next?.permission !== "none"}
+                  fallback={<Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>}
+                >
+                  <Menu label={t().levelFor({ name: state.nameOf(row()) })} variant="ghost" disabled={!editable()} items={levelMenu(row())}>
+                    {state.levelLabel(row().principal, row().next)}
+                  </Menu>
+                </Show>
+              </Show>
+            </>
+          }
+        />
+        <Show when={members() && group()}>
+          {(id) => {
+            const { members: list } = createGroupCoverage(id());
+            const first = () => list.pages()[0];
+            return (
+              <>
+                <Show when={!first() && list.error()}>
+                  <Failed text={access().groupMembersFailed} onRetry={() => void list.refresh()} />
+                </Show>
+                <Show when={!list.loading()} fallback={<Loading rows={2} />}>
+                  <Show when={first()}>
+                    {(page) => {
+                      const start = page();
+                      return start.visible ? <Text muted>{access().groupMemberCount({ count: start.total })}</Text> : null;
+                    }}
+                  </Show>
+                  <Show when={first()?.visible === false}>
+                    <Text muted>{access().groupMembersHidden}</Text>
+                  </Show>
+                  <Show when={first()?.directoryGroup}>
+                    <Text muted>{access().directoryGroupHint}</Text>
+                  </Show>
+                  <Show when={first()?.visible}>
+                    <VirtualList
+                      label={access().groupMembersOf({ name: state.nameOf(row()) })}
+                      paging={list}
+                      marked
+                      items={list.pages().flatMap((page) => (page.visible ? page.members : []))}
+                      rowKey={(member) =>
+                        member.kind === "service_account" ? "service:" + member.serviceAccount.id : "user:" + member.user.id
+                      }
+                    >
+                      {(member) =>
+                        member.kind === "service_account" ? (
+                          <Row icon="robot" lines={[member.serviceAccount.name]} />
+                        ) : (
+                          <Row icon="user" lines={[member.user.displayName || member.user.mail || member.user.uid]} />
+                        )
+                      }
+                    </VirtualList>
+                  </Show>
+                </Show>
+              </>
+            );
+          }}
+        </Show>
+      </>
     );
   };
   /**
@@ -427,30 +565,11 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     );
   };
 
-  // ── Foot ──────────────────────────────────────────────────────────────
-  const foot = (): JSX.Element => (
-    <Show
-      when={state.canEdit() && (state.changes().length > 0 || state.saving())}
-      fallback={<Button onClick={() => void state.dismiss()}>{t().close}</Button>}
-    >
-      <UnsavedBar
-        changes={{
-          count: () => state.changes().length,
-          discard: () => state.discardAll(),
-          save: async () => {
-            await state.save();
-            if (state.failed()) throw new Error(t().saveFailedOpen({ count: state.changes().length }));
-          },
-        }}
-      />
-    </Show>
-  );
-
   const levelChooser = () => (
     <Menu
       label={t().newLevel}
       variant="ghost"
-      disabled={state.saving()}
+      disabled={!editable()}
       items={[
         {
           title: t().newLevel,
@@ -469,16 +588,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
   );
 
   return (
-    <Dialog
-      title={t().title({ name: props.resourceName })}
-      open={open()}
-      // Escape, the close button and Close ask before staged changes are dropped.
-      onOpenChange={(next) => {
-        if (!next) void state.dismiss();
-      }}
-      dismissible={state.changes().length === 0}
-      foot={foot()}
-    >
+    <>
       <Show when={props.subtitle}>{(subtitle) => <Text muted>{subtitle()}</Text>}</Show>
       <Show when={!state.canEdit() && !state.loading()}>
         <Text muted>{state.readOnlyLine()}</Text>
@@ -491,7 +601,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
           label={canFindHandle() ? t().searchWithHandle : t().search}
           placeholder={phone() ? t().addPlaceholderShort : t().search}
           value={query()}
-          disabled={state.saving() || state.loading()}
+          disabled={!editable() || state.loading()}
           onInput={search}
           onKeyDown={(event) => {
             if (event.key === "Escape" && query()) {
@@ -600,7 +710,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
       {/* The app's further sections, such as its `ResourceApiKeys` from `@k2b/cloud/access/v2`. */}
       {props.extraSections}
 
-      <Show when={state.changes().length > 0}>
+      <Show when={!props.embedded && state.changes().length > 0}>
         <Section
           title={t().whatChanges}
           count={state.changes().length}
@@ -616,6 +726,6 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
           </For>
         </Section>
       </Show>
-    </Dialog>
+    </>
   );
 }

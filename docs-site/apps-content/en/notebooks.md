@@ -97,6 +97,10 @@ for the shared event contract.
 Use a separate notebook when content needs its own access rules, settings, or
 export boundary.
 
+In **Settings → Notebook → General**, editors can change the name, icon,
+description, home page, and default note title. Check the title preview as
+you edit. Expand **Variables** for the names available in the Liquid template.
+
 ## Choose a reading or writing view
 
 Users with read permission always use **Book**. It shows the note as a web page

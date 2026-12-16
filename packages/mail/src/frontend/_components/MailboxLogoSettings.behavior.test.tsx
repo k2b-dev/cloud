@@ -7,12 +7,13 @@ import type { MailboxComposeLogo } from "../../contracts";
 const load = async () => {
   const dom = createDomTestHarness();
   try {
-    const [{ default: MailboxLogoSettings }, { dialogCore, LocaleProvider, toast }, files] = await Promise.all([
+    const [{ default: MailboxLogoSettings }, { LocaleProvider, toast }, files, { SettingsDialog, createSettings }] = await Promise.all([
       import("./MailboxLogoSettings"),
       import("@k2b/ui"),
       import("@k2b/cloud/browser/files"),
+      import("@k2b/ui/v2"),
     ]);
-    return { MailboxLogoSettings, dialogCore, LocaleProvider, toast, files };
+    return { MailboxLogoSettings, SettingsDialog, createSettings, LocaleProvider, toast, files };
   } finally {
     dom.cleanup();
   }
@@ -47,7 +48,7 @@ describe("Mailbox logo settings", () => {
     test.skip("runs in the dedicated browser-conditions test process", () => {});
     return;
   }
-  const { MailboxLogoSettings, dialogCore, LocaleProvider, toast, files } = modules!;
+  const { MailboxLogoSettings, SettingsDialog, createSettings, LocaleProvider, toast, files } = modules!;
   // The files the next click on the dropzone chooses, from this device or a Cloud app.
   let chosen: File[] = [];
   let chooseFiles: ReturnType<typeof spyOn<typeof files, "chooseFiles">>;
@@ -100,9 +101,9 @@ describe("Mailbox logo settings", () => {
 
   afterEach(async () => {
     try {
-      dialogCore.close();
       await Bun.sleep(20);
       dispose();
+      await Promise.resolve();
       expect(unexpected).toEqual([]);
     } finally {
       chooseFiles.mockRestore();
@@ -111,26 +112,34 @@ describe("Mailbox logo settings", () => {
     }
   });
 
-  let dirtyReports: boolean[] = [];
   const mount = (locale: "en" | "de" = "en", canManage = true) => {
-    dirtyReports = [];
-    // Prompts have their own Solid root and inherit the document's locale.
     dom.document.documentElement.lang = locale;
     dispose = render(
       () => (
         <LocaleProvider locale={locale}>
-          <MailboxLogoSettings mailboxId="Box001" canManage={canManage} onDirtyChange={(dirty) => dirtyReports.push(dirty)} />
+          <SettingsDialog
+            settings={createSettings()}
+            title="Mail"
+            icon="mail"
+            onClose={() => {}}
+            tabs={[
+              { id: "logo", label: "Logo", icon: "photo", content: () => <MailboxLogoSettings mailboxId="Box001" canManage={canManage} /> },
+            ]}
+          />
         </LocaleProvider>
       ),
       dom.root,
     );
   };
-  const group = () => dom.root.querySelector<HTMLElement>("section.k2b-settings-group")!;
+  const group = () => dom.document.querySelector<HTMLElement>('section[data-k2-part="Section"]')!;
+  const actions = () => dom.document.querySelector<HTMLElement>(".k2-settings-actions")!;
+  const save = () =>
+    Array.from(actions().querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === "Save");
   const text = () => group().textContent ?? "";
   const image = () => group().querySelector<HTMLImageElement>("img");
   const dropzone = () => group().querySelector<HTMLButtonElement>('button[id^="mail-logo-file-"]')!;
   const widthInput = () => group().querySelector<HTMLInputElement>('input[role="spinbutton"]')!;
-  const altInput = () => group().querySelector<HTMLInputElement>('input[id^="mail-logo-alt-"]')!;
+  const altInput = () => group().querySelector<HTMLInputElement>('input[name="mail-logo-alt"]')!;
   const button = (label: string, within: ParentNode = group()) => {
     const result = Array.from(within.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === label);
     expect(result).toBeDefined();
@@ -173,7 +182,11 @@ describe("Mailbox logo settings", () => {
     await waitFor(() => image() !== null && dom.document.activeElement === dropzone());
     expect(writes()).toEqual([{ method: "PUT", path: endpoint, body: { content, expectedVersionId: null } }]);
     // Files from this device or any Cloud app, limited to what the server accepts.
-    expect(chooseFiles.mock.calls[0]?.[0]).toEqual({ accept: "image/png,image/jpeg,.png,.jpg,.jpeg", maxBytes: 102_400 });
+    expect(chooseFiles.mock.calls[0]?.[0]).toEqual({
+      accept: "image/png,image/jpeg,.png,.jpg,.jpeg",
+      maxBytes: 102_400,
+      openDetail: expect.any(Function),
+    });
     expectImage(storedLogo);
     expect(text()).not.toContain("No logo yet");
     expect(dropzone().querySelector("strong")?.textContent).toBe("Replace the logo");
@@ -235,17 +248,17 @@ describe("Mailbox logo settings", () => {
     putResponse = () => Response.json({ logo: { ...storedLogo, altText: "Team logo" } });
     mount();
     await waitFor(() => image() !== null);
-    expect(dirtyReports.at(-1)).toBe(false);
+    expect(save()).toBeUndefined();
     edit(altInput(), "Team logo");
-    expect(dirtyReports.at(-1)).toBe(true);
-    button("Save").click();
-    await waitFor(() => button("Save").disabled && image()?.getAttribute("alt") === "Team logo");
-    expect(dirtyReports.at(-1)).toBe(false);
+    expect(save()).toBeDefined();
+    save()!.click();
+    await waitFor(() => !save() && image()?.getAttribute("alt") === "Team logo");
+    expect(save()).toBeUndefined();
     edit(widthInput(), "300");
-    expect(dirtyReports.at(-1)).toBe(true);
+    expect(save()).toBeDefined();
     dispose();
     dispose = () => {};
-    expect(dirtyReports.at(-1)).toBe(false);
+    expect(actions()).toBeNull();
   });
 
   test("shows the German server validation message in the dropzone field and keeps the empty state", async () => {
@@ -287,7 +300,7 @@ describe("Mailbox logo settings", () => {
     await waitFor(() => image() !== null);
     edit(widthInput(), "300");
     edit(altInput(), "My pending text");
-    button("Save").click();
+    save()!.click();
     await waitFor(() => text().includes("Load current logo"));
     expect(text()).toContain("your width and alt text stay here");
     expect(widthInput().value).toBe("300");
@@ -307,7 +320,7 @@ describe("Mailbox logo settings", () => {
     expect(widthInput().value).toBe("300");
     expect(altInput().value).toBe("My pending text");
     putResponse = () => Response.json({ logo: { ...replacement, displayWidth: 300, altText: "My pending text" } });
-    button("Save").click();
+    save()!.click();
     await waitFor(() => writes().length === 2);
     expect(writes()[1]?.body).toEqual({
       content: replacementContent,
@@ -323,16 +336,16 @@ describe("Mailbox logo settings", () => {
     mount();
     await waitFor(() => image() !== null);
     edit(altInput(), "Pending edit");
-    button("Save").click();
+    save()!.click();
     await waitFor(() => text().includes("Load current logo"));
     const pending = Promise.withResolvers<Response>();
     getResponse = () => pending.promise;
     button("Load current logo").click();
     button("Remove").click();
-    await waitFor(() => dom.document.querySelector("dialog") !== null);
+    await waitFor(() => dom.document.querySelector(".k2-settings-review strong") !== null);
     pending.resolve(Response.json({ logo: null }));
     await waitFor(() => image() === null);
-    button("Remove", dom.document.querySelector("dialog")!).click();
+    button("Remove", actions()).click();
     await waitFor(() => deletePreconditions.length === 1);
     expect(deletePreconditions).toEqual([storedLogo.versionId]);
   });
@@ -344,12 +357,12 @@ describe("Mailbox logo settings", () => {
     mount();
     await waitFor(() => image() !== null);
     expectImage(storedLogo);
-    expect(button("Save").disabled).toBe(true);
+    expect(save()).toBeUndefined();
     edit(widthInput(), "300");
     edit(altInput(), "Team logo");
-    expect(button("Save").disabled).toBe(false);
-    button("Save").click();
-    await waitFor(() => image()?.getAttribute("alt") === "Team logo" && button("Save").disabled);
+    expect(save()?.disabled).toBe(false);
+    save()!.click();
+    await waitFor(() => image()?.getAttribute("alt") === "Team logo" && !save());
     expect(writes()).toEqual([
       {
         method: "PUT",
@@ -360,7 +373,7 @@ describe("Mailbox logo settings", () => {
     expectImage(updated);
     expect(widthInput().value).toBe("300");
     expect(altInput().value).toBe("Team logo");
-    expect(button("Save").disabled).toBe(true);
+    expect(save()).toBeUndefined();
   });
 
   test("replaces a stored logo with new bytes while preserving its stored width and alt text", async () => {
@@ -396,7 +409,7 @@ describe("Mailbox logo settings", () => {
     expectImage(replacement);
     expect(widthInput().value).toBe("200");
     expect(altInput().value).toBe(storedLogo.altText);
-    expect(button("Save").disabled).toBe(true);
+    expect(save()).toBeUndefined();
   });
 
   test("requires removal confirmation, keeps the logo on cancel and empties it on confirmation", async () => {
@@ -404,27 +417,25 @@ describe("Mailbox logo settings", () => {
     mount();
     await waitFor(() => image() !== null);
     button("Remove").click();
-    await waitFor(() => Boolean(dom.document.querySelector("dialog h2")));
-    let dialog = dom.document.querySelector("dialog")!;
-    expect(dialog.querySelector("h2")?.textContent).toBe("Remove the logo?");
+    const question = () => dom.document.querySelector(".k2-settings-review strong")?.textContent;
+    await waitFor(() => question() === "Remove the logo?");
+    expect(dom.document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     expect(writes()).toEqual([]);
-    button("Cancel", dialog).click();
-    await waitFor(() => !dialogCore.isOpen());
+    button("Cancel", actions()).click();
+    await waitFor(() => !question());
     expect(writes()).toEqual([]);
     expectImage(storedLogo);
 
     button("Remove").click();
-    await waitFor(() => dialogCore.isOpen());
-    dialog = dom.document.querySelector("dialog")!;
-    expect(dialog.querySelector("h2")?.textContent).toBe("Remove the logo?");
-    button("Remove", dialog).click();
+    await waitFor(() => question() === "Remove the logo?");
+    button("Remove", actions()).click();
     await waitFor(() => text().includes("No logo yet") && dom.document.activeElement === dropzone());
     expect(writes()).toEqual([{ method: "DELETE", path: endpoint, body: null }]);
     expect(image()).toBeNull();
     expect(widthInput().disabled).toBe(true);
     expect(altInput().disabled).toBe(true);
     expect(button("Remove").disabled).toBe(true);
-    expect(button("Save").disabled).toBe(true);
+    expect(save()).toBeUndefined();
     expect(dropzone().disabled).toBe(false);
     expect(dom.document.activeElement?.id).toBe(dropzone().id);
   });
@@ -460,14 +471,13 @@ describe("Mailbox logo settings", () => {
     expect(widthInput().disabled).toBe(true);
     expect(altInput().disabled).toBe(true);
     expect(button("Remove").disabled).toBe(true);
-    expect(button("Save").disabled).toBe(true);
+    expect(save()).toBeUndefined();
     dropzone().click();
-    button("Save").click();
     button("Remove").click();
     chooseFile(replacementContent);
     await Bun.sleep(30);
     expect(writes()).toEqual([]);
-    expect(dialogCore.isOpen()).toBe(false);
+    expect(dom.document.querySelector(".k2-settings-review")).toBeNull();
     expectImage(storedLogo);
   });
 });

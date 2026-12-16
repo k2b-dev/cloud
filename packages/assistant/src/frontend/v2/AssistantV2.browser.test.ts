@@ -821,6 +821,14 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     if (/^\/api\/ai\/skills\/[^/]+\/access$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { access: [] } });
     if (/^\/api\/ai\/skills\/[^/]+\/projects$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { projects: [] } });
     if (url.pathname.endsWith("/skills") && method === "GET") return route.fulfill({ json: { skills: [] } });
+    // The embedded access editor asks how many people a signed-in grant would include.
+    if (
+      url.pathname === "/api/accounts/entities" &&
+      method === "GET" &&
+      url.searchParams.get("kinds") === "user" &&
+      url.searchParams.get("per_page") === "1"
+    )
+      return route.fulfill({ json: { items: [], pagination: { total: 0 } } });
     // A Project's settings: the models to choose from, who has access, and the save.
     if (url.pathname === "/api/ai/models" && method === "GET") return route.fulfill({ json: PEOPLE_MODELS });
     if (/^\/api\/ai\/projects\/[^/]+\/access$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { access: [] } });
@@ -1661,6 +1669,63 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 60_000);
+  for (const view of [wide, phone])
+    test(`${view.name}: Skill access opens in the editor and shares its save with content`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant?prefs=skills", {});
+      const skill = ORIGIN + "/api/ai/skills/skill-0";
+      const entries = ["Ella Bender", "Jonas Weber"].map((displayName, i) => ({
+        id: "00000000-0000-4000-8000-00000000000" + i,
+        principal: { type: "user", userId: "10000000-0000-4000-8000-00000000000" + i },
+        permission: i ? "read" : "admin",
+        displayName,
+        createdAt: FIXTURE_NOW,
+      }));
+      let saves = 0;
+      let updates = 0;
+      try {
+        await page.route(skill + "/access", (route) => route.fulfill({ json: { access: entries } }));
+        await page.route(skill + "/access/" + entries[1]!.id, (route) => {
+          expect(route.request().method()).toBe("PATCH");
+          expect(route.request().postDataJSON()).toEqual({ permission: "write" });
+          updates++;
+          if (view === wide && updates === 1) return route.fulfill({ status: 503, json: { message: "offline" } });
+          entries[1]!.permission = "write";
+          return route.fulfill({ json: {} });
+        });
+        await page.route(skill, (route) => {
+          if (route.request().method() !== "PUT") return route.fallback();
+          saves++;
+          return route.fulfill({
+            json: { skill: { ...FIXTURE_SKILLS[0], ...route.request().postDataJSON(), revision: 2, references: [] } },
+          });
+        });
+        await page.getByRole("button", { name: /Aktionen für angebote-pruefen/ }).click();
+        await page.getByRole("menuitem", { name: "Zugriff verwalten" }).click();
+        const access = page.getByRole("region", { name: "Zugriff verwalten" });
+        const person = access.locator('[data-k2-part="Row"]').filter({ hasText: "Jonas Weber" });
+        await person.waitFor();
+        await settled(page);
+        expect(await page.getByRole("dialog").count()).toBe(0);
+        expect(await access.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+        await shoot(page, `${view.name}-skill-access`);
+        await person.getByRole("button", { name: /^Ansehen/ }).click();
+        await page.getByRole("menuitemradio", { name: /Bearbeiten/ }).click();
+        await page.locator("textarea").first().fill("Angebote sorgfältig lesen.");
+        const bar = page.locator('[data-k2-part="UnsavedBar"]');
+        await bar.getByRole("button", { name: "Speichern" }).click();
+        if (view === wide) {
+          const retry = bar.getByRole("button", { name: "Erneut versuchen" });
+          await retry.waitFor();
+          expect([saves, updates]).toEqual([1, 1]);
+          await retry.click();
+        }
+        await bar.waitFor({ state: "hidden" });
+        expect([saves, updates]).toEqual([1, view === wide ? 2 : 1]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60000);
   // The editor is a view of the Skills tab: a change counts in the bar, the tab leads back to the list after asking, and
   // Back returns to the editor.
   for (const view of [wide, phone])
@@ -3957,11 +4022,7 @@ describe("Assistant on v2", () => {
         await pane.locator('[data-k2-part="UnsavedBar"]').getByRole("button", { name: "Speichern" }).click();
         await until(() => posted.some((entry) => entry.path === "/api/ai/prefs"));
         expect(posted.find((entry) => entry.path === "/api/ai/prefs")?.body).toEqual({
-          about: {
-            name: "Mira Solberg",
-            role: "Ich leite die Werkstatt Solberg, Küchen und Treppen nach Maß, 6 Leute.",
-            answerStyle: "short",
-          },
+          about: { name: "Mira Solberg" },
         });
         await pane.locator('[data-k2-part="UnsavedBar"]').waitFor({ state: "detached" });
         // v2's Select shows the chosen style in its button.
@@ -3973,6 +4034,12 @@ describe("Assistant on v2", () => {
         const bar = pane.locator('[data-k2-part="UnsavedBar"]');
         await bar.waitFor();
         await shoot(page, `${view.name}-prefs-unsaved`);
+        await pane.getByRole("link", { name: "Chat" }).click();
+        await pane.getByText("Nächste Nachricht vorschlagen").waitFor();
+        await bar.waitFor();
+        expect(await page.getByRole("dialog").count()).toBe(0);
+        await pane.getByRole("link", { name: "Personalisierung" }).click();
+        expect(await use.getAttribute("aria-checked")).toBe("false");
         await bar.getByRole("button", { name: "Verwerfen" }).click();
         await bar.waitFor({ state: "detached" });
         expect(await use.getAttribute("aria-checked")).toBe("true");

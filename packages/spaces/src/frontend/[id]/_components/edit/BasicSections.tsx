@@ -57,26 +57,12 @@ export function createIdentityForm(space: () => SpaceDetail) {
     toast(m.spaceSettingsSaved, { status: "ok" });
     return { ...value, name };
   };
-  /** Enter in the name saves as the bar's Save does; a reason it cannot says itself as a toast. */
-  let sending = false;
-  const saveNow = async () => {
-    if (sending || !draft.dirty()) return;
-    sending = true;
-    const sent = draft.value();
-    try {
-      draft.saved(await save(sent), sent);
-    } catch (error) {
-      toast(error instanceof Error ? error.message : String(error), { status: "bad" });
-    } finally {
-      sending = false;
-    }
-  };
-  return { draft, save, saveNow };
+  return { draft, save };
 }
 export type IdentityForm = ReturnType<typeof createIdentityForm>;
 
 /** Name, description and colour of the Space; a change says what it was until it is saved. */
-export function GeneralSection(props: { form: IdentityForm }) {
+export function GeneralSection(props: { form: IdentityForm; onSave: () => void }) {
   const m = useSpaceMessages();
   const locale = useLocale();
   const draft = props.form.draft;
@@ -105,7 +91,7 @@ export function GeneralSection(props: { form: IdentityForm }) {
           placeholder={m.spaceNamePlaceholder}
           onInput={(next) => draft.set("name", next)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !isComposingKey(event)) void props.form.saveNow();
+            if (event.key === "Enter" && !isComposingKey(event)) props.onSave();
           }}
         />
       </PortRow>

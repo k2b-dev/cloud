@@ -398,7 +398,7 @@ describe("Notebook page templates", () => {
 
       await page.getByRole("button", { name: "New note", exact: true }).click();
       await page.getByRole("menuitem", { name: "Manage templates…" }).click();
-      const settings = page.getByRole("region", { name: "Notebook settings" });
+      const settings = page.getByRole("dialog", { name: "Notebook settings" });
       await settings.getByText("Templates of this notebook").waitFor();
       expect(await settings.getByText("Weekly check-in").count()).toBe(1);
       expect(await settings.getByRole("button", { name: "Rename Weekly check-in" }).count()).toBe(1);

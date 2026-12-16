@@ -130,6 +130,7 @@ const previewFor = (id: string): MailConversationPreview =>
 
 const harness = await buildHarness();
 const css =
+  (await Bun.file(import.meta.resolve("@k2b/ui/v2.css").replace("file://", "")).text()) +
   (await buildCss(resolve(import.meta.dir, "../../../../../styles.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 /** Milliseconds the preview endpoint waits before it answers. */
@@ -1423,11 +1424,12 @@ describe("Mail rows that an action takes out of the list", () => {
     }, fraction);
 
   for (const viewport of [
+    { name: "wide", context: { viewport: { width: 1440, height: 900 } } },
     { name: "desktop", context: { viewport: { width: 1366, height: 900 } } },
     { name: "phone", context: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
   ] satisfies { name: string; context: BrowserContextOptions }[]) {
     test(`${viewport.name}: collapses in place, the rows below close the gap, and dropping the row moves nothing`, async () => {
-      const page = await load({ context: viewport.context });
+      const page = await load({ context: viewport.context, listSize: viewport.name === "wide" ? 700 : undefined });
       try {
         const before = await positions(page);
         const left = (await box(page, row("Cv0002")))!;
@@ -1858,7 +1860,7 @@ describe("scoped flag search builder", () => {
           const folder = currentPage.getByRole("combobox", { name: "Folder", exact: true });
           if (step === "edit" || step === "sequence") {
             await folder.click();
-            await currentPage.getByRole("option", { name: "Archive", exact: true }).click();
+            await currentPage.getByRole("option", { name: /^Archive/ }).click();
             await currentPage.getByRole("button", { name: "Exclude this condition", exact: true }).click();
             await currentPage.getByRole("button", { name: "Search", exact: true }).click();
             await currentPage.getByRole("dialog").waitFor({ state: "hidden" });
@@ -1867,12 +1869,20 @@ describe("scoped flag search builder", () => {
               sort: "newest",
             });
             await openBuilder(currentPage);
-            await folder.filter({ hasText: "Archive" }).waitFor({ state: "visible" });
-            expect(await folder.textContent()).toContain("Archive");
+            await currentPage.waitForFunction(() =>
+              Array.from(document.querySelectorAll<HTMLInputElement>('input[role="combobox"]')).some((field) => field.value === "Archive"),
+            );
+            expect(await folder.inputValue()).toBe("Archive");
           }
           if (step === "clear" || step === "sequence") {
-            await folder.filter({ hasText: "Archive" }).waitFor({ state: "visible" });
-            await currentPage.getByRole("button", { name: "Clear selection", exact: true }).click();
+            await currentPage.waitForFunction(() =>
+              Array.from(document.querySelectorAll<HTMLInputElement>('input[role="combobox"]')).some((field) => field.value === "Archive"),
+            );
+            if (step === "clear") await currentPage.getByRole("dialog").getByRole("button", { name: "Clear", exact: true }).click();
+            else {
+              await folder.click();
+              await currentPage.getByRole("option", { name: "Any included folder" }).click();
+            }
             await currentPage.getByRole("button", { name: "Search", exact: true }).click();
             await currentPage.getByRole("dialog").waitFor({ state: "hidden" });
             expect(state()).toEqual({
@@ -1881,13 +1891,15 @@ describe("scoped flag search builder", () => {
             });
             await openBuilder(currentPage);
             await folder.waitFor({ state: "visible" });
-            expect(await folder.textContent()).toContain("Any included folder");
+            expect(await folder.inputValue()).toBe("");
+            expect(await folder.getAttribute("placeholder")).toBe("Any included folder");
           }
           if (step === "save" || step === "sequence") {
             await folder.waitFor({ state: "visible" });
-            expect(await folder.textContent()).toContain("Any included folder");
+            expect(await folder.inputValue()).toBe("");
+            expect(await folder.getAttribute("placeholder")).toBe("Any included folder");
             await folder.click();
-            await currentPage.getByRole("option", { name: "Inbox", exact: true }).click();
+            await currentPage.getByRole("option", { name: /^Inbox/ }).click();
             await currentPage.getByRole("button", { name: "Save as view", exact: true }).click();
             await currentPage.getByRole("textbox", { name: "Name", exact: true }).fill("Flagged in folder");
             await currentPage.getByRole("button", { name: "Save view", exact: true }).click();
@@ -1926,7 +1938,10 @@ test("scoped flag folder lookup recovers without losing the filter", async () =>
     fail = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     const folder = page.getByRole("combobox", { name: "Folder", exact: true });
-    await folder.filter({ hasText: "Inbox" }).waitFor({ state: "visible" });
+    await page.waitForFunction(() =>
+      Array.from(document.querySelectorAll<HTMLInputElement>('input[role="combobox"]')).some((field) => field.value === "Inbox"),
+    );
+    expect(await folder.inputValue()).toBe("Inbox");
     expect(await folder.isEnabled()).toBe(true);
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await page.getByRole("dialog").waitFor({ state: "hidden" });

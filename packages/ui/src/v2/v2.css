@@ -8261,6 +8261,12 @@
   color: var(--k2-text);
   white-space: normal;
 }
+/* When a label has no second line, centre it on the value spanning both tracks. */
+@container k2-pane (min-width: 600px) {
+  .k2-ui .k2-field[data-setting]:not([data-action], [data-was], :has(> .k2-field-message)) > .k2-field-label {
+    grid-row: 1 / span 2;
+  }
+}
 .k2-ui .k2-field[data-setting] > .k2-field-message {
   grid-area: message;
   align-self: start;
@@ -18868,5 +18874,162 @@
   }
   .k2-ui .k2-band[data-print-region] :is(figure, img, pre, blockquote, tr) {
     break-inside: avoid;
+  }
+}
+
+.k2-ui .k2-dialog[data-stage]:has(> .k2-dialog-body > .k2-settings-body):not([data-presentation="sheet"]) {
+  width: min(1000px, calc(100vw - 64px));
+  height: min(704px, calc(100dvh - 64px));
+}
+.k2-ui .k2-settings-body {
+  display: grid;
+  min-width: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.k2-ui .k2-settings-layout:not([hidden]) {
+  display: grid;
+  grid-template-columns: 198px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.k2-ui .k2-settings-rail {
+  background: var(--k2-canvas);
+  border-inline-end: var(--k2-hairline);
+  padding: 16px 12px;
+}
+.k2-ui .k2-settings-rail,
+.k2-ui .k2-settings-panel,
+.k2-ui .k2-settings-changes {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.k2-ui .k2-settings-rail > span {
+  display: block;
+  padding: 16px 10px 6px;
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+}
+.k2-ui .k2-settings-rail > span:first-child {
+  padding-top: 0;
+}
+.k2-ui .k2-settings-rail > button {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  width: 100%;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font: var(--k2-t-row);
+  cursor: pointer;
+}
+.k2-ui .k2-settings-rail > button[aria-selected="true"] {
+  background: var(--k2-secondary);
+  font-weight: 600;
+}
+.k2-ui .k2-settings-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 30px;
+  scroll-padding-block: 20px;
+  container: k2-pane / inline-size;
+}
+.k2-ui .k2-settings-panel > * {
+  flex-shrink: 0;
+}
+/* A role menu reserves its longest label. In a narrow panel give it its own line below the name. */
+@container k2-pane (width < 340px) {
+  .k2-ui .k2-settings-panel .k2-row[data-avatar][data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "lead l1" "lead l2" ". time";
+  }
+  .k2-ui .k2-settings-panel .k2-row[data-avatar][data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) > .k2-row-end {
+    justify-content: flex-start;
+    margin-block: 0;
+    padding: 4px 0 0;
+  }
+}
+.k2-ui .k2-settings-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.k2-ui .k2-settings-review {
+  padding: 12px 20px;
+  max-height: 35dvh;
+  overflow: auto;
+  border-top: var(--k2-hairline);
+  overflow-wrap: anywhere;
+  font: var(--k2-t-row);
+}
+.k2-ui .k2-settings-review > span[role="alert"] {
+  color: var(--k2-bad);
+}
+.k2-ui .k2-settings-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.k2-ui .k2-settings-changes > li {
+  padding-block: 4px;
+}
+.k2-ui .k2-dialog .k2-settings-actions {
+  flex: 1;
+}
+.k2-ui .k2-dialog:has(.k2-settings-body) > [data-slot="foot"] > .k2-bar {
+  border-top: var(--k2-hairline);
+}
+.k2-ui .k2-dialog:has(.k2-settings-body) > [data-slot="head"] > .k2-bar {
+  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-settings-rail > button:focus-visible {
+  outline: 2px solid currentColor;
+}
+.k2-ui .k2-field[data-setting][data-compact]:not([data-action]) {
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
+  grid-template-areas: "label control" "message was";
+  column-gap: 12px;
+}
+.k2-ui .k2-field[data-setting][data-compact]:not([data-action]) > :not(.k2-field-label, .k2-field-message) {
+  justify-self: end;
+  max-width: 100%;
+}
+.k2-ui .k2-field[data-setting]:focus-within {
+  background: var(--k2-canvas);
+}
+@media (hover: hover) {
+  .k2-ui .k2-field[data-setting]:hover,
+  .k2-ui .k2-settings-rail > button:hover {
+    background: var(--k2-secondary);
+  }
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-settings-layout:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .k2-ui .k2-settings-rail {
+    display: flex;
+    gap: 4px;
+    padding: 6px;
+    border-inline-end: 0;
+    border-bottom: var(--k2-hairline);
+    scrollbar-gutter: auto;
+  }
+  .k2-ui .k2-settings-rail > span {
+    display: none;
+  }
+  .k2-ui .k2-settings-rail > button {
+    width: auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 44px;
+  }
+  .k2-ui .k2-settings-panel:not([hidden]) {
+    padding: 18px 15px;
   }
 }

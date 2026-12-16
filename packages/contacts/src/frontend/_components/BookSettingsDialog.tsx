@@ -2,15 +2,14 @@ import type { ResourceApiKey } from "@k2b/cloud/access/ui";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { navigateTo } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
-import { Button, IconButton, Placeholder, prompts, useLocale } from "@k2b/ui";
+import { Dialog, Failed, Loading, openDialog, useLocale } from "@k2b/ui/v2";
 import { Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import { apiClient } from "@/api/client";
 import type { ContactBook, ContactTag } from "../../service";
 import { readErrorMessage } from "./api";
 import BookSettingsForm from "./BookSettingsForm";
 import { bookMessages } from "./book-messages";
-
-const settingsDialogFrameClass = "dialog-fixed-frame flex min-h-0 flex-col overflow-hidden";
 
 export type BookSettingsContext = {
   book: ContactBook;
@@ -34,7 +33,9 @@ function BookSettingsDialog(props: {
 }) {
   const locale = useLocale();
   const t = () => bookMessages.resolve([locale()]).t;
+  // client-only: this panel mounts when the user opens settings or visits its tab.
   const settings = query.create<string, BookSettingsContext>({
+    enabled: () => !isServer,
     source: () => props.bookId,
     load: async (bookId, context) => {
       const response = await apiClient.books[":bookId"]["settings-context"].$get(
@@ -50,44 +51,29 @@ function BookSettingsDialog(props: {
     <Show
       when={settings.data()}
       fallback={
-        <div class={`paper relative ${settingsDialogFrameClass} rounded-[var(--ui-radius-frame)] [box-shadow:var(--ui-shadow-float)]`}>
-          <IconButton type="button" class="absolute right-4 top-4 z-10" label={t().closeSettings} onClick={() => props.close()}>
-            <i class="ti ti-x" aria-hidden="true" />
-          </IconButton>
-          <Show
-            when={settings.error()}
-            fallback={<Placeholder state="loading" variant="panel" title={t().loadingSettings} class="flex-1 justify-center" />}
-          >
-            {(error) => (
-              <Placeholder
-                state="error"
-                variant="panel"
-                title={t().loadSettingsErrorTitle}
-                description={error().message}
-                class="flex-1"
-                action={
-                  <Button variant="secondary" size="sm" type="button" disabled={settings.loading()} onClick={() => void settings.refresh()}>
-                    <i class={settings.loading() ? "ti ti-loader-2 animate-spin" : "ti ti-refresh"} aria-hidden="true" />
-                    {t().retry}
-                  </Button>
-                }
-              />
-            )}
+        <Dialog
+          open
+          title={t().settingsTitle}
+          onOpenChange={(open) => {
+            if (!open) props.close();
+          }}
+          foot={null}
+        >
+          <Show when={settings.error()} fallback={<Loading rows={4} />}>
+            {(error) => <Failed text={error().message} onRetry={() => void settings.refresh()} />}
           </Show>
-        </div>
+        </Dialog>
       }
     >
       {(context) => (
-        <div class={settingsDialogFrameClass}>
-          <BookSettingsForm
-            context={context}
-            initialTab={props.initialTab}
-            onWorkspaceChange={props.onWorkspaceChange}
-            onReconcile={() => settings.invalidate()}
-            onClose={() => props.close()}
-            onDeleted={() => props.close({ deleted: true })}
-          />
-        </div>
+        <BookSettingsForm
+          context={context}
+          initialTab={props.initialTab}
+          onWorkspaceChange={props.onWorkspaceChange}
+          onReconcile={() => settings.invalidate()}
+          onClose={() => props.close()}
+          onDeleted={() => props.close({ deleted: true })}
+        />
       )}
     </Show>
   );
@@ -95,18 +81,15 @@ function BookSettingsDialog(props: {
 
 export const openBookSettingsDialog = async (params: { bookId: string; initialTab?: string }): Promise<BookSettingsDialogResult> => {
   let workspaceChanged = false;
-  const outcome = await prompts.dialog<BookSettingsDialogOutcome>(
-    (close) => (
-      <BookSettingsDialog
-        {...params}
-        close={close}
-        onWorkspaceChange={() => {
-          workspaceChanged = true;
-        }}
-      />
-    ),
-    { surface: "bare", header: false, size: "large", cancelBehavior: "ignore" },
-  );
+  const outcome = await openDialog<BookSettingsDialogOutcome | undefined>((close) => (
+    <BookSettingsDialog
+      {...params}
+      close={close}
+      onWorkspaceChange={() => {
+        workspaceChanged = true;
+      }}
+    />
+  ));
   const deleted = outcome?.deleted === true;
   if (deleted) navigateTo("/app/contacts");
   return { deleted, workspaceChanged };

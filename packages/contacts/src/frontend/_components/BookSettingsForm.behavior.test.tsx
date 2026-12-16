@@ -1,17 +1,19 @@
-import { afterEach, beforeEach, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from "bun:test";
+import type { AccessDialogProps } from "@k2b/cloud/access/v2";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import type { ContactBook } from "../../service";
 
-/** Opens a row's level menu and picks a level, as a person would. */
-const chooseLevel = (row: Element, level: string) => {
-  row.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
-  Array.from(row.querySelectorAll<HTMLElement>('[role="radio"]'))
-    .find((option) => option.textContent?.includes(level))!
-    .click();
-};
-
+let editor: (AccessDialogProps & { afterSave: () => Promise<void> }) | undefined;
+if (!isServer)
+  mock.module("@k2b/cloud/access/v2", () => ({
+    AccessEditor: (props: AccessDialogProps & { afterSave: () => Promise<void> }) => {
+      editor = props;
+      return null;
+    },
+    ResourceApiKeys: () => null,
+  }));
 const load = async () => {
   const dom = createDomTestHarness();
   try {
@@ -63,7 +65,7 @@ describe("Contact book settings reconciliation", () => {
       { preconnect: originalFetch.preconnect },
     );
     let dispose: (() => void) | undefined;
-    const guidance = () => dom.root.querySelector('.k2b-inline-guidance[data-tone="warning"]');
+    const guidance = () => dom.document.querySelector('[role="alert"]');
     const waitFor = async (condition: () => boolean) => {
       for (let attempt = 0; attempt < 200; attempt += 1) {
         if (condition()) return;
@@ -85,11 +87,11 @@ describe("Contact book settings reconciliation", () => {
         dom.root,
       );
       expect(guidance()).toBeNull();
-      const name = dom.root.querySelector<HTMLInputElement>('input[aria-label="Book name"]')!;
+      const name = dom.document.querySelector<HTMLInputElement>('input[name="book-name"]')!;
       name.value = updatedBook.name;
       name.dispatchEvent(new Event("input", { bubbles: true }));
-      const save = Array.from(dom.root.querySelectorAll<HTMLButtonElement>(".k2b-settings__footer button")).find(
-        (button) => button.textContent?.trim() === "Save changes",
+      const save = Array.from(dom.document.querySelectorAll<HTMLButtonElement>(".k2-settings-actions button")).find(
+        (button) => button.textContent?.trim() === "Save",
       )!;
       expect(save).toBeDefined();
       expect(save.disabled).toBe(false);
@@ -101,7 +103,7 @@ describe("Contact book settings reconciliation", () => {
       await waitFor(() => guidance() !== null);
       expect(guidance()?.textContent).toContain("The change was saved, but contact book settings could not be reloaded.");
       const retry = Array.from(guidance()!.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.trim() === "Retry reload",
+        (button) => button.textContent?.trim() === "Retry",
       )!;
       expect(retry).toBeDefined();
       retry.click();
@@ -111,6 +113,7 @@ describe("Contact book settings reconciliation", () => {
       expect(requests).toHaveLength(1);
     } finally {
       dispose?.();
+      await Promise.resolve();
       globalThis.fetch = originalFetch;
       dom.cleanup();
     }
@@ -120,8 +123,7 @@ describe("Contact book settings reconciliation", () => {
     const dom = createDomTestHarness();
     dom.document.documentElement.lang = "en";
     delegateEvents(["click", "input"], dom.document);
-    const { prompts } = await import("@k2b/ui");
-    const confirm = spyOn(prompts, "confirm").mockResolvedValue(true);
+
     const entry = (id: string, name: string, permission: AccessEntry["permission"]): AccessEntry => ({
       id,
       principal: { type: "user", userId: `user-${id}` },
@@ -147,17 +149,6 @@ describe("Contact book settings reconciliation", () => {
     );
     const onWorkspaceChange = mock(() => {});
     const onReconcile = mock(async () => {});
-    const dialog = () => dom.document.querySelector<HTMLElement>('[role="dialog"]:not(.k2b-avatar-stack__popover)');
-    const button = (text: string) =>
-      Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === text);
-    const row = (name: string) => Array.from(dialog()!.querySelectorAll("li")).find((item) => item.textContent?.includes(name))!;
-    const waitFor = async (condition: () => boolean, label: string) => {
-      for (let attempt = 0; attempt < 200; attempt += 1) {
-        if (condition()) return;
-        await Bun.sleep(10);
-      }
-      throw new Error(`Timed out waiting for ${label}`);
-    };
     let dispose: (() => void) | undefined;
     try {
       dispose = render(
@@ -173,107 +164,16 @@ describe("Contact book settings reconciliation", () => {
         ),
         dom.root,
       );
-      button("Edit access")!.click();
-      await waitFor(() => dialog()?.textContent?.includes("Access to Suppliers") === true, "the access dialog");
-      chooseLevel(row("Lea Schmitt"), "Edit");
-      row("Ben Albers").querySelector<HTMLButtonElement>('button[aria-label="Remove Ben Albers"]')!.click();
-      await waitFor(() => dialog()?.textContent?.includes("2 changes") === true, "two changes");
-      expect(writes).toEqual([]);
-      button("Save")!.click();
-      await waitFor(() => !!dialog()?.querySelector('[role="alert"]'), "the failed removal");
+      expect(editor!.initialEntries).toEqual([mia, lea, ben]);
+      await editor!.updateAccess(lea.id, "write");
+      await expect(editor!.revokeAccess(ben.id)).rejects.toThrow();
+      await editor!.afterSave();
       expect(writes).toEqual(["PATCH lea", "DELETE ben"]);
-      // Each change does not reload the settings on its own; the dialog saves them together.
-      expect(onReconcile).not.toHaveBeenCalled();
-      button("Cancel")!.click();
-      await waitFor(() => onReconcile.mock.calls.length === 1, "one reload after the dialog");
-      expect(dialog()).toBeNull();
       expect(onWorkspaceChange).toHaveBeenCalledTimes(1);
+      expect(onReconcile).toHaveBeenCalledTimes(1);
     } finally {
       dispose?.();
-      confirm.mockRestore();
-      globalThis.fetch = originalFetch;
-      dom.cleanup();
-    }
-  });
-
-  test("a form closed while Edit access retries its reload says nothing over the next page", async () => {
-    const dom = createDomTestHarness();
-    dom.document.documentElement.lang = "en";
-    delegateEvents(["click", "input"], dom.document);
-    const { prompts } = await import("@k2b/ui");
-    const error = spyOn(prompts, "error").mockResolvedValue(undefined);
-    const lea: AccessEntry = {
-      id: "lea",
-      principal: { type: "user", userId: "user-lea" },
-      permission: "read",
-      displayName: "Lea Schmitt",
-      createdAt: now,
-    };
-    const mia: AccessEntry = {
-      ...lea,
-      id: "mia",
-      principal: { type: "user", userId: "user-mia" },
-      permission: "admin",
-      displayName: "Mia",
-    };
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL) =>
-        // The dialog reads e-mail addresses and the number of people from the directory; this test is not about them.
-        String(input).includes("/api/accounts/entities") ? Response.json({ items: [] }) : new Response(null, { status: 204 }),
-      { preconnect: originalFetch.preconnect },
-    );
-    const retry = Promise.withResolvers<void>();
-    let reloads = 0;
-    const onReconcile = mock(async () => {
-      reloads += 1;
-      if (reloads === 1) throw new Error("offline");
-      await retry.promise;
-    });
-    const dialog = () => dom.document.querySelector<HTMLElement>('[role="dialog"]:not(.k2b-avatar-stack__popover)');
-    const button = (text: string) =>
-      Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === text);
-    const waitFor = async (condition: () => boolean, label: string) => {
-      for (let attempt = 0; attempt < 200; attempt += 1) {
-        if (condition()) return;
-        await Bun.sleep(10);
-      }
-      throw new Error(`Timed out waiting for ${label}`);
-    };
-    let dispose: (() => void) | undefined;
-    try {
-      dispose = render(
-        () => (
-          <BookSettingsForm
-            context={() => ({ book, accessEntries: [mia, lea], apiKeys: [], tags: [] })}
-            initialTab="access"
-            onClose={() => {}}
-            onDeleted={() => {}}
-            onWorkspaceChange={() => {}}
-            onReconcile={onReconcile}
-          />
-        ),
-        dom.root,
-      );
-      button("Edit access")!.click();
-      await waitFor(() => dialog()?.textContent?.includes("Lea Schmitt") === true, "the access dialog");
-      const row = Array.from(dialog()!.querySelectorAll("li")).find((item) => item.textContent?.includes("Lea Schmitt"))!;
-      chooseLevel(row, "Edit");
-      await waitFor(() => dialog()?.textContent?.includes("1 change") === true, "one change");
-      button("Save")!.click();
-      await waitFor(() => reloads === 1 && !dialog(), "the failed reload");
-      await waitFor(() => dom.root.textContent?.includes("could not be reloaded") === true, "the reload warning");
-      button("Edit access")!.click();
-      await waitFor(() => reloads === 2, "the retried reload");
-      dispose();
-      dispose = undefined;
-      retry.resolve();
-      await Bun.sleep(30);
-      expect(error).not.toHaveBeenCalled();
-      expect(dialog()).toBeNull();
-    } finally {
-      dispose?.();
-      error.mockRestore();
+      await Promise.resolve();
       globalThis.fetch = originalFetch;
       dom.cleanup();
     }

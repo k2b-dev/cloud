@@ -98,6 +98,8 @@ Names one control with a label, a hint or an error, and "optional" or a unit, or
 
 ### Setting
 
+Use `compact` for a short value aligned to the end of the row. Pass the previous value as `was` while the draft differs. Set `required` on the `Setting` to mark its control as required, just as on a `Field`. A label without a hint or error sits level with its value.
+
 One setting of a settings page: name and hint on the left, the control in a column of 300 px beside them, "geändert · vorher …" under it; one column on the phone.
 
 <Props of="Setting" />
@@ -129,6 +131,8 @@ One choice from many options, in a list that opens; with `multiple` several, sho
 <Props of="Select SelectOption" />
 
 ### Combobox
+
+Use `onClear` when clearing a selection also removes a stored ID. Typing an empty search only changes the query.
 
 A free text that suggests while a person types, such as a maker with the usual spellings a marketplace knows: the text is the value, and a suggestion only fills it in. The app loads the suggestions with `load`, as for `Lookup`: 200 ms after typing pauses, an older search aborted, placeholders when a search takes longer than 150 ms, and the same states when nothing matches or a search fails ("Erneut versuchen"). ↓ and ↑ mark a suggestion while the focus stays in the field, Enter or a press takes it, and Tab leaves without taking a marked suggestion. Escape works in two steps, as the ARIA combobox pattern has it: on the open list it only closes the list, the text stays and the edit goes on; on the closed list it puts back the last text taken and ends the edit. With `allowCustom` only Enter and the focus leaving the field and its list take a typed text. "Leeren" at the field's end empties it with one press and gives the focus back; it keeps its place while the field is empty, so the text never moves. With `allowCustom={false}` only a suggestion counts: a text no one chose goes back to the last chosen one when the edit ends. The field tells a person's edit from the app's own value without any timing: while a person edits (from the first key until a choice, Enter with `allowCustom`, Escape on the closed list, "Leeren" or the focus leaving the field and its list; a focus on "Erneut versuchen" in the list stays in the edit), a `value` the app sets only changes the text, also one it normalised, at once or later. A value it sets outside of editing, such as a record it loaded, is the one a text no one chose goes back to. Keys of an input method's composition stay with the text being composed. The list stands over the page, so nothing moves when it opens. Choose the state "Maker".
 

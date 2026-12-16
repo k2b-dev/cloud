@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
 import type { ComposeSettingsHarnessOptions } from "./MailComposeSettings.browser-harness";
 
 // Whether the logo keeps its box while the image loads, and whether a state change moves the controls around it, is
@@ -49,6 +49,7 @@ const harness = await buildHarness();
 // As a Cloud page loads them: the layer order first, then the app's utilities, then the shared styles, whose
 // responsive variants win over the app's plain utilities.
 const css =
+  (await Bun.file(import.meta.resolve("@k2b/ui/v2.css").replace("file://", "")).text()) +
   "@layer properties, theme, base, components, utilities;" +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../../../../styles.css")));
@@ -69,7 +70,7 @@ const server = Bun.serve({
     return new Response(
       '<!doctype html><html class="light" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
         '<link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"><style>#root{position:fixed;inset:0;display:flex}</style></head>' +
-        '<body class="k2b-ui" style="margin:0"><div id="root"></div><script src="/harness.js"></script></body></html>',
+        '<body class="k2b-ui k2-ui" style="margin:0"><div id="root"></div><script src="/harness.js"></script></body></html>',
       { headers: { "Content-Type": "text/html" } },
     );
   },
@@ -95,8 +96,7 @@ const load = async (
 ) => {
   const page = await (await browser.newContext(context)).newPage();
   page.setDefaultTimeout(10_000);
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  const errors = pageErrors(page);
   await page.goto(server.url.href);
   if (options.theme === "dark") await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
   await page.evaluate(async ({ theme: _theme, ...harnessOptions }) => {
@@ -129,7 +129,7 @@ const controls = async (page: Page) => ({
     .first()
     .boundingBox(),
   actions: await page.locator("[data-mail-logo-stage]").evaluate((stage) => {
-    const group = stage.closest(".k2b-settings-group");
+    const group = stage.closest('[data-k2-part="Section"]');
     const buttons = Array.from(group?.querySelectorAll<HTMLButtonElement>("button:not(.k2b-dropzone)") ?? []);
     return buttons.map((button) => {
       const box = button.getBoundingClientRect();
@@ -145,8 +145,11 @@ const controls = async (page: Page) => ({
 const chooseDeviceFile = async (page: Page, file: { name: string; mimeType: string; buffer: Buffer }) => {
   const picker = page.waitForEvent("filechooser");
   await page.locator(".k2b-dropzone").click();
-  const device = page.locator('dialog .cloud-file-dialog__source[aria-current="true"]');
-  if ((await Promise.race([picker.then(() => "device"), device.waitFor().then(() => "chooser")])) === "chooser") await device.click();
+  const device = page.locator('[role=dialog] .cloud-file-dialog__source[aria-current="true"]');
+  if ((await Promise.race([picker.then(() => "device"), device.waitFor().then(() => "chooser")])) === "chooser") {
+    expect(await page.getByRole("dialog").count()).toBe(1);
+    await device.click();
+  }
   await (await picker).setFiles(file);
 };
 

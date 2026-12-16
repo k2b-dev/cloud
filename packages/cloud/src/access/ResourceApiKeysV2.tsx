@@ -1,25 +1,8 @@
 import { dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import {
-  Button,
-  Chip,
-  Choice,
-  confirm,
-  DateInput,
-  Dialog,
-  Facts,
-  Field,
-  Input,
-  Menu,
-  Notice,
-  Row,
-  Section,
-  Select,
-  Text,
-  useToast,
-} from "@k2b/ui/v2";
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { Button, Chip, DateInput, Facts, Field, Inline, Input, Menu, Notice, Row, Section, Select, type Settings, Text } from "@k2b/ui/v2";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { accessMessages } from "./messages";
 import type { ResourceApiKey, ResourceApiKeyPermissionOption, ResourceApiKeysProps } from "./ResourceApiKeys";
 
@@ -37,18 +20,20 @@ const endOfDay = (key: string): string | null => {
 
 /**
  * The API keys of one resource on v2: one row per key with its level, prefix, dates and "Revoke"; a new key in a v2
- * dialog (name, level, expiry), its token shown once to copy. The same props, calls and results as `ResourceApiKeys`.
+ * section (name, level, expiry), its token shown once to copy. The same props, calls and results as `ResourceApiKeys`.
  * A `Section`, so it stands in a v2 pane or as `extraSections` of the v2 access dialog.
  */
 export type ResourceApiKeysV2Props = ResourceApiKeysProps & {
   /** An anchor on the section, such as `api-keys` for `#api-keys`; unique on the page. */
   id?: string;
+  settings?: Settings;
+  disabled?: boolean;
 };
 
 export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
   const locale = useLocale();
   const t = () => accessMessages.resolve([locale()]).t;
-  const toast = useToast();
+
   const options = (): ResourceApiKeyPermissionOption[] =>
     props.permissionOptions?.length
       ? props.permissionOptions
@@ -86,7 +71,7 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
   const expiresAt = (): string | null | undefined =>
     expiry() === "never" ? null : expiry() === "date" ? (endOfDay(date()) ?? undefined) : inDays(Number(expiry()));
   const create = async () => {
-    if (busy()) return;
+    if (busy() || blocked()) return;
     const trimmed = name().trim();
     if (!trimmed) return void setNameError(t().nameRequired);
     const until = expiresAt();
@@ -110,21 +95,30 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
   };
 
   // ── Revoke ────────────────────────────────────────────────────────────
+  const [revoking, setRevoking] = createSignal<ResourceApiKey>();
+  const [revokeFailed, setRevokeFailed] = createSignal(false);
+  const blocked = () => props.disabled || props.settings?.dirty() || props.settings?.busy();
+  const editing = () => creating() || !!token() || !!revoking();
+  createEffect(() => props.settings?.setLocked(editing()));
+  onCleanup(() => props.settings?.setLocked(false));
   const revoke = async (key: ResourceApiKey) => {
-    const confirmed = await confirm({ title: t().revokeApiKey, description: t().revokeConfirm({ name: key.name }), confirm: t().revoke });
-    if (!confirmed) return;
+    if (busy() || blocked()) return;
+    setBusy(true);
+    setRevokeFailed(false);
     try {
       await props.revokeKey(key.id);
       setKeys((current) => current.filter((entry) => entry.id !== key.id));
+      setRevoking(undefined);
     } catch {
-      // a v2 toast is one short line: the outcome, and the deed again
-      toast(t().revokeFailedTitle, { status: "bad", retry: () => void revoke(key) });
+      setRevokeFailed(true);
+    } finally {
+      setBusy(false);
     }
   };
 
+  const [detail, setDetail] = createSignal<string>();
   const dateLine = (key: ResourceApiKey) =>
     [
-      t().created({ date: dates.formatDate(key.createdAt, { locale: locale() }) }),
       key.expiresAt ? t().expiresOn({ date: dates.formatDate(key.expiresAt, { locale: locale() }) }) : t().neverExpires,
       key.lastUsedAt ? t().used({ date: dates.formatDateTimeRelative(key.lastUsedAt, { locale: locale() }) }) : t().neverUsed,
     ].join(" · ");
@@ -132,52 +126,77 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
   return (
     <Section
       id={props.id}
-      icon="key"
-      title={props.title ?? t().apiKeys}
-      count={keys().length > 0 ? keys().length : undefined}
-      summary={props.description ?? t().apiKeysDescription}
-      actions={[{ label: t().add, icon: "plus", onClick: openCreate }]}
+      title={creating() ? t().createApiKey : token() ? t().keyCreated : revoking() ? t().revokeApiKey : (props.title ?? t().apiKeys)}
+      count={!editing() && keys().length > 0 ? keys().length : undefined}
+      summary={editing() ? undefined : (props.description ?? t().apiKeysDescription)}
+      actions={editing() ? undefined : [{ label: t().add, icon: "plus", disabled: blocked(), onClick: openCreate }]}
     >
-      <Show when={keys().length > 0} fallback={<Text muted>{t().noApiKeys}</Text>}>
-        <For each={keys()}>
-          {(key) => (
-            <Row
-              icon="key"
-              lines={[key.name, dateLine(key)]}
-              meta={key.tokenPrefix}
-              end={
-                <>
-                  {key.permission === "none" ? <Chip status="bad">{levelLabel(key)}</Chip> : <Chip>{levelLabel(key)}</Chip>}
-                  <Menu
-                    label={t().keyActions({ name: key.name })}
-                    items={[{ label: t().revoke, icon: "trash", danger: true, onClick: () => void revoke(key) }]}
-                  />
-                </>
-              }
-            />
-          )}
-        </For>
+      <Show when={props.settings?.dirty()}>
+        <Notice tone="warn">{t().resolveChanges}</Notice>
       </Show>
-
-      <Dialog
-        title={t().createApiKey}
-        open={creating()}
-        onOpenChange={(open) => {
-          if (!open && !busy()) setCreating(false);
-        }}
-        foot={
+      <Show when={!editing()}>
+        <Show when={keys().length > 0} fallback={<Text muted>{t().noApiKeys}</Text>}>
+          <For each={keys()}>
+            {(key) => (
+              <>
+                <Row
+                  icon="key"
+                  lines={[key.name, dateLine(key)]}
+                  expanded={detail() === key.id}
+                  onOpen={() => setDetail(detail() === key.id ? undefined : key.id)}
+                  end={
+                    <>
+                      {key.permission === "none" ? <Chip status="bad">{levelLabel(key)}</Chip> : <Chip>{levelLabel(key)}</Chip>}
+                      <Menu
+                        label={t().keyActions({ name: key.name })}
+                        items={[
+                          {
+                            label: t().revoke,
+                            icon: "trash",
+                            danger: true,
+                            disabled: blocked(),
+                            onClick: () => {
+                              setRevokeFailed(false);
+                              setRevoking(key);
+                            },
+                          },
+                        ]}
+                      />
+                    </>
+                  }
+                />
+                <Show when={detail() === key.id}>
+                  <Text muted>
+                    {key.tokenPrefix} · {t().created({ date: dates.formatDate(key.createdAt, { locale: locale() }) })}
+                  </Text>
+                </Show>
+              </>
+            )}
+          </For>
+        </Show>
+      </Show>
+      <Show when={revoking()}>
+        {(key) => (
           <>
-            <Button disabled={busy()} onClick={() => setCreating(false)}>
-              {t().cancel}
-            </Button>
-            <Button variant="primary" icon="plus" busy={busy()} onClick={() => void create()}>
-              {t().createKey}
-            </Button>
+            <Text>{t().revokeConfirm({ name: key().name })}</Text>
+            <Show when={revokeFailed()}>
+              <Notice tone="bad">{t().revokeFailedTitle}</Notice>
+            </Show>
+            <Inline wrap>
+              <Button disabled={busy()} onClick={() => setRevoking(undefined)}>
+                {t().cancel}
+              </Button>
+              <Button variant="primary" busy={busy()} disabled={blocked()} onClick={() => void revoke(key())}>
+                {t().revoke}
+              </Button>
+            </Inline>
           </>
-        }
-      >
+        )}
+      </Show>
+      <Show when={creating()}>
         <Field label={t().name} name="key-name" hint={t().keyNameDescription} error={nameError()} required>
           <Input
+            autofocus
             value={name()}
             placeholder={t().namePlaceholder}
             onInput={(value) => {
@@ -204,7 +223,7 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
           />
         </Field>
         <Field label={t().expires} name="key-expiry" hint={t().expiryDescription}>
-          <Choice
+          <Select
             name="key-expiry"
             value={expiry()}
             options={[
@@ -215,7 +234,7 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
               { value: "date", label: t().onDate },
             ]}
             onChange={(value) => {
-              setExpiry(value as Expiry);
+              if (value === "30" || value === "90" || value === "365" || value === "never" || value === "date") setExpiry(value);
               setDateError(undefined);
             }}
           />
@@ -232,25 +251,26 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
           </Field>
         </Show>
         <Show when={createFailed()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
-      </Dialog>
-
-      <Dialog
-        title={t().keyCreated}
-        open={token() !== undefined}
-        // The token is shown once: a stray touch must not lose it.
-        dismissible={false}
-        onOpenChange={(open) => {
-          if (!open) setToken(undefined);
-        }}
-        foot={
-          <Button variant="primary" onClick={() => setToken(undefined)}>
-            {t().done}
+        <Inline wrap>
+          <Button disabled={busy()} onClick={() => setCreating(false)}>
+            {t().cancel}
           </Button>
-        }
-      >
-        <Notice tone="warn">{t().copyOnce}</Notice>
-        <Facts items={[{ label: t().apiKey, value: token() ?? "", mono: true, copy: token() ?? "" }]} />
-      </Dialog>
+          <Button variant="primary" icon="plus" busy={busy()} disabled={blocked()} onClick={() => void create()}>
+            {t().createKey}
+          </Button>
+        </Inline>
+      </Show>
+      <Show when={token()}>
+        {(secret) => (
+          <>
+            <Notice tone="warn">{t().copyOnce}</Notice>
+            <Facts items={[{ label: t().apiKey, value: secret(), mono: true, copy: secret() }]} />
+            <Button variant="primary" onClick={() => setToken(undefined)}>
+              {t().done}
+            </Button>
+          </>
+        )}
+      </Show>
     </Section>
   );
 }
