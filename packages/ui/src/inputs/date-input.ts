@@ -156,8 +156,9 @@ export const daysBetweenKeys = (from: string, to: string): number => Math.round(
  * The editable numeric form: the locale's order and separators, but always the Gregorian calendar with Latin digits,
  * so the text the field shows (`ar-EG`, `th-TH`, `fa-IR` included) is text it can read back.
  */
-const numericFormat = (locale?: string): Intl.DateTimeFormat =>
+const numericFormat = (locale?: string, weekday = false): Intl.DateTimeFormat =>
   new Intl.DateTimeFormat(locale, {
+    weekday: weekday ? "short" : undefined,
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -176,6 +177,12 @@ export const dateOrder = (locale?: string): DatePart[] => {
     return ["day", "month", "year"];
   }
 };
+
+/** Read the weekday in its date context. Some languages punctuate standalone weekdays differently. */
+export const dateInputWeekday = (key: string, locale: string) =>
+  numericFormat(locale, true)
+    .formatToParts(keyTime(key))
+    .find((part) => part.type === "weekday")?.value;
 
 /** The numeric form the field shows after a commit, such as `11.11.2026` or `11/11/2026`. */
 export const formatDateInput = (key: string, locale?: string): string =>

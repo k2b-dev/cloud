@@ -757,6 +757,38 @@ test("the six weeks pass axe after a move and after a change to a Sunday-first l
 
 // ── DateInput ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+test("DateInput: the weekday follows the committed date and stays out of editing and submission", async () => {
+  await withPage(
+    () => dates,
+    "/dates?weekday",
+    async (page) => {
+      const field = page.getByRole("textbox", { name: "Lieferdatum" });
+      const submitted = page.locator('input[name="delivery"]');
+      const day = page.locator('[data-k2-part="DateInput"] > span[id]');
+      expect(await day.innerText()).toBe("Di.,");
+      expect(await field.getAttribute("aria-describedby")).toContain((await day.getAttribute("id"))!);
+      await field.focus();
+      expect(await field.inputValue()).toBe("15.12.2026");
+      await field.fill("17.12.2026");
+      await field.press("Enter");
+      expect(await submitted.inputValue()).toBe("2026-12-17");
+      await field.blur();
+      expect(await day.innerText()).toBe("Do.,");
+      expect(await field.inputValue()).toBe("17.12.2026");
+      await field.fill("31.02.2027");
+      await field.blur();
+      expect(await day.count()).toBe(0);
+      expect(await field.inputValue()).toBe("31.02.2027");
+      expect(await field.getAttribute("aria-invalid")).toBe("true");
+      await field.fill("");
+      await field.blur();
+      expect(await field.inputValue()).toBe("");
+      expect(await submitted.inputValue()).toBe("");
+    },
+    { timezoneId: "America/Los_Angeles" },
+  );
+});
+
 test("DateInput: a typed date applies on Enter, text that is no date marks the field, and the form sends the date key", async () => {
   await withPage(
     () => dates,
