@@ -37,16 +37,23 @@ export const authorityFor = (subject: AiResourceContext): RequestAuthority => {
 const isAuthority = (subject: AiResourceContext | RequestAuthority): subject is RequestAuthority =>
   "credentialKind" in subject && "scopes" in subject;
 
+// Core hosts the Project and Skill APIs for people. Independent machines use global
+// resource scopes or the installed Skill broker, which checks its owning app separately.
+export const aiResourceApp = (subject: AiResourceContext) => (subject.accessSubject?.type === "user" ? "core" : undefined);
+
 /** Keep decisions on this entry only. Copying an identity for a new subject must never copy the cache. */
 export function aiResourceEntry(subject: AiResourceContext, signal?: AbortSignal): RequestAuthority {
   const authority = authorityFor(subject);
   const snapshot = structuredClone(authority);
-  Object.defineProperty(snapshot, entry, { value: { permissions: createPermissionContext(authority, { signal }), signal } });
+  Object.defineProperty(snapshot, entry, {
+    value: { permissions: createPermissionContext(authority, { signal, app: aiResourceApp(authority) }), signal },
+  });
   return freezeSnapshot(snapshot);
 }
 
 export const aiPermissions = (subject: AiResourceContext, db?: SQL) =>
-  (!db && subject[entry]?.permissions) || createPermissionContext(authorityFor(subject), { db, signal: subject[entry]?.signal });
+  (!db && subject[entry]?.permissions) ||
+  createPermissionContext(authorityFor(subject), { db, signal: subject[entry]?.signal, app: aiResourceApp(subject) });
 
 export const aiResourceAccessSubject = (subject: AiResourceContext | null): AccessSubject | null => subject?.accessSubject ?? null;
 
@@ -56,7 +63,7 @@ export const aiResourcePermissionCap = (subject: AiResourceContext | null): Perm
   const { actor, accessSubject } = subject;
   if (actor.kind === "user") {
     return accessSubject.type === "user" && accessSubject.userId === actor.user.id
-      ? actorCredentialScopeCeiling(authorityFor(subject), null)
+      ? actorCredentialScopeCeiling(authorityFor(subject), aiResourceApp(subject) ?? null)
       : "none";
   }
   if (actor.serviceAccount.kind === "resource_bound") return "none";
@@ -64,7 +71,7 @@ export const aiResourcePermissionCap = (subject: AiResourceContext | null): Perm
     return actor.serviceAccount.kind === "user_delegated" &&
       accessSubject.type === "user" &&
       accessSubject.userId === actor.delegatedUser.id
-      ? actorCredentialScopeCeiling(authorityFor(subject), null)
+      ? actorCredentialScopeCeiling(authorityFor(subject), aiResourceApp(subject) ?? null)
       : "none";
   }
   if (

@@ -24,6 +24,7 @@ import { authorizeProject, lockProject, projectAccessMatch, projectIdFor } from 
 import {
   type AiResourceContext,
   aiResourceAccessSubject,
+  aiResourceApp,
   aiResourcePermissionCap,
   authorityFor,
   requireAiResourceCreation,
@@ -355,7 +356,7 @@ const authorizeSkill = async (
   roles: SkillAudience,
 ) => {
   if (!subject) return null;
-  let app: string | undefined;
+  let app: string | undefined = aiResourceApp(subject);
   // Broker credentials may read an installed Skill only within the owning app's verified audience.
   if (aiResourcePermissionCap(subject) === "none") {
     if (!roles.brokerReadAppIds.length) return null;

@@ -239,6 +239,7 @@ suiteFor("database", "valkey")("Core Skills broker mount order", () => {
         expect(response.status).toBe(201);
         expect(create).toHaveBeenCalledTimes(1);
         const payload: { skill: { id: string } } = await response.json();
+        expect(payload.skill).toMatchObject({ permission: requestHeaders === browserHeaders ? "admin" : "write" });
         const id = payload.skill.id;
         const added = await aiSkills.getByShortId(id, owner, "admin", owner);
         if (!added) throw new Error("Created Skill missing");
