@@ -142,6 +142,7 @@ describe("Mail on the v2", () => {
       expect(await arrows.evaluate((el) => getComputedStyle(el).animationName)).toBe("k2-spin");
       expect(await arrows.evaluate((el) => getComputedStyle(el).animationDirection)).toBe("reverse");
       await page.emulateMedia({ reducedMotion: "reduce" });
+      await settled(page);
       expect(await arrows.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
       expect(await arrows.boundingBox()).toEqual(before);
       expect(await action.evaluate((el) => el === document.activeElement)).toBe(true);
