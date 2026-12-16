@@ -8,6 +8,7 @@ const query = defineListQuery({
   sort: { fixed: { field: "number", direction: "asc", label: "Number" } },
   search: { label: "Search orders" },
   fields: {
+    date: field.dateRange({ label: "Invoice date", presets: [{ value: "last-7d", label: "Last seven days" }] }),
     kind: field.choice({
       label: "Kind",
       multiple: false,
@@ -105,7 +106,8 @@ export function Demo() {
                   Due soon
                 </Chip>
               }
-              results="3 orders"
+              results={state().search === "empty" ? "0 orders" : "3 orders"}
+              resultsState={state().search === "pending" ? "loading" : state().search === "failed" ? "error" : undefined}
             />
           }
         >

@@ -17746,11 +17746,11 @@
   }
 }
 
-/* Search-led filters: controls share a height; worded filters yield before the preferred search width. */
+/* Search and count share the first line. Only applied values start a second row.
+   Flex wraps between whole statements, also when a desktop pane is narrow. */
 .k2-ui .k2-fbar[data-search] {
   --k2-filter-search-width: 420px;
   position: relative;
-  display: flex;
   flex: none;
   flex-wrap: wrap;
   align-items: center;
@@ -17762,61 +17762,40 @@
   -webkit-mask-image: none;
   mask-image: none;
 }
-.k2-ui .k2-fbar[data-search] > .k2-fbar-main {
-  display: flex;
-  flex: 1 1 calc(var(--k2-filter-search-width) + 8px);
-  flex-wrap: wrap;
-  align-items: center;
-  min-width: min(calc(var(--k2-filter-search-width) + 8px), calc(100% + 8px));
-  height: calc(var(--k2-h-control) + 8px);
-  padding: 4px;
-  margin: -4px;
-  gap: 8px;
-  overflow: hidden;
-}
-.k2-ui .k2-fbar[data-search] > .k2-fbar-main > .k2-fbar-search {
-  flex: 1 1 var(--k2-filter-search-width);
-  min-width: min(var(--k2-filter-search-width), 100%);
+.k2-ui .k2-fbar[data-search] > .k2-fbar-search {
+  flex: 0 1 var(--k2-filter-search-width);
+  min-width: 0;
+  max-width: 100%;
 }
 .k2-ui .k2-fbar[data-search] .k2-fbar-search > .k2-input {
-  /* The search keeps its approved bar height, including where ordinary phone fields grow to 44 px. */
-  --k2-h-control: 36px;
   width: 100%;
   height: var(--k2-h-control);
-  border-radius: calc(var(--k2-h-control) / 4);
   padding-inline: 12px;
 }
 .k2-ui .k2-fbar[data-search] .k2-fbar-search input {
   font: var(--k2-t-body);
 }
-.k2-ui .k2-fbar[data-search] > .k2-fbar-main > .k2-fbar-flow {
-  display: flex;
-  flex: none;
-  flex-wrap: nowrap;
-  width: max-content;
-  max-width: none;
+.k2-ui .k2-fbar[data-search] > .k2-fbar-flow {
+  flex: 1 1 auto;
+  max-width: 100%;
 }
-.k2-ui .k2-fbar[data-search][data-folded] > .k2-fbar-main > .k2-fbar-flow {
-  visibility: hidden;
-  pointer-events: none;
-}
-.k2-ui .k2-fbar[data-search] .k2-fbar-flow > * {
-  max-width: none;
+.k2-ui .k2-fbar[data-search][data-filtered] > .k2-fbar-flow {
+  flex-basis: 100%;
+  order: 1;
 }
 .k2-ui .k2-fbar-fold {
-  display: inline-flex;
-  flex: none;
+  display: none;
 }
 .k2-ui .k2-fbar-shortcut {
   display: inline-flex;
   flex: none;
 }
-.k2-ui .k2-fbar[data-search] > .k2-fbar-main > .k2-fbar-flow > .k2-fbar-item > .k2-stmt {
+.k2-ui .k2-fbar[data-search] > .k2-fbar-flow > .k2-fbar-item > .k2-stmt {
   height: var(--k2-h-control);
 }
 .k2-ui .k2-fbar[data-search] > .k2-fbar-fold > .k2-btn,
-.k2-ui .k2-fbar[data-search] > .k2-fbar-main > .k2-fbar-flow > .k2-fbar-item > .k2-stmt > .k2-stmt-b,
-.k2-ui .k2-fbar[data-search] > .k2-fbar-main > .k2-fbar-flow > :is(.k2-fbar-add, .k2-fbar-reset) > .k2-btn {
+.k2-ui .k2-fbar[data-search] > .k2-fbar-flow > .k2-fbar-item > .k2-stmt > .k2-stmt-b,
+.k2-ui .k2-fbar[data-search] > .k2-fbar-flow > :is(.k2-fbar-add, .k2-fbar-reset) > .k2-btn {
   height: var(--k2-h-control);
   font: var(--k2-t-row);
 }
@@ -17853,17 +17832,28 @@
   padding-block: var(--k2-edge) 12px;
   margin-inline: calc(-1 * var(--k2-edge));
 }
-@media not all and (min-width: 1024px) {
-  .k2-ui .k2-fbar[data-search] > .k2-fbar-main {
-    flex-basis: calc(100% + 8px);
-    min-width: 0;
+/* Keep the outgoing control focusable until the media change hands focus to its replacement. */
+@media (min-width: 1024px) {
+  .k2-ui .k2-fbar-fold:focus-within {
+    display: flex;
+    position: absolute;
+    clip-path: inset(100%);
   }
-  .k2-ui .k2-fbar[data-search] > .k2-fbar-main > .k2-fbar-flow {
-    position: fixed;
-    top: 0;
-    left: 0;
-    visibility: hidden;
-    pointer-events: none;
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-fbar[data-search] > .k2-fbar-search {
+    flex-basis: 100%;
+  }
+  .k2-ui .k2-fbar[data-search] > .k2-fbar-flow {
+    display: none;
+  }
+  .k2-ui .k2-fbar[data-search] > .k2-fbar-flow:focus-within {
+    display: flex;
+    position: absolute;
+    clip-path: inset(100%);
+  }
+  .k2-ui .k2-fbar[data-search] > .k2-fbar-fold > .k2-btn {
+    height: 44px;
   }
   .k2-ui .k2-fbar[data-search] > .k2-fbar-fold {
     display: inline-flex;

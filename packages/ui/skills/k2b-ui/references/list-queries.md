@@ -36,11 +36,11 @@ The one way to let people filter, sort or group a list or table. Recipe:
 When search is the main way into a list, use `FilterBar search` with an `Input`
 and `fields` for the field keys that should always have a button. A choice reads
 `Kind: Invoice`; an unset field keeps its name. Do not build a toolbar of your own.
-The search takes the remaining width, preferring 420 px. Field buttons open their
-usual editors; below 1024 px, or before they squeeze that search, they move into
-the existing filter sheet. On the phone search has its own full-width row.
-The filter button always opens the full sheet, also when the worded buttons fit.
-Search and buttons are 36 px high. `quick` stays visible beside the folded filter.
+Desktop search is up to 420 px wide and 36 px high. A draft can sit beside it.
+Applied filters wrap below it as whole statements. Clearing them keeps the text.
+Below 1024 px search fills its own 44 px row. The funnel below opens the existing
+sheet. Keep `quick` available. Give `results` the real count, including zero, and
+use `resultsState` for loading and failure.
 `search` uses the full bar and cannot be combined with `variant="toolbar"`.
 Keep a toolbar's search in its host.
 

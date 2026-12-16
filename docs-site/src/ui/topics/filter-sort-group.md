@@ -83,21 +83,21 @@ same as in the full bar.
 For a search-led list, pass an `Input` in `search`, and field keys in `fields`
 for buttons that stay present even before a value is chosen. A choice reads
 "Kind: Invoice" and opens the same field editor as a statement. Unlisted active
-fields remain statements. The filter button always opens the full sheet, also
-when the worded buttons fit. `quick` remains visible, including while filters fold.
-The editor of a changed required field offers Reset for that field alone, preserving
-other filters and search. Unresolved lookup values keep their warning in worded
-buttons. If adding a field folds the strip, its editor opens in the filter sheet.
+fields remain statements. The editor of a changed required field offers Reset for
+that field alone. Missing lookup values keep their warning in worded buttons.
 
-`search` uses the full bar and cannot be combined with `variant="toolbar"`.
-Keep a toolbar's search in its host.
+On desktop, search is up to 420 px wide and 36 px high. The add button sits
+beside it. A draft can stay there until it gets a value. Applied filters start
+a row below the search and wrap between whole statements, even in a narrow pane.
+Resetting these filters keeps the search text. The count stays at the end of
+the search row where there is room.
 
-The search takes the remaining width with a preferred 420 px. Below 1024 px,
-or before the field buttons would take that room, those buttons fold into the
-existing filter sheet. On the phone, search fills a row of its own. Search and
-filter buttons are 36 px high; search uses 14 px text, 12 px inner padding and
-a 9 px radius. The bar has 20 px above and 12 px below (12 and 8 on the phone),
-without a line above or below it. Tabs retain their own line.
+Below 1024 px the search fills its own 44 px row. The funnel below opens the
+filter sheet. `quick` stays available in either layout. Pass the current count
+as `results`, including zero. Set `resultsState` to `"loading"` or `"error"`
+while a count is unavailable. The sheet can still close in both cases.
+
+Use either `search` or `variant="toolbar"`. Keep a compact toolbar's search in its host.
 
 ```tsx
 <FilterBar

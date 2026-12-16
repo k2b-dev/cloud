@@ -14,7 +14,7 @@ declare global {
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
-const fonts = readFileSync(resolve(dist, "plex.css"), "utf8");
+const fonts = ["onest.css", "plex.css", "tabler.css"].map((name) => readFileSync(resolve(dist, name), "utf8")).join("\n");
 let browser: Browser;
 let bundle: string;
 let markup: string;
@@ -44,10 +44,11 @@ const withPage = async (
   const errors = pageErrors(page);
   await page.route("http://filter-search.test/**", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.startsWith("/fonts/")) return route.fulfill({ body: readFileSync(resolve(dist, `.${path}`)) });
+    if (path.startsWith("/fonts/") || /^\/tabler-icons-[a-f0-9]+\.woff2$/.test(path))
+      return route.fulfill({ body: readFileSync(resolve(dist, `.${path}`)) });
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="en"><head><style>${fonts}${css}html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${regression ? regressionMarkup : markup}</div></body></html>`,
+      body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${fonts}${css}html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${regression ? regressionMarkup : markup}</div></body></html>`,
     });
   });
   try {
@@ -66,29 +67,16 @@ const withPage = async (
   }
 };
 
-test("adding a field across the folding threshold opens an accessible editor in the sheet", async () => {
+test("adding a field on desktop wraps whole statements and keeps the editor accessible", async () => {
   await withPage(
-    1800,
+    1024,
     async (page) => {
-      const width = await page.evaluate(() =>
-        Math.ceil(innerWidth - document.querySelector(".k2-fbar-search")!.getBoundingClientRect().width + 421),
-      );
-      expect(width).toBeGreaterThan(1024);
-      await page.setViewportSize({ width, height: 800 });
-      await settled(page);
-      expect(await page.locator(".k2-fbar-flow").evaluate((element) => element.hasAttribute("inert"))).toBe(false);
-      await page.locator(".k2-fbar-add").getByRole("button", { name: "Filter", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Additional delivery instructions", exact: true }).click();
-      const sheet = page.getByRole("dialog");
-      await sheet.waitFor();
-      const option = sheet.getByRole("option", { name: "Collect at workshop", exact: true });
-      expect(await option.evaluate((element) => element.closest('[inert], [aria-hidden="true"]') === null)).toBe(true);
-      await option.click();
+      await page.locator(".k2-fbar-add button").click();
+      await page.getByRole("menuitem", { name: "Additional delivery instructions" }).click();
+      await page.getByRole("option", { name: "Collect at workshop" }).click();
       await page.keyboard.press("Escape");
-      await sheet.waitFor({ state: "hidden" });
-      await page.locator(".k2-fbar-fold button").click();
-      await sheet.getByRole("button", { name: /Additional delivery instructions.*Collect at workshop/ }).waitFor();
-      await page.keyboard.press("Escape");
+      await page.locator(".k2-fbar-flow").getByText("Collect at workshop").first().waitFor();
+      expect(await page.getByRole("dialog").count()).toBe(0);
     },
     undefined,
     true,
@@ -135,10 +123,10 @@ const read = (page: Page) =>
     const style = getComputedStyle(search);
     const bar = getComputedStyle(root);
     const buttons = [...root.querySelectorAll<HTMLElement>(".k2-stmt-b")];
-    const main = root.querySelector(".k2-fbar-main")!.getBoundingClientRect();
+    const main = root.getBoundingClientRect();
     const shown = buttons.filter((button) => {
       const box = button.getBoundingClientRect();
-      return getComputedStyle(button).visibility !== "hidden" && box.top >= main.top && box.bottom <= main.bottom;
+      return box.width > 0 && box.top >= main.top && box.bottom <= main.bottom;
     });
     const quick = root.querySelector<HTMLElement>(".k2-fbar-shortcut")!;
     return {
@@ -155,8 +143,9 @@ const read = (page: Page) =>
       headBorder: getComputedStyle(root.closest(".k2-bar")!).borderBottomWidth,
       visible: shown.map((button) => button.textContent?.trim()),
       heights: shown.map((button) => button.getBoundingClientRect().height),
-      folded: root.hasAttribute("data-folded"),
-      flowInert: root.querySelector<HTMLElement>(".k2-fbar-flow")!.inert,
+      folded: root.querySelector(".k2-fbar-fold")!.getBoundingClientRect().width > 0,
+      flowTop: root.querySelector(".k2-fbar-flow")!.getBoundingClientRect().top,
+
       quickVisible: getComputedStyle(quick).display !== "none" && quick.getBoundingClientRect().width > 0,
       quickTop: quick.getBoundingClientRect().top,
       searchBottom: box.bottom,
@@ -164,14 +153,13 @@ const read = (page: Page) =>
     };
   });
 
-for (const width of [375, 768, 1024, 1440])
-  test(`${width}: five worded filters yield to the search, with the approved control sizes and no hairlines`, async () => {
+for (const width of [375, 390, 768, 1023, 1024, 1440])
+  test(`${width}: five worded filters wrap below search or use the phone sheet, with the approved control sizes and no hairlines`, async () => {
     await withPage(width, async (page) => {
       const state = await read(page);
       expect(state).toMatchObject({
         preferred: 420,
-        height: 36,
-        radius: "9px",
+        height: width < 1024 ? 44 : 36,
         font: "14px",
         inner: "12px",
         border: "0px/0px",
@@ -181,13 +169,14 @@ for (const width of [375, 768, 1024, 1440])
       });
       expect(state.top).toBe(width < 1024 ? "12px" : "20px");
       expect(state.bottom).toBe(width < 1024 ? "8px" : "12px");
-      if (width === 1440) {
+      if (width >= 1024) {
+        expect(state.flowTop).toBeGreaterThanOrEqual(state.searchBottom + 8);
         expect(state.folded).toBe(false);
         expect(state.visible).toEqual(["Kind: Invoice", "Status: Open", "Owner: Mira", "Year: 2026", "Place: North"]);
         expect(state.heights).toEqual([36, 36, 36, 36, 36]);
       } else {
         expect(state.folded).toBe(true);
-        expect(state.flowInert).toBe(true);
+
         expect(state.visible).toEqual([]);
       }
       if (width < 1024) {
@@ -195,15 +184,13 @@ for (const width of [375, 768, 1024, 1440])
         expect(state.quickTop).toBeGreaterThanOrEqual(state.searchBottom + 8);
         const dropdown = await page.locator(".k2-fbar-fold > .k2-btn").boundingBox();
         expect(dropdown!.height).toBe(state.height);
-        expect(
-          await page.locator(".k2-stmt-b").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().height)),
-        ).toEqual([state.height, state.height, state.height, state.height, state.height]);
-      } else expect(state.width).toBeGreaterThanOrEqual(420);
-      if (process.env.FILTER_SEARCH_SHOTS && (width === 375 || width === 1440)) {
+      } else expect(state.width).toBe(420);
+      if (process.env.FILTER_SEARCH_SHOTS) {
         mkdirSync(process.env.FILTER_SEARCH_SHOTS, { recursive: true });
-        // The formerly commented "before" motif now shows the current shared toolbar, with its original data.
-        await page.screenshot({ path: resolve(process.env.FILTER_SEARCH_SHOTS, `06-6244-vorher-light-${width}.png`) });
-        await page.screenshot({ path: resolve(process.env.FILTER_SEARCH_SHOTS, `06-6244-nachher-light-${width}.png`) });
+        for (const colorScheme of ["dark", "light"] as const) {
+          await page.evaluate((theme) => document.body.setAttribute("data-theme", theme), colorScheme);
+          await page.screenshot({ path: resolve(process.env.FILTER_SEARCH_SHOTS, `search-${width}-${colorScheme}.png`) });
+        }
       }
       await page.getByRole("searchbox", { name: "Search orders" }).fill("oak");
       expect(await page.getByRole("searchbox").inputValue()).toBe("oak");
@@ -248,30 +235,33 @@ for (const width of [375, 1024, 1440])
       },
       async (page) => {
         before = await position(page);
-        expect(await page.locator(".k2-fbar-flow").evaluate((element) => element.hasAttribute("inert"))).toBe(true);
+        expect(await page.locator(".k2-fbar-flow").isVisible()).toBe(width >= 1024);
       },
     );
   }, 30_000);
 
-test("desktop fitting lets an open editor finish before folding its field away", async () => {
+test("a draft stays beside the search until a value is set, and reset keeps the text", async () => {
   await withPage(1440, async (page) => {
-    await page.getByRole("button", { name: "Kind: Invoice", exact: true }).click();
-    await page.getByRole("option", { name: "Offer", exact: true }).waitFor({ state: "visible" });
-    await page.setViewportSize({ width: 1100, height: 800 });
-    await settled(page);
-    expect((await read(page)).folded).toBe(false);
-    await page.getByRole("option", { name: "Offer", exact: true }).click();
+    await page.getByRole("searchbox").fill("oak");
+    await page.locator(".k2-fbar-reset button").click();
+    const flow = page.locator(".k2-fbar-flow");
+    expect(await page.getByRole("searchbox").inputValue()).toBe("oak");
+    expect(await page.locator(".k2-fbar-reset").count()).toBe(0);
+    await flow.locator(".k2-fbar-add button").click();
+    await page.getByRole("menuitem", { name: "Invoice date" }).click();
+    expect(await page.locator(".k2-stmt[data-draft]:not([data-button])").count()).toBe(1);
+    expect((await read(page)).flowTop).toBeLessThan((await read(page)).searchBottom);
+    await page.getByText("Last seven days", { exact: true }).click();
     await page.keyboard.press("Escape");
-    await page.waitForFunction(() => document.querySelector(".k2-fbar")?.hasAttribute("data-folded"));
-    expect((await read(page)).folded).toBe(true);
-    await page.locator(".k2-fbar-fold button").click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: /Kind.*Offer/ })
-      .waitFor({ state: "visible" });
-    await page.keyboard.press("Escape");
+    expect((await read(page)).flowTop).toBeGreaterThan((await read(page)).searchBottom);
+    await flow.locator(".k2-stmt-x").click();
+    expect((await read(page)).flowTop).toBeLessThan((await read(page)).searchBottom);
+    expect(await page.getByRole("searchbox").inputValue()).toBe("oak");
+    await page.goBack();
+    await page.locator(".k2-fbar[data-filtered]").waitFor();
+    expect((await read(page)).flowTop).toBeGreaterThan((await read(page)).searchBottom);
   });
-}, 30_000);
+}, 30000);
 
 for (const paneWidth of [400, 600])
   test(`${paneWidth}: a narrow desktop pane keeps the search room and the server's table position`, async () => {
@@ -281,11 +271,15 @@ for (const paneWidth of [400, 600])
       async (page) => {
         expect(await page.locator(".k2-table").evaluate((element) => element.getBoundingClientRect().top)).toBe(before!);
         const state = await read(page);
-        expect(state).toMatchObject({ folded: true, flowInert: true, overflow: false });
-        expect(state.width).toBeGreaterThanOrEqual(Math.floor(Math.min(state.preferred, state.available)));
-        await page.locator(".k2-fbar-fold button").click();
-        await page.getByRole("dialog").waitFor({ state: "visible" });
-        await page.keyboard.press("Escape");
+        expect(state).toMatchObject({ folded: false, overflow: false });
+        expect(state.width).toBe(Math.min(state.preferred, state.available));
+        expect(state.visible.length).toBe(5);
+        expect(state.flowTop).toBeGreaterThan(state.searchBottom);
+        expect(
+          await page
+            .locator(".k2-fbar-flow > *")
+            .evaluateAll((items) => new Set(items.map((item) => item.getBoundingClientRect().top)).size),
+        ).toBeGreaterThan(1);
       },
       async (page) => {
         await page.addStyleTag({ content: `#root{right:auto;width:${paneWidth}px}.k2-fbar-tail{width:220px}` });
@@ -294,7 +288,7 @@ for (const paneWidth of [400, 600])
     );
   }, 30_000);
 
-for (const width of [375, 1024])
+for (const width of [375, 1023])
   test(`${width}: folded filters open the existing sheet, with all five fields`, async () => {
     await withPage(width, async (page) => {
       await page.locator(".k2-fbar-fold button").click();
@@ -308,17 +302,17 @@ for (const width of [375, 1024])
     });
   }, 30_000);
 
-test("resizing folds before 420, preserves focus, then brings the field buttons back", async () => {
+test("resizing through the phone breakpoint folds filters, preserves focus, then brings the field buttons back", async () => {
   await withPage(1440, async (page) => {
     await page.getByRole("button", { name: "Kind: Invoice", exact: true }).focus();
-    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.setViewportSize({ width: 1023, height: 800 });
     await settled(page);
-    expect(await read(page)).toMatchObject({ folded: true, flowInert: true, overflow: false });
+    expect(await read(page)).toMatchObject({ folded: true, overflow: false });
     expect((await read(page)).width).toBeGreaterThanOrEqual(420);
     expect(await page.locator(".k2-fbar-fold button").evaluate((element) => element === document.activeElement)).toBe(true);
     await page.setViewportSize({ width: 1440, height: 800 });
     await settled(page);
-    expect(await read(page)).toMatchObject({ folded: false, flowInert: false, overflow: false });
+    expect(await read(page)).toMatchObject({ folded: false, overflow: false });
     expect(
       await page.getByRole("button", { name: "Kind: Invoice", exact: true }).evaluate((element) => element === document.activeElement),
     ).toBe(true);
@@ -342,7 +336,7 @@ test("the supplied search ref stays on the connected input through fitting and r
 }, 30_000);
 
 test("widening with the sheet open keeps its focus, then returns to a visible trigger", async () => {
-  await withPage(1100, async (page) => {
+  await withPage(1023, async (page) => {
     await page.locator(".k2-fbar-fold button").click();
     const sheet = page.getByRole("dialog");
     await sheet.waitFor({ state: "visible" });
@@ -351,7 +345,27 @@ test("widening with the sheet open keeps its focus, then returns to a visible tr
     expect(await sheet.evaluate((element) => element.contains(document.activeElement))).toBe(true);
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "hidden" });
-    await page.locator(".k2-fbar-fold button").waitFor({ state: "visible" });
-    expect(await page.locator(".k2-fbar-fold button").evaluate((element) => element === document.activeElement)).toBe(true);
+    await page.waitForFunction(() => document.activeElement?.closest(".k2-fbar-flow"));
   });
 }, 30_000);
+
+for (const width of [375, 1024])
+  test(`${width}: distinguish pending, unavailable and zero counts without showing old results`, async () => {
+    await withPage(width, async (page) => {
+      for (const [term, expected] of [
+        ["pending", "Counting matches…"],
+        ["failed", "Count unavailable"],
+        ["empty", "0 orders"],
+      ] as const) {
+        await page.getByRole("searchbox").fill(term);
+        if (width < 1024) {
+          await page.locator(".k2-fbar-fold button").click();
+          const dialog = page.getByRole("dialog");
+          await dialog.getByText(term === "empty" ? "Show 0 orders" : expected, { exact: true }).waitFor();
+          expect(await dialog.getByText("Show 3 orders").count()).toBe(0);
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({ state: "hidden" });
+        } else expect(await page.locator(".k2-fbar-results").innerText()).toBe(expected);
+      }
+    });
+  }, 30000);
