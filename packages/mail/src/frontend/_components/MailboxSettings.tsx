@@ -13,6 +13,7 @@ import {
   Select,
   Setting,
   SettingsDialog,
+  Text,
   useLocale,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
@@ -467,11 +468,12 @@ export default function MailboxSettings(props: {
     if (deleted) props.onDeleted();
   };
   const danger = () => (
-    <Section title={messages().deleteMailbox} summary={messages().deleteMailboxGroupDescription}>
+    <>
+      <Text muted>{messages().deleteMailboxGroupDescription}</Text>
       <Button danger disabled={settings.dirty() || Object.values(childDirtyStates()).some(Boolean)} onClick={() => void deleteMailbox()}>
         {messages().deleteMailbox}
       </Button>
-    </Section>
+    </>
   );
   return (
     <SettingsDialog

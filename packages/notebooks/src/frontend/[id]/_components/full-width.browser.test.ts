@@ -62,12 +62,13 @@ beforeAll(async () => {
     port: 0,
     fetch(request) {
       const { pathname } = new URL(request.url);
-      if (pathname === "/tabler.css" || pathname.endsWith(".woff2")) return new Response(Bun.file(uiDist + pathname.slice(1)));
+      if (pathname === "/tabler.css" || pathname === "/onest.css" || pathname.endsWith(".woff2"))
+        return new Response(Bun.file(uiDist + pathname.slice(1)));
       if (pathname === "/harness.js") return new Response(bundle, { headers: { "content-type": "application/javascript; charset=utf-8" } });
       const host = new URL(request.url).searchParams.get("host");
       const hostStyle = host ? `container:k2b-app-area / inline-size;width:${Number(host)}px;flex:none` : "width:100%";
       return new Response(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui k2-ui" style="margin:0;display:flex"><div id="app-host" style="${hostStyle}"><div id="root" style="height:100dvh;display:flex;flex-direction:column"></div></div>${host ? '<aside style="flex:1">Host panel</aside>' : ""}<script id="note-source" type="text/plain">${markdown}</script><script id="book-source" type="text/plain">${html}</script><script src="/harness.js"></script></body></html>`,
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui k2-ui" style="margin:0;display:flex"><div id="app-host" style="${hostStyle}"><div id="root" style="height:100dvh;display:flex;flex-direction:column"></div></div>${host ? '<aside style="flex:1">Host panel</aside>' : ""}<script id="note-source" type="text/plain">${markdown}</script><script id="book-source" type="text/plain">${html}</script><script src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -392,6 +393,12 @@ for (const width of [390, 1440]) {
       expect(await name.evaluate((el) => el.hasAttribute("required"))).toBe(true);
       expect(await dialog.locator('textarea[name="template"][required]').count()).toBe(1);
       await settled(page);
+      const edges = await dialog.getByRole("tabpanel").evaluate((panel) => {
+        const left = (selector: string) => panel.querySelector(selector)!.getBoundingClientRect().left;
+        const start = left("h3");
+        return [left("label") - start, left("section h4") - start];
+      });
+      expect(edges).toEqual([0, 0]);
       if (width >= 1024) {
         const offset = await name.evaluate((el) => {
           const label = el.closest('[data-k2-part="Setting"]')!.querySelector("label")!.getBoundingClientRect();

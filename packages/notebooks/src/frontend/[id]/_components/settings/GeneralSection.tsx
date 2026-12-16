@@ -145,30 +145,28 @@ export function GeneralSection(props: {
   });
   return (
     <>
-      <Section title={t().identity}>
-        <Setting required name="name" label={t().name} error={!name().trim() ? t().nameRequired : undefined}>
-          <Input label={t().name} value={name()} onInput={setName} disabled={!props.canWrite} />
-        </Setting>
-        <Setting name="icon" label={t().icon}>
-          <IconInput
-            aria-label={t().icon}
-            value={icon}
-            onValueChange={(value) => setIcon(value ?? "")}
-            placeholder={t().searchIcons}
-            disabled={!props.canWrite}
-          />
-        </Setting>
-        <Setting name="description" label={t().description}>
-          <Input
-            value={description()}
-            onInput={setDescription}
-            multiline
-            rows={2}
-            placeholder={t().descriptionPlaceholder}
-            disabled={!props.canWrite}
-          />
-        </Setting>
-      </Section>
+      <Setting required name="name" label={t().name} error={!name().trim() ? t().nameRequired : undefined}>
+        <Input label={t().name} value={name()} onInput={setName} disabled={!props.canWrite} />
+      </Setting>
+      <Setting name="description" label={t().description}>
+        <Input
+          value={description()}
+          onInput={setDescription}
+          multiline
+          rows={2}
+          placeholder={t().descriptionPlaceholder}
+          disabled={!props.canWrite}
+        />
+      </Setting>
+      <Setting name="icon" label={t().icon}>
+        <IconInput
+          aria-label={t().icon}
+          value={icon}
+          onValueChange={(value) => setIcon(value ?? "")}
+          placeholder={t().searchIcons}
+          disabled={!props.canWrite}
+        />
+      </Setting>
       <Section title={t().newNotes}>
         <Setting name="homepage" label={t().homepage} hint={t().homepageDescription}>
           <Combobox

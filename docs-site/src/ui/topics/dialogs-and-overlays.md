@@ -46,7 +46,10 @@ navigation and place `SettingsBar` last in its pane.
 
 Group related tabs under short labels. The active tab uses the app accent.
 Keep each label meaningful on its own because group headings disappear
-when the tabs move above the panel.
+when the tabs move above the panel. Each panel starts with its tab label
+as an `h3`. Put fields directly in the panel or give groups distinct
+`Section` titles. They become smaller `h4` headings. The panel sets one
+shared edge for the title, fields, group labels and avatars.
 
 ```tsx
 const settings = createSettings();

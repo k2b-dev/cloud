@@ -518,12 +518,22 @@ describe("the access dialog on v2", () => {
       }
     });
 
-  for (const view of [views[0]!, views[2]!])
+  for (const view of [views[0]!, views[2]!, { ...views[2]!, width: 320, name: "320" }])
     test("embedded settings keeps keys separate and shows group members at " + view.name, async () => {
       const { context, tab, dialog, errors } = await open(view, "?embedded&keys");
       try {
         await dialog.getByRole("tab", { name: "Access" }).click();
-        await row(dialog, "Logistik").getByRole("button", { name: "Members" }).click();
+        await settled(tab);
+        const group = row(dialog, "Logistik");
+        const lines = await group.getByText("Logistik", { exact: true }).evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        });
+        expect(lines).toBe(1);
+        const left = (name: string) => dialog.getByText(name, { exact: true }).evaluate((el) => el.getBoundingClientRect().left);
+        expect(await left("Logistik")).toBe(await left("Jonas Weber"));
+        await group.getByRole("button", { name: "Members" }).click();
         await dialog.getByRole("list", { name: "Members of Logistik" }).getByText("Noah Becker").waitFor();
         await dialog.getByRole("tab", { name: "General" }).click();
         await dialog.getByRole("textbox", { name: "Name" }).fill("New name");

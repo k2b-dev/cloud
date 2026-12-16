@@ -309,13 +309,7 @@ function AccessContent(
       },
     ];
   };
-  /** The address, group details or account description supplied by the directory. */
-  const line = (row: DraftRow): string => {
-    if (isCodeAccount(row.display.serviceAccountKind) && state.canEdit() && row.next)
-      return row.display.serviceAccountDescription ?? t().serviceAccount;
-    return state.kindLine(row) || " ";
-  };
-  const AccessRow = (rowProps: { row: DraftRow }): JSX.Element => {
+  const AccessRow = (rowProps: { row: DraftRow; grouped: boolean }): JSX.Element => {
     const row = () => rowProps.row;
     const [members, setMembers] = createSignal(false);
     const group = () => {
@@ -323,11 +317,22 @@ function AccessContent(
       return p.type === "group" ? p.groupId : undefined;
     };
     const alone = () => state.canEdit() && Boolean(row().next) && state.lastManagers().has(row().key);
-    // Only the wide settings window guarantees room for an inline address. Keep the warning in view
+    // The wide settings window has room for a name and a short detail on one line. Keep the warning in view
     // even when a long name leaves little space for the address.
-    const inline = () => inSettings && !phone() && row().principal.type === "user";
+    const grouped = () => !!inSettings && rowProps.grouped;
+    const inline = () => grouped() && !phone();
+    const description = () => {
+      if (isCodeAccount(row().display.serviceAccountKind) && state.canEdit() && row().next)
+        return row().display.serviceAccountDescription ?? t().serviceAccount;
+      return state.kindLine(row(), { grouped: grouped() });
+    };
     const you = () => (state.isViewer(row()) ? t().you : undefined);
-    const detail = () => [you(), line(row())].filter(Boolean).join(" · ");
+    const detail = () => [you(), description()].filter(Boolean).join(" · ");
+    const memberButton = () => (
+      <Button variant="text" onClick={() => setMembers(!members())}>
+        {access().groupMembers}
+      </Button>
+    );
     const warning = () => (
       <Chip status="warn" quiet>
         {t().managesAlone}
@@ -338,32 +343,34 @@ function AccessContent(
         <Row
           {...principalFace(row().principal, state.nameOf(row()), row().display)}
           lines={
-            inline()
+            inline() || (grouped() && !description() && !alone() && !state.mark(row()) && !group())
               ? [state.nameOf(row())]
               : [
                   state.nameOf(row()),
-                  alone() || (phone() && state.mark(row())) ? (
-                    <>
-                      {alone() ? warning() : chip(state.mark(row()))}
-                      {phone() ? " " : " · "}
-                      {line(row())}
-                    </>
-                  ) : (
-                    line(row())
-                  ),
+                  <>
+                    {alone() ? warning() : phone() && chip(state.mark(row()))}
+                    {(alone() || (phone() && state.mark(row()))) && description() && (phone() ? " " : " · ")}
+                    {description()}
+                    {grouped() && group() && memberButton()}
+                  </>,
                 ]
           }
           current={revealed() === row().key}
-          meta={inline() ? <Text title={detail()}>{detail()}</Text> : you()}
+          meta={
+            inline() ? (
+              <>
+                {detail() && <Text title={detail()}>{detail()}</Text>}
+                {group() && memberButton()}
+                {alone() && warning()}
+              </>
+            ) : (
+              you()
+            )
+          }
           href={row().display.serviceAccountHref}
           end={
             <>
-              <Show when={group()}>
-                <Button variant="text" onClick={() => setMembers(!members())}>
-                  {access().groupMembers}
-                </Button>
-              </Show>
-              {inline() && alone() && warning()}
+              {group() && !grouped() && memberButton()}
               {(!phone() || alone()) && chip(state.mark(row()))}
               <Show
                 when={row().next && state.canEdit()}
@@ -462,7 +469,11 @@ function AccessContent(
     return (
       <List>
         <For each={shown().map((row) => row.key)}>
-          {(key) => <Show when={state.rows().find((row) => row.key === key)}>{(row) => <AccessRow row={row()} />}</Show>}
+          {(key) => (
+            <Show when={state.rows().find((row) => row.key === key)}>
+              {(row) => <AccessRow row={row()} grouped={rowsProps.id !== "keys" && rowsProps.id !== "code"} />}
+            </Show>
+          )}
         </For>
       </List>
     );
@@ -598,9 +609,6 @@ function AccessContent(
 
   return (
     <>
-      <Show when={inSettings}>
-        <Text type="lead">{access().access}</Text>
-      </Show>
       <Show when={props.subtitle}>{(subtitle) => <Text muted>{subtitle()}</Text>}</Show>
       <Show when={!state.canEdit() && !state.loading()}>
         <Text muted>{state.readOnlyLine()}</Text>
@@ -675,7 +683,7 @@ function AccessContent(
               <Show when={byKind(kind).length > 0}>
                 <Section
                   title={kind === "persons" ? t().persons : kind === "groups" ? t().groups : t().agents}
-                  count={count(byKind(kind))}
+                  count={inSettings && byKind(kind).length <= SECTION_ROWS + 1 ? undefined : count(byKind(kind))}
                   more={more(kind, byKind(kind))}
                 >
                   <Rows id={kind} rows={byKind(kind)} />

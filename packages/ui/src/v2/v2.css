@@ -369,7 +369,7 @@
 .k2-ui :where(.k2-table th, .k2-table td, .k2-fact-pair > dt, .k2-fact-pair > dd, .k2-path > b, .k2-tile > span) {
   box-sizing: border-box;
 }
-.k2-ui :where(.k2-record-name, .k2-sh > :is(h2, h3), .k2-sec-summary, .k2-facts, .k2-fact-pair > dt, .k2-fact-pair > dd) {
+.k2-ui :where(.k2-record-name, .k2-sh > :is(h2, h3, h4), .k2-sec-summary, .k2-facts, .k2-fact-pair > dt, .k2-fact-pair > dd) {
   margin: 0;
   padding: 0;
 }
@@ -2982,14 +2982,14 @@
   padding: 8px var(--k2-edge) 0;
   min-width: 0;
 }
-.k2-ui .k2-sh > :is(h2, h3) {
+.k2-ui .k2-sh > :is(h2, h3, h4) {
   font: var(--k2-t-body);
   font-weight: 600;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 /* the symbol, the count and the deeds keep their size; only the title wraps */
-.k2-ui .k2-sh > :not(h2, h3) {
+.k2-ui .k2-sh > :not(h2, h3, h4) {
   flex: none;
 }
 .k2-ui .k2-sh > .k2-sh-count {
@@ -3049,7 +3049,7 @@
 }
 /* what the open field covers is out of sight and out of the keyboard's way, in its place, so nothing moves: the
    head's symbol, title, count and note, its deeds, the fold and the magnifier, never the field's own parts */
-.k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
+.k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, h4, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
   visibility: hidden;
 }
 /* FileDrop (approved Notebooks proposal of 03.12.): a place to drop or pick files on the column's text edges, a thin
@@ -3279,7 +3279,7 @@
   min-height: var(--k2-h-control-small);
   padding: 0 var(--k2-edge);
 }
-.k2-ui .k2-pane[data-side] .k2-sh > :is(h2, h3) {
+.k2-ui .k2-pane[data-side] .k2-sh > :is(h2, h3, h4) {
   font: var(--k2-t-row);
   font-weight: 600;
 }
@@ -18877,6 +18877,39 @@
   }
 }
 
+/* A settings window has a two-line identity above its pages. The mark and close
+   button share the centre of that block, including when a long name wraps. */
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] > .k2-bar {
+  align-items: center;
+  padding: 16px 21px;
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-bar-start[data-sign] {
+  align-items: center;
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-bar > .k2-bar-end {
+  align-self: center;
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-bar-end .k2-btn[data-icon-only] {
+  width: 34px;
+  height: 34px;
+  margin-right: 0;
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-bar-start[data-sign] > .k2-mk {
+  width: 34px;
+  height: 34px;
+  background: var(--k2-app-tint);
+  color: var(--k2-app-text);
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-bar-start[data-sign] .k2-dialog-title {
+  font-size: 16px;
+  line-height: 23px;
+  padding-top: 0;
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-dialog-meta {
+  margin: 0;
+  font: var(--k2-t-row);
+  line-height: 19px;
+}
 .k2-ui .k2-dialog[data-stage]:has(> .k2-dialog-body > .k2-settings-body):not([data-presentation="sheet"]) {
   width: min(1000px, calc(100vw - 64px));
   height: min(704px, calc(100dvh - 64px));
@@ -18889,13 +18922,14 @@
 .k2-ui .k2-settings-layout:not([hidden]) {
   display: grid;
   grid-template-columns: 198px minmax(0, 1fr);
+  column-gap: 2px;
   grid-template-rows: minmax(0, 1fr);
 }
 .k2-ui .k2-settings-rail {
   background: var(--k2-canvas);
   margin-inline-start: 8px;
   border-radius: 10px;
-  padding: 16px 10px;
+  padding: 20px 10px;
 }
 .k2-ui .k2-settings-rail,
 .k2-ui .k2-settings-panel,
@@ -18909,6 +18943,7 @@
   padding: 16px 10px 6px;
   color: var(--k2-muted);
   font: var(--k2-t-meta);
+  font-weight: 500;
 }
 .k2-ui .k2-settings-rail > span:first-child {
   padding-top: 0;
@@ -18932,22 +18967,95 @@
 .k2-ui .k2-settings-panel:not([hidden]) {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px 30px;
+  padding: 18px 30px 24px;
   scroll-padding-block: 20px;
   container: k2-pane / inline-size;
+}
+/* The panel supplies one content edge for headings, fields and lists. Give the
+   row hover a little room on either side without moving the text or the face. */
+.k2-ui .k2-settings-panel {
+  --k2-edge: 0px;
+}
+.k2-ui .k2-settings-panel > .k2-settings-title {
+  margin: 0;
+  font: var(--k2-t-lead);
+  font-size: 19px;
+  line-height: 25px;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-settings-panel > * + * {
+  margin-block-start: 16px;
+}
+.k2-ui .k2-settings-panel > .k2-settings-title + * {
+  margin-block-start: 13px;
+}
+.k2-ui .k2-settings-panel > .k2-field[data-setting] + .k2-field[data-setting] {
+  margin-block-start: 0;
+}
+@container k2-pane (min-width: 600px) {
+  .k2-ui .k2-settings-panel .k2-field[data-setting]:not([data-compact], [data-action]) {
+    grid-template-columns: minmax(0, 1fr) 63%;
+  }
+}
+.k2-ui .k2-settings-panel > .k2-input[data-search] {
+  min-height: 38px;
+}
+.k2-ui .k2-settings-panel .k2-sh {
+  min-height: 21px;
+  padding: 0 0 4px;
+}
+.k2-ui .k2-settings-panel .k2-sh > :is(h2,h3,h4,.k2-sh-count) {
+  font: var(--k2-t-meta);
+  line-height: 17px;
+  font-weight: 500;
+  color: var(--k2-muted);
+}
+.k2-ui .k2-settings-panel :is(.k2-field[data-setting], .k2-list > .k2-row) {
+  padding-inline: 7px;
+  margin-inline: -7px;
+  border-radius: 6px;
+}
+.k2-ui .k2-settings-panel .k2-list > .k2-row:is([data-avatar], [data-mark]) {
+  --k2-flush-lead: 28px;
+  --k2-flush-lead-icon: 16px;
+  column-gap: 10px;
+  min-height: 42px;
+}
+.k2-ui .k2-settings-panel .k2-list > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
+  width: 28px;
+  height: 28px;
+}
+.k2-ui .k2-settings-panel .k2-row-meta:has(> :is(.k2-btn, .k2-chip)) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  overflow: visible;
+}
+.k2-ui .k2-settings-panel .k2-row-meta > .k2-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-settings-panel .k2-row-l2 > .k2-btn[data-variant="text"]:first-child {
+  margin-inline-start: -8px;
+}
+.k2-ui .k2-settings-panel .k2-row-end .k2-btn-label[data-reserve] {
+  justify-items: end;
+}
+.k2-ui .k2-settings-panel .k2-row-title {
+  font-weight: 500;
 }
 .k2-ui .k2-settings-panel > * {
   flex-shrink: 0;
 }
 /* A role menu reserves its longest label. In a narrow panel give it its own line below the name. */
 @container k2-pane (width < 340px) {
-  .k2-ui .k2-settings-panel .k2-row[data-avatar][data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) {
+  .k2-ui .k2-settings-panel .k2-row:is([data-avatar], [data-mark])[data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas: "lead l1" "lead l2" ". time";
   }
-  .k2-ui .k2-settings-panel .k2-row[data-avatar][data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) > .k2-row-end {
-    justify-content: flex-start;
+  .k2-ui .k2-settings-panel .k2-row:is([data-avatar], [data-mark])[data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) > .k2-row-end {
+    justify-content: flex-end;
     margin-block: 0;
     padding: 4px 0 0;
   }
