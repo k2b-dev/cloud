@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.74.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.73.1...npm-ui-v0.74.0) (2026-12-16)
+
+
+### Features
+
+* **cloud:** streamline Code reviews and navigation and add an event calendar and HTML controls ([#6467](https://github.com/k2b-dev/cloud/issues/6467)) ([b82e155](https://github.com/k2b-dev/cloud/commit/b82e155c944053629a5ab4d3dc9d926a7d9aef94))
+* **mail:** keep replies, shared drafts and summary history in the mailbox workspace ([#6470](https://github.com/k2b-dev/cloud/issues/6470)) ([94ad980](https://github.com/k2b-dev/cloud/commit/94ad980a1365b5b51929f3436ee85f79b71aff9a))
+* **ui:** place a photo or map beside record facts and show actions on the map ([#6468](https://github.com/k2b-dev/cloud/issues/6468)) ([6264e38](https://github.com/k2b-dev/cloud/commit/6264e3892614345649e3100296c3cb6a089e259d))
+* **ui:** show the weekday alongside an editable date ([#6471](https://github.com/k2b-dev/cloud/issues/6471)) ([964fe27](https://github.com/k2b-dev/cloud/commit/964fe27326c0c73c60b16890f4519b9c3a237b29))
+
+
+### Bug Fixes
+
+* **admin:** give highlighted routes and host links room on both sides ([#6464](https://github.com/k2b-dev/cloud/issues/6464)) ([67ea212](https://github.com/k2b-dev/cloud/commit/67ea212e2b735c94ad522328af0dcb385f132e13))
+* **ui:** accept SSR 0.25 alongside earlier supported versions ([#6472](https://github.com/k2b-dev/cloud/issues/6472)) ([59dd5a6](https://github.com/k2b-dev/cloud/commit/59dd5a62d85983cc5a82924f415f3856d23ee0fd))
+* **ui:** keep record facts, dialog titles and selected labels readable ([#6457](https://github.com/k2b-dev/cloud/issues/6457)) ([d4dda6d](https://github.com/k2b-dev/cloud/commit/d4dda6d16dd3a96c0844c1ceb43082636bbaaf7d))
+* **ui:** show a pointer across clickable v2 controls ([#6463](https://github.com/k2b-dev/cloud/issues/6463)) ([c2601b2](https://github.com/k2b-dev/cloud/commit/c2601b2a49b111f1854fd9a93edaaec8d0573b67))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/ssr bumped from 0.24.1 to 0.25.0
+  * peerDependencies
+    * @k2b/ssr bumped from ^0.12.0 || ^0.13.0 || ^0.14.0 || ^0.15.0 || ^0.16.0 || ^0.17.0 || ^0.18.0 || ^0.19.0 || ^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 || ^0.25.0 to ^0.25.0
+
 ## [0.73.1](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.73.0...npm-ui-v0.73.1) (2026-12-13)
 
 

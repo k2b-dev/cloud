@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.86.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.85.1...npm-cloud-v0.86.0) (2026-12-16)
+
+
+### Features
+
+* **ai:** preserve usage and prevent repeated tool effects with Nessi 2 ([#6459](https://github.com/k2b-dev/cloud/issues/6459)) ([1751ed5](https://github.com/k2b-dev/cloud/commit/1751ed5929eae4448aa817f9a524f33582361335))
+* **cloud:** streamline Code reviews and navigation and add an event calendar and HTML controls ([#6467](https://github.com/k2b-dev/cloud/issues/6467)) ([b82e155](https://github.com/k2b-dev/cloud/commit/b82e155c944053629a5ab4d3dc9d926a7d9aef94))
+* **code:** send a file from a private page to an approved processor ([#6469](https://github.com/k2b-dev/cloud/issues/6469)) ([e71b2d7](https://github.com/k2b-dev/cloud/commit/e71b2d7cb839915699db6897d0084618e0c0d467))
+
+
+### Bug Fixes
+
+* **cloud:** make the Code entry usable in standalone installations ([#6474](https://github.com/k2b-dev/cloud/issues/6474)) ([cc82a05](https://github.com/k2b-dev/cloud/commit/cc82a0526a1e1de6db0f75fc6b2bb31da35d6cf6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ssr bumped from 0.24.1 to 0.25.0
+    * @k2b/ui bumped from 0.73.1 to 0.74.0
+    * @k2b/editor bumped from 0.20.1 to 0.21.0
+
 ## [0.85.1](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.85.0...npm-cloud-v0.85.1) (2026-12-13)
 
 
