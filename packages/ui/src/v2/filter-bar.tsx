@@ -42,6 +42,7 @@ import { noMemo } from "./no-memo";
 import { Dialog } from "./overlays";
 import { phoneQuery } from "./phone";
 import { safeProps } from "./safe-props";
+import { listenForSearch } from "./search-shortcut";
 import { useStatusToolbar } from "./status-toolbar";
 import { useToast } from "./toast";
 
@@ -375,6 +376,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const fields = createMemo(() => Object.entries(props.query.fields));
   const filters = (): Readonly<Record<string, unknown>> => props.state.filters;
   const search = resolveChildren(() => props.search);
+  createEffect(() => {
+    if (search() !== undefined) listenForSearch();
+  });
   const base = () => props.base ?? props.query.reset();
   // whether the state differs from its view, with its order and grouping: what a saved view holds
   const changed = createMemo(() => stateText(props.query, props.state) !== stateText(props.query, base()));

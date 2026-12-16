@@ -323,6 +323,16 @@ test("resizing through the phone breakpoint folds filters, preserves focus, then
   });
 }, 30_000);
 
+test("slash reaches the list search and stays a character while typing", async () => {
+  await withPage(1440, async (page) => {
+    await page.keyboard.press("/");
+    const field = page.getByRole("searchbox");
+    expect(await field.evaluate((input) => document.activeElement === input)).toBe(true);
+    await page.keyboard.press("/");
+    expect(await field.inputValue()).toBe("/");
+  });
+});
+
 test("the supplied search ref stays on the connected input through fitting and resizing", async () => {
   await withPage(1440, async (page) => {
     for (const width of [1440, 1100, 1440]) {
