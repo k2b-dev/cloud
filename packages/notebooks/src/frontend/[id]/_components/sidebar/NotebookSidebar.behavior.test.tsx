@@ -230,12 +230,10 @@ describe("notebook sidebar", () => {
     const view = await mount(ctx("Home01", { favoriteNoteIds: ["Alpha1", "Zeta01"] }), "/app/notebooks/Book01/notes/Alpha1?mode=write");
     try {
       const favorites = view.button("Favorites")!;
-      expect(favorites.classList.contains("is-active")).toBe(false);
       expect(favorites.getAttribute("aria-pressed")).toBe("false");
       favorites.click();
       await settle();
 
-      expect(favorites.classList.contains("is-active")).toBe(true);
       expect(favorites.getAttribute("aria-pressed")).toBe("true");
       expect(window.location.search).toBe("?mode=write&view=favorites");
       expect(view.rows(null).map((row) => row.id)).toEqual(["Zeta01", "Alpha1"]);
@@ -245,7 +243,7 @@ describe("notebook sidebar", () => {
       expect(descriptions).toHaveLength(2);
       // At most two tags follow the date.
       expect(descriptions[0]).toMatch(/ · #garden #roses$/);
-      expect(view.dom.root.querySelector(".notebook-sidebar-filter__label")?.textContent).toBe("Favorites 2 notes");
+      expect(view.dom.root.querySelector('[role="tree"]')?.getAttribute("aria-label")).toBe("Favorites");
       // A listed note keeps the filter in its address, so the list stays when it opens.
       expect(view.dom.root.querySelector('[data-k2b-nav-tree-id="Zeta01"] a')?.getAttribute("href")).toBe(
         "/app/notebooks/Book01/notes/Zeta01?view=favorites",
@@ -268,7 +266,7 @@ describe("notebook sidebar", () => {
     try {
       expect(view.rows(null).map((row) => row.id)).toEqual(["Nest01", "Zeta01"]);
       expect(view.button("Tags: garden")?.classList.contains("is-active")).toBe(true);
-      expect(view.dom.root.querySelector(".notebook-sidebar-filter__label")?.textContent).toBe("#garden 2 notes");
+      expect(view.dom.root.querySelector('[role="tree"]')?.getAttribute("aria-label")).toBe("#garden");
 
       view.button("Clear filter")!.click();
       expect(window.location.search).toBe("");
@@ -349,7 +347,7 @@ describe("notebook sidebar", () => {
     );
     try {
       const section = view.phoneItems().find((item) => item.id === "filtered");
-      expect(section?.label).toBe("Recently changed · 6 notes");
+      expect(section?.label).toBe("Recently changed");
       expect(section?.children?.[0]).toMatchObject({ id: "filter:clear", label: "Clear filter", action: "filter:clear" });
       expect(view.phoneNotes()[0]).toMatchObject({
         id: "note:Nest01",

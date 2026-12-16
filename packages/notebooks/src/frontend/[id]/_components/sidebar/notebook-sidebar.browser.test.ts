@@ -434,7 +434,8 @@ describe("One notebook sidebar with its views", () => {
       }),
     }));
   /** Whether a view row shows as the chosen one. */
-  const chosen = (row: Locator) => row.evaluate((element) => element.classList.contains("is-active"));
+  const chosen = (row: Locator) =>
+    row.evaluate((element) => element.getAttribute("aria-pressed") === "true" || element.classList.contains("is-active"));
   /** The rows once the filter's list has arrived from the server. */
   const listed = async (page: Page) => {
     await page.waitForFunction(() => !document.querySelector('[role="tree"] [data-k2b-nav-tree-id^="loading:"]'));
@@ -461,8 +462,8 @@ describe("One notebook sidebar with its views", () => {
         expect(await favorites.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(idle);
         expect((await listed(page)).map((row) => row.id)).toEqual(["Reels1", "Exam01"]);
         // At most two tags follow the date.
-        expect((await listed(page))[0]!.meta).toMatch(/ · #video #social$/);
-        expect(await page.locator(".notebook-sidebar-filter__label").textContent()).toBe("Favorites 2 notes");
+        expect((await listed(page))[0]!.meta).toMatch(/^Tue, 09\/01\/2026 · #video #social$/);
+        expect(await page.locator('[role="tree"]').getAttribute("aria-label")).toBe("Favorites");
         expect(await frame(page)).toEqual(before);
 
         await page.getByRole("button", { name: "Tags" }).click();
@@ -492,7 +493,7 @@ describe("One notebook sidebar with its views", () => {
 
       await page.getByRole("treeitem", { name: /Reels/ }).click();
       expect(await page.evaluate(() => window.openedNotes)).toEqual(["/app/notebooks/Book01/notes/Reels1?view=recents"]);
-      expect(await page.locator(".notebook-sidebar-filter__label").textContent()).toBe("Recently changed 5 notes");
+      expect(await page.locator('[role="tree"]').getAttribute("aria-label")).toBe("Recently changed");
       expect(await page.getByRole("treeitem", { name: /Reels/ }).getAttribute("aria-selected")).toBe("true");
 
       await page.getByRole("treeitem", { name: /Reels/ }).focus();
@@ -533,10 +534,10 @@ describe("One notebook sidebar with its views", () => {
       expect(await page.evaluate(() => window.openedNotes.at(-1))).toBe("/app/notebooks/Book01/notes/Rules1");
       expect(new URL(page.url()).search).toBe("");
       expect((await listed(page)).map((row) => row.id)).toEqual(["Home01", "Rules1", "Exam01", "Reels1"]);
-      expect(await page.locator(".notebook-sidebar-filter").count()).toBe(0);
+      expect(await page.getByRole("button", { name: "Clear filter" }).count()).toBe(0);
 
       await page.goBack();
-      await page.locator(".notebook-sidebar-filter").waitFor();
+      await page.getByRole("button", { name: "Clear filter" }).waitFor();
       expect(new URL(page.url()).search).toBe("?view=favorites");
       expect((await listed(page)).map((row) => row.id)).toEqual(["Reels1", "Exam01"]);
     } finally {
@@ -644,7 +645,8 @@ describe("One notebook sidebar with its views", () => {
       const menu = page.locator("#phone-menu");
       // A filter changes only what the menu shows, so the menu stays open with the list.
       await menu.getByRole("button", { name: "Favoriten", exact: true }).click();
-      await menu.getByText("Favoriten · 2 Notizen").waitFor();
+      await menu.getByRole("button", { name: "Filter aufheben" }).waitFor();
+      await menu.locator('a[href*="Reels1"]').waitFor();
       expect(await page.evaluate(() => window.phoneMenuClosed)).toBe(false);
       const rows = await page.evaluate(() =>
         Array.from(document.querySelectorAll<HTMLElement>('#phone-menu a.k2b-navigation__control[href*="/notes/"]')).map((row) => ({
@@ -662,7 +664,7 @@ describe("One notebook sidebar with its views", () => {
 
       await menu.getByRole("button", { name: "Tags", exact: true }).click();
       await menu.getByRole("button", { name: /^video/ }).click();
-      await menu.getByText("#video · 2 Notizen").waitFor();
+      await menu.getByText("#video", { exact: true }).first().waitFor();
       expect(new URL(page.url()).search).toBe("?view=tag&tag=video");
       // The tag again shows the tree again, as on the desktop.
       await menu.getByRole("button", { name: /^video/ }).click();

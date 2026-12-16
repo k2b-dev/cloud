@@ -9,7 +9,7 @@ import { NOTE_SOFT_NAVIGATED_EVENT } from "../detail/events";
 import { layoutNetworkInSlices, type NetPoint } from "./layout-net";
 import { buildGraphModel, type GraphArea, matchesQuery, visibleEdges, visibleNotes } from "./model";
 import type { GraphZoomControls } from "./NetworkDisplay";
-import { type GraphViewState, normalizeGraphViewState, PHONE_GRAPH_QUERY, resolveGraphDisplay, writeGraphViewState } from "./view-state";
+import { DEFAULT_GRAPH_DISPLAY, type GraphViewState, normalizeGraphViewState, writeGraphViewState } from "./view-state";
 
 const SEARCH_URL_DELAY_MS = 300;
 const URL_RETRY_MS = 1000;
@@ -43,16 +43,12 @@ export const useGraphView = (
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const model = buildGraphModel(props.graph, locale());
-  const hasLinks = model.edges.length > 0;
   const [state, setState] = createSignal<GraphViewState>(props.view);
   const [centreId, setCentreId] = createSignal(
     props.selectedNoteId && model.byId.has(props.selectedNoteId) ? props.selectedNoteId : (model.notes[0]?.id ?? null),
   );
   let centreChanged = false;
-  const [phone, setPhone] = createSignal<boolean | null>(
-    typeof window === "undefined" ? null : window.matchMedia(PHONE_GRAPH_QUERY).matches,
-  );
-  const display = createMemo(() => resolveGraphDisplay(state().display, phone()));
+  const display = () => state().display ?? DEFAULT_GRAPH_DISPLAY;
   const [controls, setControls] = createSignal<GraphZoomControls | null>(null);
   let focusRequest: ((id?: string) => void) | undefined;
   const setFocusNote = (focus: (id?: string) => void) => {
@@ -112,10 +108,6 @@ export const useGraphView = (
     );
   };
   onMount(() => {
-    const media = window.matchMedia(PHONE_GRAPH_QUERY);
-    const changed = () => setPhone(media.matches);
-    media.addEventListener("change", changed);
-    onCleanup(() => media.removeEventListener("change", changed));
     window.addEventListener("pagehide", flushUrl);
     onCleanup(() => {
       window.removeEventListener("pagehide", flushUrl);
@@ -125,23 +117,21 @@ export const useGraphView = (
 
   // The search changes neither the visible notes nor the view; only the filters do.
   const filterKey = createMemo(() => `${state().links}|${state().hide.toSorted().join(",")}`);
-  // Without links there are no filters to show, so a saved filter in the address does not apply either.
   const notes = createMemo(() => {
     filterKey();
-    return hasLinks ? untrack(() => visibleNotes(model, { links: state().links, hide: state().hide })) : model.notes;
+    return untrack(() => visibleNotes(model, { links: state().links, hide: state().hide }));
   });
   const visibleIds = createMemo(() => new Set(notes().map((note) => note.id)));
   const edges = createMemo(() => visibleEdges(model, visibleIds()));
   const query = () => state().q;
   /**
    * What a list shows, so it keeps its place per view through reload and Back: the notebook, and in a large one the page
-   * its graph is drawn around; the table also by its filters (only where links exist to filter), sort and the search as
+   * its graph is drawn around; the table also by its filters, sort and the search as
    * the address holds it, so typing does not take a stored place per keystroke.
    */
-  const listKey = (form: "table" | "unlinked") => {
+  const listKey = () => {
     const graph = `${props.notebookId}:${props.graph.scope?.around ?? ""}`;
-    if (form === "unlinked") return `notebook-graph-unlinked:${graph}`;
-    return `notebook-graph:${graph}:${hasLinks ? filterKey() : ""}:${state().sort ?? ""}:${addressQuery().trim()}`;
+    return `notebook-graph:${graph}:${filterKey()}:${state().sort ?? ""}:${addressQuery().trim()}`;
   };
   const hits = createMemo(() => (query().trim() ? notes().filter((note) => matchesQuery(note, query())) : []));
   const currentId = centreId;
@@ -192,14 +182,12 @@ export const useGraphView = (
   const showsGraph = () =>
     !state().list &&
     display() !== "timeline" &&
-    hasLinks &&
     notes().length > 0 &&
     (display() !== "neighborhood" || notes().some((note) => current()?.neighbours.has(note.id)));
 
   return {
     t,
     model,
-    hasLinks,
     state,
     display,
     controls,
