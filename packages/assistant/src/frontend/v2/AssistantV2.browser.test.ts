@@ -8,7 +8,7 @@ import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
 import { codeRunsFixture, codeRunsPage, RUNS_NOW, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
 import { FIXTURE_NOW as APPS_NOW, myAppsFixture } from "../code-overview.fixture";
 import {
   type AssistantV2FixtureState,
@@ -2136,7 +2136,8 @@ describe("Assistant on v2", () => {
         expect(await orders.getAttribute("href")).toBe("/code/c_werk01/orders");
         if (view === wide) {
           const title = pane.locator("a.cp-ttl:visible").first();
-          await title.hover();
+          await hoverInPlace(title);
+          await settled(page);
           expect(await title.evaluate((node) => getComputedStyle(node).textDecorationLine)).toBe("underline");
           expect(
             await title.evaluate((node) => {
@@ -2150,6 +2151,7 @@ describe("Assistant on v2", () => {
           ).toBeLessThanOrEqual(1);
           const pages = pane.locator(".cp-pages:visible").first();
           expect((await pages.textContent())?.trim()).toBe("Bestellungen, Archiv");
+          await settled(page);
           expect(await pages.locator("a").evaluateAll((links) => new Set(links.map((link) => link.getBoundingClientRect().top)).size)).toBe(
             1,
           );
@@ -2157,6 +2159,7 @@ describe("Assistant on v2", () => {
         if (view === phone) {
           // On the phone the shell's bar holds the one search; "Anlegen" is the list's one main action.
           expect(await page.locator(".k2-fab:visible").count()).toBe(0);
+          await settled(page);
           expect(await visibleSearchControls(page)).toHaveLength(1);
           await pane.locator(".cp-why:visible", { hasText: "Mail hat das Senden abgelehnt" }).waitFor();
           await pane.getByRole("button", { name: "Anlegen" }).waitFor();

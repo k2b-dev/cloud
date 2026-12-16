@@ -32,7 +32,7 @@ export function LoadFailed(props: { text?: string }) {
 /** An entry the address names that no longer exists, with the way back to its list. */
 export function Missing(props: { text: string; back: CodeAreaQuery }) {
   const t = useCodeText();
-  return <Empty icon="search-off" text={props.text} action={{ label: t().backToList, href: codeAreaHref(props.back) }} />;
+  return <Empty fill icon="search-off" text={props.text} action={{ label: t().backToList, href: codeAreaHref(props.back) }} />;
 }
 
 /** One quiet sentence under the head that says what a section is for, where the section needs one. */

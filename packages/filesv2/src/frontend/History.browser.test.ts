@@ -582,6 +582,7 @@ for (const touch of [false, true])
       expect(await current.getAttribute("aria-expanded")).toBe("true");
       expect(await history.getByRole("button", { name: "Restore", exact: true }).count()).toBe(0);
       expect(await history.getByRole("button", { name: "Download", exact: true }).isVisible()).toBe(true);
+      await settled(tab);
       expect(await host.evaluate((element) => element.getBoundingClientRect().width)).toBe(900);
       expect(await modified.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(30);
       expect(await tab.evaluate(() => innerWidth)).toBe(1200);
@@ -844,7 +845,7 @@ test("phone activity keeps the menu beside the search and never leaves a dot at 
     });
     expect(head).toEqual({ menuBesideSearch: true, filtersBelow: true });
     const title = tab.locator(".filesv2-workspace--activity > .k2b-app-workspace__head .k2b-page-title");
-    expect(await title.isVisible()).toBe(true);
+    await title.waitFor({ state: "visible" });
     expect(await title.innerText()).toContain("Aktivität");
     const titleText = await title.locator(".k2b-page-title__text").evaluate((element) => ({
       height: element.getBoundingClientRect().height,

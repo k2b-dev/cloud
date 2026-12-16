@@ -341,10 +341,8 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-/* Extend the tint into both gutters. A pseudo-element on the row creates an anonymous table cell. */
 .gw-ov-tbl tbody tr:hover {
   background: var(--k2-n50);
-  box-shadow: -12px 0 var(--k2-n50), 12px 0 var(--k2-n50);
 }
 .gw-ov-route {
   display: block;

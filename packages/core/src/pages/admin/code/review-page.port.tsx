@@ -183,7 +183,7 @@ function AccessTable(props: { review: CodeReview }) {
                   <td>
                     <Show when={row.file && row.line && (lengths().get(row.file) ?? 0) >= row.line}>
                       <button class="ca-link" type="button" onClick={() => review.jump(row.file!, row.line!)}>
-                        <span>
+                        <span data-code-source-region="admin-approval">
                           {row.file}:{row.line}
                         </span>
                         <i class="ti ti-arrow-up-right" aria-hidden="true" />

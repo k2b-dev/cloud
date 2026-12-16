@@ -329,7 +329,7 @@ export default function ItemHistory(props: ItemHistoryProps) {
                   return (
                     <li>
                       <Show when={props.file}>
-                        <i class={version() ? "ti ti-file-text" : "ti ti-point-filled"} aria-hidden="true" />
+                        <i class={version() ? "ti ti-file-text" : "ti ti-point"} aria-hidden="true" />
                       </Show>
                       <Switch>
                         <Match when={version()}>

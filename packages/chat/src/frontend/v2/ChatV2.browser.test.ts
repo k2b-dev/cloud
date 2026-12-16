@@ -100,7 +100,12 @@ const load = async (path: string, width: number, height: number, ask = false) =>
     await page.addInitScript(() => {
       if (!("PushManager" in window)) Object.defineProperty(window, "PushManager", { value: class {} });
       if (!("Notification" in window)) Object.defineProperty(window, "Notification", { value: class {} });
-      Object.defineProperty(Notification, "permission", { configurable: true, get: () => "default" });
+      let permission: NotificationPermission = "default";
+      Object.defineProperty(Notification, "permission", { configurable: true, get: () => permission });
+      Notification.requestPermission = async () => {
+        permission = "denied";
+        return permission;
+      };
     });
   }
   const errors = pageErrors(page);
@@ -152,6 +157,18 @@ for (const [width, height] of [
       expect(a.x + a.width <= b.x + 1 || a.y + a.height <= b.y + 1).toBe(true);
       await dismiss.click();
       await offer.waitFor({ state: "detached" });
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  test(`the device offer requests permission from the keyboard at ${width} px`, async () => {
+    const { page, close } = await load("/app/chat", width, height, true);
+    try {
+      const offer = page.getByRole("button", { name: "Benachrichtigungen auf diesem Gerät einschalten" });
+      await offer.press(width === 390 ? "Space" : "Enter");
+      await offer.waitFor({ state: "detached" });
+      expect(await page.evaluate(() => Notification.permission)).toBe("denied");
     } finally {
       await close();
     }

@@ -123,7 +123,7 @@ test("approvals lead with how many wait and list what, who, whose, what it asks 
   expect(decided).toContain("Ben Schulz");
   expect(decided).toContain("Änderungen angefordert");
   const empty = text(render({ sec: "approvals" }, "empty"));
-  expect(empty).toContain("Keine Version wartet auf dich.");
+  expect(empty).toContain("Keine offenen Freigaben.");
   expect(empty).toContain("Richtlinie ansehen");
   expect(text(render({ sec: "approvals" }, "fail"))).toContain("Erneut versuchen");
   expect(text(render(review, "missing"))).toContain("Diese Anfrage ist geschlossen.");
@@ -261,7 +261,7 @@ test("all automations: filters in the address, owner, state and last run per row
   expect(text(render({ sec: "code", id: "c_rechn", tab: "versions" }))).toContain("selbst freigegeben (einziger Admin)");
   expect(text(render({ sec: "code", id: "c_rechn", tab: "runs" }))).toContain("Fehlgeschlagen");
   expect(text(render({ sec: "code", id: "c_woche" }))).toContain("Automationen fortsetzen");
-  expect(text(render({ sec: "code" }, "empty"))).toContain("Sobald jemand eine Automation einreicht");
+  expect(text(render({ sec: "code" }, "empty"))).toContain("Noch keine Automationen.");
   const none = (area: AreaData): AreaData => ({ ...area, codes: { items: [], total: 0, owners: 0, nextCursor: null } });
   expect(text(render({ sec: "code", status: "deleting" }, "normal", "de", none))).toContain("Kein Code passt zu diesen Filtern");
   expect(text(render({ sec: "code" }, "fail"))).toContain("Erneut versuchen");
@@ -344,7 +344,7 @@ test("policy, groups and effective rights render their rows with values and sour
   expect(groups).toContain("Buchhaltung");
   expect(groups).toContain("Verwaltung");
   expect(groups).toContain("Wie Standard");
-  expect(text(render({ sec: "groups" }, "empty"))).toContain("Füge eine Gruppe hinzu");
+  expect(text(render({ sec: "groups" }, "empty"))).toContain("Keine Gruppen mit eigenen Regeln.");
   const effective = text(render({ sec: "effective", id: data.FIXTURE_PEOPLE.tom }));
   expect(effective).toContain("Tom Beispiel");
   expect(effective).toContain("„Nie“ aus Gruppe Praktikum gilt immer");

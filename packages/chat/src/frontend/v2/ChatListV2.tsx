@@ -1,6 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import {
   type Action,
+  Button,
   Empty,
   Icon,
   type MarkProps,
@@ -212,9 +213,9 @@ export function ChatDeviceNoticeV2(props: ChatDeviceNoticeProps): JSX.Element {
       </Match>
       <Match when={notice.notice().kind === "ask"}>
         <Notice tone="note" icon="bell" actions={[{ label: t().notNow, disabled: notice.busy(), onClick: notice.notNow }]}>
-          <button type="button" class="chat-device-enable" disabled={notice.busy()} onClick={() => void notice.enable()}>
+          <Button variant="text" disabled={notice.busy()} onClick={() => void notice.enable()}>
             {v2().devicePrefix} <u>{v2().deviceAction}</u>
-          </button>
+          </Button>
         </Notice>
       </Match>
       <Match when={notice.notice().kind === "home-screen"}>

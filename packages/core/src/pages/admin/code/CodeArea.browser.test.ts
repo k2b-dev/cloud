@@ -97,9 +97,8 @@ test("every section keeps the v2 rules at every width, the worst case included, 
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      // head rule: the places without a list beside an open entry draw no head that only names them; the lists with one
-      // keep theirs, since an open entry turns the admin bar into a drawer at 1024 px and its button needs the head
-      if (/sec=(cleanup|databases|runners|limits|effective|history)/.test(path))
+      // The admin sidebar already names the section, including when a detail is open.
+      if (/sec=(code|approvals|cleanup|databases|runners|limits|effective|history)/.test(path))
         expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
 }, 240_000);
@@ -565,7 +564,47 @@ test("the approval rail keeps search below the tabs and shows selected version a
     ).toBeGreaterThanOrEqual(10);
     const row = main().locator(".ca-list tr[data-current]");
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(72);
-    expect(await row.locator("small").isVisible()).toBe(true);
+    await row.locator("small").waitFor();
     expect(await row.locator(".ca-pill").innerText()).toBe("V3 offen");
   }
 });
+
+test("the automation detail starts at the top and gives its title room above and below", async () => {
+  for (const width of [390, 1024, 1440]) {
+    await goto(review, { width, height: 900 });
+    expect(await paneStartsAtTop(page)).toBe(true);
+    expect(await main().locator('[data-port="automation-title"]').count()).toBe(0);
+    const space = await main()
+      .locator(".ca-qhead")
+      .evaluate((head) => {
+        const style = getComputedStyle(head);
+        return Math.min(parseFloat(style.paddingTop), parseFloat(style.paddingBottom));
+      });
+    expect(space).toBeGreaterThanOrEqual(14);
+  }
+}, 60000);
+
+test("empty admin panes center a single sign and message in their free space", async () => {
+  for (const width of [390, 1440]) {
+    for (const sec of ["cleanup", "databases", "groups", "effective", "history", "approvals", "code"]) {
+      await goto("sec=" + sec + "&state=empty", { width, height: 840 });
+      const empty = main().locator('[data-k2-part="Empty"]');
+      await empty.waitFor();
+      const position = await empty.evaluate((state) => {
+        const pane = state.closest('[data-k2-part="Pane"]')!;
+        const box = (state.closest(".k2-scroll") ?? pane).getBoundingClientRect();
+        const first = state.firstElementChild!.getBoundingClientRect();
+        const last = state.lastElementChild!.getBoundingClientRect();
+        return {
+          x: Math.round((first.left + first.right - box.left - box.right) / 2),
+          y: Math.round((first.top + last.bottom - box.top - box.bottom) / 2),
+        };
+      });
+      if (Math.abs(position.x) > 3 || Math.abs(position.y) > 3) throw Error(JSON.stringify({ sec, width, position }));
+      if (sec === "cleanup" || sec === "databases") {
+        const message = sec === "cleanup" ? "Es warten keine Löschaufträge für Code." : "Keine ungenutzten Datenbanken";
+        expect((await main().locator('[data-k2-part="Pane"]').last().innerText()).trim()).toBe(message);
+      }
+    }
+  }
+}, 90000);

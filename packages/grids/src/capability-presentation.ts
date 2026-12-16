@@ -30,6 +30,10 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             "owners[].id": "Stabile öffentliche ID des Code-Orts.",
           },
         },
+        "base.context": {
+          title: "Aktuelle Grids-Base",
+          description: "Tabellennamen und Zeilenanzahl in dieser Base. Einzelne Zeilen mit records.list lesen.",
+        },
         "base.readable": {
           title: "Leser für Grids-Base prüfen",
           description: "Prüfen, welche aktuellen Konten diese Ressource lesen dürfen; ohne Inhaltszugriff.",

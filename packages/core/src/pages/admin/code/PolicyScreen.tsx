@@ -197,50 +197,51 @@ export default function PolicyScreen(props: PolicyScreenProps) {
       <Pane label={t().groups} width={open ? { min: 320, default: 380 } : undefined}>
         <Show when={policy} fallback={<LoadFailed />}>
           {(current) => (
-            <Canvas label={t().groups} height="fill">
-              <div class="cpo">
-                <div class="cpo-list">
-                  <div class="cpo-bar">
-                    <span class="cpo-stmt">{t().groupsSub({ n: current().groups.length })}</span>
-                    <button type="button" class="cpo-btn" data-quiet="" aria-label={t().addGroup} onClick={() => setPicking(true)}>
-                      <i class="ti ti-plus" aria-hidden="true" />
-                    </button>
+            <Show
+              when={current().groups.length}
+              fallback={
+                <Empty
+                  fill
+                  icon="users-group"
+                  text={t().noGroupsSub}
+                  action={{ label: t().addGroup, icon: "plus", onClick: () => setPicking(true) }}
+                />
+              }
+            >
+              <Canvas label={t().groups} height="fill">
+                <div class="cpo">
+                  <div class="cpo-list">
+                    <div class="cpo-bar">
+                      <span class="cpo-stmt">{t().groupsSub({ n: current().groups.length })}</span>
+                      <button type="button" class="cpo-btn" data-quiet="" aria-label={t().addGroup} onClick={() => setPicking(true)}>
+                        <i class="ti ti-plus" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <For each={current().groups}>
+                      {(entry) => (
+                        <a
+                          class="cpo-lrow"
+                          href={codeAreaHref({ sec: "groups", id: entry.id })}
+                          aria-current={entry.id === open ? "page" : undefined}
+                        >
+                          <span class="cpo-body">
+                            <span class="cpo-t1" style={{ display: "block" }}>
+                              {entry.name}
+                            </span>
+                            <span class="cpo-t2" style={{ display: "block" }}>
+                              {[
+                                t().groupRules({ rules: entry.rules, members: entry.members }),
+                                ...(entry.parents.length ? [t().subgroupOf({ p: entry.parents.join(", ") })] : []),
+                              ].join(" · ")}
+                            </span>
+                          </span>
+                        </a>
+                      )}
+                    </For>
                   </div>
-                  <For
-                    each={current().groups}
-                    fallback={
-                      <div class="cpo-empty">
-                        <p>{t().noGroupsSub}</p>
-                        <button type="button" class="cpo-btn" onClick={() => setPicking(true)}>
-                          <i class="ti ti-plus" aria-hidden="true" />
-                          {t().addGroup}
-                        </button>
-                      </div>
-                    }
-                  >
-                    {(entry) => (
-                      <a
-                        class="cpo-lrow"
-                        href={codeAreaHref({ sec: "groups", id: entry.id })}
-                        aria-current={entry.id === open ? "page" : undefined}
-                      >
-                        <span class="cpo-body">
-                          <span class="cpo-t1" style={{ display: "block" }}>
-                            {entry.name}
-                          </span>
-                          <span class="cpo-t2" style={{ display: "block" }}>
-                            {[
-                              t().groupRules({ rules: entry.rules, members: entry.members }),
-                              ...(entry.parents.length ? [t().subgroupOf({ p: entry.parents.join(", ") })] : []),
-                            ].join(" · ")}
-                          </span>
-                        </span>
-                      </a>
-                    )}
-                  </For>
                 </div>
-              </div>
-            </Canvas>
+              </Canvas>
+            </Show>
           )}
         </Show>
       </Pane>
@@ -302,6 +303,7 @@ export default function PolicyScreen(props: PolicyScreenProps) {
           fallback={
             effective === null ? (
               <Empty
+                fill
                 icon="user-search"
                 text={t().choosePerson}
                 action={{ label: t().choosePersonTitle, icon: "search", onClick: () => setPicking(true) }}
@@ -397,7 +399,7 @@ export default function PolicyScreen(props: PolicyScreenProps) {
       <Pane label={t().history} scrollKey="admin-code-history">
         <Show when={ok(loaded) ? loaded : null} fallback={<LoadFailed text={t().historyFailedSub} />}>
           {(page) => (
-            <Show when={page().items.length} fallback={<Empty icon="history-off" text={t().historyEmptySub} />}>
+            <Show when={page().items.length} fallback={<Empty fill icon="history-off" text={t().historyEmptySub} />}>
               <Section icon="history" title={t().historyChanges} count={page().items.length}>
                 {/* slot for #4208/#4223 (DP): Digest activity, one entry per change (who, the sentence, when) */}
                 <Digest label={t().historyChangesLabel}>

@@ -243,7 +243,7 @@ export const codeAdminMessages = i18n.define({
       searchGroup: "Search group",
       groupLead:
         "Personal Code follows the group of its person. A subgroup wins over its parent group; between peer groups the stricter rule wins. “Never” always applies.",
-      noGroupsSub: "Add a group to give it stricter or looser rules than the default.",
+      noGroupsSub: "No groups with their own rules.",
       // Effective
       searchPerson: "Search person",
       choosePerson: "Search a person to see which value applies to their Code and why.",
@@ -258,7 +258,7 @@ export const codeAdminMessages = i18n.define({
       // the words after the owners' count, a figure beside the list's count
       ownersWord: ({ n }: N): string => (n === 1 ? "owner" : "owners"),
       noneYet: "none yet",
-      emptyCodeSub: "As soon as someone submits an automation, it shows here. Admins see all of it, except secret values.",
+      emptyCodeSub: "No automations yet.",
       emptyFilter: "No Code matches these filters",
       resetFilters: "Reset filters",
       status: "Status",
@@ -324,7 +324,6 @@ export const codeAdminMessages = i18n.define({
       cleanupLead:
         "When a Code owner is deleted, Cloud stops the Code and schedules its deletion. Pending deletion jobs appear here; Cloud retries automatically.",
       cleanupAccessNote: "To change a service account's access, use the target's normal share dialog. You must manage that target.",
-      emptyCleanup: "Nothing to clean up",
       emptyCleanupSub: "No Code deletion jobs are pending.",
       jobDeleteDatabase: "Delete unused database",
       jobDelete: "Delete Code",
@@ -608,7 +607,7 @@ export const codeAdminMessages = i18n.define({
       searchGroup: "Gruppe suchen",
       groupLead:
         "Persönlicher Code folgt der Gruppe seiner Person. Eine Untergruppe geht vor ihrer Obergruppe; bei gleichrangigen Gruppen gilt die strengere Regel. „Nie“ gilt immer.",
-      noGroupsSub: "Füge eine Gruppe hinzu, um ihr strengere oder lockerere Regeln als der Standard zu geben.",
+      noGroupsSub: "Keine Gruppen mit eigenen Regeln.",
       searchPerson: "Person suchen",
       choosePerson: "Suche eine Person, um zu sehen, welcher Wert für ihren Code gilt und warum.",
       effectiveLead:
@@ -620,7 +619,7 @@ export const codeAdminMessages = i18n.define({
       personMissing: "Diese Person gibt es nicht mehr.",
       ownersWord: () => "Besitzer",
       noneYet: "noch keiner",
-      emptyCodeSub: "Sobald jemand eine Automation einreicht, steht sie hier. Admins sehen allen Code, außer Secret-Werten.",
+      emptyCodeSub: "Noch keine Automationen.",
       emptyFilter: "Kein Code passt zu diesen Filtern",
       resetFilters: "Filter zurücksetzen",
       status: "Status",
@@ -685,7 +684,6 @@ export const codeAdminMessages = i18n.define({
       cleanupLead:
         "Wird der Besitzer eines Codes gelöscht, stoppt Cloud den Code und plant seine Löschung. Ausstehende Löschaufträge stehen hier; Cloud versucht es von selbst erneut.",
       cleanupAccessNote: "Den Zugriff eines Dienstkontos änderst du im normalen Teilen-Dialog des Ziels, wenn du das Ziel verwaltest.",
-      emptyCleanup: "Nichts aufzuräumen",
       emptyCleanupSub: "Es warten keine Löschaufträge für Code.",
       jobDeleteDatabase: "Ungenutzte Datenbank löschen",
       jobDelete: "Code löschen",

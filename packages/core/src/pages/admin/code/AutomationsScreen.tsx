@@ -7,6 +7,7 @@ import {
   Button,
   Canvas,
   Dialog,
+  Empty,
   Facts,
   FilterBar,
   Notice,
@@ -27,7 +28,7 @@ import { CodePageReportPageSchema } from "../../../code/page-report-contracts";
 import StateWord from "../_area/StateWord";
 import { type ApprovalsScreenProps, createApprovalPanes } from "./ApprovalsScreen";
 import { codeAreaHref, reviewAddress } from "./area";
-import { AutomationHead, AutomationTabs } from "./automation-frame";
+import { AutomationTabs } from "./automation-frame";
 import { AutomationMark, AutomationSearch, AutomationTitle, AutomationToolbar, VersionComparison } from "./automations.port";
 import { CodeAdminRequestError, postCodeAdmin, reloadCodeArea } from "./client";
 import { type CodeScreenBase, type Loaded, ok, ownerAppId, ownerLabel, statusText } from "./data";
@@ -286,10 +287,15 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
         <Show
           when={rows().length}
           fallback={
-            <div class="ca-empty">
-              <p>{filtered() ? t().emptyFilter : t().emptyCodeSub}</p>
-              <Button href={codeAreaHref({ sec: filtered() ? "code" : "policy" })}>{filtered() ? t().resetFilters : t().viewPolicy}</Button>
-            </div>
+            <Empty
+              fill
+              icon={filtered() ? "search-off" : "bolt"}
+              text={filtered() ? t().emptyFilter : t().emptyCodeSub}
+              action={{
+                href: codeAreaHref({ sec: filtered() ? "code" : "policy" }),
+                label: filtered() ? t().resetFilters : t().viewPolicy,
+              }}
+            />
           }
         >
           <table aria-label={t().sectionLabel({ s: "code" })}>
@@ -312,7 +318,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
             <tbody>
               <For each={rows()}>
                 {({ code, app, name, kind }) => (
-                  <tr data-current={selectedCode === code.id ? "" : undefined}>
+                  <tr data-pending={code.pending ? "" : undefined} data-current={selectedCode === code.id ? "" : undefined}>
                     <td>
                       <a href={address(code)} aria-current={selectedCode === code.id ? "page" : undefined}>
                         <AutomationMark app={app} />
@@ -725,7 +731,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
   );
   const left = list.sec === "code" ? listPane : approvals.listPane;
   return (
-    <AdminWorkspace nav={props.nav} detail={open ? 560 : undefined} head={<AutomationHead summary={summary} />}>
+    <AdminWorkspace nav={props.nav} detail={open ? 560 : undefined}>
       {open ? (
         <Pane.Split>
           {left()}

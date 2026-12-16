@@ -56,11 +56,11 @@ import { navigate, navigateTo } from "@k2b/ssr/nav";
 import { mutation, query } from "@k2b/stdlib/solid";
 import {
   Button,
-  ButtonLink,
   Chat,
   ChatComposerQuotes,
   type ChatMention,
   dialogCore,
+  IconButtonLink,
   LocaleProvider,
   NoticeCard,
   Placeholder,
@@ -3527,17 +3527,16 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         <i class="ti ti-messages" aria-hidden="true" />
         {t().allChats}
       </Button>
-      <ButtonLink
+      <IconButtonLink
         href={panelFullViewHref()}
         size="xs"
         variant="ghost"
         class="assistant-panel-link"
-        aria-label={t().openFullView}
-        title={t().openFullView}
+        label={t().openFullView}
         target={workspaceMounted() ? undefined : "_top"}
       >
         <i class="ti ti-external-link" aria-hidden="true" />
-      </ButtonLink>
+      </IconButtonLink>
     </div>
   );
   // The panel reopens the chat it remembers, so the row also starts a new one whenever the panel holds a chat, even one

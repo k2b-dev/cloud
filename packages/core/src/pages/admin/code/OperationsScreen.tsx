@@ -66,13 +66,19 @@ export default function OperationsScreen(props: OperationsScreenProps) {
 
   const cleanupPane = (): JSX.Element => {
     const page = props.cleanup;
+    if (ok(page) && !page.items.length)
+      return (
+        <Pane label={t().cleanup}>
+          <Empty fill icon="recycle" text={t().emptyCleanupSub} />
+        </Pane>
+      );
     return (
       <Pane
         label={t().cleanup}
         scrollKey="admin-code-cleanup"
         status={
           // k2b-ui gap: Hero figure (#4360); the count of waiting jobs is the statement
-          <StatusRow lead={summary ? (summary.cleanup ? t().cleanupSub({ n: summary.cleanup }) : t().emptyCleanup) : t().cleanup} />
+          <StatusRow lead={summary?.cleanup ? t().cleanupSub({ n: summary.cleanup }) : t().cleanup} />
         }
       >
         <Lead>{t().cleanupLead}</Lead>
@@ -87,7 +93,6 @@ export default function OperationsScreen(props: OperationsScreenProps) {
                 rows={loaded().items}
                 rowKey={(job) => job.id}
                 open={(job) => ({ href: codeAreaHref({ sec: "code", id: job.codeId }) })}
-                empty={{ icon: "recycle", text: t().emptyCleanupSub }}
                 phone={(job) => ({
                   // slot for #4208/#4223 (DP): the job's mark leads the phone row
                   lines: [
@@ -139,6 +144,12 @@ export default function OperationsScreen(props: OperationsScreenProps) {
 
   const databasesPane = (): JSX.Element => {
     const page = props.databases;
+    if (ok(page) && !page.items.length)
+      return (
+        <Pane label={t().unusedDatabases}>
+          <Empty fill icon="database" text={t().noUnusedDatabases} />
+        </Pane>
+      );
     return (
       <Pane
         label={t().unusedDatabases}
@@ -146,9 +157,7 @@ export default function OperationsScreen(props: OperationsScreenProps) {
         status={
           ok(page) ? (
             <StatusRow
-              lead={
-                page.items.length ? t().databasesCount({ n: page.items.length, more: page.nextCursor !== null }) : t().noUnusedDatabases
-              }
+              lead={t().databasesCount({ n: page.items.length, more: page.nextCursor !== null })}
               facts={
                 page.items.some((row) => row.bytes !== null)
                   ? [{ value: size(page.items.reduce((sum, row) => sum + (row.bytes ?? 0), 0)), after: t().databasesTotal }]
@@ -166,7 +175,6 @@ export default function OperationsScreen(props: OperationsScreenProps) {
                 label={t().unusedDatabases}
                 rows={loaded().items}
                 rowKey={(row) => row.codeId}
-                empty={{ icon: "database", text: t().noUnusedDatabases }}
                 phone={(row) => ({
                   // slot for #4208/#4223 (DP): the database's mark leads the phone row
                   lines: [row.title, `${row.owner} · ${size(row.bytes)} · ${row.deleteAt ? when(row.deleteAt) : t().deletionOff}`],

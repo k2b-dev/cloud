@@ -1,6 +1,6 @@
 import { formatRelative } from "@k2b/cloud/shared";
 
-import { Bar, Button, Canvas, Pane, Text, useLocale } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, Pane, Text, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import type { CodeAdminApproval, CodeAdminApprovalDetail, CodeAdminDecided, CodeAdminSummary } from "../../../code/admin";
 import { automationList, codeAreaHref } from "./area";
@@ -273,22 +273,24 @@ export function createApprovalPanes(props: ApprovalsScreenProps) {
             <Show
               when={rows().length}
               fallback={
-                <div class="ca-empty" role="status">
-                  <Show
-                    when={query.q || search()}
-                    fallback={
-                      <>
-                        <p>{decidedList ? rt().emptyDecided : rt().emptyTitle}</p>
-                        <Show when={!decidedList}>
-                          <Button href={codeAreaHref({ sec: "policy" })}>{t().viewPolicy}</Button>
-                        </Show>
-                      </>
-                    }
-                  >
-                    <p>{rt().noMatch}</p>
-                    <Button href={codeAreaHref({ sec: "approvals", tab: decidedList ? "decided" : undefined })}>{rt().clearQuery}</Button>
-                  </Show>
-                </div>
+                <Show
+                  when={query.q || search()}
+                  fallback={
+                    <Empty
+                      fill
+                      icon={decidedList ? "history" : "circle-check"}
+                      text={decidedList ? rt().emptyDecided : rt().emptyTitle}
+                      action={decidedList ? undefined : { href: codeAreaHref({ sec: "policy" }), label: t().viewPolicy }}
+                    />
+                  }
+                >
+                  <Empty
+                    fill
+                    icon="search-off"
+                    text={rt().noMatch}
+                    action={{ href: codeAreaHref({ sec: "approvals", tab: decidedList ? "decided" : undefined }), label: rt().clearQuery }}
+                  />
+                </Show>
               }
             >
               <table aria-label={decidedList ? t().decided : t().approvals}>

@@ -465,29 +465,6 @@
   }
 }
 /* One line about this device above the chats: flat on the sidebar, no box. */
-.chat-device-enable {
-  display: block;
-  max-width: 100%;
-  border: 0;
-  padding: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.chat-device-enable u {
-  text-underline-offset: 3px;
-  text-decoration-color: var(--k2-subtle);
-}
-.chat-device-enable:is(:hover, :focus-visible) u {
-  text-decoration-color: currentColor;
-}
-.chat-device-enable:disabled {
-  cursor: wait;
-}
-
 .chat-device-notice {
   display: flex;
   align-items: flex-start;

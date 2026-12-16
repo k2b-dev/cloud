@@ -1,6 +1,7 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
 import { formatRelative } from "@k2b/cloud/shared";
 import type { DateContext } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Discussion, IconButton } from "@k2b/ui";
 import { CodeDiff, type CodeDiffFile, type CodeDiffLocation } from "@k2b/ui/code-diff";
 import { type Accessor, createMemo, createSignal, For, Show } from "solid-js";
@@ -161,7 +162,7 @@ export function ReviewCode(props: ReviewCodeProps) {
               setQuery(e.currentTarget.value);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.isComposing) {
+              if (e.key === "Enter" && !isComposingKey(e)) {
                 e.preventDefault();
                 step(e.shiftKey ? -1 : 1);
               }

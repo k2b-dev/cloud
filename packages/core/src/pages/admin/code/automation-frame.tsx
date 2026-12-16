@@ -1,33 +1,7 @@
-import { Bar, Canvas, type Tab, Tabs, useLocale } from "@k2b/ui/v2";
-import { Show } from "solid-js";
-import type { CodeAdminSummary } from "../../../code/admin";
+import { type Tab, Tabs, useLocale } from "@k2b/ui/v2";
 import { automationList, type CodeAreaQuery, codeAreaHref, reviewAddress } from "./area";
 import { useCodeText } from "./parts";
 import { codeReviewMessages } from "./review-messages";
-
-export function AutomationHead(props: { summary: CodeAdminSummary | null }) {
-  const t = useCodeText();
-  const locale = useLocale();
-  return (
-    <Bar
-      start={
-        <Canvas label={t().sectionLabel({ s: "code" })}>
-          <div data-port="automation-title" class="ca ca-title">
-            <i class="ti ti-bolt" aria-hidden="true" />
-            {t().sectionLabel({ s: "code" })}
-            <Show when={props.summary?.approvals}>
-              {(n) => (
-                <a class="ca-pill" href={codeAreaHref({ sec: "approvals" })}>
-                  {n().toLocaleString(locale())} {t().openWord}
-                </a>
-              )}
-            </Show>
-          </div>
-        </Canvas>
-      }
-    />
-  );
-}
 
 export function AutomationTabs(props: {
   id: string;

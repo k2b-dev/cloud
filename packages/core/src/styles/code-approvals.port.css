@@ -69,8 +69,7 @@
 .ca-result strong,
 .ca-list td a,
 .ca-all td a,
-.ca-switch,
-.ca-title {
+.ca-switch {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -159,12 +158,10 @@
   }
 }
 
-.ca-empty {
-  padding: var(--ca-gap);
-  text-align: center;
-  display: grid;
-  justify-items: center;
-  gap: 12px;
+.ca-list,
+.ca-all {
+  display: flex;
+  flex-direction: column;
 }
 
 .ca table {
@@ -376,7 +373,7 @@
 .ca-qhead {
   gap: 12px;
   min-height: calc(var(--k2-h-head) + 1px);
-  padding: 6px var(--ca-gap);
+  padding: 16px var(--ca-gap) 14px;
   container: review-head / inline-size;
 }
 .ca-sign {
@@ -397,7 +394,7 @@
   color: var(--k2-ok);
 }
 .ca-sign[data-app="spaces"] {
-  color: var(--k2-purple-ink, var(--ca-ink));
+  color: var(--k2-data-violet);
 }
 .ca-sign[data-app="pulse"] {
   color: var(--k2-warn-ink);
@@ -411,14 +408,6 @@
 }
 .ca td .ca-sign i.ti {
   font-size: 18px;
-}
-.ca-title {
-  font: 600 19px / 24px var(--k2-font);
-  letter-spacing: -0.4px;
-}
-.ca-title > i.ti {
-  font-size: 22px;
-  color: var(--ca-ink);
 }
 .ca-switch {
   padding-block: 22px 16px;
@@ -642,10 +631,10 @@
     display: block;
     max-width: 38%;
   }
-  .ca-all table tbody tr:has(.ca-pill) td:nth-child(5) {
+  .ca-all table tbody tr[data-pending] td:nth-child(5) {
     display: none;
   }
-  .ca-all table tbody tr:has(.ca-pill) td:nth-child(4) {
+  .ca-all table tbody tr[data-pending] td:nth-child(4) {
     display: block;
     font-size: 0;
   }
@@ -711,9 +700,6 @@
   margin-block: 20px 4px;
   line-height: 1.55;
   max-width: 76ch;
-}
-.ca-title a:hover {
-  text-decoration: underline;
 }
 .ca-history small {
   display: block;
