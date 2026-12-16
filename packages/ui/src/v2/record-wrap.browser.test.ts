@@ -18,7 +18,7 @@ afterAll(async () => {
 });
 
 for (const width of [1440, 1024, 390])
-  test(`RecordHead wrap shows the whole name before and after mounting at ${width}px`, async () => {
+  test(`RecordHead wrap keeps all words accessible before and after mounting at ${width}px`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     const errors = pageErrors(page);
     try {
@@ -42,7 +42,9 @@ for (const width of [1440, 1024, 390])
           const button = document.querySelector(".k2-bar-end .k2-btn")!.getBoundingClientRect();
           return {
             text: name.textContent,
-            cut: name.scrollHeight > name.clientHeight + 1 || name.scrollWidth > name.clientWidth + 1,
+            cut: name.scrollHeight > name.clientHeight + 1,
+            wordElided: name.scrollWidth > name.clientWidth + 1,
+            full: name.title,
             height: head.height,
             lines: box.height / Number.parseFloat(getComputedStyle(name).lineHeight),
             inside: box.top >= head.top && box.bottom <= head.bottom && box.right <= button.left,
@@ -51,6 +53,8 @@ for (const width of [1440, 1024, 390])
         });
       const sent = await shape();
       expect(sent.cut).toBe(false);
+      expect(sent.wordElided).toBe(width === 390);
+      expect(sent.full).toBe(sent.text);
       expect(sent.inside).toBe(true);
       expect(sent.lines).toBeGreaterThan(1);
       expect(sent.height).toBeGreaterThan(56);

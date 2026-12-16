@@ -226,18 +226,22 @@ test("390 px: the line gives way to the name, and the head keeps its one row of 
 });
 
 for (const width of [1440, 1024, 390])
-  test(`wrap with meta keeps the whole name at ${width}px`, async () => {
+  test(`wrap with meta elides only an overlong word at ${width}px`, async () => {
     await withPage({ kinds: true, width, name: unbroken, mark: true, wrap: true, meta: "Ort · Berlin" }, async (page) => {
       const found = await shape(page);
       expect(found.cut).toBe(false);
       expect(found.overflows).toBe(false);
       expect(found.inside).toBe(true);
       const title = await page.locator(".k2-record-title").evaluate((name) => ({
-        cut: name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 1,
+        cut: name.scrollHeight > name.clientHeight + 1,
+        elided: name.scrollWidth > name.clientWidth + 1,
+        full: name.getAttribute("title"),
         bottom: name.getBoundingClientRect().bottom,
         head: name.closest(".k2-bar")!.getBoundingClientRect().bottom,
       }));
       expect(title.cut).toBe(false);
+      expect(title.full).toBe(unbroken);
+      if (width === 390) expect(title.elided).toBe(true);
       expect(title.bottom).toBeLessThanOrEqual(title.head);
     });
   });

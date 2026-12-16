@@ -164,3 +164,71 @@ test("a row that the way to all follows does not end the section: its fill stays
     await page.close();
   }
 });
+
+for (const width of [390, 1440])
+  test(`${width} px: only visible neighbours get a section or row divider`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    try {
+      await page.setContent(`<!doctype html><meta charset="utf-8"><style>${css}solid-island{display:contents}</style><body class="k2-ui"><aside>
+    ${markup("list", "direct", false)}
+    <solid-island data-id="i2">${markup("table", "direct", false)}</solid-island>
+    <div hidden></div></aside>
+    <main>${renderToString(content("list", false))}${renderToString(content("table", false))}</main>`);
+      await settled(page);
+      const widths = () =>
+        page.evaluate(() => {
+          const visible = (selector: string) =>
+            [...document.querySelectorAll<HTMLElement>(selector)]
+              .filter((el) => el.getBoundingClientRect().height > 0)
+              .map((el) => getComputedStyle(el).borderBottomWidth);
+          return {
+            sections: visible(".k2-sec"),
+            rows: visible("main > .k2-list > .k2-row"),
+            cells: visible("main .k2-table tbody > tr > td:first-child"),
+          };
+        });
+      const first = await widths();
+      expect(first.sections).toEqual(["1px", "0px"]);
+      expect(first.rows).toEqual(["1px", "1px", "0px"]);
+      if (width > 1023) expect(first.cells).toEqual(["1px", "1px", "0px"]);
+      await page.evaluate(() => {
+        for (const element of document.querySelectorAll<HTMLElement>(".k2-list > .k2-row:last-child,tbody > tr:last-child"))
+          element.hidden = true;
+      });
+      await settled(page);
+      const hidden = await widths();
+      expect(hidden.rows).toEqual(["1px", "0px"]);
+      if (width > 1023) expect(hidden.cells).toEqual(["1px", "0px"]);
+    } finally {
+      await page.close();
+    }
+  });
+
+for (const width of [390, 1440])
+  test(`${width} px: a run's time and Details have one vertical centre`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 600 } });
+    try {
+      const row = renderToString(() =>
+        createComponent(Row, {
+          lines: ["Quarterly review", "Learned a preference"],
+          time: "16.12.2026, 12:31",
+          action: { label: "Details", onClick: () => {} },
+        }),
+      );
+      await page.setContent(`<!doctype html><meta charset="utf-8"><style>${css}</style><body class="k2-ui">${row}`);
+      await settled(page);
+      const gap = await page.evaluate(() => {
+        const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const time = rect(".k2-row-time");
+        const action = rect(".k2-row-end button");
+        return {
+          center: Math.abs(time.top + time.height / 2 - action.top - action.height / 2),
+          space: time.left - rect(".k2-row-l2").right,
+        };
+      });
+      expect(gap.center).toBeLessThanOrEqual(1);
+      expect(gap.space).toBeGreaterThanOrEqual(0);
+    } finally {
+      await page.close();
+    }
+  });

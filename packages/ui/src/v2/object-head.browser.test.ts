@@ -24,7 +24,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, run: (page: Page) => Promise<void>, name?: string) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -32,6 +32,10 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
+    if (name)
+      await page.locator("#root").evaluate((root, value) => {
+        root.setAttribute("data-name", value);
+      }, name);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -172,5 +176,52 @@ test("on the phone a deed keeps its name as its symbol, and the close gives way 
   });
   await withPage(1440, async (page) => {
     await page.getByRole("link", { name: "Schließen" }).waitFor({ state: "visible" });
+  });
+});
+
+for (const name of ["testkonto_kolbantik_kaeufer_de_1234567890", "Erika Muster mit einem zweiten Familiennamen"])
+  test(`390 px keeps the avatar and actions beside ${name} with metadata below`, async () => {
+    await withPage(
+      390,
+      async (page) => {
+        const head = page.locator(".k2-ohead-top").first();
+        const title = head.getByRole("heading", { name, exact: true });
+        expect(await title.getAttribute("title")).toBe(name);
+        const box = await title.boundingBox();
+        const avatar = await head.locator(".k2-av").boundingBox();
+        const meta = await head.locator(".k2-ohead-meta").boundingBox();
+        const actions = await head.locator(".k2-ohead-end").boundingBox();
+        expect(avatar?.width).toBe(40);
+        expect(avatar!.x + avatar!.width).toBeLessThanOrEqual(box!.x);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(actions!.x);
+        expect(meta!.y).toBeGreaterThanOrEqual(actions!.y + actions!.height);
+        const metrics = await title.evaluate((el) => ({
+          line: parseFloat(getComputedStyle(el).lineHeight),
+          ellipsis: getComputedStyle(el).textOverflow,
+          clipped: el.scrollWidth > el.clientWidth + 1,
+        }));
+        expect(metrics.ellipsis).toBe("ellipsis");
+        expect(metrics.clipped).toBe(!name.includes(" "));
+        if (name.includes(" ")) expect(box!.height).toBeGreaterThan(metrics.line);
+        else expect(box!.height).toBe(metrics.line);
+      },
+      name,
+    );
+  });
+test("a record identifier links to its record and has a separate working copy button", async () => {
+  await withPage(1440, async (page) => {
+    const link = page.getByRole("link", { name: "Kunde K7R2M" });
+    expect(await link.getAttribute("href")).toBe("/customers/K7R2M");
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (value: string) => {
+            document.body.dataset.copied = value;
+          },
+        },
+      }),
+    );
+    await page.locator(".k2-record-id button").click();
+    expect(await page.locator("body").getAttribute("data-copied")).toBe("K7R2M");
   });
 });
