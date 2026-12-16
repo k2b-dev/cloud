@@ -601,6 +601,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     // as the server: the mailbox's assignable people come with an open conversation only (`loadSelectionDetail`)
     assignableUsers: open ? people : [],
     localTags: Object.values(tags),
+    selectedReference: open && url.searchParams.has("withReference") ? "FW-1053" : data.selectedReference,
     selectedSubject: open ? rows[0]![1] : data.selectedSubject,
     detailMessages: open
       ? [

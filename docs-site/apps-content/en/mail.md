@@ -62,7 +62,7 @@ Drag the divider beside a conversation to change the width of the list. A wide l
 
 ### Read and reply
 
-- **Done** and **Later** appear above the conversation. Open **…** for **Archive**, **Link**, **Show activity**, **Copy reference** and the newest message’s `.eml`.
+- **Done** and **Later** appear above the conversation. Open **…** for **Archive** and **Link**. **Conversation** holds the activity and the newest message’s `.eml`. **Copy** offers a direct link, the newest message as text and the conversation reference when available.
 - Mark work done or reopen it. Mail tracks whose reply is due. Click a tag or linked item to change it. **+n** reveals the remaining chips. **Later** can also set a private reminder.
 - The newest message comes first. Open the reply above it to edit recipients and subject, format the text or attach a file. The signature shows the HTML that will be sent. Choose the arrow next to **Send** to schedule delivery.
 - Click an address to edit it or **×** to remove it. Correct invalid addresses in place.

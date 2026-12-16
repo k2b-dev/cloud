@@ -919,7 +919,7 @@ describe("Mail on the v2", () => {
         // the parts keep their headings, each a named group with its sign
         for (const name of ["Schreiben", "Markieren", "Organisieren"]) expect(await menu.getByRole("group", { name }).count()).toBe(1);
         // the rare parts are one entry each that opens beside the menu; every deed stays
-        for (const name of ["Unterhaltung", "Verknüpfen", "Weitere"])
+        for (const name of ["Unterhaltung", "Verknüpfen", "Kopieren"])
           expect(await menu.getByRole("menuitem", { name, exact: true }).getAttribute("aria-haspopup")).toBe("menu");
         expect(await menu.getByRole("group", { name: "Weitere" }).count()).toBe(0);
         // at most about half the window high on the desktop
@@ -940,6 +940,46 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  test("Copy opens below the reader menu and copies only a permalink, the newest message or its reference", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&withReference=1`);
+    try {
+      await page.evaluate(() => {
+        const copied: string[] = [];
+        Object.assign(window, { copied });
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            writeText: async (value: string) => {
+              copied.push(value);
+            },
+          },
+        });
+      });
+      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
+      const parent = page.locator('.k2-menu[data-columns="3"]');
+      const popup = page.locator(".k2-menu[data-submenu-below]");
+      for (const [index, name] of ["Link kopieren", "Nachricht kopieren", "Referenz kopieren"].entries()) {
+        await head.getByRole("button", { name: "Weitere Aktionen" }).click();
+        const trigger = parent.getByRole("menuitem", { name: "Kopieren", exact: true });
+        await trigger.click({ timeout: 5000 });
+        await popup.waitFor({ timeout: 5000 });
+        await settled(page);
+        const box = (await parent.boundingBox())!;
+        expect((await popup.boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height);
+        await popup.getByRole("menuitem", { name, exact: true }).click({ timeout: 5000 });
+        await page.waitForFunction((n) => Reflect.get(window, "copied").length === n, index + 1, { timeout: 5000 });
+      }
+      const values: string[] = await page.evaluate(() => Reflect.get(window, "copied"));
+      expect(values[0]).toBe(new URL(`${MAIL_V2_PATH}?conversation=Demo01`, page.url()).href);
+      expect(values[1]).toContain("die 14 Platten können wir in KW 49 liefern");
+      expect(values[1]).not.toContain("wir brauchen 14 Eichenplatten");
+      expect(values[2]).toBe("FW-1053");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
   test("the reader's Later and More and each message's More offer v1's entries", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
@@ -949,7 +989,7 @@ describe("Mail on the v2", () => {
       await page.keyboard.press("Escape");
       await head.getByRole("button", { name: "Weitere Aktionen" }).click();
       await page.getByRole("menuitem", { name: /^Als (un)?gelesen markieren$/ }).waitFor();
-      await page.getByRole("menuitem", { name: "Weitere", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Unterhaltung", exact: true }).click();
       await page.getByRole("menuitem", { name: "Aktivität anzeigen" }).waitFor();
       // "…" holds the rare deeds: what the head shows as a button is not repeated there.
       expect(await page.getByRole("menuitem", { name: "Archivieren" }).count()).toBe(1);

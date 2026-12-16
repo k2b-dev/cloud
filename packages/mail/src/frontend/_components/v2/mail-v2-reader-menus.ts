@@ -1,5 +1,6 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
+import { copyToClipboard } from "@k2b/stdlib/browser";
 import { announce, type DropdownAction, type DropdownItem, toast, useLocale } from "@k2b/ui";
 import { type MenuChoiceItem, type MenuEntry, type MenuItem, menuPanel, phoneQuery } from "@k2b/ui/v2";
 import { createComponent, createMemo, createSignal, onCleanup } from "solid-js";
@@ -17,6 +18,7 @@ import { mailSummaryMessages } from "../mail-summary-messages";
 import { captureMailWorkspaceRefreshError } from "../mail-workspace-refresh";
 import type { MailSummaryTarget } from "./MailSummaryDialogV2";
 import { MailV2TimePicker } from "./MailV2TimePicker";
+import { copyMailAsText } from "./mail-copy-text-action";
 import { mailV2LaterTimes, mailV2LaterValue, mailV2TimeZone } from "./mail-v2-later";
 import { mailV2RareAsSubmenus, mailV2SectionEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
@@ -241,13 +243,43 @@ export function createMailV2ReaderMenus(props: {
       dateConfig: props.dateConfig,
       locale: locale(),
     });
-  const copyReference = () => {
-    const reference = data().selectedReference;
-    if (!reference) return;
-    void navigator.clipboard.writeText(reference).then(
-      () => toast.success(t().referenceCopied),
-      () => toast.error(t().referenceCopyFailed, { title: v2Text().notCopied }),
+  const copy = (value: string) => {
+    void copyToClipboard(value).then(
+      () => toast.success(v2Text().copied),
+      () => toast.error(v2Text().copyTextFailed, { title: v2Text().notCopied }),
     );
+  };
+  const copyActions = (): DropdownAction[] => {
+    const message = latest();
+    const conversation = data().selectedConversationId;
+    const reference = data().selectedReference;
+    const mailbox = data().mailbox.id;
+    return [
+      ...(conversation
+        ? [
+            {
+              label: v2Text().copyLink,
+              icon: "ti ti-link",
+              action: () => {
+                const url = new URL(`/app/mail/${encodeURIComponent(mailbox)}`, location.origin);
+                url.searchParams.set("conversation", conversation);
+                copy(url.href);
+              },
+            },
+          ]
+        : []),
+      ...(message
+        ? [
+            {
+              label: v2Text().copyMessage,
+              icon: "ti ti-copy",
+              action: () => copyMailAsText({ messages: async () => [message], text: v2Text(), dateConfig: props.dateConfig }),
+            },
+          ]
+        : []),
+      ...(reference ? [{ label: v2Text().copyReference, icon: "ti ti-hash", action: () => copy(reference) }] : []),
+      ...cloudId.actions({ conversationId: conversation }),
+    ];
   };
   const latest = () => data().detailMessages.at(-1);
   const emlItem = (): DropdownAction[] => {
@@ -275,8 +307,12 @@ export function createMailV2ReaderMenus(props: {
 
   const moreItems = (): DropdownItem[] => {
     const reply = props.reply?.();
+    const details: DropdownAction[] = [
+      { label: readerText().showActivity, icon: "ti ti-activity", action: () => void showActivity() },
+      ...emlItem(),
+    ];
     const items = mailConversationMenuItems({
-      t: t(),
+      t: { ...t(), other: v2Text().copyMenu },
       ...(reply ? { respond: { replyAll: reply.canReplyAll(), run: (intent) => reply.respond(intent) } } : {}),
       ...(c().canWrite()
         ? {
@@ -299,6 +335,7 @@ export function createMailV2ReaderMenus(props: {
               },
             },
             conversation: [
+              ...details,
               ...(!c().assignedOnly() && links.state() === "error"
                 ? [{ label: readerText().linkedRetry, icon: "ti ti-refresh", action: () => void links.retry() }]
                 : []),
@@ -348,13 +385,8 @@ export function createMailV2ReaderMenus(props: {
             ],
             link: linkItems(),
           }
-        : {}),
-      other: [
-        { label: readerText().showActivity, icon: "ti ti-activity", action: () => void showActivity() },
-        ...(data().selectedReference ? [{ label: t().copyReference, icon: "ti ti-hash", immediate: true, action: copyReference }] : []),
-        ...emlItem(),
-        ...cloudId.actions({ conversationId: data().selectedConversationId }),
-      ],
+        : { conversation: details }),
+      other: copyActions(),
     });
     return items;
   };
@@ -374,7 +406,7 @@ export function createMailV2ReaderMenus(props: {
         [words.organize]: "folders",
         [words.conversationSection]: "messages",
         [words.link]: "link",
-        [words.other]: "dots",
+        [v2Text().copyMenu]: "copy",
         [words.replyBoxPlace]: "layout-navbar",
       };
       const later = (item: MenuItem): MenuItem => (item.onClick === showLaterMark ? showLaterItem(Boolean(item.disabled)) : item);
@@ -388,7 +420,7 @@ export function createMailV2ReaderMenus(props: {
                 : entry
               : later(entry),
       );
-      const entries = mailV2RareAsSubmenus(sections, [words.conversationSection, words.link, words.other]);
+      const entries = mailV2RareAsSubmenus(sections, [words.conversationSection, words.link, v2Text().copyMenu], true);
       // on the phone the facts its head drops (Zuständig, Verknüpft) open "…", as the deeds they are
       const facts = phone() ? (props.phoneFacts?.() ?? []) : [];
       return facts.length > 0 ? [...facts, "separator", ...entries] : entries;

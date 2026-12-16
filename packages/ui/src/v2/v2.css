@@ -12925,6 +12925,9 @@
   flex-direction: column;
   outline: none;
 }
+.k2-ui .k2-menu[data-submenu-below]:not([data-presentation="sheet"]) {
+  background: var(--k2-n50);
+}
 .k2-ui .k2-mi {
   display: flex;
   align-items: center;
