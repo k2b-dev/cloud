@@ -89,6 +89,32 @@
 .nb-notes .nb-tbl col.nb-c-acts {
   width: calc(12px + 2 * var(--k2-h-control) + 2px + var(--k2-edge));
 }
+/* When the sidebar leaves little room, keep the title visible beside the fixed date and actions. */
+@container nb-notes (max-width: 860px) {
+  .nb-notes .nb-tbl :is(td, th):not(:first-child) {
+    padding-left: 6px;
+  }
+  .nb-notes .nb-tbl :is(td, th):not(:last-child) {
+    padding-right: 6px;
+  }
+  .nb-notes .nb-tbl col.nb-c-tags,
+  .nb-notes .nb-tbl col.nb-c-who {
+    width: 17%;
+  }
+  .nb-notes .nb-tbl col.nb-c-when {
+    width: 124px;
+  }
+  .nb-notes .nb-chips {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-block: 4px;
+  }
+}
+@container nb-notes (max-width: 720px) {
+  .nb-notes .nb-cellnm .nb-about {
+    display: none;
+  }
+}
 /* the last row of the list draws no line under it */
 .nb-notes .nb-tbl tbody tr:last-child td {
   border-bottom: 0;
@@ -200,6 +226,7 @@
 /* who changed it last: face and name */
 .nb-notes .nb-who {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
   min-width: 0;

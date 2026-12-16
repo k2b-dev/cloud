@@ -30,6 +30,7 @@ export function Demo() {
                 value="Lager"
                 send={{
                   action: "/gruppen",
+                  clearOnEscape: !isServer && new URLSearchParams(location.search).has("_clear"),
                   // the rest of the address; the field's own `q` is left out
                   params: [
                     ["level", "error"],

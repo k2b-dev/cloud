@@ -8,6 +8,7 @@ import {
   Canvas,
   Empty,
   FilterBar,
+  Input,
   ListOrder,
   Menu,
   type MenuEntry,
@@ -29,7 +30,7 @@ import { useNotebookSidebar } from "../_components/sidebar/notebook-sidebar-stat
 import type { NotebookContext } from "../_components/sidebar/types";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../_components/sidebar/workspace-events";
 import { notesListMessages } from "./messages";
-import { type NotesState, notesHref, notesQuery, notesViews } from "./query";
+import { NOTES_SEARCH_MAX, type NotesState, notesHref, notesListPath, notesQuery, notesViews } from "./query";
 
 export type NotesListScreenProps = {
   ctx: NotebookContext;
@@ -84,7 +85,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
   const locale = useLocale();
   const t = createMemo(() => notesListMessages.resolve([locale()]).t);
   const sidebar = useNotebookSidebar({ ctx: props.ctx, current: "notes", graphBack: props.graphBack });
-  const { showChanges } = usePageSwap();
+  const { showChanges, openPage } = usePageSwap();
   const notebookId = () => props.ctx.notebook.id;
   const query = createMemo(() => notesQuery(locale(), props.ctx.tags));
   const [state, setState] = createSignal<NotesState>(props.state);
@@ -101,6 +102,10 @@ export default function NotesListScreen(props: NotesListScreenProps) {
   });
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const href = (next: NotesState, page = 1) => notesHref(notebookId(), query(), next, page, props.mode);
+  const search = (text: string) => {
+    const next = query().set(state(), "q", text.trim());
+    if (next) void openPage(href(next));
+  };
   const favoritesView = () => notesViews(query()).favorites;
   const inFavorites = () => state().view === "favorites" && state().filters.favorite === true;
   const filtered = () => Boolean(state().search || state().filters.tag || (state().filters.favorite !== undefined && !inFavorites()));
@@ -188,9 +193,6 @@ export default function NotesListScreen(props: NotesListScreenProps) {
         <Pane
           label={t().notes}
           scrollKey={`notebooks-notes-${notebookId()}`}
-          // As the mockup's head (screen 1): the views, and in the same row "+ Filter", the count and the order. The
-          // filter bar is the pane's status row, which joins its head's row where the pane is wide (from 1080 px) and
-          // stands right under it, as one block, where it is not; with a filter set its statements show there.
           head={
             <Bar
               start={
@@ -207,6 +209,23 @@ export default function NotesListScreen(props: NotesListScreenProps) {
           status={
             <>
               <FilterBar
+                search={
+                  <Input
+                    type="search"
+                    icon="search"
+                    name="q"
+                    label={t().searchNotes}
+                    placeholder={t().searchNotes}
+                    value={state().search ?? ""}
+                    maxLength={NOTES_SEARCH_MAX}
+                    send={{
+                      action: notesListPath(notebookId()),
+                      params: new URL(href(state()), "http://notebooks.local").searchParams,
+                      clearOnEscape: true,
+                      onSearch: search,
+                    }}
+                  />
+                }
                 query={query()}
                 state={state()}
                 onChange={change}

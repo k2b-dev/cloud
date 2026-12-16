@@ -1707,13 +1707,13 @@ describePart("head", "Spaces Kanban board in a browser", () => {
           const controls = bar.locator("button:visible");
           expect(await controls.count()).toBeGreaterThan(0);
           for (const control of await controls.all()) {
-            // From 768 px the statements wrap; on the phone the bar is one line that scrolls to every control.
+            // Check every visible control, including the phone sheet trigger.
             await control.scrollIntoViewIfNeeded();
             const box = (await control.boundingBox())!;
             expect(box.x).toBeGreaterThanOrEqual(clip.x - 0.5);
             expect(box.x + box.width).toBeLessThanOrEqual(clip.x + clip.width + 0.5);
           }
-          // From 768 px Reset follows the statements; below, the bar's sheet button holds them and Reset.
+          // From 1024 px Reset follows the statements. Below that, the filter button opens the sheet.
           const reset =
             width < 1024
               ? bar
@@ -1752,9 +1752,10 @@ describePart("head", "Spaces Kanban board in a browser", () => {
         await page.waitForURL((url) => url.searchParams.get("assignedTo") === "me");
         await page.keyboard.press("Escape");
         await page.getByRole("dialog").waitFor({ state: "detached" });
-        // The filter shows in the bar: on the phone as its statement, or as the count where the line has no room for it
-        // (never both); from 768 px as its statement, with Reset after it.
-        if (view.touch) await filterBar(page).locator(".k2-stmt, .k2-fbar > .k2-btn").filter({ visible: true }).first().waitFor();
+        if (view.touch)
+          await filterBar(page)
+            .getByRole("button", { name: /^Filter\s*1$/ })
+            .waitFor();
         else {
           await filterBar(page).locator(".k2-stmt").first().waitFor();
           await filterBar(page).getByRole("button", { name: "Zurücksetzen", exact: true }).waitFor();

@@ -165,6 +165,50 @@ const expectOutlineClean = async (tab: Page) => {
 };
 
 describe("the notes list on v2", () => {
+  for (const width of [1024, 1180]) {
+    test(`${width}: the title, tags, author, date and actions stay inside a narrow table`, async () => {
+      const { context, tab, errors } = await open({ ...wide, width }, PATH, { sample: "worst" });
+      try {
+        const rows = tab.locator(".nb-notes tr.nb-row:visible");
+        await rows.first().waitFor();
+        await settled(tab);
+        const overflow = await rows.evaluateAll((items) =>
+          items.flatMap((row) =>
+            Array.from(row.querySelectorAll("td"))
+              .filter((cell) => cell.scrollWidth > cell.clientWidth + 1)
+              .map((cell) => cell.cellIndex),
+          ),
+        );
+        expect(overflow).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  test("a search keeps the active tag across reload and clears only its words", async () => {
+    const { context, tab, errors } = await open(wide, PATH + "?tag=logistik");
+    try {
+      const search = tab.locator('.k2-fbar input[type="search"]');
+      await search.fill("Messe");
+      await search.press("Enter");
+      await tab.waitForURL((url) => url.searchParams.get("q") === "Messe");
+      expect(new URL(tab.url()).searchParams.get("tag")).toBe("logistik");
+      await tab.reload();
+      await tab.locator('.nb-notes, [data-k2-part="Empty"]').first().waitFor({ state: "attached" });
+      await settled(tab);
+      await search.waitFor();
+      expect(await search.inputValue()).toBe("Messe");
+      await search.press("Escape");
+      await tab.waitForURL((url) => !url.searchParams.has("q"));
+      expect(new URL(tab.url()).searchParams.get("tag")).toBe("logistik");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a tag filter writes the address, the list follows it, and a reload shows the same notes", async () => {
     const { context, tab, errors, pages } = await open(wide, PATH);
     try {
@@ -193,12 +237,11 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  // Head rule (29.11.): the head keeps only the views; Search and New note stand side by side at the top of the nav.
-  test("the head holds the views only; search and new note sit at the top of the nav, and ?q still finds a note", async () => {
+  test("the local search shows the query alongside filters and leaves notebook navigation available", async () => {
     const { context, tab, errors } = await open(wide, `${PATH}?q=${encodeURIComponent("Stand 4B")}`);
     try {
       const head = tab.locator('[data-k2-workspace] [data-k2-part="Bar"]').first();
-      expect(await head.getByRole("searchbox").count()).toBe(0);
+      expect(await head.getByRole("searchbox").inputValue()).toBe("Stand 4B");
       expect(await head.getByRole("button", { name: "Neue Notiz" }).count()).toBe(0);
       const side = tab.locator(".notebook-sidebar-head");
       const search = side.getByRole("button", { name: "Notizen durchsuchen" });
@@ -351,11 +394,10 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  // Head rule (29.11.): no search field in a head, also not folded on the phone; the shell's search is the global one.
-  test("on a phone in the Cloud shell the head holds no search field, and New note is the floating button", async () => {
+  test("on a phone the notebook search stays in the filter bar, and New note is the floating button", async () => {
     const { context, tab, errors } = await open(phone, PATH, { hostSearch: true });
     try {
-      expect(await tab.locator('[data-slot="head"] [data-k2-part="Input"]').count()).toBe(0);
+      await tab.locator('.k2-fbar input[type="search"]').waitFor({ state: "visible" });
       expect(await tab.getByRole("button", { name: "Neue Notiz" }).count()).toBeGreaterThan(0);
       expect(errors).toEqual([]);
     } finally {
@@ -396,7 +438,7 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("the views, + Filter and the order share the head's row, as in the mockup, and axe finds nothing", async () => {
+  test("search, + Filter and the order align below the views and axe finds nothing", async () => {
     const { context, tab, errors } = await open(wide, PATH);
     try {
       const pane = tab.locator('[data-k2-part="Pane"]').filter({ has: tab.locator(".nb-notes") });
@@ -406,9 +448,10 @@ describe("the notes list on v2", () => {
         .first()
         .boundingBox();
       const order = await pane.locator(".k2-fbar-results").boundingBox();
-      // one row: the filter and the count stand beside the views, not in a row under them
-      expect(Math.abs(filter!.y + filter!.height / 2 - (views!.y + views!.height / 2))).toBeLessThanOrEqual(4);
-      expect(Math.abs(order!.y + order!.height / 2 - (views!.y + views!.height / 2))).toBeLessThanOrEqual(4);
+      const search = await pane.locator('.k2-fbar input[type="search"]').boundingBox();
+      expect(search!.y).toBeGreaterThanOrEqual(views!.y + views!.height - 1);
+      expect(Math.abs(filter!.y + filter!.height / 2 - (search!.y + search!.height / 2))).toBeLessThanOrEqual(4);
+      expect(Math.abs(order!.y + order!.height / 2 - (search!.y + search!.height / 2))).toBeLessThanOrEqual(4);
       expect(await axeViolations(tab)).toEqual([]);
       expect(errors).toEqual([]);
     } finally {

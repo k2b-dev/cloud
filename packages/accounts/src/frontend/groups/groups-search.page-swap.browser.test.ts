@@ -15,7 +15,7 @@ import { launchBrowser, launchHookMs, pageErrors } from "../../../../ui/test/bro
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 
 // The group list's head search on a running page: the real page with the real `Layout`, its islands and the shell's
-// page swap (`installPageSwap()`), at 390 px on a touch phone, where the head's field folds into the phone bar, and at
+// page swap (`installPageSwap()`), at 390 px on a touch phone, where search stays above the filters, and at
 // 1280 px. Enter searches through a page swap; the person goes on typing while the list loads, and the field keeps
 // those words, the caret and the focus on the page that arrives, so a second Enter sends them.
 setDefaultTimeout(60_000);
@@ -159,7 +159,7 @@ afterAll(async () => {
   }
 });
 
-const FIELD = 'main [data-slot="head"] input[type="search"][name="q"]';
+const FIELD = 'main [data-k2-part="FilterBar"] input[type="search"][name="q"]';
 
 /** The head's search field: words, caret, focus, and the list's rows the page shows. */
 const field = (page: Page) =>
@@ -194,7 +194,7 @@ const open = async (width: number): Promise<{ page: Page; errors: string[] }> =>
 
 /**
  * Every island of the page mounted (the runtime takes each wrapper's props comment when it renders it), and the shell
- * installed the swap (nav's live region). The server's markup shows the field and the phone bar's button before that.
+ * installed the swap (nav's live region). The server's markup already shows the search field before that.
  */
 const mounted = (page: Page) =>
   page.waitForFunction(
@@ -205,9 +205,9 @@ const mounted = (page: Page) =>
       ),
   );
 
-/** Focuses the search as the person does: the phone bar's search unfolds the head's field; on a desk, a click. */
+/** Focuses the search as the person does: tap on a phone, click on a desk. */
 const focusSearch = async (page: Page, width: number) => {
-  if (width < 600) await page.locator(".layout-header").getByRole("button", { name: "Search", exact: true }).tap();
+  if (width < 600) await page.locator(FIELD).tap();
   else await page.locator(FIELD).click();
   await page.waitForFunction((selector) => document.activeElement === document.querySelector(selector), FIELD);
 };

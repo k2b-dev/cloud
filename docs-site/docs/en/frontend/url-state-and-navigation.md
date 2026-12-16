@@ -120,6 +120,20 @@ state. The `ViewStore` type describes a store; the application implements it
 in a cookie, in its own table per person or for everyone, or not at all, and
 its server checks every write.
 
+## Keep search and filters together
+
+In a v2 list, give `FilterBar` a search `Input` in its `search` slot.
+Use the same parsed state for the field, filters, order and result count.
+Submit the words with Enter. Pass the other query parameters to
+`send.params` so filters survive a GET submission, omitting pagination.
+Clearing the field removes only the words. Show `resultsState="loading"`
+while counting and `resultsState="error"` if the count fails. Reserve zero
+for a successful query with no matches.
+
+Accounts and Notebooks navigate to server-rendered results. Spaces keeps
+the selected task and adds a history entry when the matching list, table
+or board arrives. Back and Forward restore both the query and its results.
+
 ## Search server-rendered lists
 
 Use the shared `SearchBar` for a list whose results come from its page loader:

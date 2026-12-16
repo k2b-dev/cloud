@@ -40,7 +40,9 @@ Desktop search is up to 420 px wide and 36 px high. A draft can sit beside it.
 Applied filters wrap below it as whole statements. Clearing them keeps the text.
 Below 1024 px search fills its own 44 px row. The funnel below opens the existing
 sheet. Keep `quick` available. Give `results` the real count, including zero, and
-use `resultsState` for loading and failure.
+use `resultsState` for loading and failure. For searches submitted with Enter,
+set `send.clearOnEscape` on the input to submit an empty query with Escape.
+The form keeps the filters and leaves the field focused.
 `search` uses the full bar and cannot be combined with `variant="toolbar"`.
 Keep a toolbar's search in its host.
 
