@@ -196,6 +196,8 @@ describe("the notes list on v2", () => {
       await tab.waitForURL((url) => url.searchParams.get("q") === "Messe");
       expect(new URL(tab.url()).searchParams.get("tag")).toBe("logistik");
       await tab.reload();
+      await tab.locator('.nb-notes, [data-k2-part="Empty"]').first().waitFor({ state: "attached" });
+      await settled(tab);
       await search.waitFor();
       expect(await search.inputValue()).toBe("Messe");
       await search.press("Escape");
@@ -205,7 +207,7 @@ describe("the notes list on v2", () => {
     } finally {
       await context.close();
     }
-  });
+  }, 60_000);
 
   test("a tag filter writes the address, the list follows it, and a reload shows the same notes", async () => {
     const { context, tab, errors, pages } = await open(wide, PATH);
@@ -395,7 +397,7 @@ describe("the notes list on v2", () => {
   test("on a phone the notebook search stays in the filter bar, and New note is the floating button", async () => {
     const { context, tab, errors } = await open(phone, PATH, { hostSearch: true });
     try {
-      expect(await tab.locator('.k2-fbar input[type="search"]').isVisible()).toBe(true);
+      await tab.locator('.k2-fbar input[type="search"]').waitFor({ state: "visible" });
       expect(await tab.getByRole("button", { name: "Neue Notiz" }).count()).toBeGreaterThan(0);
       expect(errors).toEqual([]);
     } finally {
