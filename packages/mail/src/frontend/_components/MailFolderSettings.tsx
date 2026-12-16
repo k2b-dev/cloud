@@ -1,22 +1,6 @@
 import { mutation } from "@k2b/stdlib/solid";
-import {
-  announce,
-  Button,
-  confirmDiscardIfDirty,
-  Dropdown,
-  type DropdownAction,
-  type DropdownSection,
-  dialogCore,
-  PanelDialog,
-  Placeholder,
-  panelDialogOptions,
-  prompts,
-  Select,
-  Switch,
-  TextInput,
-  toast,
-  useLocale,
-} from "@k2b/ui";
+import { announce, Button, PanelDialog, Placeholder, Switch, TextInput, toast, useLocale } from "@k2b/ui";
+import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { ConfigurableFolderRole, FolderDisplay, MailCommand } from "../../contracts";
@@ -25,6 +9,7 @@ import { mailFolderNames } from "../../folder-names";
 import { buildMailFolderTree, mailFolderPaths } from "../../folder-tree";
 import type { MailAdminFolderView } from "../../service/folders";
 import { readApiError } from "./api-response";
+import { FolderDisplayMenu, MailDefaultChoice, MailSettingsSelect, useMailSettings } from "./MailSettingsControls";
 import { mailFolderDisplayStates, mailFolderDisplayToStore, mailFolderSettingsRows } from "./mail-folder-settings-model";
 import { flattenMailFolderTree } from "./mail-folder-tree";
 import { mailSettingsMessages } from "./mail-settings-messages";
@@ -38,10 +23,6 @@ type FolderSelectOption = {
 
 const TOP_LEVEL_FOLDER_ID = "__top_level__";
 const terminalCommandStates = new Set(["confirmed", "reconciled", "failed", "cancelled", "ambiguous", "needs_attention"]);
-const folderEditorDialogOptions = {
-  ...panelDialogOptions,
-  cancelBehavior: "ignore" as const,
-};
 
 /** The server's path after a localized one, so a picker shows and searches both. */
 const serverPathNote = (paths: Map<string, string>, serverPaths: Map<string, string>, folderId: string): string => {
@@ -130,6 +111,7 @@ function FolderEditor(props: {
   close: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const settings = useMailSettings();
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const folderName = createMemo(() => mailFolderNames(locale()));
@@ -148,7 +130,7 @@ function FolderEditor(props: {
   const dirty = () =>
     name() !== (props.folder?.name ?? "") || (create() && (parentFolderId() !== props.parentFolderId || !showInSidebar() || !subscribe()));
   const closeSafely = async () => {
-    if (await confirmDiscardIfDirty(dirty)) props.close();
+    if (await settings.discard(dirty)) props.close();
   };
   const parentOptions = createMemo<FolderSelectOption[]>(() => {
     const paths = mailFolderPaths(props.folders, folderName());
@@ -211,13 +193,13 @@ function FolderEditor(props: {
           props.close();
         })
         .catch((error) =>
-          prompts.error(error instanceof Error ? error.message : messages().folderListRefreshFailed, {
-            title: create() ? messages().folderCreatedRefreshFailed : messages().folderRenamedRefreshFailed,
+          toast.error(error instanceof Error ? error.message : messages().folderListRefreshFailed, {
+            title: create() ? messages().folderCreated : messages().folderRenamed,
           }),
         )
         .finally(() => setReconciling(false));
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().folders }),
   });
   onCleanup(() => save.abort());
 
@@ -239,16 +221,13 @@ function FolderEditor(props: {
             required
           />
           <Show when={create()}>
-            <Select
+            <MailSettingsSelect
               label={messages().location}
               description={messages().locationDescription}
               value={() => parentFolderId() ?? TOP_LEVEL_FOLDER_ID}
               selectedLabel={selectedParentLabel}
               fetchData={fetchParentOptions}
-              fetchDebounceMs={0}
               placeholder={messages().searchFolders}
-              icon="ti ti-folder"
-              activeIcon="ti ti-search"
               onValueChange={(value) => setParentFolderId(value === TOP_LEVEL_FOLDER_ID ? null : value)}
             />
             <div class="flex flex-col gap-3 rounded-[var(--ui-radius-control)] bg-[var(--ui-surface-subtle)] px-3 py-3">
@@ -318,9 +297,10 @@ export default function MailFolderSettings(props: {
   onReload: () => Promise<void>;
   onWorkspaceChange: () => void;
   onFolderVisibilityChange: (folderId: string, display: FolderDisplay) => void;
-  onFolderRoleChange: (role: ConfigurableFolderRole, folderId: string) => void;
+  onFolderRoleChange: (role: ConfigurableFolderRole, folderId: string) => Promise<void>;
   folderRolePending: boolean;
 }) {
+  const settings = useMailSettings();
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const folderName = createMemo(() => mailFolderNames(locale()));
@@ -370,19 +350,16 @@ export default function MailFolderSettings(props: {
     props.onWorkspaceChange();
   };
   const openFolderEditor = (folder: MailAdminFolderView | null, parentFolderId: string | null = null) =>
-    dialogCore.open<void>(
-      (close) => (
-        <FolderEditor
-          mailboxId={props.mailboxId}
-          folders={props.folders}
-          folder={folder}
-          parentFolderId={parentFolderId}
-          close={() => close()}
-          onSaved={refresh}
-        />
-      ),
-      folderEditorDialogOptions,
-    );
+    settings.detail<void>((close) => (
+      <FolderEditor
+        mailboxId={props.mailboxId}
+        folders={props.folders}
+        folder={folder}
+        parentFolderId={parentFolderId}
+        close={() => close()}
+        onSaved={refresh}
+      />
+    ));
 
   const updateDisplay = mutation.create<
     { folder: MailAdminFolderView; display: FolderDisplay; chosen: FolderDisplay; subfolders: number },
@@ -411,7 +388,7 @@ export default function MailFolderSettings(props: {
       // Reload, so the sidebar and the workspace counts follow the new display.
       void refresh();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().folders }),
   });
 
   const folderMutation = mutation.create<
@@ -434,10 +411,9 @@ export default function MailFolderSettings(props: {
           return { changed: true, action };
         }
         if (action === "dismiss") {
-          const confirmed = await prompts.confirm(messages().removeUnavailableFolderDescription, {
+          const confirmed = await settings.confirm(messages().removeUnavailableFolderDescription, {
             title: messages().removeFolderFromMail({ name: folderName()(folder) }),
             confirmText: messages().removeFromMail,
-            variant: "danger",
           });
           if (!confirmed || context.abortSignal.aborted) return { changed: false, action };
           const response = await apiClient.mailboxes[":mailboxId"].folders[":folderId"].$delete(
@@ -449,10 +425,9 @@ export default function MailFolderSettings(props: {
           if (!response.ok) throw new Error(await readApiError(response, messages().failedRemoveUnavailableFolder));
           return { changed: true, action };
         }
-        const confirmed = await prompts.confirm(messages().deleteProviderFolderDescription, {
+        const confirmed = await settings.confirm(messages().deleteProviderFolderDescription, {
           title: messages().deleteNamedFolder({ name: folderName()(folder) }),
           confirmText: messages().deleteFolder,
-          variant: "danger",
         });
         if (!confirmed || context.abortSignal.aborted) return { changed: false, action };
         await runFolderCommand(
@@ -480,12 +455,12 @@ export default function MailFolderSettings(props: {
           ),
         )
         .catch((error) =>
-          prompts.error(error instanceof Error ? error.message : messages().foldersRefreshFailed, {
-            title: messages().folderUpdatedRefreshFailed,
+          toast.error(error instanceof Error ? error.message : messages().foldersRefreshFailed, {
+            title: messages().folders,
           }),
         );
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().folders }),
   });
   onCleanup(() => {
     updateDisplay.abort();
@@ -575,18 +550,18 @@ export default function MailFolderSettings(props: {
       if (display === folder().display) return;
       updateDisplay.mutate({ folder: folder(), display, chosen, subfolders: row().descendantCount });
     };
-    const actions = (): DropdownAction[] => [
+    const actions = (): MenuItem[] => [
       ...(folder().canCreateChildren
-        ? [{ label: messages().newSubfolder, icon: "ti ti-folder-plus", action: () => void openFolderEditor(null, folderId) }]
+        ? [{ label: messages().newSubfolder, icon: "folder-plus", onClick: () => void openFolderEditor(null, folderId) }]
         : []),
-      ...(folder().canRename ? [{ label: messages().rename, icon: "ti ti-edit", action: () => void openFolderEditor(folder()) }] : []),
+      ...(folder().canRename ? [{ label: messages().rename, icon: "edit", onClick: () => void openFolderEditor(folder()) }] : []),
       ...(folder().canManageSubscription
         ? [
             {
               label: folder().subscribed ? messages().unsubscribeOnProvider : messages().subscribeOnProvider,
-              icon: folder().subscribed ? "ti ti-bookmark-off" : "ti ti-bookmark",
+              icon: folder().subscribed ? "bookmark-off" : "bookmark",
               disabled: changing(),
-              action: () => folderMutation.mutate({ folder: folder(), action: "subscription" }),
+              onClick: () => folderMutation.mutate({ folder: folder(), action: "subscription" }),
             },
           ]
         : []),
@@ -594,10 +569,10 @@ export default function MailFolderSettings(props: {
         ? [
             {
               label: messages().removeFromMail,
-              icon: "ti ti-folder-off",
-              variant: "danger" as const,
+              icon: "folder-off",
+              danger: true,
               disabled: changing(),
-              action: () => folderMutation.mutate({ folder: folder(), action: "dismiss" }),
+              onClick: () => folderMutation.mutate({ folder: folder(), action: "dismiss" }),
             },
           ]
         : []),
@@ -605,35 +580,38 @@ export default function MailFolderSettings(props: {
         ? [
             {
               label: messages().deleteFolder,
-              icon: "ti ti-trash",
-              variant: "danger" as const,
+              icon: "trash",
+              danger: true,
               disabled: changing(),
-              action: () => folderMutation.mutate({ folder: folder(), action: "delete" }),
+              onClick: () => folderMutation.mutate({ folder: folder(), action: "delete" }),
             },
           ]
         : []),
     ];
-    const menu = (): DropdownSection[] => [
+    const menu = (): MenuEntry[] => [
       ...(canChooseDisplay()
         ? [
             {
-              sectionLabel: messages().displaySection({ subfolders: row().descendantCount }),
+              title: messages().displaySection({ subfolders: row().descendantCount }),
+              choice: state().effectiveDisplay,
+              onChoose: (value: string) => {
+                const display = DISPLAYS.find((item) => item === value);
+                if (display) chooseDisplay(display);
+              },
               items: DISPLAYS.map((display) => {
                 const description = choiceDescription(display);
                 return {
-                  choice: "radio" as const,
+                  value: display,
                   label: displayLabel(display),
-                  icon: DISPLAY_ICONS[display],
+                  icon: DISPLAY_ICONS[display].replace("ti ti-", ""),
                   description: description.text,
                   disabled: description.disabled || changing(),
-                  checked: state().effectiveDisplay === display,
-                  action: () => chooseDisplay(display),
                 };
               }),
             },
           ]
         : []),
-      ...(actions().length > 0 ? [{ items: actions() }] : []),
+      ...actions(),
     ];
     const pending = () => pendingFolderId() === folderId;
     const expanded = () => !collapsedIds().has(folderId);
@@ -674,46 +652,41 @@ export default function MailFolderSettings(props: {
               <i class={`ti ${expanded() ? "ti-chevron-down" : "ti-chevron-right"}`} aria-hidden="true" />
             </button>
           </Show>
-          <Dropdown.Root
-            class="mail-folder-tree__menu-root"
-            menuClass="mail-folder-menu"
-            width="21rem"
-            position="bottom-left"
-            label={messages().folderMenu({ name: shownName() })}
-            items={menu()}
-            disabled={menu().length === 0}
-          >
-            <Dropdown.Trigger appearance="plain" class="mail-folder-tree__main" label={label()}>
-              <Show when={!row().group}>
-                <i class={`${folderIcon(folder())} mail-folder-tree__icon`} aria-hidden="true" />
-              </Show>
-              <span class="mail-folder-tree__copy">
-                <span class="mail-folder-tree__name">{shownName()}</span>
-                <Show when={serverName()}>
-                  {(server) => (
-                    <span class="mail-folder-tree__note" title={messages().serverFolderName({ name: server() })}>
-                      {server()}
-                    </span>
-                  )}
+          <div class="mail-folder-tree__menu-root">
+            <FolderDisplayMenu items={menu()}>
+              <span class="k2b-sr-only">{label()}</span>
+              <span class="mail-folder-tree__main" aria-hidden="true">
+                <Show when={!row().group}>
+                  <i class={`${folderIcon(folder())} mail-folder-tree__icon`} aria-hidden="true" />
                 </Show>
-                <Show when={shared()}>
-                  <i class="ti ti-users mail-folder-tree__shared" title={messages().sharedByProvider} aria-hidden="true" />
-                </Show>
-                <Show when={row().group}>
-                  <span class="mail-folder-tree__note">{messages().folderGroup({ count: row().descendantCount })}</span>
-                </Show>
-                <Show when={row().path}>{(path) => <span class="mail-folder-tree__note">{path()}</span>}</Show>
-                <Show when={folder().subscribed === false}>
-                  <span class="mail-folder-tree__note">{messages().notSubscribed}</span>
-                </Show>
+                <span class="mail-folder-tree__copy">
+                  <span class="mail-folder-tree__name">{shownName()}</span>
+                  <Show when={serverName()}>
+                    {(server) => (
+                      <span class="mail-folder-tree__note" title={messages().serverFolderName({ name: server() })}>
+                        {server()}
+                      </span>
+                    )}
+                  </Show>
+                  <Show when={shared()}>
+                    <i class="ti ti-users mail-folder-tree__shared" title={messages().sharedByProvider} aria-hidden="true" />
+                  </Show>
+                  <Show when={row().group}>
+                    <span class="mail-folder-tree__note">{messages().folderGroup({ count: row().descendantCount })}</span>
+                  </Show>
+                  <Show when={row().path}>{(path) => <span class="mail-folder-tree__note">{path()}</span>}</Show>
+                  <Show when={folder().subscribed === false}>
+                    <span class="mail-folder-tree__note">{messages().notSubscribed}</span>
+                  </Show>
+                </span>
+                <span class="mail-folder-tree__state" data-kind={pending() ? "own" : status().kind}>
+                  <i class={pending() ? "ti ti-loader-2 animate-spin" : status().icon} aria-hidden="true" />
+                  <span class="mail-folder-tree__state-long">{status().long}</span>
+                  <span class="mail-folder-tree__state-short">{status().short}</span>
+                </span>
               </span>
-              <span class="mail-folder-tree__state" data-kind={pending() ? "own" : status().kind}>
-                <i class={pending() ? "ti ti-loader-2 animate-spin" : status().icon} aria-hidden="true" />
-                <span class="mail-folder-tree__state-long">{status().long}</span>
-                <span class="mail-folder-tree__state-short">{status().short}</span>
-              </span>
-            </Dropdown.Trigger>
-          </Dropdown.Root>
+            </FolderDisplayMenu>
+          </div>
         </div>
         <Show when={row().hasChildren && expanded()}>
           <ul class="mail-folder-tree__children" aria-label={messages().subfoldersOf({ name: shownName() })}>
@@ -763,22 +736,16 @@ export default function MailFolderSettings(props: {
             {(role) => {
               const current = () => props.folders.find((folder) => folder.configuredRole === role.id || folder.role === role.id);
               return (
-                <Select
+                <MailDefaultChoice
                   label={role.label}
                   description={messages().folderRoleDescription({ role: role.label })}
-                  icon={role.icon}
-                  value={() => current()?.id ?? null}
-                  selectedLabel={() => {
-                    const folder = current();
-                    return folder ? folderName()(folder) : undefined;
-                  }}
+                  value={current()?.id ?? ""}
+                  labelOf={(id) => roleFolderOptions().find((option) => option.id === id)?.label ?? "—"}
                   fetchData={fetchRoleFolderOptions}
-                  fetchDebounceMs={0}
                   placeholder={messages().searchRoleFolders({ role: role.label })}
-                  activeIcon="ti ti-search"
                   clearable
                   disabled={props.folderRolePending || busy()}
-                  onValueChange={(folderId) => props.onFolderRoleChange(role.id, folderId ?? "")}
+                  save={(folderId) => props.onFolderRoleChange(role.id, folderId)}
                 />
               );
             }}

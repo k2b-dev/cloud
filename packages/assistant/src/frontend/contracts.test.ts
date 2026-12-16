@@ -63,7 +63,8 @@ describe("Assistant frontend contracts", () => {
     expect(context).toContain("openAssistantKnowledgeSearch");
     expect(context).not.toContain("AssistantChatDetailPanel");
     expect(context).not.toContain("IconButton");
-    expect(projectSettings).toContain("<SettingsModal");
+    expect(projectSettings).toContain("createProjectSettings");
+    expect(projectSettings).toContain("<AccessEditor");
   });
 
   test("keeps contextual composer actions alongside shared slash commands", async () => {

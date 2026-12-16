@@ -78,6 +78,7 @@ export const accessDialogMessages = i18n.define({
           one: "Your other change applies too. With “Back”, everything stays in the editor as it was.",
           other: `Your ${count} other changes apply too. With “Back”, everything stays in the editor as it was.`,
         }),
+      accessChanged: "Access changed elsewhere. Discard these changes to load the current permissions and review them again.",
       confirmAlone: "With “Back”, everything stays in the editor as it was.",
       confirmBack: "Back",
       confirmRemove: "Remove access",
@@ -215,6 +216,8 @@ export const accessDialogMessages = i18n.define({
           one: "Die andere Änderung gilt ebenfalls. Mit „Zurück“ bleibt alles im Editor, wie es war.",
           other: `Die ${count} anderen Änderungen gelten ebenfalls. Mit „Zurück“ bleibt alles im Editor, wie es war.`,
         }),
+      accessChanged:
+        "Der Zugriff wurde anderswo geändert. Verwirf die Änderungen, um die aktuellen Berechtigungen zu laden und erneut zu prüfen.",
       confirmAlone: "Mit „Zurück“ bleibt alles im Editor, wie es war.",
       confirmBack: "Zurück",
       confirmRemove: "Zugriff entziehen",

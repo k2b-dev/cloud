@@ -36,6 +36,46 @@ Write a dialog with as few words as it needs:
 - **A state is a sentence.** "Darf ab 16.03.2027 entsorgt werden." is a state. A list of fields with bare values, such as "Erlaubnis: keine" and "Entsorgen: geht", is not.
 - **Say it once.** What a button already shows is not written again above it.
 
+## Settings in one window
+
+Use `SettingsDialog` for several sections of one resource. Its navigation moves
+above the content on narrow screens. Visited panels keep their inputs and scroll
+positions. Use `settings.openDetail` for a separate item editor and
+`settings.ask` for an inline question. A linked settings page can keep its own
+navigation and place `SettingsBar` last in its pane.
+
+```tsx
+const settings = createSettings();
+const draft = createDraft({ name: project.name });
+settings.add({
+  changes: () => describeChanges(draft, { name: "Name" }),
+  invalid: () => !draft.value().name.trim(),
+  discard: draft.discard,
+  save: async () => {
+    const sent = draft.value();
+    draft.saved(await storeName(sent), sent);
+  },
+});
+
+return (
+  <SettingsDialog title="Project settings" icon="folder" settings={settings} onClose={close}
+    tabs={[{
+      id: "general", label: "General", icon: "id",
+      content: () => (
+        <Field name="name" label="Name" required>
+          <Input value={draft.value().name} onInput={name => draft.set("name", name)} />
+        </Field>
+      ),
+    }]}
+  />
+);
+```
+
+Register one part for each independent save. Each part acknowledges its saved
+values before returning. If a later part throws, the earlier values stay saved
+and a retry skips them. Give `describeChanges` labels only for values safe to
+display. Describe a password change by its field name alone.
+
 ## Dialog or a page of its own?
 
 ### Dialog

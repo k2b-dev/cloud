@@ -211,9 +211,15 @@ import {
 />
 ```
 
-The component owns the create dialog, permission and expiry inputs, local list
+The component owns the create form, permission and expiry inputs, local list
 updates, revoke confirmation, and one-time token display. The application owns
 the API routes and their authorization.
+
+On v2 pages, use `ResourceApiKeys` from `@k2b/cloud/access/v2`. Pass the
+same `settings` controller as the embedded access editor. Save or discard
+pending changes before creating or revoking a key. The creation form,
+one-time token and revoke confirmation appear in place. Keep the token
+out of draft values, change descriptions and logs.
 
 Keep every other grant in `PermissionEditor` next to the key list, and hide
 only the resource-bound entries that `ResourceApiKeys` manages:
@@ -241,3 +247,5 @@ they can manage the resource; see
 | `revokeKey(id)` | Revoke one key |
 | `title` / `description` | Optional resource-specific copy |
 | `id` | Optional anchor on the section for `#id` links; only in `@k2b/cloud/access/v2` |
+| `settings` | Shared settings controller for pending edits and inline actions on v2 |
+| `disabled` | Block key actions during reconciliation on v2 |

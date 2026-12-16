@@ -35,6 +35,8 @@ import {
 import { createProviderFolder, FolderContents, type FolderLocation, FolderToolbar } from "./provider-folder";
 
 export type ChooseFilesOptions = {
+  /** Render the chooser in the current settings dialog, with the same providers and validation. */
+  openDetail?: import("@k2b/ui/v2").Settings["openDetail"];
   /** `<input accept>` syntax, for example `"image/*,.pdf"`. */
   accept?: string;
   /** Allow choosing several files. Defaults to `false`. */

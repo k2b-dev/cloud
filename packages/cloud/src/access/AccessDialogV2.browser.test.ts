@@ -82,7 +82,7 @@ const open = async (view: View, query = "") => {
     isMobile: view.touch,
     hasTouch: view.touch,
     reducedMotion: "reduce",
-    colorScheme: "light",
+    colorScheme: query.includes("dark") ? "dark" : "light",
   });
   const tab = await context.newPage();
   tab.setDefaultTimeout(10_000);
@@ -93,7 +93,7 @@ const open = async (view: View, query = "") => {
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
         body:
-          `<!doctype html><html lang="${url.searchParams.has("de") ? "de" : "en"}" class="light"><head><meta charset="utf-8">` +
+          `<!doctype html><html lang="${url.searchParams.has("de") ? "de" : "en"}" class="${query.includes("dark") ? "dark" : "light"}"><head><meta charset="utf-8">` +
           `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
           `<style>${css}</style></head><body class="k2b-ui"><script src="/harness.js"></script></body></html>`,
       });
@@ -105,7 +105,7 @@ const open = async (view: View, query = "") => {
   await tab.goto(`${origin}/share${query}`);
   await tab.evaluate(() => document.fonts.ready);
   // the access dialog by its name: with `?modal` the settings it opens from are a dialog too
-  const dialog = tab.getByRole("dialog", { name: /^(Access to|Zugriff auf) / });
+  const dialog = tab.getByRole("dialog", { name: /^(Access to|Zugriff auf|Notebook settings)/ });
   await dialog.waitFor();
   await settled(tab);
   return { context, tab, errors, dialog };
@@ -386,24 +386,163 @@ describe("the access dialog on v2", () => {
     }
   });
 
+  for (const view of [views[0]!, views[2]!])
+    for (const theme of ["light", "dark"])
+      test(`embedded settings at ${view.name} in ${theme} retain fields and review access before saving`, async () => {
+        const { context, tab, dialog, errors } = await open(view, "?embedded&" + theme);
+        try {
+          const name = dialog.getByRole("textbox", { name: "Name" });
+          const access = dialog.getByRole("tab", { name: "Access" });
+          const general = dialog.getByRole("tab", { name: "General" });
+          await name.fill("New name");
+          await access.click();
+          await levelButton(dialog, "Jonas Weber").click();
+          await tab.getByRole("menuitem", { name: /Remove/ }).click();
+          await general.click();
+          expect(await name.inputValue()).toBe("New name");
+          await dialog.getByRole("button", { name: "Discard" }).click();
+          expect(await name.inputValue()).toBe("Lager Nord");
+          await name.fill("New name");
+          await general.focus();
+          await general.press("ArrowRight");
+          await levelButton(dialog, "Jonas Weber").click();
+          await tab.getByRole("menuitem", { name: /Remove/ }).click();
+          if (shots) await tab.screenshot({ path: join(shots, `settings-${theme}-${view.name}.png`) });
+          await clean(tab);
+          await dialog.getByRole("button", { name: "Save", exact: true }).click();
+          expect(await calls(tab)).toEqual([]);
+          expect(await tab.getByRole("dialog").count()).toBe(1);
+          expect(await tab.getByRole("alertdialog").count()).toBe(0);
+          await settled(tab);
+          for (const locator of [
+            dialog.getByText("Remove access?", { exact: true }),
+            dialog.getByRole("heading", { name: "Notebook settings" }),
+          ]) {
+            expect(
+              await locator.evaluate((el) => {
+                const rect = el.getBoundingClientRect();
+                return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+              }),
+            ).toBe(true);
+          }
+          if (shots) await tab.screenshot({ path: join(shots, `review-${theme}-${view.name}.png`) });
+          await dialog
+            .getByRole("button", { name: /Remove/ })
+            .last()
+            .click();
+          await dialog.getByRole("button", { name: "Close", exact: true }).last().waitFor();
+          expect(await calls(tab)).toEqual([{ name: "New name" }, { revoke: expect.any(String) }]);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      });
+
+  test("embedded settings restore the position in a long list when returning to Access", async () => {
+    const { context, tab, dialog } = await open(views[2]!, "?embedded&long");
+    try {
+      const access = dialog.getByRole("tab", { name: "Access" });
+      await access.click();
+      await dialog.getByRole("button", { name: "Show all 52" }).click();
+      const panel = dialog.getByRole("tabpanel", { name: "Access" });
+      const top = await panel.evaluate((element) => {
+        element.scrollTop = 500;
+        return element.scrollTop;
+      });
+      expect(top).toBeGreaterThan(0);
+      await dialog.getByRole("tab", { name: "General" }).click();
+      await access.click();
+      await settled(tab);
+      expect(await panel.evaluate((element) => element.scrollTop)).toBe(top);
+    } finally {
+      await context.close();
+    }
+  });
+
+  for (const mode of ["retry", "conflict"])
+    test("embedded settings keeps a failed role change open: " + mode, async () => {
+      const { context, tab, dialog, errors } = await open(views[0]!, "?embedded&" + mode);
+      try {
+        await dialog.getByRole("textbox", { name: "Name" }).fill("New name");
+        await dialog.getByRole("tab", { name: "Access" }).click();
+        await levelButton(dialog, "Jonas Weber").click();
+        await tab.getByRole("menuitemradio", { name: /^View/ }).click();
+        const save = dialog.getByRole("button", { name: "Save", exact: true });
+        await save.click();
+        await dialog
+          .getByRole("alert")
+          .filter({ hasText: mode === "conflict" ? "changed elsewhere" : "offline" })
+          .first()
+          .waitFor();
+        if (mode === "conflict") {
+          expect(await calls(tab)).toEqual([]);
+          await dialog.getByRole("button", { name: "Discard" }).click();
+          expect(await levelButton(dialog, "Jonas Weber").innerText()).toContain("Manage");
+        } else {
+          await save.click();
+          await dialog.getByRole("button", { name: "Close", exact: true }).last().waitFor();
+          const update = { update: expect.any(String), permission: "read" };
+          expect(await calls(tab)).toEqual([{ name: "New name" }, update, update]);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
+  for (const view of [views[0]!, views[2]!])
+    test("embedded settings keeps keys separate and shows group members at " + view.name, async () => {
+      const { context, tab, dialog, errors } = await open(view, "?embedded&keys");
+      try {
+        await dialog.getByRole("tab", { name: "Access" }).click();
+        await row(dialog, "Logistik").getByRole("button", { name: "Members" }).click();
+        await dialog.getByRole("list", { name: "Members of Logistik" }).getByText("Noah Becker").waitFor();
+        await dialog.getByRole("tab", { name: "General" }).click();
+        await dialog.getByRole("textbox", { name: "Name" }).fill("New name");
+        await dialog.getByRole("tab", { name: "Keys" }).click();
+        const add = dialog.getByRole("button", { name: "Add", exact: true });
+        expect(await add.isDisabled()).toBe(true);
+        await dialog.getByRole("button", { name: "Discard" }).click();
+        await add.click();
+        const create = dialog.getByRole("region", { name: "Create API key" });
+        await create.getByRole("textbox").fill("Nachtlauf");
+        await create.getByRole("combobox", { name: "Access" }).click();
+        await tab.getByRole("option", { name: "Write" }).click();
+        await create.getByRole("combobox", { name: "Expires" }).click();
+        await tab.getByRole("option", { name: "Never", exact: true }).click();
+        if (shots) await tab.screenshot({ path: join(shots, "keys-" + view.name + ".png") });
+        await create.getByRole("button", { name: "Create key" }).click();
+        await dialog.getByText("k2b_Zx9-invented-token-for-the-test").waitFor();
+        expect(await tab.getByRole("dialog").count()).toBe(1);
+        expect(await calls(tab)).toEqual([{ createKey: "Nachtlauf", permission: "write", expires: false }]);
+        expect(await dialog.getByRole("tab", { name: "General" }).isDisabled()).toBe(true);
+        await dialog.getByRole("button", { name: "Done" }).click();
+        expect(await dialog.getByText("k2b_Zx9-invented-token-for-the-test").count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
   test("API keys: a name is required, the token shows once to copy, and revoking asks first", async () => {
     const { context, tab, dialog } = await open(views[0]!, "?keys");
     try {
       const keys = dialog.getByRole("region", { name: "API keys" });
       await keys.getByText("Lagerimport").waitFor();
       await keys.getByRole("button", { name: "Add" }).click();
-      const create = tab.getByRole("dialog", { name: "Create API key" });
+      const create = tab.getByRole("region", { name: "Create API key" });
       await create.getByRole("button", { name: "Create key" }).click();
       await create.getByText(/name/i).first().waitFor();
       await create.getByRole("textbox").first().fill("Nachtlauf");
       await create.getByRole("button", { name: "Create key" }).click();
-      const shown = tab.getByRole("dialog", { name: /API key created/i });
+      const shown = tab.getByRole("region", { name: /API key created/i });
       await shown.getByText("k2b_Zx9-invented-token-for-the-test").waitFor();
       await shown.getByRole("button", { name: "Done" }).click();
       await keys.getByText("Nachtlauf").waitFor();
       await keys.getByRole("button", { name: "Actions for Lagerimport" }).click();
       await tab.getByRole("menuitem", { name: "Revoke" }).click();
-      await tab.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();
+      const revoke = dialog.getByRole("region", { name: "Revoke API key" });
+      await revoke.getByRole("button", { name: "Revoke", exact: true }).click();
       await tab.waitForFunction(() => (window as unknown as { calls: { revokeKey?: string }[] }).calls.some((call) => call.revokeKey));
       expect(await keys.getByText("Lagerimport").count()).toBe(0);
       expect(((await calls(tab)) as Record<string, unknown>[]).find((call) => "createKey" in call)).toEqual({
@@ -421,9 +560,10 @@ describe("the access dialog on v2", () => {
     const { context, tab, dialog } = await open(views[0]!, "?keys");
     try {
       await dialog.getByRole("region", { name: "API keys" }).getByRole("button", { name: "Add" }).click();
-      const create = tab.getByRole("dialog", { name: "Create API key" });
+      const create = tab.getByRole("region", { name: "Create API key" });
       await create.getByRole("textbox").first().fill("Monatsabschluss");
-      await create.getByRole("radio", { name: "On a date" }).check({ force: true });
+      await create.getByRole("combobox").last().click();
+      await tab.getByRole("option", { name: "On a date" }).click();
       const day = create.getByRole("textbox", { name: "Expires on" });
       await day.fill("2020-01-01");
       await day.press("Enter");
@@ -432,7 +572,7 @@ describe("the access dialog on v2", () => {
       await day.fill("2099-12-31");
       await day.press("Enter");
       await create.getByRole("button", { name: "Create key" }).click();
-      await tab.getByRole("dialog", { name: /API key created/i }).waitFor();
+      await tab.getByRole("region", { name: /API key created/i }).waitFor();
       expect(((await calls(tab)) as Record<string, unknown>[]).find((call) => "createKey" in call)).toEqual({
         createKey: "Monatsabschluss",
         permission: "read",
@@ -443,15 +583,16 @@ describe("the access dialog on v2", () => {
     }
   });
 
-  test("a key that cannot be revoked stays, and the toast says so with Try again", async () => {
+  test("a key that cannot be revoked stays with its inline error and retry", async () => {
     const { context, tab, dialog } = await open(views[0]!, "?keys&revokeFails");
     try {
       const keys = dialog.getByRole("region", { name: /API keys/ });
       await keys.getByRole("button", { name: "Actions for Lagerimport" }).click();
       await tab.getByRole("menuitem", { name: "Revoke" }).click();
-      await tab.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();
+      const revoke = dialog.getByRole("region", { name: "Revoke API key" });
+      await revoke.getByRole("button", { name: "Revoke", exact: true }).click();
       await tab.getByText("Not revoked").waitFor();
-      await tab.getByRole("button", { name: "Try again" }).waitFor();
+      await revoke.getByRole("button", { name: "Cancel" }).click();
       expect(await keys.getByText("Lagerimport").count()).toBe(1);
     } finally {
       await context.close();

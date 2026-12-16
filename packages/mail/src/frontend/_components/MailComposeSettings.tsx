@@ -1,16 +1,10 @@
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import {
   Button,
-  confirmDiscardIfDirty,
-  dialogCore,
   IconButton,
   InlineGuidance,
   MarkdownEditor,
   PanelDialog,
-  panelDialogFixedOptions,
-  panelDialogOptions,
-  prompts,
-  Select,
   SettingsCollection,
   SettingsGroup,
   TextInput,
@@ -33,6 +27,7 @@ import {
 import { readApiError } from "./api-response";
 import { emailDesignPreviewDocument } from "./email-design-preview-document";
 import MailboxLogoSettings from "./MailboxLogoSettings";
+import { MailDefaultChoice, MailSettingsSelect, useMailSettings } from "./MailSettingsControls";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
 const TEMPLATE_VARIABLES = Object.keys(composeTemplateVariables);
@@ -51,9 +46,6 @@ function IgnoredDesignNotice(props: { warnings: ComposeFormattingWarning[] }) {
   );
 }
 
-const templateEditorDialogOptions = { ...panelDialogOptions, cancelBehavior: "ignore" as const };
-const emailDesignDialogOptions = { ...panelDialogFixedOptions, cancelBehavior: "ignore" as const };
-
 function ComposeTemplateEditor(props: {
   mailboxId: string;
   template: ComposeTemplate | null;
@@ -63,6 +55,7 @@ function ComposeTemplateEditor(props: {
   onArchive: (template: ComposeTemplate) => Promise<boolean>;
   reloadTemplate: (templateId: string) => Promise<ComposeTemplate | null>;
 }) {
+  const settings = useMailSettings();
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const [kind, setKind] = createSignal<ComposeTemplateKind>(props.template?.kind ?? "snippet");
@@ -82,7 +75,7 @@ function ComposeTemplateEditor(props: {
   });
   const dirty = () => JSON.stringify({ kind: kind(), scope: scope(), name: name(), shortcut: shortcut(), body: body() }) !== baseline;
   const closeSafely = async () => {
-    if (await confirmDiscardIfDirty(dirty)) props.close();
+    if (await settings.discard(dirty)) props.close();
   };
 
   const save = mutations.create<ComposeTemplate, void>({
@@ -128,7 +121,7 @@ function ComposeTemplateEditor(props: {
       toast.success(props.template ? messages().templateUpdated : messages().templateCreated);
       props.close();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().writing }),
   });
   onCleanup(() => save.abort());
 
@@ -148,7 +141,7 @@ function ComposeTemplateEditor(props: {
         <PanelDialog.Section title={messages().template} subtitle={messages().templateInsertDescription} icon="ti ti-template">
           <Show when={!props.template}>
             <div class="grid gap-3 sm:grid-cols-2">
-              <Select
+              <MailSettingsSelect
                 label={messages().type}
                 description={messages().templateTypeDescription}
                 value={kind}
@@ -158,7 +151,7 @@ function ComposeTemplateEditor(props: {
                   { id: "signature", label: messages().signature, icon: "ti ti-signature" },
                 ]}
               />
-              <Select
+              <MailSettingsSelect
                 label={messages().visibility}
                 description={messages().visibilityDescription}
                 value={scope}
@@ -254,13 +247,14 @@ function EmailDesignEditor(props: {
   close: () => void;
   onSaved: (style: MailboxComposeStyle) => void;
 }) {
+  const settings = useMailSettings();
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const [customCss, setCustomCss] = createSignal(props.style.customCss);
   const [revision, setRevision] = createSignal(props.style.revision);
   const dirty = () => customCss() !== props.style.customCss;
   const closeSafely = async () => {
-    if (await confirmDiscardIfDirty(dirty)) props.close();
+    if (await settings.discard(dirty)) props.close();
   };
   const save = mutations.create<MailboxComposeStyle, void>({
     mutation: async (_input, { abortSignal }) => {
@@ -289,7 +283,7 @@ function EmailDesignEditor(props: {
       toast.success(messages().emailDesignSaved);
       props.close();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().writing }),
   });
   onCleanup(() => save.abort());
 
@@ -359,8 +353,8 @@ export default function MailComposeSettings(props: {
   initialStyle: MailboxComposeStyle;
   identities: SenderIdentity[];
   onTemplatesChange?: (templates: ComposeTemplate[]) => void;
-  onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const settings = useMailSettings();
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const [style, setStyle] = createSignal(props.initialStyle);
@@ -399,23 +393,20 @@ export default function MailComposeSettings(props: {
     return next;
   };
 
-  const replaceTemplate = () => void reloadTemplates().catch((error) => prompts.error(error.message));
+  const replaceTemplate = () => void reloadTemplates().catch((error) => toast.error(error.message, { title: messages().writing }));
 
   const openTemplate = (template: ComposeTemplate | null = null) =>
-    dialogCore.open<void>(
-      (close) => (
-        <ComposeTemplateEditor
-          mailboxId={props.mailboxId}
-          template={template}
-          canCreateMailboxTemplate={props.permission === "admin"}
-          close={() => close()}
-          onSaved={replaceTemplate}
-          onArchive={archiveTemplate}
-          reloadTemplate={async (templateId) => (await reloadTemplates()).find((template) => template.id === templateId) ?? null}
-        />
-      ),
-      templateEditorDialogOptions,
-    );
+    settings.detail<void>((close) => (
+      <ComposeTemplateEditor
+        mailboxId={props.mailboxId}
+        template={template}
+        canCreateMailboxTemplate={props.permission === "admin"}
+        close={() => close()}
+        onSaved={replaceTemplate}
+        onArchive={archiveTemplate}
+        reloadTemplate={async (templateId) => (await reloadTemplates()).find((template) => template.id === templateId) ?? null}
+      />
+    ));
 
   const archiveTemplateMutation = mutations.create<boolean, ComposeTemplate>({
     mutation: async (template, { abortSignal }) => {
@@ -437,21 +428,20 @@ export default function MailComposeSettings(props: {
         await Promise.all([templateQuery.invalidate(), defaultQuery.invalidate()]);
         props.onTemplatesChange?.(templates());
       } catch (error) {
-        void prompts.error(error instanceof Error ? error.message : messages().composeTemplatesRefreshFailed, {
-          title: messages().templateArchivedRefreshFailed,
+        void toast.error(error instanceof Error ? error.message : messages().composeTemplatesRefreshFailed, {
+          title: messages().templateArchived,
         });
       }
       return true;
     },
     onSuccess: () => toast.success(messages().templateArchived),
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().writing }),
   });
 
   const archiveTemplate = async (template: ComposeTemplate) => {
-    const confirmed = await prompts.confirm(messages().archiveTemplateDescription, {
+    const confirmed = await settings.confirm(messages().archiveTemplateDescription, {
       title: messages().archiveNamedTemplate({ name: template.name }),
       confirmText: messages().archiveAction,
-      variant: "danger",
     });
     if (!confirmed) return false;
     return (await archiveTemplateMutation.mutate(template)) === "success" && archiveTemplateMutation.data() === true;
@@ -479,17 +469,17 @@ export default function MailComposeSettings(props: {
       try {
         await defaultQuery.invalidate();
       } catch (error) {
-        void prompts.error(error instanceof Error ? error.message : messages().signatureDefaultsRefreshFailed, {
-          title: messages().defaultUpdatedRefreshFailed,
+        void toast.error(error instanceof Error ? error.message : messages().signatureDefaultsRefreshFailed, {
+          title: messages().signatureDefaultUpdated,
         });
       }
     },
     onSuccess: () => toast.success(messages().signatureDefaultUpdated),
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().writing }),
   });
 
   const setDefault = async (identity: SenderIdentity, scope: "private" | "mailbox", templateId: string) => {
-    await setDefaultMutation.mutate({ identity, scope, templateId });
+    if ((await setDefaultMutation.mutate({ identity, scope, templateId })) !== "success") throw setDefaultMutation.error();
   };
 
   onCleanup(() => {
@@ -498,10 +488,9 @@ export default function MailComposeSettings(props: {
   });
 
   const openEmailDesign = () =>
-    dialogCore.open<void>(
-      (close) => <EmailDesignEditor mailboxId={props.mailboxId} style={style()} close={() => close()} onSaved={setStyle} />,
-      emailDesignDialogOptions,
-    );
+    settings.detail<void>((close) => (
+      <EmailDesignEditor mailboxId={props.mailboxId} style={style()} close={() => close()} onSaved={setStyle} />
+    ));
 
   return (
     <div class="flex flex-col gap-6">
@@ -550,11 +539,12 @@ export default function MailComposeSettings(props: {
                 const privateDefault = () =>
                   defaults().find((item) => item.senderIdentityId === identity.id && item.userId !== null)?.templateId ?? "";
                 return (
-                  <Select
+                  <MailDefaultChoice
                     label={messages().mySignature({ name: identity.label })}
                     description={messages().overrideIdentitySignature({ address: identity.fromAddress })}
-                    value={privateDefault}
-                    onValueChange={(value) => void setDefault(identity, "private", value ?? "")}
+                    value={privateDefault()}
+                    labelOf={(id) => signatures().find((signature) => signature.id === id)?.name ?? "—"}
+                    save={(value) => setDefault(identity, "private", value)}
                     disabled={setDefaultMutation.loading()}
                     options={signatures().map((template) => ({
                       id: template.id,
@@ -582,11 +572,7 @@ export default function MailComposeSettings(props: {
         </SettingsGroup>
       </Show>
 
-      <MailboxLogoSettings
-        mailboxId={props.mailboxId}
-        canManage={props.permission === "admin"}
-        onDirtyChange={(dirty) => props.onDirtyChange?.(dirty)}
-      />
+      <MailboxLogoSettings mailboxId={props.mailboxId} canManage={props.permission === "admin"} />
     </div>
   );
 }

@@ -1,40 +1,15 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { AccessEntry } from "@k2b/cloud/contracts";
-import { isServer } from "solid-js/web";
+import { delegateEvents, isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../../contact-directory-settings";
 import type { MailboxSettingsContext } from "../../settings-context";
 
-const mailboxId = "00000000-0000-4000-8000-000000000001";
-const now = "2026-08-11T10:00:00.000Z";
-const context: MailboxSettingsContext = {
-  mailbox: {
-    id: mailboxId,
-    name: "Support",
-    description: "Customer conversations",
-    health: "active",
-    healthReason: null,
-    syncEnabled: true,
-    searchBackend: "auto",
-    automaticReplyManagementPermission: "admin",
-    accessScope: "mailbox",
-    draftEditMode: "lock",
-    composeSafety: { internalDomains: ["example.test"], largeRecipientThreshold: 20 },
-    createdAt: now,
-    updatedAt: now,
-  },
-  permission: "read",
-  integrations: { spacesCalendar: true },
-  organization: { savedViews: [], localTags: [] },
-  compose: null,
-  admin: null,
-};
+import { context as mailboxContext, mailboxId, now } from "./mailbox-settings.test-fixture";
 
-/**
- * The shared access dialog (`@k2b/cloud/access/v2`) is tested where it lives, in its own browser tests, including the
- * handle lookup and the level menu. Here it stands in as its props and the seams it calls on Save, so these tests check
- * what the mailbox gives it and does with them: the target, the levels, the requests and the tab's reads.
- */
+const context = mailboxContext("read", { spacesCalendar: true });
+
+// The shared editor has browser coverage. Capture its typed write callbacks to check Mail's scoped levels.
 type DialogProps = {
   target?: { type: string; id: string };
   initialEntries?: AccessEntry[];
@@ -47,25 +22,15 @@ type DialogProps = {
   updateAccess: (accessId: string, permission: "read" | "write" | "admin", scope?: string) => Promise<void>;
   revokeAccess: (accessId: string) => Promise<void>;
 };
-type OpenDialog = { props: DialogProps; close: (saved: boolean) => void; open: boolean };
-const dialogs: OpenDialog[] = [];
+let editor: DialogProps | undefined;
 if (!isServer)
   mock.module("@k2b/cloud/access/v2", () => ({
-    openAccessDialog: (props: DialogProps) =>
-      new Promise<boolean>((resolve) => {
-        const opened: OpenDialog = {
-          props,
-          open: true,
-          close: (saved) => {
-            opened.open = false;
-            resolve(saved);
-          },
-        };
-        dialogs.push(opened);
-      }),
+    AccessEditor: (props: DialogProps) => {
+      editor = props;
+      return null;
+    },
   }));
-const accessDialog = () => dialogs.find((opened) => opened.open);
-
+const close = () => document.querySelector<HTMLButtonElement>('[data-k2-part="Dialog"] button[aria-label="Close"]')?.click();
 const settle = async () => {
   await Promise.resolve();
   await Bun.sleep(20);
@@ -82,17 +47,15 @@ describe("Mailbox settings dialog query lifecycle", () => {
 
   const originalFetch = globalThis.fetch;
   afterEach(async () => {
-    const { dialogCore } = await import("@k2b/ui");
-    dialogCore.close();
     globalThis.fetch = originalFetch;
-    dialogs.length = 0;
+    editor = undefined;
     await settle();
   });
 
   test("renders settings after the settings context request completes", async () => {
     const dom = createDomTestHarness();
+    delegateEvents(["click", "input"], dom.document);
     globalThis.fetch = responseFetch(Response.json(context));
-    const { dialogCore } = await import("@k2b/ui");
     const { openMailboxSettingsDialog } = await import("./MailboxSettingsDialog");
 
     const result = openMailboxSettingsDialog({
@@ -106,7 +69,7 @@ describe("Mailbox settings dialog query lifecycle", () => {
       expect(dom.document.body.textContent).toContain("Message display");
       expect(dom.document.body.textContent).not.toContain("Loading mailbox settings");
     } finally {
-      dialogCore.close();
+      close();
       await result;
       dom.cleanup();
     }
@@ -114,9 +77,9 @@ describe("Mailbox settings dialog query lifecycle", () => {
 
   test("does not keep loading after an empty successful response", async () => {
     const dom = createDomTestHarness();
+    delegateEvents(["click", "input"], dom.document);
     const responses = [Response.json(null), Response.json(context)];
     globalThis.fetch = Object.assign(() => Promise.resolve(responses.shift()!), { preconnect: globalThis.fetch.preconnect });
-    const { dialogCore } = await import("@k2b/ui");
     const { openMailboxSettingsDialog } = await import("./MailboxSettingsDialog");
 
     const result = openMailboxSettingsDialog({
@@ -126,16 +89,16 @@ describe("Mailbox settings dialog query lifecycle", () => {
     });
     try {
       await settle();
-      expect(dom.document.body.textContent).toContain("Could not load mailbox settings");
+      expect(dom.document.body.textContent).toContain("The server returned no mailbox settings");
       expect(dom.document.body.textContent).not.toContain("Loading mailbox settings");
       const retry = Array.from(dom.document.querySelectorAll("button")).find((button) => button.textContent?.includes("Retry"));
       expect(retry).toBeDefined();
       retry!.click();
       await settle();
       expect(dom.document.body.textContent).toContain("Message display");
-      expect(dom.document.body.textContent).not.toContain("Could not load mailbox settings");
+      expect(dom.document.body.textContent).not.toContain("The server returned no mailbox settings");
     } finally {
-      dialogCore.close();
+      close();
       await result;
       dom.cleanup();
     }
@@ -143,6 +106,7 @@ describe("Mailbox settings dialog query lifecycle", () => {
 
   test("a mailbox administrator renames the mailbox in General and only its name is sent", async () => {
     const dom = createDomTestHarness();
+    delegateEvents(["click", "input"], dom.document);
     const adminContext: MailboxSettingsContext = {
       ...context,
       permission: "admin",
@@ -162,7 +126,6 @@ describe("Mailbox settings dialog query lifecycle", () => {
       },
       { preconnect: globalThis.fetch.preconnect },
     );
-    const { dialogCore } = await import("@k2b/ui");
     const { openMailboxSettingsDialog } = await import("./MailboxSettingsDialog");
 
     const result = openMailboxSettingsDialog({
@@ -173,13 +136,12 @@ describe("Mailbox settings dialog query lifecycle", () => {
     try {
       await settle();
       const tabs = Array.from(dom.document.querySelectorAll('[role="tab"]'), (tab) => tab.textContent);
-      expect(tabs.indexOf("General")).toBe(tabs.indexOf("Organization") - 1);
+      expect(tabs.indexOf("General")).toBe(0);
       expect(dom.document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("General");
-      const input = dom.document.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+      const input = dom.document.querySelector<HTMLInputElement>('input[name="mailbox-name"]')!;
       expect(input.value).toBe("Support");
 
-      const save = () =>
-        Array.from(dom.document.querySelectorAll("button")).find((button) => button.textContent?.includes("Save changes"))!;
+      const save = () => Array.from(dom.document.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Save")!;
       input.value = "   ";
       input.dispatchEvent(new Event("input", { bubbles: true }));
       await settle();
@@ -203,24 +165,25 @@ describe("Mailbox settings dialog query lifecycle", () => {
       expect(patch?.url).toBe(`/api/mail/mailboxes/${mailboxId}`);
       expect(patch?.body).toEqual({
         name: "Sales North",
-        description: "Customer conversations",
+        description: "Conversations",
         composeSafety: { internalDomains: ["example.test"], largeRecipientThreshold: 20 },
       });
       expect(input.value).toBe("Sales North");
-      expect(dom.document.body.textContent).toContain("No unsaved changes");
-      dialogCore.close();
+      expect(save()).toBeUndefined();
+      close();
       expect(await result).toEqual({ deleted: false, workspaceChanged: true });
     } finally {
-      dialogCore.close();
+      close();
       await result;
       dom.cleanup();
     }
   });
 
-  // N1-mail-inline, mockup v31 `editor · A`: Mail shares a mailbox through the shared access dialog. The handle is looked
+  // N1-mail-inline, mockup v31 `editor · A`: Mail shares a mailbox through the embedded access editor. The handle is looked
   // up as it is typed, the hit names what it is, and Code rows have their own section with link and explanation.
-  test("a mailbox administrator shares the mailbox through the shared access dialog", async () => {
+  test("a mailbox administrator shares the mailbox through the embedded access editor", async () => {
     const dom = createDomTestHarness();
+    delegateEvents(["click", "input"], dom.document);
     const accountId = "20000000-0000-4000-8000-000000000001";
     const manager: AccessEntry = {
       id: "grant-manager",
@@ -284,7 +247,6 @@ describe("Mailbox settings dialog query lifecycle", () => {
       },
       { preconnect: globalThis.fetch.preconnect },
     );
-    const { dialogCore } = await import("@k2b/ui");
     const { openMailboxSettingsDialog } = await import("./MailboxSettingsDialog");
     const buttons = () => Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button"));
     const button = (text: string) => buttons().find((node) => node.textContent?.trim() === text);
@@ -300,18 +262,18 @@ describe("Mailbox settings dialog query lifecycle", () => {
       // The tab shows who has access and one way into the dialog; it has no search, step or rows of its own.
       expect(button("Search")).toBeUndefined();
       expect(dom.document.querySelector('input[aria-label="Handle of the service account"]')).toBeNull();
-      button("Edit access")!.click();
+      expect(button("Edit access")).toBeUndefined();
       await settle();
       // the dialog gets the mailbox as its target (its handle lookup asks Core with it) and the stored grants
-      expect(accessDialog()!.props.target).toEqual({ type: "mail.mailbox", id: mailboxId });
-      expect(accessDialog()!.props.initialEntries?.map((entry) => entry.id)).toEqual(["grant-manager", "grant-code"]);
+      expect(editor!.target).toEqual({ type: "mail.mailbox", id: mailboxId });
+      expect(editor!.initialEntries?.map((entry) => entry.id)).toEqual(["grant-manager", "grant-code"]);
       expect(requests.some((request) => request.method === "POST")).toBe(false);
       // Save adds the account found by its handle, at the level a code account starts with
-      await accessDialog()!.props.grantAccess({ type: "service_account", serviceAccountId: accountId }, "write", {
+      await editor!.grantAccess({ type: "service_account", serviceAccountId: accountId }, "write", {
         displayName: "Code of Werkstatt",
         serviceAccountKind: "code",
       });
-      accessDialog()!.close(true);
+
       await settle();
       await settle();
       const grant = requests.find((request) => request.method === "POST")!;
@@ -321,18 +283,18 @@ describe("Mailbox settings dialog query lifecycle", () => {
         permission: "write",
         scope: "mailbox",
       });
-      // The tab reads the stored list again, so its summary counts the new account.
-      expect(dom.document.body.textContent).toContain("2 service accounts");
+      expect(entries).toContain(added);
     } finally {
-      dialogCore.close();
+      close();
       await result;
       dom.cleanup();
     }
   });
 
   // A save can fail halfway: the saved part stays saved, and after Discard the tab still reads the stored list again.
-  test("a scoped level is saved as assigned and a half-saved change reloads the tab after Discard", async () => {
+  test("the embedded editor saves the assigned scope and reports a refused removal", async () => {
     const dom = createDomTestHarness();
+    delegateEvents(["click", "input"], dom.document);
     const person = (id: string, displayName: string, permission: AccessEntry["permission"], scope?: string): AccessEntry => ({
       id,
       principal: { type: "user", userId: `user-${id}` },
@@ -367,7 +329,6 @@ describe("Mailbox settings dialog query lifecycle", () => {
       },
       { preconnect: globalThis.fetch.preconnect },
     );
-    const { dialogCore } = await import("@k2b/ui");
     const { openMailboxSettingsDialog } = await import("./MailboxSettingsDialog");
     const buttons = () => Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button"));
     const button = (text: string) =>
@@ -384,13 +345,13 @@ describe("Mailbox settings dialog query lifecycle", () => {
     });
     try {
       await settle();
-      button("Edit access")!.click();
+      expect(button("Edit access")).toBeUndefined();
       await settle();
-      const dialog = accessDialog()!;
+      const dialog = editor!;
       const before = reads();
       // Save sends the scoped level, then the removal, which the server refuses
-      await dialog.props.updateAccess("grant-jonas", "write", "assigned");
-      await expect(dialog.props.revokeAccess("grant-lea")).rejects.toThrow();
+      await dialog.updateAccess("grant-jonas", "write", "assigned");
+      await expect(dialog.revokeAccess("grant-lea")).rejects.toThrow();
       expect(requests.find((request) => request.method === "PATCH")).toEqual({
         method: "PATCH",
         path: `/api/mail/mailboxes/${mailboxId}/access/grant-jonas`,
@@ -400,14 +361,9 @@ describe("Mailbox settings dialog query lifecycle", () => {
       // Nothing reads the list while the dialog still holds the open change.
       await settle();
       expect(reads()).toBe(before);
-      // the person discards the rest; the tab reads the stored list once
-      dialog.close(false);
-      await settle();
-      await settle();
-      expect(reads()).toBe(before + 1);
-      expect(accessDialog()).toBeUndefined();
+      expect(entries.find((entry) => entry.id === "grant-jonas")?.scope).toBe("assigned");
     } finally {
-      dialogCore.close();
+      close();
       await result;
       dom.cleanup();
     }

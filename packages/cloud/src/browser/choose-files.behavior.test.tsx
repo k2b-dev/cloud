@@ -1091,3 +1091,34 @@ domTest("the restored folder takes focus from wherever opening put it, but never
     }
   }
 });
+
+domTest("a settings detail shows providers without a second modal and relinquishes the panel on abort", async () => {
+  const dom = createDomTestHarness();
+  const { createSettings } = await import("@k2b/ui/v2");
+  const { Show } = await import("solid-js");
+  const { createFileChoosing } = await import("./choose-files");
+  const { createProviderList } = await import("./provider-list");
+  const controller = new AbortController();
+  let choose: Promise<File[]> | undefined;
+  const dispose = render(() => {
+    const settings = createSettings();
+    choose = createFileChoosing(createProviderList(async () => [drive]))({ openDetail: settings.openDetail, signal: controller.signal });
+    return (
+      <Show keyed when={settings.detail()}>
+        {(show) => show()}
+      </Show>
+    );
+  }, dom.root);
+  try {
+    await until(() => dom.root.textContent?.includes("Drive") === true);
+    expect(dom.root.textContent).toContain("Drive");
+    expect(dom.document.querySelector("dialog[open]")).toBeNull();
+    controller.abort();
+    expect(await choose).toEqual([]);
+    expect(dom.root.querySelector(".cloud-file-chooser")).toBeNull();
+  } finally {
+    controller.abort();
+    dispose();
+    dom.cleanup();
+  }
+});

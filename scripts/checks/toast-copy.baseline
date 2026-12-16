@@ -4,7 +4,6 @@
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
-packages/assistant/src/frontend/AssistantProjectSettingsDialog.tsx | untitled | text("Project saved")
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | success
 packages/assistant/src/frontend/AssistantProjectsDialog.tsx | untitled | text("Project created")
@@ -75,7 +74,6 @@ packages/cloud/src/ssr/profile-actions.ts | untitled | messages().unmarked
 packages/cloud/src/ssr/profile-actions.ts | untitled | preferences.messages().signOutFailed
 packages/contacts/src/frontend/_components/AdminBookActions.island.tsx | untitled | error.message
 packages/contacts/src/frontend/_components/BookSettingsForm.tsx | untitled | successMessage
-packages/contacts/src/frontend/_components/BookSettingsForm.tsx | untitled | t().bookSettingsSaved
 packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error instanceof Error ? error.message : t().moveContactFailed
 packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error instanceof Error ? error.message : t().removeMemberFailed
 packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error.message
@@ -179,7 +177,6 @@ packages/notebooks/src/frontend/[id]/_components/detail/duplicate-note.ts | unti
 packages/notebooks/src/frontend/[id]/_components/editor/page-templates.ts | untitled | error instanceof Error ? error.message : messages(locale).failedApplyTemplate
 packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopied
 packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopyFailed
-packages/notebooks/src/frontend/[id]/_components/settings/DangerZone.tsx | untitled | t().nameMismatch
 packages/notebooks/src/frontend/[id]/_components/settings/TemplatesSection.tsx | untitled | error.message
 packages/notebooks/src/frontend/[id]/_components/settings/TemplatesSection.tsx | untitled | error.message
 packages/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message

@@ -264,6 +264,7 @@ export {
   confirm,
   Dialog,
   type DialogProps,
+  openDialog,
   overlayParent,
   SearchDialog,
   type SearchDialogProps,
@@ -287,6 +288,18 @@ export { SectionSearch, type SectionSearchProps } from "./section-search";
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";
 // The floating bar of what is chosen in a list: its count, its deeds, "…" and "Aufheben".
 export { type SelectionAction, SelectionBar, type SelectionBarProps } from "./selection-bar";
+export {
+  createSettings,
+  describeChanges,
+  type Settings,
+  SettingsBar,
+  SettingsDialog,
+  type SettingsDialogProps,
+  type SettingsPart,
+  type SettingsQuestion,
+  type SettingsTab,
+  useSettingsDialog,
+} from "./settings";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";
 export { Done, type DoneProps, Empty, type EmptyProps, type LoadingProps } from "./states";

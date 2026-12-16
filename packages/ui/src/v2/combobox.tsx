@@ -27,6 +27,8 @@ export type ComboboxProps = {
    * without `allowCustom`, when the edit ends without a choice.
    */
   onChange: (text: string, item?: LookupItem) => void;
+  /** The person explicitly cleared a selection. Typing an empty search does not clear it. */
+  onClear?: () => void;
   /** Loads the suggestions for the typed text, as `Lookup` does; the app filters, also on a server. */
   load: LookupLoad;
   /**
@@ -135,6 +137,7 @@ export const Combobox = (incoming: ComboboxProps) => {
     found.reset();
     setOpen(false);
     take("");
+    props.onClear?.();
     input?.focus();
   };
 

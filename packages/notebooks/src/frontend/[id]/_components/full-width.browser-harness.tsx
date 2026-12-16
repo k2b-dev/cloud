@@ -7,6 +7,7 @@ import { fadeScrollMarginsExtension, fadeScrollPadding, listCommandsExtension } 
 import { AppWorkspace, DetailPanel, LocaleProvider, ScrollArea, Section, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { render } from "solid-js/web";
+import { DEFAULT_NOTE_TITLE_TEMPLATE } from "../../../lib/note-title-template";
 import { notebookTableOptions } from "../../../lib/table-options";
 import { editor } from "../../lib/editor";
 import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "../../lib/editor/notebook-options";
@@ -15,7 +16,7 @@ import { keepBookReadingPosition } from "./book/book-reading-position";
 import { keepReadingPosition } from "./editor/reading-position";
 import { followFullWidth } from "./full-width";
 import NoteViewMenu from "./NoteViewMenu";
-import { FeaturesSection } from "./settings/FeaturesSection";
+import { NotebookSettingsBody } from "./settings/NotebookSettingsPanel";
 import { parseFullWidth, readFullWidth } from "./settings/NotebookSettingsStore";
 
 const book = new URLSearchParams(location.search).get("mode") === "book";
@@ -197,7 +198,11 @@ const harness = {
     render(
       () => (
         <LocaleProvider locale="de">
-          <FeaturesSection
+          <NotebookSettingsBody
+            initialTab="features"
+            dateConfig={{ locale: "de", timeZone: "Europe/Berlin" }}
+            canWrite
+            close={() => {}}
             notebook={{
               id: "book01",
               name: "Notizbuch",
@@ -206,13 +211,12 @@ const harness = {
               homepageNoteId: null,
               defaultPresentationMode: "write",
               noteDeletePermission: "write",
-              defaultNoteTitleTemplate: "",
+              defaultNoteTitleTemplate: DEFAULT_NOTE_TITLE_TEMPLATE,
               createdBy: "user01",
               createdAt: "2026-08-10T10:00:00.000Z",
               updatedAt: "2026-08-10T10:00:00.000Z",
             }}
             isAdmin={false}
-            onNotebookChange={() => {}}
             host={() => document.getElementById("root")!}
           />
         </LocaleProvider>

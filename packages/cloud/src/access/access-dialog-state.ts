@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import type { AccessEntry, Principal, ServiceAccountKind } from "../contracts/shared";
 import { readShellData } from "../ssr/shell-data";
 import type { AccessDialogProps, FoundServiceAccount } from "./AccessDialog";
@@ -7,7 +7,6 @@ import {
   type AccessDraft,
   addPrincipal,
   applied,
-  type DraftChange,
   type DraftDisplay,
   type DraftLevel,
   type DraftRow,
@@ -25,6 +24,7 @@ import {
 } from "./access-draft";
 import { accessMessages } from "./messages";
 import { levelKey, type ResolvedLevel, resolveAllowedLevels } from "./permission-levels";
+import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
 import { serviceAccountKindDisplay } from "./service-account-kind";
 import { serviceAccountLine } from "./service-account-line";
@@ -142,6 +142,7 @@ export function createAccessDialogState(
   onCleanup(() => loadAbort?.abort());
   const [saving, setSaving] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
+  const [failure, setFailure] = createSignal<string>();
   let disposed = false;
   onCleanup(() => {
     disposed = true;
@@ -255,8 +256,47 @@ export function createAccessDialogState(
     setDraft(next);
   };
 
+  // A role shown in a long-lived settings draft can change in another session. Before writing,
+  // compare the grants, including denials and scopes. Display names and the server's sort order do not matter.
+  let conflict: readonly AccessEntry[] | undefined;
+  // Reconcile fresh server props on a linked page without replacing an in-progress edit.
+  createEffect(
+    on(
+      () => props.initialEntries,
+      (entries) => {
+        if (entries && !changes().length && !saving()) {
+          conflict = undefined;
+          baseline = entries;
+          setDraft(emptyDraft(entries));
+        }
+      },
+      { defer: true },
+    ),
+  );
+  const verify = async () => {
+    if (!props.loadEntries) return;
+    const controller = new AbortController();
+    loadAbort = controller;
+    const entries = await props.loadEntries(controller.signal);
+    if (controller.signal.aborted) return;
+    const grants = (rows: readonly AccessEntry[]) =>
+      rows.map((entry) => JSON.stringify([entry.id, principalKey(entry.principal), entry.permission, entry.scope])).sort();
+    const current = grants(entries);
+    conflict = undefined;
+    if (entries.length !== draft().base.length || grants(draft().base).some((entry, index) => current[index] !== entry)) {
+      conflict = entries;
+      throw new Error(t().accessChanged);
+    }
+  };
+
   /** Every staged change goes; what was saved stays (a partial save moved it into the draft's base). */
-  const discardAll = () => edit((current) => emptyDraft(current.base));
+  const discardAll = () => {
+    if (saving()) return;
+    setFailed(false);
+    setFailure(undefined);
+    setDraft((current) => emptyDraft(conflict ?? current.base));
+    conflict = undefined;
+  };
 
   // ── What changes ──────────────────────────────────────────────────────
   const changeItems = (): AccessChange[] =>
@@ -302,31 +342,34 @@ export function createAccessDialogState(
     });
 
   // ── Save ──────────────────────────────────────────────────────────────
-  const confirmRemovals = async (pending: readonly DraftChange[]): Promise<boolean> => {
+  const review = (): AccessQuestion | undefined => {
+    const pending = changes();
     // Turning off signed-in or public access takes access away as well.
     // Removing a denial lets other entries apply again; nobody loses access by it.
     const losing = pending.filter((change) => change.kind === "remove" && change.from.permission !== "none");
-    if (losing.length === 0) return true;
+    if (losing.length === 0) return;
     const names = new Intl.ListFormat(locale(), { type: "conjunction" }).format(losing.map((change) => nameOf(change.row)));
     const others = pending.length - losing.length;
-    return (
-      (await ask({
-        title: t().confirmTitle,
-        body: `${t().confirmLoses({ names, name: props.resourceName, count: losing.length })} ${others > 0 ? t().confirmOthers({ count: others }) : t().confirmAlone}`,
-        confirm: t().confirmRemove,
-        cancel: t().confirmBack,
-      })) === true
-    );
+    return {
+      title: t().confirmTitle,
+      body: `${t().confirmLoses({ names, name: props.resourceName, count: losing.length })} ${others > 0 ? t().confirmOthers({ count: others }) : t().confirmAlone}`,
+      confirm: t().confirmRemove,
+      cancel: t().confirmBack,
+    };
   };
   const save = async () => {
     if (changes().length === 0 || saving() || loading() || !canEdit()) return;
     // The save owns the draft from the first click: a second click or an edit while confirming changes nothing.
     setSaving(true);
+    setFailure(undefined);
+    let affected = "";
     setFailed(false);
     try {
       const pending = saveOrder(changes());
-      if (!(await confirmRemovals(pending)) || disposed) return;
+      const question = review();
+      if ((question && !(await ask(question))) || disposed) return;
       for (const change of pending) {
+        affected = nameOf(change.row);
         const level = change.kind === "add" ? change.level : change.kind === "change" ? change.to : undefined;
         const permission = level?.permission;
         // The dialog never offers a denial, so a pending grant or change always names a grantable level.
@@ -359,8 +402,13 @@ export function createAccessDialogState(
         }
       }
       close(true);
-    } catch {
-      if (!disposed) setFailed(true);
+    } catch (error) {
+      if (!disposed) {
+        setFailure(
+          [affected, error instanceof Error ? error.message : t().saveFailedOpen({ count: changes().length })].filter(Boolean).join(" · "),
+        );
+        setFailed(true);
+      }
     } finally {
       if (!disposed) setSaving(false);
     }
@@ -513,6 +561,7 @@ export function createAccessDialogState(
     load,
     saving,
     failed,
+    failure,
     rows,
     mails,
     signedInCount,
@@ -536,6 +585,8 @@ export function createAccessDialogState(
     edit,
     discardAll,
     changeItems,
+    review,
+    verify,
     save,
     dismiss,
     kindLine,

@@ -7,11 +7,9 @@ import {
   type LogTableEntry,
   NoticeCard,
   Placeholder,
-  prompts,
   SettingsGroup,
-  SettingsModal,
-  SettingsPanelFooter,
   TextInput,
+  toast,
   useLocale,
 } from "@k2b/ui";
 import { type Accessor, createEffect, createSignal, onCleanup, type Setter, Show } from "solid-js";
@@ -163,7 +161,7 @@ function SnapshotLogsSection(props: { entries: LogTableEntry[]; loading: boolean
   );
 }
 
-export function ExportSection(props: { notebook: Notebook; onDirtyChange: (dirty: boolean) => void }) {
+export function ExportSection(props: { notebook: Notebook; settings: import("@k2b/ui/v2").Settings }) {
   const locale = useLocale();
   const t = () => notebookSettingsMessages.resolve([locale()]).t;
   const href = () => `/api/notebooks/${encodeURIComponent(props.notebook.id)}/export.zip`;
@@ -259,7 +257,6 @@ export function ExportSection(props: { notebook: Notebook; onDirtyChange: (dirty
       applyStatus(saved);
       void reconcile(true);
     },
-    onError: (error) => prompts.error(error.message),
   });
 
   const backupMutation = mutations.create<BackupRunResult, void>({
@@ -273,9 +270,8 @@ export function ExportSection(props: { notebook: Notebook; onDirtyChange: (dirty
       void reconcile(false);
     },
     onError: (error) => {
-      void prompts.error(error.message).finally(() => {
-        void logs.refresh();
-      });
+      toast.error(error.message, { title: t().uploadNow });
+      void logs.refresh();
     },
   });
 
@@ -287,11 +283,10 @@ export function ExportSection(props: { notebook: Notebook; onDirtyChange: (dirty
       accessKeyId(),
       secretAccessKey(),
     );
-  createEffect(() => props.onDirtyChange(dirty()));
+
   onCleanup(() => {
     configMutation.abort();
     backupMutation.abort();
-    props.onDirtyChange(false);
   });
 
   const discard = () => {
@@ -303,6 +298,24 @@ export function ExportSection(props: { notebook: Notebook; onDirtyChange: (dirty
     setAccessKeyId("");
     setSecretAccessKey("");
   };
+  props.settings.add({
+    changes: () => (dirty() ? [t().exportSnapshots] : []),
+    invalid: reconciling,
+    discard,
+    save: async () => {
+      if (
+        (await configMutation.mutate({
+          enabled: enabled(),
+          endpoint: endpoint().trim(),
+          region: region().trim() || "us-east-1",
+          bucket: bucket().trim(),
+          accessKeyId: accessKeyId().trim() || undefined,
+          secretAccessKey: secretAccessKey().trim() || undefined,
+        })) !== "success"
+      )
+        throw configMutation.error();
+    },
+  });
   const localLogEntries = (): LogTableEntry[] => {
     const run = lastRun();
     if (!run) return [];
@@ -399,24 +412,6 @@ export function ExportSection(props: { notebook: Notebook; onDirtyChange: (dirty
           </div>
         </Show>
       </SettingsGroup>
-
-      <SettingsModal.Footer>
-        <SettingsPanelFooter
-          changeCount={() => (dirty() ? 1 : 0)}
-          loading={() => configMutation.loading() || reconciling()}
-          onDiscard={discard}
-          onSave={() =>
-            configMutation.mutate({
-              enabled: enabled(),
-              endpoint: endpoint().trim(),
-              region: region().trim() || "us-east-1",
-              bucket: bucket().trim(),
-              accessKeyId: accessKeyId().trim() || undefined,
-              secretAccessKey: secretAccessKey().trim() || undefined,
-            })
-          }
-        />
-      </SettingsModal.Footer>
     </>
   );
 }

@@ -747,6 +747,34 @@ proposal, and **Save** is the only write. A partial failure keeps exactly the
 unsaved changes for retry. Removing or discarding a proposal does not add it
 back while editing. All callbacks still require live server authorization.
 
+#### Edit access alongside settings
+
+Use `AccessEditor` from `@k2b/cloud/access/v2` inside a settings dialog or page.
+It adds the access draft to the same `createSettings()` controller as the
+resource fields. The host reviews removals before any write. Provide
+`loadEntries` to check the grants again before saving. With `initialEntries`
+the editor can show the first rows immediately. Both reads must include the
+same kinds of entries.
+
+```tsx
+<AccessEditor
+  settings={settings}
+  target={target}
+  resourceName={name}
+  initialEntries={entries}
+  loadEntries={loadEntries}
+  grantAccess={grantAccess}
+  updateAccess={updateAccess}
+  revokeAccess={revokeAccess}
+/>
+```
+
+A linked page that unmounts tabs can call `createAccessEditor(props, settings)`
+in the page owner and render the returned component on its access tab. Keep the
+controller bound to one resource. After a partial save, retry sends only the
+remaining changes. The server still checks every grant and the last manager.
+A preflight read cannot prevent a concurrent write after that read.
+
 #### Dialog layout and behavior
 
 On a page built with `@k2b/ui/v2` (its layout has `ui: "v2"`), import
@@ -755,8 +783,7 @@ keeps the same draft, rules, questions, and saving order, and opens a v2
 `Dialog` in its own v2 scope, so it works from any island. It is a separate
 entry, so pages that are still v1 do not load v2. Pass v2 content as
 `extraSections`, such as `ResourceApiKeys` from the same entry: the same props
-as the v1 component, one row per key, a v2 dialog to create one (name, level,
-expiry), and its token shown once to copy. `AccessSummary` from the same entry
+as the v1 component, one row per key, an inline form for name, level and expiry, and its token shown once to copy. `AccessSummary` from the same entry
 shows the members as one stack of faces with "+n" and the same line as v1.
 `AccessList` from the same entry takes the same props and an optional `label`
 and lists the grants in full, one row each: the face, the name, what it is

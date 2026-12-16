@@ -200,7 +200,7 @@ export function createMailComposeIntent(props: MailComposeIntentProps, open: (dr
         mailboxId: mailbox.id,
         currentUserEmail: props.currentUserEmail,
         contactDirectory: props.contactDirectory,
-        initialTab: "delivery",
+        initialTab: "identity",
       });
       if (result.workspaceChanged) await identityResults.refresh();
     } finally {

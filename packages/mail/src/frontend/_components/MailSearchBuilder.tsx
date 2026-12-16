@@ -11,7 +11,6 @@ import {
   panelDialogFixedOptions,
   prompts,
   SegmentedControl,
-  Select,
   TextInput,
   toast,
   useLocale,
@@ -24,6 +23,7 @@ import { mailFolderPaths } from "../../folder-tree";
 import { type MailSearchState, type MailSearchStateError, serializeMailSearchState } from "../../search-state";
 import type { SavedConversationView } from "../../service/saved-views";
 import { readApiError } from "./api-response";
+import { MailSettingsSelect } from "./MailSettingsControls";
 import { mailRemainingMessages } from "./mail-remaining-messages";
 import {
   appendMailSearchExpression,
@@ -163,7 +163,7 @@ function MailSearchConditionEditor(props: {
             when={isGroup()}
             fallback={
               <div class="grid min-w-0 grid-cols-1 gap-2 xl:grid-cols-[minmax(10rem,0.7fr)_minmax(14rem,1.3fr)]">
-                <Select
+                <MailSettingsSelect
                   label={messages().field}
                   value={() => mailSearchFieldKey(props.expression) ?? "text:any"}
                   onValueChange={(value) =>
@@ -180,8 +180,6 @@ function MailSearchConditionEditor(props: {
                     ...group,
                     label: messages().searchFieldGroup({ group: group.value }),
                   }))}
-                  defaultGroup="recommended"
-                  groupsAriaLabel={messages().filterSearchFields}
                 />
                 <SearchConditionValue
                   expression={props.expression}
@@ -195,7 +193,7 @@ function MailSearchConditionEditor(props: {
           >
             <div class="flex flex-col gap-2">
               <div class="flex min-w-0 items-center gap-2">
-                <Select
+                <MailSettingsSelect
                   label={messages().match}
                   value={() => group()?.type ?? null}
                   onValueChange={(value) => {
@@ -316,7 +314,7 @@ function SearchConditionValue(props: {
             onValueChange={(query) => props.replace({ ...textTerm(), query })}
             maxLength={500}
           />
-          <Select
+          <MailSettingsSelect
             label={messages().match}
             value={() => textTerm().match}
             onValueChange={(match) =>
@@ -333,7 +331,7 @@ function SearchConditionValue(props: {
       </Show>
       <Show when={node().type === "date"}>
         <div class="grid min-w-0 grid-cols-[11rem_minmax(0,1fr)] gap-2">
-          <Select
+          <MailSettingsSelect
             label={messages().comparison}
             value={() => dateTerm().operator}
             onValueChange={(operator) =>
@@ -358,7 +356,7 @@ function SearchConditionValue(props: {
       </Show>
       <Show when={node().type === "size"}>
         <div class="grid min-w-0 grid-cols-[11rem_minmax(0,1fr)] gap-2">
-          <Select
+          <MailSettingsSelect
             label={messages().comparison}
             value={() => sizeTerm().operator}
             onValueChange={(operator) =>
@@ -387,7 +385,7 @@ function SearchConditionValue(props: {
         </div>
       </Show>
       <Show when={node().type === "work_status"}>
-        <Select
+        <MailSettingsSelect
           label={messages().workStatus}
           value={() => statusTerm().value}
           onValueChange={(value) => props.replace({ ...statusTerm(), value: value as "needs_action" | "waiting" | "done" })}
@@ -399,7 +397,7 @@ function SearchConditionValue(props: {
         />
       </Show>
       <Show when={node().type === "assignee"}>
-        <Select
+        <MailSettingsSelect
           label={messages().assignee}
           value={() => assigneeTerm().userId ?? UNASSIGNED_VALUE}
           selectedLabel={() => (assigneeTerm().userId ? messages().assignedToSpecificPerson : messages().unassigned)}
@@ -408,7 +406,7 @@ function SearchConditionValue(props: {
         />
       </Show>
       <Show when={node().type === "snoozed"}>
-        <Select
+        <MailSettingsSelect
           label={messages().snoozedState}
           value={() => String(snoozedTerm().value)}
           onValueChange={(value) => props.replace({ ...snoozedTerm(), value: value === "true" })}
@@ -421,7 +419,7 @@ function SearchConditionValue(props: {
       <Show when={flagTerm()}>
         {(condition) => (
           <div class="flex min-w-0 flex-col gap-2">
-            <Select
+            <MailSettingsSelect
               label={messages().folder}
               value={() => condition().folderId ?? null}
               selectedLabel={() => (flagFolders.loading() ? messages().loading : messages().inSpecificFolder)}
@@ -429,7 +427,7 @@ function SearchConditionValue(props: {
               clearable
               searchable
               disabled={flagFolders.loading() || Boolean(flagFolders.error())}
-              onValueChange={(folderId) => props.replace({ ...condition(), folderId: folderId ?? null })}
+              onValueChange={(folderId) => props.replace({ ...condition(), folderId: folderId || null })}
               options={flagFolders.data() ?? []}
             />
             <Show when={flagFolders.error()}>
@@ -446,7 +444,7 @@ function SearchConditionValue(props: {
         )}
       </Show>
       <Show when={node().type === "folder_id"}>
-        <Select
+        <MailSettingsSelect
           label={messages().folder}
           value={() => folderTerm().folderId}
           selectedLabel={() => (folderTerm().folderId ? undefined : messages().chooseFolder)}
@@ -455,7 +453,7 @@ function SearchConditionValue(props: {
         />
       </Show>
       <Show when={node().type === "local_tag_id"}>
-        <Select
+        <MailSettingsSelect
           label={messages().tag}
           value={() => localTagTerm().tagId}
           selectedLabel={() => (localTagTerm().tagId ? undefined : messages().chooseTag)}
@@ -624,7 +622,7 @@ function MailSearchRootEditor(props: {
   );
 }
 
-function MailSearchBuilderDialog(props: {
+export function MailSearchBuilderDialog(props: {
   mailboxId: string;
   initialState: MailSearchState | null;
   initialQuery: string;
@@ -750,7 +748,7 @@ function MailSearchBuilderDialog(props: {
           <PanelDialog.Section title={messages().savedView} subtitle={messages().savedViewNavigationDescription} icon="ti ti-bookmark">
             <div class="grid grid-cols-1 gap-2 md:grid-cols-2">
               <TextInput label={messages().name} value={savedViewName} onValueChange={setSavedViewName} maxLength={120} required />
-              <Select
+              <MailSettingsSelect
                 label={props.initialSavedView ? messages().fixedVisibility : messages().visibility}
                 value={savedViewScope}
                 onValueChange={(value) => setSavedViewScope(value === "mailbox" ? "mailbox" : "private")}
@@ -790,7 +788,7 @@ function MailSearchBuilderDialog(props: {
           }}
         />
         <PanelDialog.Section title={messages().resultOrder} subtitle={messages().resultOrderDescription} icon="ti ti-sort-descending">
-          <Select
+          <MailSettingsSelect
             label={messages().sortBy}
             value={sort}
             onValueChange={(value) => setSort(value === "newest" ? "newest" : "relevance")}

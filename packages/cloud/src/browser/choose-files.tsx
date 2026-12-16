@@ -1,6 +1,6 @@
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { dialogCore, panelDialogWorkspaceOptions, toast } from "@k2b/ui";
-import { createSignal } from "solid-js";
+import { createSignal, onCleanup } from "solid-js";
 import type { FileChooserPlace } from "../contracts/file-chooser-place";
 import { deviceFilesProblem } from "./choice-limits";
 import type { ChooseFilesOptions, FileProviderList } from "./FileChooser";
@@ -97,20 +97,30 @@ export const createFileChoosing = (
         discovery.abort();
         return [];
       }
-      return dialogCore
-        .open<File[]>(
-          (close) => (
-            <chooser.FileChooser
-              options={options}
-              providers={providers}
-              retryProviders={load}
-              caller={caller}
-              place={place}
-              remember={remember}
-              close={close}
-            />
-          ),
-          {
+      const content = (close: (files: File[]) => void) => (
+        <chooser.FileChooser
+          options={options}
+          providers={providers}
+          retryProviders={load}
+          caller={caller}
+          place={place}
+          remember={remember}
+          close={close}
+        />
+      );
+      try {
+        if (options.openDetail) {
+          const picked = await options.openDetail<File[]>((close) => {
+            const cancel = () => close([]);
+            signal?.addEventListener("abort", cancel, { once: true });
+            onCleanup(() => signal?.removeEventListener("abort", cancel));
+            if (signal?.aborted) queueMicrotask(cancel);
+            return <div class="cloud-file-chooser-dialog cloud-file-chooser-dialog--preview h-full">{content(close)}</div>;
+          });
+          return picked ?? [];
+        }
+        return (
+          (await dialogCore.open<File[]>(content, {
             ...panelDialogWorkspaceOptions,
             // Only choosing has the preview column, so only it grows on wide screens.
             panelClassName: `${panelDialogWorkspaceOptions.panelClassName} cloud-file-chooser-dialog cloud-file-chooser-dialog--preview`,
@@ -120,14 +130,12 @@ export const createFileChoosing = (
               dialog.querySelector<HTMLElement>('.cloud-file-dialog__source[aria-current="true"]'),
             signal: options.signal,
             history: true,
-          },
-        )
-        .then((files) => files ?? [])
-        .finally(() => {
-          // Answers that arrive after the dialog closed are dropped.
-          open = false;
-          discovery.abort();
-        });
+          })) ?? []
+        );
+      } finally {
+        open = false;
+        discovery.abort();
+      }
     })();
   };
 

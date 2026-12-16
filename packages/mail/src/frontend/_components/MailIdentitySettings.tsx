@@ -2,13 +2,10 @@ import { mutation } from "@k2b/stdlib/solid";
 import {
   Button,
   CheckboxCard,
-  confirmDiscardIfDirty,
   FileDropzone,
   IconButton,
   NoticeCard,
   NumberInput,
-  prompts,
-  Select,
   SettingsCollection,
   StatusBadge,
   type StatusTone,
@@ -30,6 +27,7 @@ import { mailFolderNames } from "../../folder-names";
 import { mailFolderPaths } from "../../folder-tree";
 import { readApiError } from "./api-response";
 import MailRecipientInput from "./MailRecipientInput";
+import { MailSettingsSelect, useMailSettings } from "./MailSettingsControls";
 import { mailRoleFolderId } from "./mail-actions";
 import { EditorHeading, type ProviderSettingsProps } from "./mail-provider-settings-shared";
 import { formatMailRecipients, parseMailRecipients } from "./mail-recipient";
@@ -52,6 +50,7 @@ const identityStatusTone = (identity: SenderIdentity): StatusTone => {
 };
 
 export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSignatures: ComposeTemplate[] }) {
+  const settings = useMailSettings();
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const statusMessages = createMemo(() => mailSenderIdentityStatusMessages.resolve([locale()]).t);
@@ -140,7 +139,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
   const editorDirty = () => editor() !== null && editorValue() !== editorBaseline();
   const captureEditorBaseline = () => setEditorBaseline(editorValue());
   const closeEditor = async () => {
-    if (!(await confirmDiscardIfDirty(editorDirty))) return;
+    if (!(await settings.discard(editorDirty))) return;
     setEditor(null);
   };
 
@@ -268,7 +267,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
       props.onWorkspaceChange();
       void props.onReload();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().sender }),
   });
 
   const updateIdentity = mutation.create<SenderIdentity, void>({
@@ -310,7 +309,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
       props.onWorkspaceChange();
       void props.onReload();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().sender }),
   });
 
   const replaceTransport = (transport: SenderIdentityTransport) => {
@@ -355,14 +354,14 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
       toast.success(messages().smtpVerifiedAndSaved);
       props.onWorkspaceChange();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().sender }),
   });
 
   const removeCustomSmtp = mutation.create<SenderIdentityTransport | null, void>({
     mutation: async (_input, { abortSignal }) => {
       const current = editor();
       if (!current || current.kind !== "edit") throw new Error(messages().noIdentitySelected);
-      const confirmed = await prompts.confirm(messages().useMailboxSmtpDescription, {
+      const confirmed = await settings.confirm(messages().useMailboxSmtpDescription, {
         title: messages().useMailboxSmtpQuestion,
         confirmText: messages().useMailboxSmtp,
       });
@@ -386,15 +385,14 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
       toast.success(messages().mailboxSmtpSelected);
       props.onWorkspaceChange();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().sender }),
   });
 
   const disableIdentity = mutation.create<{ disabled: boolean; identity: SenderIdentity }, SenderIdentity>({
     mutation: async (identity, { abortSignal }) => {
-      const confirmed = await prompts.confirm(messages().disableIdentityDescription, {
+      const confirmed = await settings.confirm(messages().disableIdentityDescription, {
         title: messages().disableNamedIdentity({ name: identity.label }),
         confirmText: messages().disableIdentity,
-        variant: "danger",
       });
       if (!confirmed || abortSignal.aborted) return { disabled: false, identity };
       const response = await apiClient.mailboxes[":mailboxId"]["sender-identities"][":senderIdentityId"].$delete(
@@ -413,7 +411,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
       props.onWorkspaceChange();
       await props.onReload();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().sender }),
   });
 
   const verifyIdentity = mutation.create<SenderIdentity, void>({
@@ -439,7 +437,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
       props.onWorkspaceChange();
       void props.onReload();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().sender }),
   });
   // A verification that waits behind provider work ends on its own; ask for its outcome and reload
   // the identities once it ended, so the list leaves the pending state without a manual reload.
@@ -477,8 +475,9 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
         const outcome = byId.get(id);
         if (outcome?.state === "confirmed") toast.success(messages().identityVerified);
         else if (outcome)
-          prompts.error(
+          toast.error(
             outcome.code === "SENDER_VERIFICATION_TIMEOUT" ? messages().verificationTimedOut : messages().senderVerificationFailed,
+            { title: messages().sender },
           );
       }
       if (ended.length > 0) {
@@ -581,7 +580,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
                   onBack={closeEditor}
                 />
                 <NoticeCard tone="info">{messages().verifyIdentityNotice}</NoticeCard>
-                <Select
+                <MailSettingsSelect
                   label={messages().connectedAccount}
                   value={bindingId}
                   onValueChange={setBindingId}
@@ -716,7 +715,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
                 <i class="ti ti-chevron-down transition-transform group-open:rotate-180" aria-hidden="true" />
               </summary>
               <div class="flex flex-col gap-2 px-3 pb-3">
-                <Select
+                <MailSettingsSelect
                   label={messages().defaultSignature}
                   description={messages().defaultSignatureDescription}
                   value={defaultSignatureTemplateId}
@@ -725,7 +724,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
                   clearable
                 />
                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <Select
+                  <MailSettingsSelect
                     label={messages().messageFormat}
                     description={messages().messageFormatDescription}
                     value={defaultFormat}
@@ -735,7 +734,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
                       { id: "plain", label: messages().plainText, icon: "ti ti-align-left" },
                     ]}
                   />
-                  <Select
+                  <MailSettingsSelect
                     label={messages().priority}
                     description={messages().priorityDescription}
                     value={defaultPriority}
@@ -793,7 +792,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
                   onValueChange={setEnvelopeSender}
                 />
                 <div ref={sentFolderField}>
-                  <Select
+                  <MailSettingsSelect
                     label={messages().sentFolder}
                     description={messages().sentFolderDescription}
                     value={sentFolderId}
@@ -802,7 +801,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
                     clearable
                   />
                 </div>
-                <Select
+                <MailSettingsSelect
                   label={messages().draftsFolder}
                   description={messages().draftsFolderDescription}
                   value={draftsFolderId}
@@ -880,7 +879,7 @@ export function MailIdentitySettings(props: ProviderSettingsProps & { mailboxSig
                           />
                         </div>
                         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          <Select
+                          <MailSettingsSelect
                             label={messages().connectionSecurity}
                             value={customSmtpTlsMode}
                             onValueChange={(value) => setCustomSmtpTlsMode(value === "implicit" ? "implicit" : "starttls")}

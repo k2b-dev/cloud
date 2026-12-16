@@ -2001,7 +2001,7 @@
 .k2b-ui
   .mail-folder-tree__row:is(
     :has(> .mail-folder-tree__toggle:hover),
-    :has(> .mail-folder-tree__menu-root > .mail-folder-tree__main:is(:hover, [aria-expanded="true"])),
+    :has(> .mail-folder-tree__menu-root > button:is(:hover, [aria-expanded="true"])),
     :focus-within
   ) {
   background: var(--k2b-hover);
@@ -2041,9 +2041,21 @@
 }
 
 .k2b-ui .mail-folder-tree__menu-root {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   flex: 1;
+}
+
+.k2b-ui .mail-folder-tree__menu-root > button {
+  height: 100%;
+  min-width: 0;
+  padding-inline: 0;
+}
+
+.k2b-ui .mail-folder-tree__menu-root > button > span:has(> .mail-folder-tree__main) {
+  flex: 1;
+  min-width: 0;
 }
 
 .k2b-ui .mail-folder-tree__main {
@@ -2064,11 +2076,7 @@
   cursor: pointer;
 }
 
-.k2b-ui .mail-folder-tree__main:disabled {
-  cursor: default;
-}
-
-.k2b-ui :is(.mail-folder-tree__main, .mail-folder-tree__toggle):focus-visible {
+.k2b-ui .mail-folder-tree__toggle:focus-visible {
   outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
   outline-offset: var(--k2b-focus-offset);
 }
@@ -2175,7 +2183,7 @@
 .k2b-ui
   .mail-folder-tree__row:is(
     :has(> .mail-folder-tree__toggle:hover),
-    :has(> .mail-folder-tree__menu-root > .mail-folder-tree__main:is(:hover, [aria-expanded="true"])),
+    :has(> .mail-folder-tree__menu-root > button:is(:hover, [aria-expanded="true"])),
     :focus-within
   )
   .mail-folder-tree__state[data-kind="default"] {

@@ -1,14 +1,9 @@
 import { Link } from "@k2b/ssr/nav";
 import { confirmDiscardIfDirty, FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
-import { Canvas, createDraft, Failed, Loading, Menu, Pane, UnsavedBar, VirtualList } from "@k2b/ui/v2";
+import { Canvas, Failed, Loading, Menu, Pane, SettingsBar, VirtualList } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { openAssistantContextFiles } from "../AssistantContextContent";
-import {
-  type AssistantProjectSettingsSeed,
-  createProjectSettings,
-  type ProjectFields,
-  saveProjectFields,
-} from "../AssistantProjectSettingsDialog";
+import { type AssistantProjectSettingsSeed, createProjectSettings } from "../AssistantProjectSettingsDialog";
 import type { ProjectParts } from "../AssistantProjectView";
 import { assistantConversationHref } from "../assistant-navigation";
 import { fileKind } from "../chat-sidebar-model";
@@ -61,15 +56,8 @@ export default function AssistantProjectV2(
     const open = settingsOf();
     if (!open) return null;
     const project = p.props.project;
-    return {
-      state: createProjectSettings({ project, close: open.onDone, initial: open.initial }),
-      draft: createDraft<ProjectFields>({
-        name: project.name,
-        description: project.description,
-        instructions: project.instructions,
-        defaultModel: project.defaultModel ?? null,
-      }),
-    };
+    const state = createProjectSettings({ project, initial: open.initial });
+    return { state, draft: state.draft, form: state.form };
   };
   const settingsOpen = createMemo(() => Boolean(settingsOf()));
   const settings = createMemo(() => {
@@ -80,7 +68,8 @@ export default function AssistantProjectV2(
   let lastField: HTMLElement | undefined;
   const show = async (next: "chats" | "context", focus = false) => {
     const current = settings();
-    if (current?.draft.dirty() && !(await confirmDiscardIfDirty(current.draft.dirty))) {
+    if (current?.form.busy()) return;
+    if (current?.form.dirty() && !(await confirmDiscardIfDirty(current.form.dirty))) {
       lastField?.focus();
       return;
     }
@@ -345,17 +334,7 @@ export default function AssistantProjectV2(
         </Canvas>
         {/* The settings' changes: Cloud's bar at the pane's end saves them and returns to the Project. */}
         <Show when={project().permission !== "read" ? settings() : null}>
-          {(open) => (
-            <UnsavedBar
-              draft={open().draft}
-              onSave={async (fields) => {
-                if (!fields.name.trim()) throw new Error(t().settingsNameRequired);
-                await saveProjectFields(project().id, fields, p.text("Failed to save Project"));
-                settingsOf()?.onDone();
-                return fields;
-              }}
-            />
-          )}
+          {(open) => <SettingsBar settings={open().form} onSaved={() => settingsOf()?.onDone()} />}
         </Show>
       </Pane>
       {p.lightboxView()}

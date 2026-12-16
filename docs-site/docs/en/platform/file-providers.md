@@ -177,7 +177,10 @@ import { Chat, FileDropzone } from "@k2b/ui";
 Both call `choose` inside the click or menu activation, so the device's dialog
 still opens directly when an earlier file action found no providers.
 On the first action, the chooser opens while providers load. When a dialog
-holds the dropzone, the chooser opens over it and returns to it when it closes.
+holds the dropzone, the chooser opens over it by default. In a v2
+`SettingsDialog`, pass `openDetail: settings.openDetail` to `chooseFiles`.
+The chooser then replaces the current panel inside the same window. Picking
+files or cancelling restores the panel and its focus.
 
 ### Take dropped files too
 

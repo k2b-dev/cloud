@@ -220,7 +220,7 @@ describe("a Space's settings on v2", () => {
 
   // Unsaved changes of General float in the settings' one UnsavedBar (#4654, the frame's "1 change not saved"): it
   // comes with the first change, Discard brings the stored values back, Save stores them and the bar goes. Leaving the
-  // page asks once; a tab change asks the settings' own question once, never a second one on top.
+  // page asks once. A tab change preserves the draft.
   for (const view of [wide, phone])
     test(`${view.name}: the unsaved bar counts General's changes, discards and saves them, and asks once before they go`, async () => {
       const sent: unknown[] = [];
@@ -245,13 +245,12 @@ describe("a Space's settings on v2", () => {
             return event.defaultPrevented;
           });
         expect(await leaving()).toBe(true);
-        // another tab asks the settings' question, once
         await tab.getByRole("link", { name: "Workflow" }).click();
-        const questions = tab.locator('[role="dialog"], [role="alertdialog"]');
-        await questions.first().waitFor();
-        expect(await questions.count()).toBe(1);
-        await questions.getByRole("button", { name: "Cancel" }).click();
-        await questions.first().waitFor({ state: "detached" });
+        await tab.getByRole("link", { name: "Access" }).click();
+        await tab.locator("section#access").waitFor();
+        await tab.getByRole("link", { name: "General" }).click();
+        expect(await name.inputValue()).toBe("Planning 2027");
+        expect(await tab.getByRole("alertdialog").count()).toBe(0);
         // Discard: the stored name again, no bar, nothing to protect
         await bar.getByRole("button", { name: "Discard" }).click();
         await bar.waitFor({ state: "detached" });

@@ -1,18 +1,22 @@
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Placeholder, prompts, Select, SettingsField, SettingsGroup, SettingsSaveBar, toast, useLocale } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { createDraft, Failed, Loading, Section, Select, Setting, type Settings, Text, useLocale } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
 import { readApiError } from "./api-response";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
-export default function MailCalendarSettings(props: { mailboxId: string; onDirtyChange?: (dirty: boolean) => void }) {
+export default function MailCalendarSettings(props: { mailboxId: string; settings: Settings }) {
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
-  const [savedSpaceId, setSavedSpaceId] = createSignal<string | null>(null);
-  const [spaceId, setSpaceId] = createSignal<string | null>(null);
+  const draft = createDraft<{ id: string | null }>({ id: null });
+  const spaceId = () => draft.value().id;
+  const savedSpaceId = () => draft.stored().id;
   const [items, setItems] = createSignal<Array<{ id: string; name: string; color: string }>>([]);
 
+  // client-only: this panel mounts when the user opens settings or visits its tab.
   const destinations = query.create({
+    enabled: () => !isServer,
     source: () => props.mailboxId,
     load: async (mailboxId: string, { abortSignal }: { abortSignal: AbortSignal }) => {
       const response = await apiClient.mailboxes[":mailboxId"]["calendar-destinations"].$get(
@@ -32,89 +36,57 @@ export default function MailCalendarSettings(props: { mailboxId: string; onDirty
       );
       if (!response.ok) throw new Error(await readApiError(response, messages().failedSaveCalendarDestination));
       const data = await response.json();
-      setSavedSpaceId(data.selectedSpaceId);
-      setSpaceId(data.selectedSpaceId);
+      draft.saved({ id: data.selectedSpaceId });
       setItems(data.items);
-      toast.success(data.selectedSpaceId ? messages().defaultCalendarSaved : messages().defaultCalendarCleared);
     },
-    onError: (error) => prompts.error(error.message),
   });
 
-  createEffect(() => {
-    const data = destinations.data();
-    if (!data) return;
-    setItems(data.items);
-    const selected = data.items.some((item) => item.id === data.selectedSpaceId) ? data.selectedSpaceId : null;
-    setSavedSpaceId(selected);
-    setSpaceId(selected);
+  createEffect(
+    on(destinations.data, (data) => {
+      if (!data) return;
+      setItems(data.items);
+      const selected = data.items.some((item) => item.id === data.selectedSpaceId) ? data.selectedSpaceId : null;
+      draft.saved({ id: selected });
+    }),
+  );
+  onCleanup(save.abort);
+  const label = (id: string | null) => items().find((item) => item.id === id)?.name ?? messages().noDefaultSpace;
+  props.settings.add({
+    changes: () =>
+      spaceId() === savedSpaceId() ? [] : [messages().defaultSpace + " · " + label(savedSpaceId()) + " → " + label(spaceId())],
+    discard: draft.discard,
+    save: async () => {
+      if ((await save.mutate()) !== "success") throw save.error();
+    },
   });
-  createEffect(() => props.onDirtyChange?.(spaceId() !== savedSpaceId()));
-  onCleanup(() => {
-    save.abort();
-    props.onDirtyChange?.(false);
-  });
-
   return (
-    <SettingsGroup title={messages().defaultDestination} description={messages().defaultDestinationDescription}>
-      <Show when={!destinations.loading()} fallback={<Placeholder state="loading" variant="compact" title={messages().loadingSpaces} />}>
+    <Section title={messages().defaultDestination} summary={messages().defaultDestinationDescription}>
+      <Show when={!destinations.loading()} fallback={<Loading rows={1} />}>
         <Show
           when={!destinations.error()}
-          fallback={
-            <Placeholder
-              state="error"
-              variant="compact"
-              title={messages().spacesUnavailable}
-              description={destinations.error()?.message}
-              action={
-                <Button variant="secondary" size="sm" type="button" onClick={() => void destinations.refresh()}>
-                  {messages().retry}
-                </Button>
-              }
-            />
-          }
+          fallback={<Failed text={messages().spacesUnavailable} onRetry={() => void destinations.refresh()} />}
         >
           <Show
-            when={items().length > 0}
+            when={items().length}
             fallback={
-              <Placeholder
-                state="empty"
-                variant="compact"
-                icon="ti ti-calendar-off"
-                title={messages().noWritableSpaces}
-                description={messages().noWritableSpacesDescription}
-              />
+              <Text muted>
+                {messages().noWritableSpaces} · {messages().noWritableSpacesDescription}
+              </Text>
             }
           >
-            <SettingsField
-              label={messages().defaultSpace}
-              description={messages().defaultSpaceDescription}
-              error={() => undefined}
-              changed={() => spaceId() !== savedSpaceId()}
-            >
-              {(control) => (
-                <Select
-                  aria-label={messages().defaultSpace}
-                  aria-describedby={control.describedBy()}
-                  icon="ti ti-calendar-event"
-                  value={() => spaceId() ?? null}
-                  onValueChange={setSpaceId}
-                  clearable
-                  placeholder={messages().noDefaultSpace}
-                  disabled={save.loading()}
-                  options={items().map((item) => ({ id: item.id, label: item.name, color: item.color, icon: "ti ti-calendar-event" }))}
-                />
-              )}
-            </SettingsField>
-            <SettingsSaveBar
-              changeCount={() => (spaceId() === savedSpaceId() ? 0 : 1)}
-              loading={save.loading}
-              onDiscard={() => setSpaceId(savedSpaceId())}
-              onSave={() => save.mutate()}
-              saveLabel={messages().saveCalendar}
-            />
+            <Setting name="calendar" label={messages().defaultSpace} hint={messages().defaultSpaceDescription}>
+              <Select
+                value={spaceId() ?? ""}
+                onChange={(value) => draft.set("id", value || null)}
+                options={[
+                  { value: "", label: messages().noDefaultSpace },
+                  ...items().map((item) => ({ value: item.id, label: item.name })),
+                ]}
+              />
+            </Setting>
           </Show>
         </Show>
       </Show>
-    </SettingsGroup>
+    </Section>
   );
 }

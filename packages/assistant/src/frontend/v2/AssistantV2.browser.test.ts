@@ -816,6 +816,14 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     if (/^\/api\/ai\/skills\/[^/]+\/access$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { access: [] } });
     if (/^\/api\/ai\/skills\/[^/]+\/projects$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { projects: [] } });
     if (url.pathname.endsWith("/skills") && method === "GET") return route.fulfill({ json: { skills: [] } });
+    // The embedded access editor asks how many people a signed-in grant would include.
+    if (
+      url.pathname === "/api/accounts/entities" &&
+      method === "GET" &&
+      url.searchParams.get("kinds") === "user" &&
+      url.searchParams.get("per_page") === "1"
+    )
+      return route.fulfill({ json: { items: [], pagination: { total: 0 } } });
     // A Project's settings: the models to choose from, who has access, and the save.
     if (url.pathname === "/api/ai/models" && method === "GET") return route.fulfill({ json: PEOPLE_MODELS });
     if (/^\/api\/ai\/projects\/[^/]+\/access$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { access: [] } });

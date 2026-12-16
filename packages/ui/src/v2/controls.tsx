@@ -134,6 +134,8 @@ export type SettingProps = Omit<FieldProps, "optional" | "required" | "label"> &
    * its control, so a page that saves as a whole shows what will change.
    */
   was?: string;
+  /** Keep a short control right-aligned in the space it needs. */
+  compact?: boolean;
   /**
    * One quiet deed for this setting, such as "Auf Standard zurücksetzen" while the value differs from its default: a
    * text button at the end of the name's line, as `Field action` has it. The value's column keeps its place, so the
@@ -168,7 +170,11 @@ export const Setting = (props: SettingProps) => {
   );
 };
 
-const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action }; setting?: boolean; was?: JSX.Element }) => {
+const FieldFrame = (frame: {
+  field: FieldProps & { compact?: boolean; was?: string; action?: Action };
+  setting?: boolean;
+  was?: JSX.Element;
+}) => {
   const props = frame.field;
   const labelText = () => {
     if (props.labelText !== undefined) return props.labelText;
@@ -265,6 +271,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       class="k2-field"
       data-k2-part={part}
       data-setting={setting}
+      data-compact={frame.setting && props.compact ? "" : undefined}
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
@@ -286,6 +293,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       class="k2-field"
       data-k2-part={part}
       data-setting={setting}
+      data-compact={frame.setting && props.compact ? "" : undefined}
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
@@ -306,6 +314,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       class="k2-field"
       data-k2-part={part}
       data-setting={setting}
+      data-compact={frame.setting && props.compact ? "" : undefined}
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}

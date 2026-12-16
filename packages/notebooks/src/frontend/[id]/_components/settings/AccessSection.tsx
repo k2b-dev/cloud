@@ -1,31 +1,21 @@
-import { AccessSummary, type GrantableLevel, type ResourceApiKey, ResourceApiKeys } from "@k2b/cloud/access/ui";
-import { openAccessDialog } from "@k2b/cloud/access/v2";
-import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
+import { AccessEditor, type ResourceApiKey, ResourceApiKeys } from "@k2b/cloud/access/v2";
+import type { AccessEntry } from "@k2b/cloud/contracts";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, Placeholder, prompts, Select, SettingsField, SettingsGroup, useLocale } from "@k2b/ui";
+import { createDraft, Failed, Loading, Section, Select, Setting, type Settings, useLocale } from "@k2b/ui/v2";
 import { createSignal, onCleanup, Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import { apiClient } from "@/api/client";
 import { isNoteDeletePermission, type NoteDeletePermission } from "@/lib/note-delete-permission";
 import type { Notebook } from "../sidebar/types";
 import { notebookSettingsMessages } from "./messages";
-import { SaveStatus } from "./shared";
 import { readErrorMessage } from "./utils";
 
-function RetryButton(props: { loading: boolean; onClick: () => void }) {
+export function ApiKeysSection(props: { settings: Settings; notebook: Notebook }) {
   const locale = useLocale();
   const t = () => notebookSettingsMessages.resolve([locale()]).t;
-  return (
-    <Button type="button" variant="secondary" size="sm" disabled={props.loading} onClick={props.onClick}>
-      <i class={props.loading ? "ti ti-loader-2 animate-spin" : "ti ti-refresh"} aria-hidden="true" />
-      {t().retry}
-    </Button>
-  );
-}
-
-export function ApiKeysSection(props: { notebook: Notebook }) {
-  const locale = useLocale();
-  const t = () => notebookSettingsMessages.resolve([locale()]).t;
+  // client-only: this panel mounts when the user opens settings or visits its tab.
   const apiKeys = query.create({
+    enabled: () => !isServer,
     source: () => props.notebook.id,
     load: async (notebookId, { abortSignal }): Promise<ResourceApiKey[]> => {
       const response = await apiClient[":id"]["api-keys"].$get({ param: { id: notebookId } }, { init: { signal: abortSignal } });
@@ -40,176 +30,87 @@ export function ApiKeysSection(props: { notebook: Notebook }) {
   };
 
   return (
-    <SettingsGroup title={t().integrationAccess} description={t().integrationAccessDescription}>
-      <Show when={!apiKeys.loading()} fallback={<Placeholder state="loading" variant="panel" title={t().loadingApiKeys} />}>
-        <Show
-          when={apiKeys.data()}
-          keyed
-          fallback={
-            <Placeholder
-              state="error"
-              variant="panel"
-              title={t().couldNotLoadApiKeys}
-              description={apiKeys.error()?.message ?? t().apiKeysCouldNotLoad}
-              action={<RetryButton loading={apiKeys.refreshing()} onClick={() => void apiKeys.refresh()} />}
-            />
-          }
-        >
-          {(items) => (
-            <ResourceApiKeys
-              title={t().apiKeys}
-              description={t().apiKeysPanelDescription}
-              initialKeys={items}
-              createKey={async (input) => {
-                const response = await apiClient[":id"]["api-keys"].$post({
-                  param: { id: props.notebook.id },
-                  json: input,
-                });
-                if (!response.ok) throw new Error(await readErrorMessage(response, t().createApiKeyFailed));
-                const created = (await response.json()) as { credential: ResourceApiKey; token: string };
-                reconcile();
-                return created;
-              }}
-              revokeKey={async (credentialId) => {
-                const response = await apiClient[":id"]["api-keys"][":credentialId"].$delete({
-                  param: { id: props.notebook.id, credentialId },
-                });
-                if (!response.ok) throw new Error(await readErrorMessage(response, t().revokeApiKeyFailed));
-                reconcile();
-              }}
-            />
-          )}
-        </Show>
+    <>
+      <Show
+        when={apiKeys.data()}
+        fallback={
+          <Show when={apiKeys.error()} fallback={<Loading rows={3} />}>
+            <Failed text={t().apiKeysLoadFailed} onRetry={() => void apiKeys.refresh()} />
+          </Show>
+        }
+      >
+        {(items) => (
+          <ResourceApiKeys
+            title={t().apiKeys}
+            description={t().apiKeysPanelDescription}
+            settings={props.settings}
+            initialKeys={items()}
+            createKey={async (input) => {
+              const response = await apiClient[":id"]["api-keys"].$post({
+                param: { id: props.notebook.id },
+                json: input,
+              });
+              if (!response.ok) throw new Error(await readErrorMessage(response, t().createApiKeyFailed));
+              const created = (await response.json()) as { credential: ResourceApiKey; token: string };
+              reconcile();
+              return created;
+            }}
+            revokeKey={async (credentialId) => {
+              const response = await apiClient[":id"]["api-keys"][":credentialId"].$delete({
+                param: { id: props.notebook.id, credentialId },
+              });
+              if (!response.ok) throw new Error(await readErrorMessage(response, t().revokeApiKeyFailed));
+              reconcile();
+            }}
+          />
+        )}
       </Show>
-      <Show when={reconcileError()}>
-        <div class="flex items-center justify-between gap-2 text-xs text-amber-700 dark:text-amber-300">
-          <span>{reconcileError()}</span>
-          <RetryButton loading={apiKeys.refreshing()} onClick={() => reconcile()} />
-        </div>
-      </Show>
-    </SettingsGroup>
+      <Show when={reconcileError()}>{(message) => <Failed text={message()} onRetry={reconcile} />}</Show>
+    </>
   );
 }
 
-/** Object keys have their own tab; every other grant, agents included, belongs to who may use the notebook. */
-const visibleEntries = (entries: AccessEntry[]) => entries.filter((entry) => entry.serviceAccountKind !== "resource_bound");
-
-export function PermissionsSection(props: { notebook: Notebook }) {
+export function PermissionsSection(props: { settings: Settings; notebook: Notebook }) {
   const locale = useLocale();
   const t = () => notebookSettingsMessages.resolve([locale()]).t;
-  const accessEntries = query.create({
-    source: () => props.notebook.id,
-    load: async (notebookId, { abortSignal }): Promise<AccessEntry[]> => {
-      const response = await apiClient[":id"].access.$get({ param: { id: notebookId } }, { init: { signal: abortSignal } });
-      if (!response.ok) throw new Error(await readErrorMessage(response, t().permissionsLoadFailed));
-      return (await response.json()) as AccessEntry[];
-    },
-  });
-  const [reconcileError, setReconcileError] = createSignal<string | null>(null);
-  const reconcile = async () => {
-    setReconcileError(null);
-    try {
-      await accessEntries.invalidate();
-    } catch {
-      setReconcileError(t().accessReconcileFailed);
-    }
-  };
-  // Set by every saved change, also when a later one fails and the person discards the rest.
-  let wrote = false;
-  // A plain guard, not a loading state: a disabled button could not take focus back when the dialog closes.
-  let running = false;
-  const grantAccess = async (principal: Principal, permission: GrantableLevel) => {
-    const response = await apiClient[":id"].access.$post({
-      param: { id: props.notebook.id },
-      json: { principal, permission },
-    });
-    if (!response.ok) throw new Error(await readErrorMessage(response, t().grantAccessFailed));
-    wrote = true;
-    return (await response.json()) as AccessEntry;
-  };
-  const updateAccess = async (accessId: string, permission: GrantableLevel) => {
-    const response = await apiClient[":id"].access[":accessId"].$patch({
-      param: { id: props.notebook.id, accessId },
-      json: { permission },
-    });
-    if (!response.ok) throw new Error(await readErrorMessage(response, t().updateAccessFailed));
-    wrote = true;
-  };
-  const revokeAccess = async (accessId: string) => {
-    const response = await apiClient[":id"].access[":accessId"].$delete({
-      param: { id: props.notebook.id, accessId },
-    });
-    if (!response.ok) throw new Error(await readErrorMessage(response, t().revokeAccessFailed));
-    wrote = true;
-  };
-  // Changes are collected in the dialog and saved together; the list here shows what is stored.
-  const edit = async () => {
-    // The list missed a saved change: read it first, so the dialog never starts from an old list.
-    if (reconcileError()) {
-      await reconcile();
-      if (reconcileError()) return;
-    }
-    const entries = accessEntries.data();
-    if (!entries) return;
-    wrote = false;
-    await openAccessDialog({
-      target: { type: "notebooks.notebook", id: props.notebook.id },
-      resourceName: props.notebook.name,
-      subtitle: t().accessDialogSubtitle,
-      initialEntries: visibleEntries(entries),
-      grantAccess,
-      updateAccess,
-      revokeAccess,
-    });
-    // Awaited, so a second click waits for the saved list instead of opening the old one.
-    if (wrote) await reconcile();
-  };
-  const run = () => {
-    if (running) return;
-    running = true;
-    edit()
-      .catch((error: Error) => prompts.error(error.message))
-      .finally(() => {
-        running = false;
-      });
-  };
-
+  const id = props.notebook.id;
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  const options = { init: { signal: controller.signal } };
   return (
-    <SettingsGroup title={t().peopleGroups} description={t().peopleGroupsDescription}>
-      <SettingsGroup.Action>
-        <Button size="sm" variant="secondary" disabled={!accessEntries.data()} onClick={run}>
-          <i class="ti ti-lock-access" aria-hidden="true" />
-          {t().editAccess}
-        </Button>
-      </SettingsGroup.Action>
-      <Show when={!accessEntries.loading()} fallback={<Placeholder state="loading" variant="panel" title={t().loadingAccess} />}>
-        <Show
-          when={accessEntries.data()}
-          fallback={
-            <Placeholder
-              state="error"
-              variant="panel"
-              title={t().couldNotLoadAccess}
-              description={accessEntries.error()?.message ?? t().accessCouldNotLoad}
-              action={<RetryButton loading={accessEntries.refreshing()} onClick={() => void accessEntries.refresh()} />}
-            />
-          }
-        >
-          {(entries) => <AccessSummary entries={visibleEntries(entries())} />}
-        </Show>
-      </Show>
-      <Show when={reconcileError()}>
-        <div class="flex items-center justify-between gap-2 text-xs text-amber-700 dark:text-amber-300">
-          <span>{reconcileError()}</span>
-          <RetryButton loading={accessEntries.refreshing()} onClick={() => void reconcile()} />
-        </div>
-      </Show>
-    </SettingsGroup>
+    <AccessEditor
+      settings={props.settings}
+      target={{ type: "notebooks.notebook", id }}
+      resourceName={props.notebook.name}
+      loadEntries={async (signal) => {
+        const response = await apiClient[":id"].access.$get({ param: { id } }, { init: { signal } });
+        if (!response.ok) throw new Error(await readErrorMessage(response, t().permissionsLoadFailed));
+        const entries: AccessEntry[] = await response.json();
+        return entries.filter((entry) => entry.serviceAccountKind !== "resource_bound");
+      }}
+      grantAccess={async (principal, permission) => {
+        const response = await apiClient[":id"].access.$post({ param: { id }, json: { principal, permission } }, options);
+        if (!response.ok) throw new Error(await readErrorMessage(response, t().grantAccessFailed));
+        return response.json();
+      }}
+      updateAccess={async (accessId, permission) => {
+        const response = await apiClient[":id"].access[":accessId"].$patch({ param: { id, accessId }, json: { permission } }, options);
+        if (!response.ok) throw new Error(await readErrorMessage(response, t().updateAccessFailed));
+      }}
+      revokeAccess={async (accessId) => {
+        const response = await apiClient[":id"].access[":accessId"].$delete({ param: { id, accessId } }, options);
+        if (!response.ok) throw new Error(await readErrorMessage(response, t().revokeAccessFailed));
+      }}
+    />
   );
 }
 
 /** Admins choose whether everyone who can write, or only admins, may delete and lock notes. Editing stays open to writers. */
-export function NoteDeleteAndLockSection(props: { notebook: Notebook; onNotebookChange: (notebook: Notebook) => void }) {
+export function NoteDeleteAndLockSection(props: {
+  settings: Settings;
+  notebook: Notebook;
+  onNotebookChange: (notebook: Notebook) => void;
+}) {
   const locale = useLocale();
   const t = () => notebookSettingsMessages.resolve([locale()]).t;
   const mutation = mutations.create<Notebook, NoteDeletePermission>({
@@ -225,27 +126,41 @@ export function NoteDeleteAndLockSection(props: { notebook: Notebook; onNotebook
   });
   onCleanup(mutation.abort);
 
+  const draft = createDraft({ permission: props.notebook.noteDeletePermission });
+  const label = (permission: NoteDeletePermission) => (permission === "write" ? t().deleteByWriters : t().deleteByAdmins);
+  props.settings.add({
+    changes: () =>
+      draft.dirty()
+        ? [t().whoMayDeleteAndLockNotes + " · " + label(draft.stored().permission) + " → " + label(draft.value().permission)]
+        : [],
+    discard: draft.discard,
+    save: async () => {
+      const sent = draft.value();
+      if ((await mutation.mutate(sent.permission)) !== "success") throw mutation.error();
+      draft.saved(sent);
+    },
+  });
   return (
-    <SettingsGroup title={t().deletingAndLockingNotes} description={t().deletingAndLockingNotesDescription}>
-      <SettingsField label={t().whoMayDeleteAndLockNotes} description={t().whoMayDeleteAndLockNotesHelp} error={() => undefined}>
+    <Section title={t().deletingAndLockingNotes} summary={t().deletingAndLockingNotesDescription}>
+      <Setting
+        compact
+        name="delete-permission"
+        label={t().whoMayDeleteAndLockNotes}
+        hint={t().whoMayDeleteAndLockNotesHelp}
+        was={draft.dirty() ? label(draft.stored().permission) : undefined}
+      >
         <Select
-          aria-label={t().whoMayDeleteAndLockNotes}
-          value={() => props.notebook.noteDeletePermission}
-          onValueChange={(next) => {
-            if (!mutation.loading() && isNoteDeletePermission(next) && next !== props.notebook.noteDeletePermission) {
-              void mutation.mutate(next);
-            }
+          label={t().whoMayDeleteAndLockNotes}
+          value={draft.value().permission}
+          onChange={(next) => {
+            if (isNoteDeletePermission(next)) draft.set("permission", next);
           }}
           options={[
-            { value: "write", label: t().deleteByWriters, icon: "ti ti-pencil" },
-            { value: "admin", label: t().deleteByAdmins, icon: "ti ti-shield" },
+            { value: "write", label: t().deleteByWriters },
+            { value: "admin", label: t().deleteByAdmins },
           ]}
-          searchable={false}
-          clearable={false}
-          disabled={mutation.loading()}
         />
-      </SettingsField>
-      <SaveStatus loading={mutation.loading()} saved={!mutation.error()} error={mutation.error()?.message ?? null} />
-    </SettingsGroup>
+      </Setting>
+    </Section>
   );
 }
