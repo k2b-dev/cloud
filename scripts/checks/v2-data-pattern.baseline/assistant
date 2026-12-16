@@ -7,5 +7,5 @@ packages/assistant/src/frontend/v2/AssistantChatDetailsDialog.tsx | 1
 packages/assistant/src/frontend/v2/AssistantLearningActivityV2.tsx | 1
 packages/assistant/src/frontend/v2/AssistantPrefsV2.tsx | 2
 packages/assistant/src/frontend/v2/ChatPanelPreview.tsx | 1
-packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | 4
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | 3
 packages/assistant/src/frontend/v2/assistant-skill-editor.port.tsx | 1

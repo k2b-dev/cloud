@@ -449,6 +449,7 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                 label={text("Skill icon")}
                 items={[
                   {
+                    title: text("Skill icon"),
                     choice: value().icon,
                     onChoose: (icon) => set("icon", iconOf(icon)),
                     items: Object.entries(symbolNames).map(([icon, label]) => ({ value: icon, icon, label: text(label) })),
