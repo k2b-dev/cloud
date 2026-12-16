@@ -246,7 +246,7 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                     onClick={() => g.update({ list: !g.state().list })}
                   />
                 </Show>
-                <Button icon="x" label={t().closeGraph} href={g.closeHref()} keep />
+                <Button icon="x" label={t().closeGraph} href={g.closeHref()} closes />
               </>
             }
           />
