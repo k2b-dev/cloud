@@ -51,6 +51,27 @@ function IgnoredDesignNotice(props: { warnings: ComposeFormattingWarning[] }) {
   );
 }
 
+class VersionConflict extends Error {}
+
+function VersionChoice(props: { message: string; current: string; load: () => void; overwrite: () => void }) {
+  const locale = useLocale();
+  const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
+  return (
+    <div role="alert" class="flex min-w-0 flex-col gap-2">
+      <InlineGuidance tone="warning">{props.message}</InlineGuidance>
+      <pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words text-sm">{props.current}</pre>
+      <div class="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" onClick={props.load}>
+          {messages().loadCurrentVersion}
+        </Button>
+        <Button size="sm" variant="secondary" onClick={props.overwrite}>
+          {messages().useOwnVersion}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 const templateEditorDialogOptions = { ...panelDialogOptions, cancelBehavior: "ignore" as const };
 const emailDesignDialogOptions = { ...panelDialogFixedOptions, cancelBehavior: "ignore" as const };
 
@@ -72,17 +93,19 @@ function ComposeTemplateEditor(props: {
   const [name, setName] = createSignal(props.template?.name ?? "");
   const [shortcut, setShortcut] = createSignal(props.template?.shortcut ?? "");
   const [body, setBody] = createSignal(props.template?.body ?? "");
-  const [revision, setRevision] = createSignal(props.template?.revision ?? null);
-  const baseline = JSON.stringify({
-    kind: props.template?.kind ?? "snippet",
-    scope: props.template?.scope ?? (props.canCreateMailboxTemplate ? "mailbox" : "private"),
-    name: props.template?.name ?? "",
-    shortcut: props.template?.shortcut ?? "",
-    body: props.template?.body ?? "",
-  });
-  const dirty = () => JSON.stringify({ kind: kind(), scope: scope(), name: name(), shortcut: shortcut(), body: body() }) !== baseline;
+  const [baselineTemplate, setBaselineTemplate] = createSignal(props.template);
+  const [conflict, setConflict] = createSignal<ComposeTemplate>();
+  const baseline = () =>
+    JSON.stringify({
+      kind: baselineTemplate()?.kind ?? "snippet",
+      scope: baselineTemplate()?.scope ?? (props.canCreateMailboxTemplate ? "mailbox" : "private"),
+      name: baselineTemplate()?.name ?? "",
+      shortcut: baselineTemplate()?.shortcut ?? "",
+      body: baselineTemplate()?.body ?? "",
+    });
+  const dirty = () => JSON.stringify({ kind: kind(), scope: scope(), name: name(), shortcut: shortcut(), body: body() }) !== baseline();
   const closeSafely = async () => {
-    if (await confirmDiscardIfDirty(dirty)) props.close();
+    if (!save.loading() && (await confirmDiscardIfDirty(dirty))) props.close();
   };
 
   const save = mutations.create<ComposeTemplate, void>({
@@ -92,7 +115,7 @@ function ComposeTemplateEditor(props: {
             {
               param: { mailboxId: props.mailboxId, templateId: props.template.id },
               json: {
-                expectedRevision: revision() ?? props.template.revision,
+                expectedRevision: conflict()?.revision ?? baselineTemplate()?.revision ?? props.template.revision,
                 name: name().trim(),
                 shortcut: shortcut().trim().toLowerCase(),
                 body: body(),
@@ -116,8 +139,9 @@ function ComposeTemplateEditor(props: {
       if (!response.ok) {
         if (response.status === 409 && props.template) {
           const current = await props.reloadTemplate(props.template.id);
-          if (current) setRevision(current.revision);
-          throw new Error(messages().templateConflict);
+          if (current && current.revision !== baselineTemplate()?.revision) setConflict(current);
+          else throw new Error(await readApiError(response, messages().failedSaveComposeTemplate));
+          throw new VersionConflict(messages().templateConflict);
         }
         throw new Error(await readApiError(response, messages().failedSaveComposeTemplate));
       }
@@ -128,7 +152,9 @@ function ComposeTemplateEditor(props: {
       toast.success(props.template ? messages().templateUpdated : messages().templateCreated);
       props.close();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => {
+      if (!(error instanceof VersionConflict)) void prompts.error(error.message);
+    },
   });
   onCleanup(() => save.abort());
 
@@ -145,74 +171,92 @@ function ComposeTemplateEditor(props: {
         close={() => void closeSafely()}
       />
       <PanelDialog.Body>
-        <PanelDialog.Section title={messages().template} subtitle={messages().templateInsertDescription} icon="ti ti-template">
-          <Show when={!props.template}>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <Select
-                label={messages().type}
-                description={messages().templateTypeDescription}
-                value={kind}
-                onValueChange={(value) => setKind(value === "signature" ? "signature" : "snippet")}
-                options={[
-                  { id: "snippet", label: messages().snippet, icon: "ti ti-bolt" },
-                  { id: "signature", label: messages().signature, icon: "ti ti-signature" },
-                ]}
+        <div class="contents" inert={save.loading()}>
+          <Show when={conflict()}>
+            {(current) => (
+              <VersionChoice
+                message={messages().templateConflict}
+                current={`${current().name} · /${current().shortcut}\n${current().body}`}
+                load={() => {
+                  setName(current().name);
+                  setShortcut(current().shortcut);
+                  setBody(current().body);
+                  setBaselineTemplate(current());
+                  setConflict(undefined);
+                }}
+                overwrite={() => void save.mutate()}
               />
-              <Select
-                label={messages().visibility}
-                description={messages().visibilityDescription}
-                value={scope}
-                onValueChange={(value) => setScope(value === "mailbox" ? "mailbox" : "private")}
-                options={[
-                  { id: "private", label: messages().private, icon: "ti ti-lock" },
-                  ...(props.canCreateMailboxTemplate ? [{ id: "mailbox", label: messages().mailbox, icon: "ti ti-users" }] : []),
-                ]}
-              />
-            </div>
+            )}
           </Show>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <TextInput
-              label={messages().name}
-              description={messages().templateNameDescription}
-              value={name}
-              onValueChange={setName}
-              required
-            />
-            <TextInput
-              label={messages().shortcut}
-              description={
-                kind() === "signature"
-                  ? messages().signatureShortcutDescription
-                  : messages().shortcutDescription({ shortcut: shortcut() || messages().shortcutExample })
-              }
-              value={shortcut}
-              onValueChange={setShortcut}
-              prefix="/"
-              required
-            />
-          </div>
-          <div>
-            <p class="mb-1 text-sm font-medium text-primary">{messages().content}</p>
-            <p class="mb-2 text-xs text-dimmed">{messages().templateContentDescription}</p>
-            <MarkdownEditor value={body} onValueChange={setBody} lines={14} aria-label={messages().templateContent} spellcheck />
-          </div>
-          <div class="flex flex-col gap-1.5">
-            <div class="flex flex-wrap gap-1.5" role="group" aria-label={messages().availableComposeVariables}>
-              <For each={TEMPLATE_VARIABLES}>
-                {(variable) => (
-                  <button
-                    type="button"
-                    class="chip text-xs"
-                    onClick={() => setBody((value) => `${value}${value && !value.endsWith("\n") ? " " : ""}{{ ${variable} }}`)}
-                  >
-                    {variable}
-                  </button>
-                )}
-              </For>
+          <PanelDialog.Section title={messages().template} subtitle={messages().templateInsertDescription} icon="ti ti-template">
+            <Show when={!props.template}>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <Select
+                  label={messages().type}
+                  description={messages().templateTypeDescription}
+                  value={kind}
+                  onValueChange={(value) => setKind(value === "signature" ? "signature" : "snippet")}
+                  options={[
+                    { id: "snippet", label: messages().snippet, icon: "ti ti-bolt" },
+                    { id: "signature", label: messages().signature, icon: "ti ti-signature" },
+                  ]}
+                />
+                <Select
+                  label={messages().visibility}
+                  description={messages().visibilityDescription}
+                  value={scope}
+                  onValueChange={(value) => setScope(value === "mailbox" ? "mailbox" : "private")}
+                  options={[
+                    { id: "private", label: messages().private, icon: "ti ti-lock" },
+                    ...(props.canCreateMailboxTemplate ? [{ id: "mailbox", label: messages().mailbox, icon: "ti ti-users" }] : []),
+                  ]}
+                />
+              </div>
+            </Show>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <TextInput
+                label={messages().name}
+                description={messages().templateNameDescription}
+                value={name}
+                onValueChange={setName}
+                required
+              />
+              <TextInput
+                label={messages().shortcut}
+                description={
+                  kind() === "signature"
+                    ? messages().signatureShortcutDescription
+                    : messages().shortcutDescription({ shortcut: shortcut() || messages().shortcutExample })
+                }
+                value={shortcut}
+                onValueChange={setShortcut}
+                prefix="/"
+                required
+              />
             </div>
-            <p class="text-xs text-dimmed">{messages().logoVariableHint}</p>
-          </div>
-        </PanelDialog.Section>
+            <div>
+              <p class="mb-1 text-sm font-medium text-primary">{messages().content}</p>
+              <p class="mb-2 text-xs text-dimmed">{messages().templateContentDescription}</p>
+              <MarkdownEditor value={body} onValueChange={setBody} lines={14} aria-label={messages().templateContent} spellcheck />
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <div class="flex flex-wrap gap-1.5" role="group" aria-label={messages().availableComposeVariables}>
+                <For each={TEMPLATE_VARIABLES}>
+                  {(variable) => (
+                    <button
+                      type="button"
+                      class="chip text-xs"
+                      onClick={() => setBody((value) => `${value}${value && !value.endsWith("\n") ? " " : ""}{{ ${variable} }}`)}
+                    >
+                      {variable}
+                    </button>
+                  )}
+                </For>
+              </div>
+              <p class="text-xs text-dimmed">{messages().logoVariableHint}</p>
+            </div>
+          </PanelDialog.Section>
+        </div>
       </PanelDialog.Body>
       <PanelDialog.Footer>
         <Show when={props.template} fallback={<span />}>
@@ -230,13 +274,13 @@ function ComposeTemplateEditor(props: {
           )}
         </Show>
         <div class="flex items-center gap-2">
-          <Button variant="ghost" size="sm" type="button" onClick={() => void closeSafely()}>
+          <Button variant="ghost" size="sm" type="button" disabled={save.loading()} onClick={() => void closeSafely()}>
             {messages().cancel}
           </Button>
           <Button
             size="sm"
             type="button"
-            disabled={save.loading() || !name().trim() || !shortcut().trim() || !body().trim()}
+            disabled={save.loading() || Boolean(conflict()) || !name().trim() || !shortcut().trim() || !body().trim()}
             onClick={() => save.mutate()}
           >
             <i class={`ti ${save.loading() ? "ti-loader-2 animate-spin" : "ti-device-floppy"}`} aria-hidden="true" />
@@ -257,17 +301,18 @@ function EmailDesignEditor(props: {
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const [customCss, setCustomCss] = createSignal(props.style.customCss);
-  const [revision, setRevision] = createSignal(props.style.revision);
-  const dirty = () => customCss() !== props.style.customCss;
+  const [baseline, setBaseline] = createSignal(props.style);
+  const [conflict, setConflict] = createSignal<MailboxComposeStyle>();
+  const dirty = () => customCss() !== baseline().customCss;
   const closeSafely = async () => {
-    if (await confirmDiscardIfDirty(dirty)) props.close();
+    if (!save.loading() && (await confirmDiscardIfDirty(dirty))) props.close();
   };
   const save = mutations.create<MailboxComposeStyle, void>({
     mutation: async (_input, { abortSignal }) => {
       const response = await apiClient.mailboxes[":mailboxId"]["compose-style"].$put(
         {
           param: { mailboxId: props.mailboxId },
-          json: { expectedRevision: revision(), customCss: customCss() },
+          json: { expectedRevision: conflict()?.revision ?? baseline().revision, customCss: customCss() },
         },
         { init: { signal: abortSignal } },
       );
@@ -277,8 +322,9 @@ function EmailDesignEditor(props: {
             { param: { mailboxId: props.mailboxId } },
             { init: { signal: abortSignal } },
           );
-          if (currentResponse.ok) setRevision((await currentResponse.json()).revision);
-          throw new Error(messages().emailDesignConflict);
+          if (!currentResponse.ok) throw new Error(await readApiError(currentResponse, messages().failedSaveEmailDesign));
+          setConflict(await currentResponse.json());
+          throw new VersionConflict(messages().emailDesignConflict);
         }
         throw new Error(await readApiError(response, messages().failedSaveEmailDesign));
       }
@@ -289,7 +335,9 @@ function EmailDesignEditor(props: {
       toast.success(messages().emailDesignSaved);
       props.close();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => {
+      if (!(error instanceof VersionConflict)) void prompts.error(error.message);
+    },
   });
   onCleanup(() => save.abort());
 
@@ -302,38 +350,54 @@ function EmailDesignEditor(props: {
         close={() => void closeSafely()}
       />
       <PanelDialog.Body>
-        <PanelDialog.Section title={messages().cssAndPreview} subtitle={messages().cssAndPreviewDescription} icon="ti ti-code">
-          <IgnoredDesignNotice warnings={props.style.formattingWarnings} />
-          <div class="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
-            <TextInput
-              label={messages().mailboxCss}
-              description={messages().unsavedPreviewDescription}
-              value={customCss}
-              onValueChange={setCustomCss}
-              multiline
-              lines={16}
-              monospace
-              placeholder=".mail-content { color: #18181b; }"
-            />
-            <div class="flex min-w-0 flex-col">
-              <p class="mb-1 text-sm font-medium text-primary">{messages().preview}</p>
-              <p class="mb-1 text-xs text-dimmed">{messages().unsavedPreviewDescription}</p>
-              <iframe
-                title={messages().mailboxEmailDesignPreview}
-                sandbox=""
-                class="paper min-h-[22rem] w-full flex-1 bg-white"
-                srcdoc={emailDesignPreviewDocument(customCss(), {
-                  heading: messages().previewHeading,
-                  greeting: messages().previewGreeting,
-                  body: messages().previewBody,
-                  quote: messages().previewQuote,
-                  closing: messages().previewClosing,
-                  team: messages().previewTeam,
-                })}
+        <div class="contents" inert={save.loading()}>
+          <Show when={conflict()}>
+            {(current) => (
+              <VersionChoice
+                message={messages().emailDesignConflict}
+                current={current().customCss}
+                load={() => {
+                  setCustomCss(current().customCss);
+                  setBaseline(current());
+                  props.onSaved(current());
+                  setConflict(undefined);
+                }}
+                overwrite={() => void save.mutate()}
               />
+            )}
+          </Show>
+          <PanelDialog.Section title={messages().cssAndPreview} icon="ti ti-code">
+            <IgnoredDesignNotice warnings={props.style.formattingWarnings} />
+            <div class="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
+              <TextInput
+                label={messages().mailboxCss}
+                value={customCss}
+                onValueChange={setCustomCss}
+                multiline
+                lines={16}
+                monospace
+                placeholder=".mail-content { color: #18181b; }"
+              />
+              <div class="flex min-w-0 flex-col">
+                <p class="mb-1 text-sm font-medium text-primary">{messages().preview}</p>
+                <p class="mb-1 text-xs text-dimmed">{messages().unsavedPreviewDescription}</p>
+                <iframe
+                  title={messages().mailboxEmailDesignPreview}
+                  sandbox=""
+                  class="paper min-h-[22rem] w-full flex-1 bg-white"
+                  srcdoc={emailDesignPreviewDocument(customCss(), {
+                    heading: messages().previewHeading,
+                    greeting: messages().previewGreeting,
+                    body: messages().previewBody,
+                    quote: messages().previewQuote,
+                    closing: messages().previewClosing,
+                    team: messages().previewTeam,
+                  })}
+                />
+              </div>
             </div>
-          </div>
-        </PanelDialog.Section>
+          </PanelDialog.Section>
+        </div>
       </PanelDialog.Body>
       <PanelDialog.Footer>
         <span />
@@ -341,7 +405,7 @@ function EmailDesignEditor(props: {
           <Button variant="ghost" size="sm" type="button" disabled={save.loading()} onClick={() => void closeSafely()}>
             {messages().cancel}
           </Button>
-          <Button size="sm" type="button" disabled={save.loading() || !dirty()} onClick={() => save.mutate()}>
+          <Button size="sm" type="button" disabled={save.loading() || Boolean(conflict()) || !dirty()} onClick={() => save.mutate()}>
             <i class={`ti ${save.loading() ? "ti-loader-2 animate-spin" : "ti-device-floppy"}`} aria-hidden="true" />
             {messages().saveEmailDesign}
           </Button>

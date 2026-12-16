@@ -28,6 +28,7 @@ import { readApiError } from "./api-response";
 import { mailFolderDisplayStates, mailFolderDisplayToStore, mailFolderSettingsRows } from "./mail-folder-settings-model";
 import { flattenMailFolderTree } from "./mail-folder-tree";
 import { mailSettingsMessages } from "./mail-settings-messages";
+import { MailSpecialFolders } from "./v2/MailSettingsStates";
 
 type FolderSelectOption = {
   id: string;
@@ -749,42 +750,35 @@ export default function MailFolderSettings(props: {
         </ul>
       </Show>
 
-      <details class="group rounded-[var(--ui-radius-control)] bg-[var(--ui-surface-subtle)]">
-        <summary class="focus-ui flex cursor-pointer list-none items-center justify-between gap-3 rounded-[var(--ui-radius-control)] px-3 py-2.5 text-sm font-medium text-primary">
-          <span class="flex min-w-0 items-center gap-2">
-            <i class="ti ti-folders text-secondary" aria-hidden="true" />
-            {messages().specialFolderMappings}
-          </span>
-          <i class="ti ti-chevron-down text-secondary transition-transform group-open:rotate-180" aria-hidden="true" />
-        </summary>
-        <div class="flex flex-col gap-2 px-3 pb-3">
-          <p class="text-xs text-dimmed">{messages().specialFolderMappingsDescription}</p>
-          <For each={folderRoles()}>
-            {(role) => {
-              const current = () => props.folders.find((folder) => folder.configuredRole === role.id || folder.role === role.id);
-              return (
-                <Select
-                  label={role.label}
-                  description={messages().folderRoleDescription({ role: role.label })}
-                  icon={role.icon}
-                  value={() => current()?.id ?? null}
-                  selectedLabel={() => {
-                    const folder = current();
-                    return folder ? folderName()(folder) : undefined;
-                  }}
-                  fetchData={fetchRoleFolderOptions}
-                  fetchDebounceMs={0}
-                  placeholder={messages().searchRoleFolders({ role: role.label })}
-                  activeIcon="ti ti-search"
-                  clearable
-                  disabled={props.folderRolePending || busy()}
-                  onValueChange={(folderId) => props.onFolderRoleChange(role.id, folderId ?? "")}
-                />
-              );
-            }}
-          </For>
-        </div>
-      </details>
+      <div class="k2-ui">
+        <MailSpecialFolders>
+          <div class="flex flex-col gap-2 px-3 pb-3">
+            <For each={folderRoles()}>
+              {(role) => {
+                const current = () => props.folders.find((folder) => folder.configuredRole === role.id || folder.role === role.id);
+                return (
+                  <Select
+                    label={role.label}
+                    icon={role.icon}
+                    value={() => current()?.id ?? null}
+                    selectedLabel={() => {
+                      const folder = current();
+                      return folder ? folderName()(folder) : undefined;
+                    }}
+                    fetchData={fetchRoleFolderOptions}
+                    fetchDebounceMs={0}
+                    placeholder={messages().searchRoleFolders({ role: role.label })}
+                    activeIcon="ti ti-search"
+                    clearable
+                    disabled={props.folderRolePending || busy()}
+                    onValueChange={(folderId) => props.onFolderRoleChange(role.id, folderId ?? "")}
+                  />
+                );
+              }}
+            </For>
+          </div>
+        </MailSpecialFolders>
+      </div>
     </div>
   );
 }

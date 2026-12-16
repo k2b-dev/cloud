@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, IconButton, Placeholder, prompts, useLocale } from "@k2b/ui";
+import { IconButton, prompts, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { MailContactDirectory } from "../../contact-directory-settings";
@@ -8,6 +8,7 @@ import { readApiError } from "./api-response";
 import MailboxSettings from "./MailboxSettings";
 import { MailContactDirectoryProvider } from "./mail-contact-directory-context";
 import { mailSettingsMessages } from "./mail-settings-messages";
+import { MailSettingsLoad, MailSettingsRetry } from "./v2/MailSettingsStates";
 
 const settingsDialogFrameClass = "dialog-fixed-frame flex min-h-0 flex-col overflow-hidden";
 
@@ -54,30 +55,13 @@ function MailboxSettingsDialog(props: MailboxSettingsDialogProps) {
     <Show
       when={currentContext()}
       fallback={
-        <div class={`paper relative ${settingsDialogFrameClass} rounded-[var(--ui-radius-frame)] [box-shadow:var(--ui-shadow-float)]`}>
+        <div
+          class={`k2-ui paper relative ${settingsDialogFrameClass} rounded-[var(--ui-radius-frame)] [box-shadow:var(--ui-shadow-float)]`}
+        >
           <IconButton type="button" class="absolute right-4 top-4 z-10" label={messages().closeSettings} onClick={() => props.close()}>
             <i class="ti ti-x" aria-hidden="true" />
           </IconButton>
-          <Show
-            when={!settings.loading()}
-            fallback={
-              <Placeholder state="loading" variant="panel" title={messages().loadingMailboxSettings} class="flex-1 justify-center" />
-            }
-          >
-            <Placeholder
-              state="error"
-              variant="panel"
-              title={messages().couldNotLoadMailboxSettings}
-              description={settings.error()?.message ?? messages().missingMailboxSettings}
-              class="flex-1"
-              action={
-                <Button variant="secondary" size="sm" type="button" onClick={() => void settings.refresh()}>
-                  <i class="ti ti-refresh" aria-hidden="true" />
-                  {messages().retry}
-                </Button>
-              }
-            />
-          </Show>
+          <MailSettingsLoad loading={settings.loading()} onRetry={() => void settings.refresh()} />
         </div>
       }
     >
@@ -85,13 +69,8 @@ function MailboxSettingsDialog(props: MailboxSettingsDialogProps) {
         <div class={settingsDialogFrameClass}>
           <Show when={settings.error()}>
             {(error) => (
-              <div class="px-4 pt-3">
-                <p class="text-xs text-danger">
-                  {error().message}{" "}
-                  <button type="button" class="underline" onClick={() => void settings.refresh()}>
-                    {messages().retry}
-                  </button>
-                </p>
+              <div class="k2-ui">
+                <MailSettingsRetry error={error().message} onRetry={() => void settings.refresh()} />
               </div>
             )}
           </Show>

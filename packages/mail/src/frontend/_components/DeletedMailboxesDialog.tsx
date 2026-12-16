@@ -6,6 +6,7 @@ import type { DeletedMailbox, DeletedMailboxPage } from "../../contracts";
 import { mailOverviewMessages } from "../mail-overview-messages";
 import { assertCursorProgress } from "../pagination";
 import { readApiError } from "./api-response";
+import { MailSettingsRetry } from "./v2/MailSettingsStates";
 
 /** The deleted mailboxes the person administers, each with its way back. */
 function DeletedMailboxesDialog(props: { close: (mailboxId?: string) => void }) {
@@ -33,7 +34,7 @@ function DeletedMailboxesDialog(props: { close: (mailboxId?: string) => void }) 
       <PanelDialog.Header title={text().deletedMailboxes} icon="ti ti-trash" close={() => props.close()} />
       <PanelDialog.Body>
         <Show
-          when={!results.error() && !(results.loading() && mailboxes().length === 0)}
+          when={results.pages().length > 0 || (!results.error() && !results.loading())}
           fallback={
             <Show when={results.error()} fallback={<Placeholder state="loading" variant="panel" title={text().loadingDeletedMailboxes} />}>
               {(error) => (
@@ -79,7 +80,14 @@ function DeletedMailboxesDialog(props: { close: (mailboxId?: string) => void }) 
               )}
             </For>
           </SettingsCollection>
-          <Show when={results.hasMore()}>
+          <Show when={results.error()}>
+            {(error) => (
+              <div class="k2-ui">
+                <MailSettingsRetry error={error().message} onRetry={() => void results.loadMore()} />
+              </div>
+            )}
+          </Show>
+          <Show when={results.hasMore() && !results.error()}>
             <Button variant="secondary" size="sm" type="button" loading={results.loadingMore()} onClick={() => void results.loadMore()}>
               {text().loadMore}
             </Button>

@@ -7,6 +7,7 @@ import type { AttachmentLink, AttachmentLinkPage } from "../../contracts";
 import { assertCursorProgress } from "../pagination";
 import { readApiError } from "./api-response";
 import { mailSettingsMessages } from "./mail-settings-messages";
+import { MailSettingsRetry } from "./v2/MailSettingsStates";
 
 const linkStatus = (link: AttachmentLink): "active" | "expired" | "exhausted" | "revoked" => {
   if (link.revokedAt) return "revoked";
@@ -82,7 +83,7 @@ export default function MailAttachmentLinksSettings(props: { mailboxId: string; 
       <p class="text-xs text-dimmed">{messages().attachmentLinksDescription}</p>
       <Show when={!linkPages.loading()} fallback={<Placeholder state="loading" title={messages().loadingSharedLinks} />}>
         <Show
-          when={!linkPages.error()}
+          when={linkPages.pages().length > 0 || !linkPages.error()}
           fallback={
             <Placeholder
               state="error"
@@ -137,7 +138,7 @@ export default function MailAttachmentLinksSettings(props: { mailboxId: string; 
                   );
                 }}
               </For>
-              <Show when={linkPages.hasMore()}>
+              <Show when={linkPages.hasMore() && !linkPages.error()}>
                 <Button
                   variant="secondary"
                   size="sm"
@@ -150,6 +151,16 @@ export default function MailAttachmentLinksSettings(props: { mailboxId: string; 
                 </Button>
               </Show>
             </div>
+          </Show>
+          <Show when={linkPages.error()}>
+            {(error) => (
+              <div class="k2-ui">
+                <MailSettingsRetry
+                  error={error().message}
+                  onRetry={() => void (linkPages.stale() ? linkPages.refresh() : linkPages.loadMore())}
+                />
+              </div>
+            )}
           </Show>
         </Show>
       </Show>
