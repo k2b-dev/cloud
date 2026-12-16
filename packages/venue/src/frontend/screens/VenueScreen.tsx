@@ -1,7 +1,7 @@
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { documentNavigate, listenPopState, navigate, navigateTo } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
-import { cookies, isComposingKey } from "@k2b/stdlib/browser";
+import { cookies } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { Calendar, type CalendarEvent, Chart, useLocale } from "@k2b/ui";
 import {
@@ -29,7 +29,6 @@ import {
   Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
-import { isServer } from "solid-js/web";
 import { FEEDBACK_LOW_RATING, type ShiftAssignment, type UpcomingSlot } from "../../contracts";
 import { formatDateKey, formatVenueDateTime, formatVenueSpan, formatVenueWeekdayTime, timeZoneName } from "../../time-format";
 import { feedbackRatingTooltip, formatFeedbackRating } from "../_components/venue-workspace/feedback-chart-tooltips";
@@ -614,28 +613,6 @@ const feedbackList = (props: VenueWorkspaceProps, locale: string) => {
   return { query, state: query.parse(params).state };
 };
 
-/** The search over comments in the head; Enter loads the page with the words in the address. */
-function FeedbackSearch(props: VenueWorkspaceProps) {
-  const { t, words } = useVenueWords();
-  const locale = useLocale();
-  const [text, setText] = createSignal(props.initialFeedbackSearch);
-  return (
-    <Input
-      type="search"
-      icon="search"
-      label={t().searchFeedbackComments}
-      placeholder={words().searchShort}
-      value={text()}
-      onInput={setText}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter" || isComposingKey(event) || isServer) return;
-        const { query, state } = feedbackList(props, locale());
-        navigateTo(feedbackHref(props.dashboard.venue.id, query, { ...state, search: text().trim() || undefined }));
-      }}
-    />
-  );
-}
-
 /** Visitor feedback: the three key numbers, the average and the count per day, then the entries, newest first. */
 function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
   const { t, words } = useVenueWords();
@@ -680,6 +657,23 @@ function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
       // the filter bar is the list's one status row: filters, what they found, and the order at its end
       status={
         <FilterBar
+          search={
+            <Input
+              type="search"
+              icon="search"
+              name="q"
+              label={t().searchFeedbackComments}
+              placeholder={words().searchShort}
+              value={state().search ?? ""}
+              send={{
+                action: feedbackHref(venue().id, query(), query().reset()),
+                params: query().serialize(state()),
+                clearOnEscape: true,
+                onSearch: (text) => navigateTo(feedbackHref(venue().id, query(), { ...state(), search: text.trim() || undefined })),
+              }}
+            />
+          }
+          resultsState={props.refreshing ? "loading" : undefined}
           query={query()}
           state={state()}
           onChange={(next) => navigateTo(feedbackHref(venue().id, query(), next))}
@@ -691,7 +685,6 @@ function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
           end={
             <>
               <ListOrder query={query()} state={state()} onChange={() => undefined} />
-              <FeedbackSearch {...props} />
               <Show when={venue().feedbackEnabled}>
                 <Button icon="external-link" href={`/app/venue/public/${venue().id}/feedback`}>
                   {t().feedbackPage}

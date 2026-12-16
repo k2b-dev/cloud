@@ -149,8 +149,8 @@ test("pages keep the filters; the people report searches, sorts and opens a pers
   expect(next).toContain("view=runs");
 
   await goto("sec=budgets&rule=people");
-  await main().getByRole("searchbox", { name: "Find a user, agent or service account" }).fill("Ada");
-  await main().getByRole("searchbox", { name: "Find a user, agent or service account" }).press("Enter");
+  await main().locator(".k2-fbar-search").getByRole("searchbox", { name: "Find a user, agent or service account" }).fill("Ada");
+  await main().locator(".k2-fbar-search").getByRole("searchbox", { name: "Find a user, agent or service account" }).press("Enter");
   await page.waitForURL((url) => url.searchParams.get("search") === "Ada");
   expect(params().get("rule")).toBe("people");
   await goto("sec=budgets&rule=people&sort=cost&direction=desc");

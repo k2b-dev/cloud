@@ -1,5 +1,4 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -26,6 +25,7 @@ import {
 import { createMemo, createSignal, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { type KeyCell, KeyCells } from "../../_components/KeyCells";
+import { ListSearch } from "../../_components/ListSearch";
 import { apiClient } from "../api-client";
 import {
   type LegacyState,
@@ -104,7 +104,6 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
   const earlier = createMemo(() => legacyQuery(locale()));
   const goRegistry = (next: RegistryState, page = 1) => location.assign(notificationsHref("registry", definitions().serialize(next), page));
   const goLegacy = (next: LegacyState, page = 1) => location.assign(notificationsHref("legacy", earlier().serialize(next), page));
-  const search = () => (props.view === "registry" ? props.registry?.state.search : props.legacy?.state.search) ?? "";
   const searchFor = (text: string) => {
     const value = text.trim() || undefined;
     if (props.registry) goRegistry({ ...props.registry.state, search: value });
@@ -210,6 +209,8 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
       <Chip icon="clock">{t().pending}</Chip>
     );
 
+  const searchField = () => <ListSearch label={t().search} href={pageHref(1)} onSearch={searchFor} />;
+
   return (
     <AdminWorkspace
       nav={props.nav}
@@ -236,26 +237,11 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
             />
           }
           end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().search}
-                placeholder={t().search}
-                value={search()}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") searchFor(input.value);
-                  if (event.key === "Escape" && input.value) searchFor("");
-                }}
-              />
-              <Show when={props.legacy && props.legacy.pendingSystem > 0}>
-                <Button icon="send" mutation={sendPending} failed={t().notSent} action={() => void sendAllPending()}>
-                  {t().sendNotificationCount({ count: props.legacy?.pendingSystem ?? 0 })}
-                </Button>
-              </Show>
-            </>
+            <Show when={props.legacy && props.legacy.pendingSystem > 0}>
+              <Button icon="send" mutation={sendPending} failed={t().notSent} action={() => void sendAllPending()}>
+                {t().sendNotificationCount({ count: props.legacy?.pendingSystem ?? 0 })}
+              </Button>
+            </Show>
           }
         />
       }
@@ -269,6 +255,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               <Show when={props.registry}>
                 {(registry) => (
                   <FilterBar
+                    search={searchField()}
                     query={definitions()}
                     state={registry().state}
                     onChange={(next) => goRegistry(next)}
@@ -280,6 +267,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               <Show when={props.legacy}>
                 {(legacy) => (
                   <FilterBar
+                    search={searchField()}
                     query={earlier()}
                     state={legacy().state}
                     onChange={(next) => goLegacy(next)}

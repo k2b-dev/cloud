@@ -1,11 +1,11 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, FilterBar, Input, type NavProps, Notice, Pane, StatusRow, Table } from "@k2b/ui/v2";
+import { Bar, Button, FilterBar, type NavProps, Notice, Pane, StatusRow, Table } from "@k2b/ui/v2";
 import { createMemo, For } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { InfrastructureTabs } from "../../_components/InfrastructureTabs";
 import { type KeyCell, KeyCells } from "../../_components/KeyCells";
+import { ListSearch } from "../../_components/ListSearch";
 import { OpsChartSection } from "../../_components/OpsChartSection";
 import type { OpsChart } from "../../_components/ops-chart";
 import { VALKEY_PATH, type ValkeyState, valkeyHref, valkeyQuery } from "../query";
@@ -40,24 +40,7 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
       head={
         <Bar
           start={<InfrastructureTabs current="valkey" />}
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().searchRedisPrefixesLabel}
-                placeholder={t().searchRedisPrefixes}
-                value={props.state.search ?? ""}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) search("");
-                }}
-              />
-              <Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={valkeyHref(query(), props.state)} />
-            </>
-          }
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={valkeyHref(query(), props.state)} />}
         />
       }
     >
@@ -67,6 +50,14 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
         status={
           <>
             <FilterBar
+              search={
+                <ListSearch
+                  label={t().searchRedisPrefixesLabel}
+                  placeholder={t().searchRedisPrefixes}
+                  href={valkeyHref(query(), props.state)}
+                  onSearch={search}
+                />
+              }
               query={query()}
               state={props.state}
               onChange={(next) => location.replace(valkeyHref(query(), { ...props.state, filters: next.filters, search: next.search }))}

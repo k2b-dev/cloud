@@ -148,7 +148,10 @@ const open = async (view: View, address: string, options: { locale?: string; sta
   return { context, tab, errors, calls, times };
 };
 
-const listRequest = (request: { url(): string }) => new URL(request.url()).pathname.replace(/\/$/, "") === "/api/gateway/runs";
+const listRequest = (request: { url(): string }) => {
+  const path = new URL(request.url()).pathname.replace(/\/$/, "");
+  return path === "/api/gateway/runs" || path === "/api/gateway/runs/minutes";
+};
 const rowTexts = (tab: Page) =>
   tab.locator('.gw-rn-tbl tbody tr:not(.gw-rn-grp), [data-k2-part="Table"] tbody tr, [data-k2-part="Table"] [role="row"]').allInnerTexts();
 const shoot = async (tab: Page, name: string) => {
@@ -192,7 +195,7 @@ describe("the runs list on v2", () => {
         const original = await pager.elementHandle();
         const search = tab.getByRole("searchbox", { name: "Search runs" });
         await search.fill("Postfach");
-        const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
+        const requested = tab.waitForRequest(listRequest);
         await search.press("Enter");
         await requested;
         expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
@@ -214,6 +217,9 @@ describe("the runs list on v2", () => {
     });
     try {
       const search = tab.getByRole("searchbox", { name: "Search runs" });
+      const form = tab.locator(".k2-fbar-search").getByRole("search", { name: "Search runs" });
+      expect(await form.getAttribute("action")).toBe("/admin/observability/runs");
+      expect(await form.locator('input[name="tab"]').inputValue()).toBe("minutes");
       await search.fill("nothing");
       await search.press("Enter");
       const empty = tab.getByText("No runs match these filters.");

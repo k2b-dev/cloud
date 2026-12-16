@@ -1,20 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import {
-  Avatar,
-  Bar,
-  Button,
-  Canvas,
-  Empty,
-  Failed,
-  FilterBar,
-  HeadSearch,
-  Icon,
-  Mark,
-  Notice,
-  Pane,
-  Popover,
-  Workspace,
-} from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Canvas, Empty, Failed, FilterBar, Icon, Input, Mark, Notice, Pane, Popover, Workspace } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
@@ -113,35 +98,7 @@ export default function AuditScreen(props: AuditScreenProps) {
   return (
     <Workspace
       sidebar={<AccountsNav active="activity" pendingRequests={props.pendingRequests} />}
-      head={
-        <Bar
-          start={<ActivityTabs kind="audit" count={props.rows ? props.total : undefined} />}
-          end={
-            <>
-              <HeadSearch
-                name="q"
-                label={t().searchAudit}
-                placeholder={t().searchAudit}
-                value={state().search ?? ""}
-                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                send={{
-                  action: AUDIT_PAGE_PATH,
-                  params: withKind("audit", query().serialize({ ...state(), search: undefined })),
-                  onSearch: search,
-                }}
-                onKeyDown={(event) => {
-                  if (event.isComposing) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Escape" && input.value) {
-                    input.value = "";
-                    search("");
-                  }
-                }}
-              />
-            </>
-          }
-        />
-      }
+      head={<Bar start={<ActivityTabs kind="audit" count={props.rows ? props.total : undefined} />} />}
     >
       <Pane label={t().auditLog}>
         {/* MOCKUP PORT (accounts-v2-mockup v4, "act"): the filter row and the log are the mockup's markup, styled by
@@ -151,6 +108,24 @@ export default function AuditScreen(props: AuditScreenProps) {
           <div class="acp acp-fill" data-scroll-preserve="accounts-audit">
             <div class="acp-tool">
               <FilterBar
+                search={
+                  <Input
+                    type="search"
+                    icon="search"
+                    name="q"
+                    label={t().searchAudit}
+                    placeholder={t().searchAudit}
+                    value={state().search ?? ""}
+                    // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                    send={{
+                      action: AUDIT_PAGE_PATH,
+                      params: withKind("audit", query().serialize({ ...state(), search: undefined })),
+                      onSearch: search,
+                      clearOnEscape: true,
+                    }}
+                  />
+                }
+                resultsState={props.rows ? undefined : "error"}
                 query={query()}
                 state={state()}
                 onChange={change}

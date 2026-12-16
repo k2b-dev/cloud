@@ -1004,6 +1004,7 @@ describe("Venue on v2", () => {
   test("feedback filters are statements in the filter bar and live in the address", async () => {
     const { context, tab, errors } = await open(desktop, "/app/venue/Cafe01/feedback");
     try {
+      expect(await tab.locator('.k2-fbar-search input[type="search"]').count()).toBe(1);
       await tab
         .getByRole("button", { name: /Zeitraum/ })
         .first()

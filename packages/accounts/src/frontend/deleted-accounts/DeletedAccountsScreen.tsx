@@ -9,8 +9,8 @@ import {
   Facts,
   Failed,
   FilterBar,
-  HeadSearch,
   Inline,
+  Input,
   Notice,
   Pane,
   Section,
@@ -112,33 +112,7 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
   return (
     <Workspace
       sidebar={<AccountsNav active="activity" pendingRequests={props.pendingRequests} />}
-      head={
-        <Bar
-          start={<ActivityTabs kind="deleted" count={props.rows ? props.total : undefined} />}
-          end={
-            <HeadSearch
-              name="q"
-              label={d().searchLabel}
-              placeholder={d().searchLabel}
-              value={state().search ?? ""}
-              // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-              send={{
-                action: DELETED_PATH,
-                params: withKind("deleted", query().serialize({ ...state(), search: undefined })),
-                onSearch: search,
-              }}
-              onKeyDown={(event) => {
-                if (event.isComposing) return;
-                const input = event.currentTarget as HTMLInputElement;
-                if (event.key === "Escape" && input.value) {
-                  input.value = "";
-                  search("");
-                }
-              }}
-            />
-          }
-        />
-      }
+      head={<Bar start={<ActivityTabs kind="deleted" count={props.rows ? props.total : undefined} />} />}
     >
       <Pane.Split>
         <Pane label={t().deletedAccounts}>
@@ -148,6 +122,24 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
             <div class="acp acp-fill" data-scroll-preserve="accounts-deleted">
               <div class="acp-tool">
                 <FilterBar
+                  search={
+                    <Input
+                      type="search"
+                      icon="search"
+                      name="q"
+                      label={d().searchLabel}
+                      placeholder={d().searchLabel}
+                      value={state().search ?? ""}
+                      // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                      send={{
+                        action: DELETED_PATH,
+                        params: withKind("deleted", query().serialize({ ...state(), search: undefined })),
+                        onSearch: search,
+                        clearOnEscape: true,
+                      }}
+                    />
+                  }
+                  resultsState={props.rows ? undefined : "error"}
                   query={query()}
                   state={state()}
                   onChange={change}
