@@ -1424,11 +1424,12 @@ describe("Mail rows that an action takes out of the list", () => {
     }, fraction);
 
   for (const viewport of [
+    { name: "wide", context: { viewport: { width: 1440, height: 900 } } },
     { name: "desktop", context: { viewport: { width: 1366, height: 900 } } },
     { name: "phone", context: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
   ] satisfies { name: string; context: BrowserContextOptions }[]) {
     test(`${viewport.name}: collapses in place, the rows below close the gap, and dropping the row moves nothing`, async () => {
-      const page = await load({ context: viewport.context });
+      const page = await load({ context: viewport.context, listSize: viewport.name === "wide" ? 700 : undefined });
       try {
         const before = await positions(page);
         const left = (await box(page, row("Cv0002")))!;

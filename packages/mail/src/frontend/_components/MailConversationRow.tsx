@@ -1,6 +1,6 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { AvatarFaces, ContextMenu, Dropdown, type DropdownItem, type HoverPreviewController, Tooltip, useLocale } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { useMailCloudId } from "./mail-cloud-id";
 import { type MailConversationRowMenuActions, mailConversationRowMenuItems } from "./mail-conversation-menu";
 import { MAX_MAIL_CONVERSATION_SELECTION } from "./mail-conversation-selection";
@@ -108,11 +108,6 @@ export default function MailConversationRow(props: {
   const quickLookId = props.item.selectionKind === "conversation" ? props.item.conversationId : null;
   const quickLook = quickLookId ? props.quickLook : undefined;
   const peeking = () => Boolean(quickLook && quickLook.active() === quickLookId);
-  let entry: HTMLDivElement | undefined;
-  // The collapse starts from the row's own height; a fixed value would make taller rows jump first.
-  createEffect(() => {
-    if (props.leaving && entry) entry.style.setProperty("--mail-row-height", `${entry.offsetHeight}px`);
-  });
 
   const cloudId = useMailCloudId();
   // The row's "…" and right-click menus are the reader's menu for this conversation.
@@ -322,7 +317,6 @@ export default function MailConversationRow(props: {
   return (
     <div
       ref={(element) => {
-        entry = element;
         if (quickLook && quickLookId) quickLook.anchor(quickLookId, () => link)(element);
       }}
       data-leaving={props.leaving ? "true" : undefined}

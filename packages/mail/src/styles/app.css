@@ -63,7 +63,7 @@
     background: var(--k2b-row-selected);
   }
 
-  /* A row an action takes out of the list closes its gap from its measured height, so the rows below slide up
+  /* A row an action takes out of the list closes its gap from its current density, so the rows below slide up
      instead of jumping; the list drops the row when the collapse ends. It keeps no hover or focus meanwhile. */
   .mail-list-entry[data-leaving] {
     align-items: start;
@@ -1095,10 +1095,10 @@
 /* The end state takes the list's 0.125rem row gap along, so nothing moves when the row is dropped. */
 @keyframes mail-list-row-leave {
   from {
-    height: var(--mail-row-height);
+    block-size: var(--mail-row-size);
   }
   to {
-    height: 0;
+    block-size: 0;
     margin-bottom: -0.125rem;
     opacity: 0;
   }
