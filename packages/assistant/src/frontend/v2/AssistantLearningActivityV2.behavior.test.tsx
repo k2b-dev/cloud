@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { AiMemoryLearningRun } from "@k2b/cloud/ai";
+import { delegateEvents } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 
 // What Personalization learned, on v2: each run a row with its chat, what changed and its state; its details one press
@@ -43,6 +44,7 @@ const run: AiMemoryLearningRun = {
 
 test("the activity lists each run and opens its details; a failed read says so and Retry reads again", async () => {
   const dom = createDomTestHarness();
+  delegateEvents(["click"]);
   let fail = true;
   const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(async () => {
     if (fail) throw new Error("offline");
@@ -102,6 +104,7 @@ test("the activity lists each run and opens its details; a failed read says so a
 
 test("Next and Previous page by cursor: the next page starts after the last run shown, and Previous shows the first again", async () => {
   const dom = createDomTestHarness();
+  delegateEvents(["click"]);
   const runs = (from: number, count: number) =>
     Array.from({ length: count }, (_, index) => ({ ...run, id: `run${from + index}`, conversationTitle: `Lauf ${from + index}` }));
   const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(async (input = {}) =>

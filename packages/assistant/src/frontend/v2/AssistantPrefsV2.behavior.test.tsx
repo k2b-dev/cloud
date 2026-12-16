@@ -513,6 +513,7 @@ test("Back from a Skill restores the filtered count, query and list position", a
   expect(search().value).toBe("mail");
   expect(count()).toBe("31");
   expect(body.scrollTop).toBe(168);
+  expect(document.activeElement).toBe(h.root.querySelector(".gs-open"));
   search().value = "none";
   search().dispatchEvent(new Event("input", { bubbles: true }));
   expect(count()).toBe("0");

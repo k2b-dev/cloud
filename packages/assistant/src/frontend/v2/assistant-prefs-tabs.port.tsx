@@ -451,6 +451,7 @@ export function SkillsTab(props: {
                         <button
                           type="button"
                           class="gs-nm gs-open"
+                          data-skill-id={skill.id}
                           title={skill.name}
                           onClick={() => props.onOpenEditor({ skillId: skill.id })}
                         >

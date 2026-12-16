@@ -120,8 +120,16 @@ export default function AssistantPrefsV2(props: {
   createEffect(
     on(
       () => [props.tab, props.skill] as const,
-      ([tab, id]) => {
-        if (scroll) scroll.scrollTop = tab === "skills" && !id ? skillTop : 0;
+      ([tab, id], previous) => {
+        if (!scroll) return;
+        const list = tab === "skills" && !id;
+        scroll.scrollTop = list ? skillTop : 0;
+        if (list && previous?.[0] === "skills" && previous[1]) {
+          const opener = [...scroll.querySelectorAll<HTMLButtonElement>("[data-skill-id]")].find(
+            (button) => button.dataset.skillId === previous[1],
+          );
+          (opener ?? scroll.querySelector<HTMLInputElement>(".gs-search input"))?.focus({ preventScroll: true });
+        }
       },
     ),
   );
