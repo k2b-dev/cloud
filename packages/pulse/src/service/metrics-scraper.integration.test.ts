@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { sql } from "@k2b/cloud";
 import { SQL } from "bun";
 import { requireInfra, suiteFor, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { userScope } from "./access.test-fixture";
 import { installIngestControlsFixture } from "./ingest-controls.test-fixture";
 
 if (testInfra.database && testInfra.valkey && testInfra.clickhouse) {
@@ -192,7 +193,7 @@ suiteFor(
       const updated = await updateSource({
         baseId: f.base.id,
         sourceId: f.sourceId,
-        user: { id: userId },
+        user: userScope(userId),
         metricFilters: ["keep_one", "node_*"],
       });
       expect(updated.ok && updated.data.metricFilters).toEqual(["keep_one", "node_*"]);
@@ -206,7 +207,7 @@ suiteFor(
       ).toBe(true);
       expect(await f.read("series", "metric", "ORDER BY metric")).toEqual([{ metric: "keep_one" }, { metric: "node_cpu_seconds_total" }]);
       await sql`UPDATE pulse.sources SET throttled_at=${f.clock()} WHERE id=${f.sourceId}::uuid`;
-      const source = await getSource(f.sourceId, { id: userId }, f.clock());
+      const source = await getSource(f.sourceId, userScope(userId), f.clock());
       expect(source.ok && source.data.status).toMatchObject({
         newestDataAt: f.clock().toISOString(),
         throttled: true,
@@ -215,13 +216,13 @@ suiteFor(
         skippedSummaries: 0,
         lastError: null,
       });
-      const stale = await getSource(f.sourceId, { id: userId }, new Date("2026-10-17T12:05:00Z"));
+      const stale = await getSource(f.sourceId, userScope(userId), new Date("2026-10-17T12:05:00Z"));
       expect(stale.ok && stale.data.status.throttled).toBe(false);
       expect(
-        await updateSource({ baseId: f.base.id, sourceId: f.sourceId, user: { id: userId }, metricFilters: ["bad*name"] }),
+        await updateSource({ baseId: f.base.id, sourceId: f.sourceId, user: userScope(userId), metricFilters: ["bad*name"] }),
       ).toMatchObject({ ok: false, error: { status: 400 } });
       expect(
-        await createSource({ baseId: f.base.id, user: { id: userId }, kind: "http_ingest", name: "wrong", metricFilters: [] }),
+        await createSource({ baseId: f.base.id, user: userScope(userId), kind: "http_ingest", name: "wrong", metricFilters: [] }),
       ).toMatchObject({ ok: false, error: { status: 400 } });
     } finally {
       endpoint.stop(true);
@@ -241,7 +242,7 @@ suiteFor(
       const token = await encryptSecret("fixture-bearer");
       await sql`UPDATE pulse.sources SET kind='metrics',endpoint_url='http://127.0.0.1:9100/metrics',bearer_token_encrypted=${token} WHERE id=${f.sourceId}::uuid`;
       const patch = (endpointUrl: string, bearerToken?: string) =>
-        updateSource({ baseId: f.base.id, sourceId: f.sourceId, user: { id: userId }, endpointUrl, bearerToken });
+        updateSource({ baseId: f.base.id, sourceId: f.sourceId, user: userScope(userId), endpointUrl, bearerToken });
       expect((await patch("http://127.0.0.1:9100/other")).ok).toBe(true);
       expect((await sql`SELECT bearer_token_encrypted FROM pulse.sources WHERE id=${f.sourceId}::uuid`)[0]?.bearer_token_encrypted).toBe(
         token,

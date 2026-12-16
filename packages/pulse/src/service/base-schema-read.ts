@@ -1,6 +1,4 @@
 import { sql } from "@k2b/cloud";
-import type { RequestActor } from "@k2b/cloud/contracts";
-import type { AccessSubject } from "@k2b/cloud/server";
 import { z } from "zod";
 import {
   type BaseSchemaRead,
@@ -27,7 +25,7 @@ import {
 } from "../schema-contracts";
 import type { ReadProfileName } from "../store/admin-contracts";
 import { type SqlRows, sqlRunner } from "../store/sql-run";
-import { accessScopeFor, requireBaseAccess } from "./access-control";
+import { authorizeBase, type BaseIdentity, baseIdFor, identityScope } from "./access-control";
 import { resolvePublicId } from "./public-resources";
 import { sqlAdmission } from "./sql-admission";
 import { SqlError } from "./sql-errors";
@@ -214,17 +212,17 @@ const parseCached = (value: string): unknown => {
 };
 const noAccess = () => new SqlError("NO_READ_ACCESS", "Read access to this Pulse base is required");
 
-const authorizedBase = async (input: { actor: RequestActor; accessSubject: AccessSubject; baseId: string }): Promise<SchemaBase> => {
-  const scope = accessScopeFor(input.actor, input.accessSubject);
+const authorizedBase = async (input: BaseIdentity & { baseId: string }): Promise<SchemaBase> => {
+  const scope = identityScope(input);
   if (!scope.ok) throw noAccess();
   const baseId = z.uuid().safeParse(input.baseId).success ? input.baseId : await resolvePublicId("bases", input.baseId);
   if (!baseId) throw noAccess();
-  const access = await requireBaseAccess(baseId, scope.data, "read");
+  const access = await authorizeBase(baseId, scope.data, "read");
   if (!access.ok) throw noAccess();
   const [base] = await sql<SchemaBase[]>`
     SELECT b.id,b.short_id,b.timezone,s.profile,s.database_name,s.queries_per_hour,s.state,s.reset_generation::text AS reset_generation
     FROM pulse.bases b JOIN pulse.base_stores s ON s.base_id=b.id
-    WHERE b.id=${baseId}::uuid AND b.deletion_started_at IS NULL`;
+    WHERE b.id=${baseIdFor(access.data, "read")}::uuid AND b.deletion_started_at IS NULL`;
   if (!base || base.state !== "active") throw new SqlError("STORE_UNAVAILABLE", "The Pulse base data store is not active");
   return base;
 };
@@ -451,13 +449,13 @@ const computeSchema = async (base: SchemaBase, kind: string | undefined, signal?
  * A named kind adds its newest entries. Reads only the base's read views, so confidential event data never appears.
  * Every entry (HTTP, capability, CLI) calls here; results are cached per base and clear generation for 5 minutes.
  */
-export const readBaseSchema = async (input: {
-  actor: RequestActor;
-  accessSubject: AccessSubject;
-  baseId: string;
-  signal?: AbortSignal;
-  kind?: string;
-}): Promise<SchemaReadResult> => {
+export const readBaseSchema = async (
+  input: BaseIdentity & {
+    baseId: string;
+    signal?: AbortSignal;
+    kind?: string;
+  },
+): Promise<SchemaReadResult> => {
   const kind = input.kind === undefined ? undefined : SchemaKindFilterSchema.safeParse(input.kind);
   if (kind && !kind.success)
     return { ok: false, error: { code: "BAD_INPUT", message: kind.error.issues[0]?.message ?? "Invalid kind", status: 400 } };

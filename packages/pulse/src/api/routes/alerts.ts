@@ -1,9 +1,10 @@
-import { type AuthContext, jsonResponse, type Result, v } from "@k2b/cloud/server";
+import { type AuthContext, jsonResponse, ok, type Result, v } from "@k2b/cloud/server";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { alertRules } from "../../service/alert-rules";
 import { AlertRuleSchema, AlertRulesPageSchema, AlertSaveSchema } from "../alert-schemas";
+import { requestAccessScope } from "../shared";
 
 const ErrorBody = z.object({ code: z.string(), message: z.string() });
 const metadata = (summary: string, schema: z.ZodType, status: 200 | 201 = 200) =>
@@ -21,6 +22,7 @@ const metadata = (summary: string, schema: z.ZodType, status: 200 | 201 = 200) =
 const identity = (c: Context<AuthContext>) => ({
   actor: c.get("actor"),
   accessSubject: c.get("accessSubject"),
+  scope: ok(requestAccessScope(c)),
   baseId: c.req.param("baseId")!,
   requestId: c.req.header("x-request-id"),
 });

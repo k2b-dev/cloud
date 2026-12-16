@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { type AuthContext, err, fail, ok } from "@k2b/cloud/server";
+import { type AuthContext, ok } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { type Context, Hono } from "hono";
 import { pulseService } from "../../service";
@@ -27,7 +27,8 @@ const stubBase = () => {
   const list = spyOn(pulseService.source, "list").mockResolvedValue(ok([]));
   const count = spyOn(pulseService.source, "count").mockResolvedValue(ok(4));
   const get = spyOn(pulseService.base, "get").mockResolvedValue(ok(fixtureBase({ id: baseId, name: "Werkstatt" })));
-  const grant = spyOn(access, "requireBaseAccess").mockResolvedValue(ok("admin"));
+  const grant = spyOn(access, "mayAdministerBase").mockResolvedValue(true);
+  spies.push(spyOn(access, "baseLevel").mockResolvedValue("admin"));
   const saved = spyOn(savedQueries, "list").mockResolvedValue(ok({ items: [], total: 0, nextOffset: null }));
   spies.push(saved);
   spies.push(spyOn(pulseService.source, "figures").mockResolvedValue(ok(figuresOf([]))));
@@ -54,6 +55,7 @@ const load = async <T>(pattern: string, path: string, loader: (c: Context<AuthCo
     .use("*", async (c, next) => {
       c.set("actor", identity.actor);
       c.set("accessSubject", identity.accessSubject);
+      c.set("credentialKind", "session");
       await next();
     })
     .get(pattern, async (c) => {
@@ -99,6 +101,6 @@ test("every page of a base in deletion is its admin's deletion page, reads no so
     expect(await page()).toMatchObject({ kind: "deleting", base: { id: "Base01", name: "Altes Lager", state: "deleting" } });
   expect(list).not.toHaveBeenCalled();
   // someone who only reads the base: no page
-  grant.mockImplementation(async (_base, _scope, required) => (required === "admin" ? fail(err.forbidden("Access denied")) : ok("read")));
+  grant.mockResolvedValue(false);
   for (const page of pages) expect(await page()).toEqual({ kind: "error", status: 404 });
 });

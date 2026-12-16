@@ -7,6 +7,7 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { baseStore } from "../store/base-store";
 import { installFixtureStore } from "../store/base-store.test-fixture";
+import { userScope } from "./access.test-fixture";
 import { deterministicRowId } from "./ingest-bulk";
 import { removeSource, updateSource } from "./source-management";
 import { mirrorPendingSources } from "./source-mirror";
@@ -144,7 +145,7 @@ suiteFor(
     await sql`INSERT INTO pulse.base_access VALUES(${f.base.id}::uuid,${grant!.id}::uuid)`;
     const held = holdEventInsert(f.store);
     try {
-      const scope = { baseId: f.base.id, sourceId: f.sourceId, user: { id: writer!.id } };
+      const scope = { baseId: f.base.id, sourceId: f.sourceId, user: userScope(writer!.id) };
       const write = f.write({ events: [{ kind: "accepted-before-disable" }] }, "held");
       await held.entered;
       const started = performance.now();

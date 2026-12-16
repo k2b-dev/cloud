@@ -4,6 +4,7 @@ import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { Hono } from "hono";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sendWebsiteDelivery, WebsiteDeliverySchema } from "../../examples/website-tracking";
+import { userScope, withAuthority } from "../service/access.test-fixture";
 
 let pulseCapabilities: typeof import("../capabilities")["pulseCapabilities"];
 let pulseService: typeof import("../service")["pulseService"];
@@ -84,7 +85,7 @@ suiteFor(
     const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${user!.id}::uuid,'admin') RETURNING id`;
     await sql`INSERT INTO pulse.base_access VALUES(${base.id}::uuid,${grant!.id}::uuid)`;
     await sql`UPDATE pulse.bases SET timezone='Europe/Berlin' WHERE id=${base.id}::uuid`;
-    const context: CapabilityExecutionContext = {
+    const context: CapabilityExecutionContext = withAuthority({
       ...identity,
       user: identity.actor.user,
       locale: "en",
@@ -93,7 +94,7 @@ suiteFor(
       origin: "assistant",
       signal: new AbortController().signal,
       idempotencyKey: "create-website-source",
-    };
+    });
     let ingestServer: ReturnType<typeof Bun.serve> | undefined;
     // The HTTP writer uses the process store. Keep its identifier guard aligned
     // with the disposable ClickHouse namespace, without replacing the writer.
@@ -109,7 +110,7 @@ suiteFor(
       const token = await createSourceApiKey({
         baseId: base.id,
         sourceId: internalSource!.id,
-        user: identity.actor.user,
+        user: userScope(identity.actor.user.id),
         name: "website backend",
         permission: "write",
       });
@@ -254,7 +255,7 @@ suiteFor(
         { id: string }[]
       >`INSERT INTO auth.access(service_account_id,permission) VALUES(${agentId}::uuid,'write') RETURNING id`;
       await sql`INSERT INTO pulse.base_access VALUES(${base.id}::uuid,${agentGrant!.id}::uuid)`;
-      const agentContext: CapabilityExecutionContext = {
+      const agentContext: CapabilityExecutionContext = withAuthority({
         ...context,
         user: null,
         actor: {
@@ -276,7 +277,7 @@ suiteFor(
         },
         accessSubject: { type: "service_account", serviceAccountId: agentId },
         idempotencyKey: "agent-source-create",
-      };
+      });
       const agentSource = await pulseCapabilities.actions["source.create"].run(
         { name: "Agent collector", kind: "http_ingest" },
         agentContext,
@@ -334,7 +335,9 @@ suiteFor(
       });
       // ClickHouse returns a Date for calendar weeks and a DateTime for minute buckets.
       expect(intervals.rows).toEqual([["2026-10-20 12:00:00", "2026-10-19"]]);
-      expect(await pulseService.source.remove({ baseId: base.id, sourceId: internalSource!.id, user: identity.actor.user })).toMatchObject({
+      expect(
+        await pulseService.source.remove({ baseId: base.id, sourceId: internalSource!.id, user: userScope(identity.actor.user.id) }),
+      ).toMatchObject({
         ok: true,
       });
       const revoked = await fetch(config.endpoint, {

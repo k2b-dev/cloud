@@ -1,10 +1,11 @@
-import { type AuthContext, auth, jsonResponse, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, jsonResponse, ok, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout, v } from "@k2b/cloud/server";
 import type { Result, ServiceError } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { savedQueries } from "../../service/saved-queries";
 import { baseSqlLimits, cancelBaseSql, runBaseSql } from "../../service/sql-service";
+import { requestAccessScope } from "../shared";
 
 import { SavedQueriesPageSchema, SavedQuerySchema, SqlLimitsSchema, SqlResultSchema } from "../sql-schemas";
 
@@ -33,6 +34,7 @@ const metadata = (summary: string, schema: z.ZodType, status: 200 | 201 = 200) =
 const identity = (c: Context<AuthContext>) => ({
   actor: c.get("actor"),
   accessSubject: c.get("accessSubject"),
+  scope: ok(requestAccessScope(c)),
   baseId: c.req.param("baseId")!,
   requestId: c.req.header("x-request-id"),
 });

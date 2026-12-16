@@ -111,6 +111,7 @@ test("a base without access answers 403 with Pulse's own page in its frame, and 
         c.set("runtime", { apps: [] });
         c.set("actor", identity.actor);
         c.set("accessSubject", identity.accessSubject);
+        c.set("credentialKind", "session");
         await next();
       })
       // through the app's page handler, as the base pages answer

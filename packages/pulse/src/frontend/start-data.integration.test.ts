@@ -6,6 +6,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import type { PulseNav } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { userScope } from "../service/access.test-fixture";
 import { baseNav } from "../service/base-nav";
 import { seedActiveBaseStore } from "../service/base-store.test-fixture";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
@@ -91,6 +92,7 @@ suiteFor("database", "valkey")("Pulse start", () => {
         .use("*", async (c, next) => {
           c.set("actor", identity.actor);
           c.set("accessSubject", identity.accessSubject);
+          c.set("credentialKind", "session");
           await next();
         })
         .get(pattern, async (c) => {
@@ -130,7 +132,7 @@ suiteFor("database", "valkey")("Pulse start", () => {
 
   test("the sidebar reads its bases and the deletions its admin follows in one statement", async () => {
     // the person as every page reads them: their own grants
-    const scope = { id: member };
+    const scope = userScope(member);
     await baseNav(scope);
     const meter = await meterSql();
     try {
@@ -155,7 +157,7 @@ suiteFor("database", "valkey")("Pulse start", () => {
     expect(page.result).toMatchObject({ kind: "deleting", base: { id: deleting, name: "Altes Lager", state: "deleting" } });
     // public id, the one grant read, the sidebar, and the base as every base page reads it (row, store, member count, the
     // admin's first members and their names); no source, attention or settings read follows (28.11.2026)
-    const pinned = 9;
+    const pinned = 8;
     if (page.statements.length !== pinned)
       console.info(`pulse deleting page:\n${page.statements.map((text, index) => `  ${index + 1}. ${text}`).join("\n")}`);
     expect(page.statements).toHaveLength(pinned);

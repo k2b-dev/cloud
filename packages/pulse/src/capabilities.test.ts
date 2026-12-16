@@ -11,6 +11,7 @@ import {
   IngestWriteInputSchema,
   SourceReadInputSchema,
 } from "./capability-contracts";
+import { withAuthority } from "./service/access.test-fixture";
 import { savedQueries } from "./service/saved-queries";
 import { adminFixtureIdentity } from "./store/admin-identity.test-fixture";
 import { fixturePolicy } from "./store/base-store.test-fixture";
@@ -123,7 +124,7 @@ test("preserves the base result contract", () => {
 
 test("delete capability returns its declared receipt when the service returns no data", async () => {
   const remove = spyOn(savedQueries, "remove").mockResolvedValue(ok());
-  const context: CapabilityExecutionContext = {
+  const context: CapabilityExecutionContext = withAuthority({
     ...adminFixtureIdentity(),
     user: null,
     locale: "en",
@@ -132,7 +133,7 @@ test("delete capability returns its declared receipt when the service returns no
     origin: "http",
     signal: new AbortController().signal,
     idempotencyKey: "delete-receipt-test",
-  };
+  });
   try {
     const action = pulseCapabilities.actions["saved_query.delete"];
     const result = await action.run({ queryId: "Query1", expectedRevision: 1 }, context);
@@ -198,7 +199,7 @@ test("Pulse actions name the base once and retain subordinate IDs", () => {
 });
 
 test("saved-query actions reject UUID Base targets instead of giving one Base two target identities", async () => {
-  const context: CapabilityExecutionContext = {
+  const context: CapabilityExecutionContext = withAuthority({
     ...adminFixtureIdentity(),
     user: null,
     locale: "en",
@@ -207,7 +208,7 @@ test("saved-query actions reject UUID Base targets instead of giving one Base tw
     origin: "http",
     signal: new AbortController().signal,
     idempotencyKey: "target-identity",
-  };
+  });
   const action = pulseCapabilities.actions["saved_query.delete"];
   const input = { queryId: "Query1", expectedRevision: 1 };
   expect(await action.review(input, context)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });

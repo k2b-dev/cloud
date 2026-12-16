@@ -1,17 +1,17 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
-import type { AccessSubject, RequestActor } from "@k2b/cloud/contracts";
+import type { RequestActor } from "@k2b/cloud/contracts";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
 import { isUniqueViolation } from "@k2b/cloud/services";
 import { z } from "zod";
 import { withShortId } from "../lib/short-id";
 import { SqlInputError, validateSqlInput } from "../sql-params";
-import { accessScopeFor, requireBaseAccess, requireBaseActive } from "./access-control";
+import { authorizeBase, type BaseIdentity, baseIdFor, identityScope, requireBaseActive } from "./access-control";
 import { recordBaseActivity } from "./base-activity";
 import { resolvePublicId } from "./public-resources";
 import { iso } from "./telemetry-values";
 
-type Identity = { actor: RequestActor; accessSubject: AccessSubject };
+type Identity = BaseIdentity;
 type BaseInput = Identity & { baseId: string; requestId?: string };
 export type SavedQuery = {
   id: string;
@@ -60,12 +60,12 @@ const map = (row: Row): SavedQuery => ({
   updatedAt: iso(row.updated_at),
 });
 const authorize = async (input: BaseInput, permission: "read" | "write") => {
-  const scope = accessScopeFor(input.actor, input.accessSubject);
+  const scope = identityScope(input);
   if (!scope.ok) return scope;
   const baseId = z.uuid().safeParse(input.baseId).success ? input.baseId : await resolvePublicId("bases", input.baseId);
   if (!baseId) return fail(err.notFound("Pulse base"));
-  const access = await requireBaseAccess(baseId, scope.data, permission);
-  return access.ok ? ok({ baseId, scope: scope.data }) : access;
+  const access = await authorizeBase(baseId, scope.data, permission);
+  return access.ok ? ok({ baseId: baseIdFor(access.data, permission), scope: scope.data }) : access;
 };
 const queryCondition = (reference: string) =>
   z.uuid().safeParse(reference).success ? sql`q.id=${reference}::uuid` : sql`q.short_id=${reference}`;
@@ -144,16 +144,17 @@ const save = async (input: SaveQueryInput): Promise<Result<SavedQuery>> => {
     throw error;
   }
   const params = Object.fromEntries(Object.entries(input.params ?? {}).sort(([a], [b]) => a.localeCompare(b)));
-  const { baseId, scope } = authorized.data,
+  const { baseId: target, scope } = authorized.data,
     key = receiptKey(input, "save"),
     // Same hash as before pinning was removed, so earlier receipts still replay.
     hash = digest([input.queryId ?? null, input.expectedRevision ?? null, name, checked.sql, params]);
   try {
     return await withShortId("saved_query", (shortId) =>
       sql.begin(async (tx): Promise<Result<SavedQuery>> => {
-        await tx`SELECT id FROM pulse.bases WHERE id=${baseId}::uuid FOR UPDATE`;
-        const access = await requireBaseAccess(baseId, scope, "write", tx);
+        await tx`SELECT id FROM pulse.bases WHERE id=${target}::uuid FOR UPDATE`;
+        const access = await authorizeBase(target, scope, "write", tx);
         if (!access.ok) return access;
+        const baseId = baseIdFor(access.data, "write");
         const replay = await receipt<SavedQuery & { pinned?: boolean }>(tx, baseId, key, hash);
         // Receipts from before 0.84 may still carry the removed pin flag. Never
         // replace replay with a current read, even if the query changed since.
@@ -207,13 +208,14 @@ const remove = async (input: BaseInput & { queryId: string; expectedRevision: nu
   if (!idempotencyValid(input.idempotencyKey)) return fail(err.badInput("Idempotency-Key must contain 1 to 200 bytes"));
   if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1)
     return fail(err.badInput("expectedRevision is required for deletion"));
-  const { baseId, scope } = authorized.data,
+  const { baseId: target, scope } = authorized.data,
     key = receiptKey(input, "delete"),
     hash = digest([input.queryId, input.expectedRevision]);
   return sql.begin(async (tx): Promise<Result<void>> => {
-    await tx`SELECT id FROM pulse.bases WHERE id=${baseId}::uuid FOR UPDATE`;
-    const access = await requireBaseAccess(baseId, scope, "write", tx);
+    await tx`SELECT id FROM pulse.bases WHERE id=${target}::uuid FOR UPDATE`;
+    const access = await authorizeBase(target, scope, "write", tx);
     if (!access.ok) return access;
+    const baseId = baseIdFor(access.data, "write");
     const replay = await receipt<null>(tx, baseId, key, hash);
     if (replay) return replay.ok ? ok() : replay;
     const active = await requireBaseActive(baseId, tx);

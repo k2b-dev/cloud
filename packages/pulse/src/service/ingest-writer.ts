@@ -19,7 +19,7 @@ import {
   validateEventSensitive,
   validateResourceIdentity,
 } from "../telemetry-contract";
-import { requireBaseWritable } from "./access-control";
+import { type AccessScope, authorizeBase, baseIdFor, requireBaseWritable } from "./access-control";
 import {
   type IngestStore,
   type PlannedStates,
@@ -198,12 +198,30 @@ export type IngestParams = {
   sourceId: string;
   batch: PulseIngestBatch;
   ownedSource?: OwnedIngestIdentity;
+  scope?: AccessScope;
   idempotencyKey?: string | null;
   requestBytes?: number;
   locale?: string;
   /** Internal scrape fence captured before remote collection starts. */
   resetGeneration?: string;
 };
+
+// Both the committed preflight and the write recheck under their own source lock.
+// Internal scrapes and exact source-token requests arrive through separate admission paths.
+async function ingestTarget(params: IngestParams, tx: PulseSqlClient) {
+  let baseId = params.baseId;
+  if (params.scope) {
+    const access = await authorizeBase(baseId, params.scope, "write", tx);
+    if (!access.ok) throw new IngestTransactionFailure(access.error);
+    baseId = baseIdFor(access.data, "write");
+  }
+  if (params.ownedSource) {
+    const owned = await requireOwnedIngestSource(baseId, params.sourceId, params.ownedSource, tx);
+    if (!owned.ok) throw new IngestTransactionFailure(owned.error);
+    baseId = owned.data.baseId;
+  }
+  return baseId;
+}
 
 export const createIngestWriter = ({
   store = baseStore,
@@ -254,11 +272,8 @@ export const createIngestWriter = ({
         if (params.resetGeneration !== undefined && params.resetGeneration !== base.reset_generation)
           throw new IngestTransactionFailure(err.conflict("Base data was reset during scrape"));
         if (!sameCheckpoint(base, inspected.row)) throw new BaseStoreError("CHECKPOINT_CHANGED");
-        if (params.ownedSource) {
-          const owned = await requireOwnedIngestSource(params.baseId, params.sourceId, params.ownedSource, tx);
-          if (!owned.ok) throw new IngestTransactionFailure(owned.error);
-        }
-        await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`pulse.ingest:${params.baseId}`},0))`;
+        const baseId = await ingestTarget(params, tx);
+        await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`pulse.ingest:${baseId}`},0))`;
         let acceptedAt = new Date(Math.max(now.getTime(), base.lastAcceptedAt ? base.lastAcceptedAt.getTime() + 1 : now.getTime()));
         let plannedStates: PlannedStates | null = null;
         let replay = false;
@@ -284,7 +299,7 @@ export const createIngestWriter = ({
           replay = existing.state === "done" || existing.planned_states !== null;
         }
         const [limits] =
-          await tx`SELECT values_per_minute,bytes_per_minute,storage_bytes,usage_bytes FROM pulse.base_stores WHERE base_id=${params.baseId}::uuid`;
+          await tx`SELECT values_per_minute,bytes_per_minute,storage_bytes,usage_bytes FROM pulse.base_stores WHERE base_id=${baseId}::uuid`;
         if (!limits) throw new IngestTransactionFailure(err.notFound("Pulse base store"));
         if (limits.usage_bytes !== null && Number(limits.usage_bytes) >= Number(limits.storage_bytes))
           throw new IngestTransactionFailure({
@@ -304,7 +319,7 @@ export const createIngestWriter = ({
         if (prepared.metrics.some((m) => Date.parse(m.ts) < acceptedAt.getTime() - base.retention_days * 86_400_000))
           throw err.badInput("Metric timestamps must be within the raw retention window");
         const quotaError = await quota.consume({
-          baseId: params.baseId,
+          baseId,
           values: count,
           bytes: params.requestBytes ?? new TextEncoder().encode(JSON.stringify(params.batch)).byteLength,
           valuesPerMinute: Number(limits.values_per_minute),
@@ -312,7 +327,7 @@ export const createIngestWriter = ({
         });
         if (quotaError) throw new IngestRefusal(quotaError);
         await registerIngestBatch({
-          baseId: params.baseId,
+          baseId,
           sourceId: params.sourceId,
           database: base.database_name,
           batch: prepared,
@@ -322,7 +337,7 @@ export const createIngestWriter = ({
           acceptedAt,
         });
         if (plannedStates === null) {
-          plannedStates = await planIngestStates(params.baseId, params.sourceId, prepared, tx);
+          plannedStates = await planIngestStates(baseId, params.sourceId, prepared, tx);
           if (key)
             await tx`UPDATE pulse.ingest_idempotency SET planned_states=(${JSON.stringify(plannedStates)}::jsonb #>> '{}')::jsonb
               WHERE source_id=${params.sourceId}::uuid AND idempotency_key=${key}`;
@@ -338,10 +353,7 @@ export const createIngestWriter = ({
         await tx`SET LOCAL statement_timeout='30s'`.simple();
         await tx`SET LOCAL lock_timeout='30s'`.simple();
         const base = await lockIngestScope(params.baseId, params.sourceId, tx, "shared");
-        if (params.ownedSource) {
-          const owned = await requireOwnedIngestSource(params.baseId, params.sourceId, params.ownedSource, tx);
-          if (!owned.ok) throw new IngestTransactionFailure(owned.error);
-        }
+        const baseId = await ingestTarget(params, tx);
         // Lifecycle and source SHARE locks protect all inserts; only the SQL bookkeeping after them serializes this source.
         if (base.reset_generation !== preflight.base.reset_generation)
           throw new IngestTransactionFailure({ code: "CONFLICT", status: 409, message: "Base data was reset during ingest" });
@@ -367,7 +379,7 @@ export const createIngestWriter = ({
         writing = true;
         const writtenAt = clock();
         await writePreparedIngestRows({
-          baseId: params.baseId,
+          baseId,
           sourceId: params.sourceId,
           database: base.database_name,
           batch: prepared,
@@ -388,11 +400,11 @@ export const createIngestWriter = ({
         // A concurrent attempt with the same key wrote the same row ids and versions and may have finished first.
         const finished = await reservation(true);
         if (finished) return ok(finished);
-        await recordWrittenIngestBatch({ baseId: params.baseId, sourceId: params.sourceId, batch: prepared, db: tx, now: writtenAt });
+        await recordWrittenIngestBatch({ baseId, sourceId: params.sourceId, batch: prepared, db: tx, now: writtenAt });
         const changeIds = plannedStates.flatMap((s) => (s.change_id ? [s.change_id] : []));
         if (changeIds.length)
           await tx`UPDATE pulse.state_variants SET pending_change_id=NULL,pending_change_at=NULL
-            WHERE base_id=${params.baseId}::uuid AND pending_change_id=ANY(${sql.array(changeIds, "UUID")})`;
+            WHERE base_id=${baseId}::uuid AND pending_change_id=ANY(${sql.array(changeIds, "UUID")})`;
         if (key)
           await tx`UPDATE pulse.ingest_idempotency SET state='done',response=(${JSON.stringify(counts)}::jsonb #>> '{}')::jsonb,
             reset_generation=${base.reset_generation}::bigint,checkpoint_id=${base.checkpoint_id}::uuid,pending_checkpoint_id=${base.pending_checkpoint_id}::uuid
