@@ -149,8 +149,11 @@ const log = logger("mail:drafts");
 const withFormattingWarnings = (result: Result<MailDraft>): Result<MailDraft> =>
   result.ok ? ok({ ...result.data, formattingWarnings: composeFormattingWarnings(result.data.body, result.data.format) }) : result;
 
-export const wakeDraftProjection = async <T extends { id: string }>(result: Result<T>): Promise<Result<T>> => {
+export const wakeDraftProjection = async <T extends Pick<MailDraft, "id" | "creationOutcome">>(result: Result<T>): Promise<Result<T>> => {
   if (!result.ok) return result;
+  // The committed activity already queued the mailbox event. Readers of Drafts
+  // should see it even while the provider projection is still pending.
+  if (result.data.creationOutcome === "created") mailLive.wake();
   try {
     await enqueueDraftProjection(result.data.id);
   } catch (error) {
