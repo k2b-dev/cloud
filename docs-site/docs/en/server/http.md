@@ -5,7 +5,7 @@ section: Server
 order: 220
 description: Validate a Hono endpoint, publish its contract, and use its typed browser client.
 tags: [server, hono, validation, clients]
-updated: 2026-10-11
+updated: 2026-12-16
 ---
 
 # Build typed HTTP APIs
@@ -75,9 +75,9 @@ Input that fails the schema returns status `400` with `{ message }`, or
 The handler does not run. A JSON or form body that cannot be parsed never
 reaches the schema: it returns `400` with a plain-text message.
 
-Validation checks the wire shape. The entry resolves resource permissions once
-and passes its `PermissionSet` to the service, which requires the operation's
-level without SQL and checks domain state and business invariants.
+Validation checks the wire shape. Pass a permission context created from
+the verified authority to the service. It requires the operation's level
+and checks domain state and business invariants.
 
 ## Write the service operation
 

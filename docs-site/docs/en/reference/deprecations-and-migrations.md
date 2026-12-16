@@ -5,10 +5,16 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-12
+updated: 2026-12-16
 ---
 
 # Deprecations and migrations
+
+## Resource operations require permission contexts
+
+The server no longer exports `PermissionSet`, `resolvePermissionSet` or
+`requirePermission`. [Adopt permission contexts](/en/docs/operations/permission-set-upgrade)
+before updating applications that use these exports.
 
 ## The new Grids replaces the old Grids
 

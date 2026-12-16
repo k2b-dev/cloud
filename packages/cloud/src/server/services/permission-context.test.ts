@@ -12,7 +12,15 @@ import {
   type PermissionRule,
   type RequestAuthority,
 } from "../index";
+import * as server from "../index";
 import * as access from "./access";
+
+// @ts-expect-error The public snapshot type was removed alongside its runtime exports.
+export type RemovedSnapshot = import("../index").PermissionSet<"item">;
+test("the server exposes only the context contract for resource decisions", () => {
+  expect(server).not.toHaveProperty("resolvePermissionSet");
+  expect(server).not.toHaveProperty("requirePermission");
+});
 
 const authority = (): RequestAuthority => ({
   actor: { kind: "user", user: person },

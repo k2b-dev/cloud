@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-12-12
+updated: 2026-12-16
 ---
 
 # API surface
@@ -121,12 +121,10 @@ import {
 } from "@k2b/cloud/server";
 ```
 
-`PermissionSet<Key>`, `resolvePermissionSet({ accessSubject, ceiling? }, grants)`
-and `requirePermission(set, key, minimum, denied?)` provide request/run/batch-local
-resource authorization. The resolver returns the opaque set directly; the helper returns
-`Result<PermissionLevel>`. Fixed keys are inferred from the grant record. Each value is
-an array of `auth.access` UUIDs or a SQL subquery selecting those UUIDs.
-See [Resolve one resource](/en/docs/identity/authorization#resolve-one-resource).
+Use `createPermissionContext(authority, options)` and module-level rules for
+[resource authorization](/en/docs/identity/permission-context). Operations
+call `require` or `requireMany` and pass the resulting `Authorized` proofs to
+private readers and writers. `authorizedId` verifies the rule and required level.
 
 This entry point contains Hono context types, middleware, actor helpers,
 validation, resource access, and response helpers. `buildMetadata` holds the
