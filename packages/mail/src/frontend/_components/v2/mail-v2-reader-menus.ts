@@ -55,21 +55,22 @@ export function createMailV2ReaderMenus(props: {
 
   // The summary's "Bearbeiten" and the entry of "…" open its dialog (`MailSummaryDialogV2`), which saves it.
   const [summaryTarget, setSummaryTarget] = createSignal<MailSummaryTarget | null>(null);
-  const editSummary = () => {
+  const openSummary = (remove: boolean) => {
     // open or opening: a second press does nothing
     if (summaryTarget()) return;
     const conversationId = data().selectedConversationId;
     const summary = data().conversationSummary;
-    if (conversationId && summary)
-      setSummaryTarget({ mailboxId: data().mailbox.id, conversationId, text: summary.summary, revision: summary.summaryRevision });
+    if (conversationId && summary && c().canWrite() && (!remove || summary.summary))
+      setSummaryTarget({ remove, mailboxId: data().mailbox.id, conversationId, text: summary.summary, revision: summary.summaryRevision });
   };
+  const editSummary = () => openSummary(false);
   const retryToasts = createRetryToasts();
   /** The summary is stored; only the view can still fail to show it, so Retry repeats the update and not the save. */
   const showSavedSummary = async (target: MailSummaryTarget, saved: ConversationContentSummary): Promise<void> => {
     if (target.mailboxId !== data().mailbox.id) return;
     const apply = c().applySavedConversationSummary;
     const failed = await captureMailWorkspaceRefreshError(() => apply(target.conversationId, saved));
-    if (!failed) return announce(t().summarySaved);
+    if (!failed) return announce(saved.summary ? t().summarySaved : t().summaryRemoved);
     retryToasts(failed.message, {
       title: t().summaryRefreshFailed,
       retryLabel: t().retry,
@@ -415,7 +416,13 @@ export function createMailV2ReaderMenus(props: {
     /** What other apps linked to the open conversation, for the head's "n verknüpft". */
     linked: () => links.items(),
     /** Writing the open conversation's summary, also from the summary's own "Bearbeiten". */
-    summary: { edit: editSummary, target: summaryTarget, close: () => setSummaryTarget(null), saved: showSavedSummary },
+    summary: {
+      edit: editSummary,
+      remove: () => openSummary(true),
+      target: summaryTarget,
+      close: () => setSummaryTarget(null),
+      saved: showSavedSummary,
+    },
     /** "Link existing": the dialog's conversation, its search and its link. */
     linkExisting: {
       target: linkTarget,

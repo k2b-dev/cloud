@@ -3192,6 +3192,18 @@ describe("Mail on the v2", () => {
     }, 60_000);
   }
 
+  test("a reader sees the summary author without controls to change or delete the text", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&reader`, 390);
+    try {
+      const current = page.locator('[role="note"][aria-label="Zusammenfassung"]');
+      await current.locator(".bm").waitFor();
+      expect(await current.getByRole("button", { name: /Bearbeiten|Löschen/ }).count()).toBe(0);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // Composer v4 (cloud-dev/mail-composer-v4 v2): "Zusammenfassung" is a flat band in light blue across the reader, and
   // the reply's band stands right under it. `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
   for (const width of [1440, 390] as const)
@@ -3201,6 +3213,11 @@ describe("Mail on the v2", () => {
       try {
         const brief = page.locator('[data-k2-part="Canvas"] .brief');
         await brief.waitFor();
+        const author = brief.locator(".bm");
+        expect(await author.innerText()).toContain("Angebote · ");
+        await author.waitFor();
+        await brief.getByRole("button", { name: "Bearbeiten" }).waitFor();
+        await brief.getByRole("button", { name: "Löschen" }).waitFor();
         await settled(page);
         if (shots) await page.screenshot({ path: `${shots}/brief-light-${width}.png` });
         const band = await page.evaluate(() => {

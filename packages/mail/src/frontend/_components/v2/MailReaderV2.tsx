@@ -701,13 +701,21 @@ export default function MailReaderV2(props: {
               <MailSummaryV2
                 state={summary()}
                 title={props.text.shortly}
-                editLabel={props.text.edit}
-                canEdit={c().canWrite()}
+                stamp={summary().generatedAt ? mailV2MessageTime(summary().generatedAt!, props.dateConfig) : undefined}
                 generating={menus.summaryGenerate.generating()}
-                onEdit={editSummary}
                 onGenerate={menus.summaryGenerate.generate}
                 onRemind={c().canWrite() ? menus.remind : undefined}
-                menu={(items) => <Menu items={items} />}
+                tools={(items) => (
+                  <>
+                    <Show when={c().canWrite()}>
+                      <Button variant="ghost" icon="pencil" label={props.text.edit} onClick={editSummary} />
+                      <Button variant="ghost" icon="trash" label={readerText().delete} onClick={menus.summary.remove} />
+                    </Show>
+                    <Show when={items().length}>
+                      <Menu items={items()} />
+                    </Show>
+                  </>
+                )}
               >
                 <Prose compact markdown={summary().summary ?? ""} />
               </MailSummaryV2>

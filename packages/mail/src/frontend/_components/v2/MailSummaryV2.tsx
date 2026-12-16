@@ -19,20 +19,17 @@ type Deed = { label: string; onClick: () => void; disabled?: boolean };
 /**
  * The open conversation's summary on UI v2, in the states of v1's card (`mail-summary-presentation`): its text with
  * where it comes from, or "being written", a failure with Retry, or the daily limit with "Diese zusammenfassen". New
- * messages since the text offer to continue it; a next step with a date offers a reminder. Plum only for the AI's.
+ * messages since the text offer to continue it; a next step with a date offers a reminder.
  */
 export default function MailSummaryV2(props: {
   state: ConversationContentSummary;
   title: string;
-  /** The reader's own word for editing, as its other deeds are named ("Bearbeiten"). */
-  editLabel: string;
-  canEdit: boolean;
+  stamp: string | undefined;
   generating: boolean;
-  onEdit: () => void;
   onGenerate: (mode: MailSummaryGenerateMode) => void;
   onRemind?: (due: string) => void;
-  /** Draws "…" with its entries: the reader's v2 `Menu`, placed in its drawing. */
-  menu: (items: MenuEntry[]) => JSX.Element;
+  /** The reader owns the available editing controls and the menu for generation details. */
+  tools: (items: () => MenuEntry[]) => JSX.Element;
   children: JSX.Element;
 }) {
   const locale = useLocale();
@@ -44,12 +41,16 @@ export default function MailSummaryV2(props: {
     onCleanup(() => clearInterval(timer));
   });
   const view = () => mailSummaryView(props.state, props.generating);
+  const author = () => {
+    const { source, author } = props.state;
+    if (source === "manual_ai" && author) return t().onRequestOf({ name: author.name });
+    if (source === "automation") return t().byAutomation;
+    return author?.name;
+  };
   const textActions = (): Deed[] => {
     const next = props.state.nextStep;
     const remind = props.onRemind;
-    // at most two show: editing first, then the reminder of a next step with a date, then writing it anew
     return [
-      ...(props.canEdit ? [{ label: props.editLabel, onClick: props.onEdit }] : []),
       ...(next?.due && remind ? [{ label: t().remind, onClick: () => remind(next.due!) }] : []),
       ...(props.state.canGenerate ? [{ label: t().rewrite, disabled: props.generating, onClick: () => props.onGenerate("replace") }] : []),
     ];
@@ -125,14 +126,13 @@ export default function MailSummaryV2(props: {
         </Brief>
       </Match>
       <Match when={view() === "text"}>
-        {/* the name and the text alone (cloud-dev/mail-v3-study v3, V5): where the text comes from and its deeds wait
-            behind "…"; new messages since the text keep "Fortschreiben" in sight, the one thing to do then */}
         <Brief
           title={props.title}
           tone={mailSummaryIsAi(props.state) ? "ai" : "person"}
           deeds={[]}
           primary={update()}
-          more={more().length > 0 ? props.menu(more()) : undefined}
+          meta={[author(), props.stamp].filter(Boolean).join(" · ")}
+          more={props.tools(more)}
         >
           {body()}
         </Brief>
@@ -148,7 +148,7 @@ function Brief(props: {
   meta?: string | undefined;
   deeds: Deed[];
   primary?: Deed | undefined;
-  /** "…" at the end of the name's line, with the rare things. */
+  /** Editing and removal beside the author, with generation details in More. */
   more?: JSX.Element | undefined;
   children?: JSX.Element;
 }) {
@@ -163,7 +163,9 @@ function Brief(props: {
           <Show when={props.tone === "bad" || props.tone === "warn"}>{props.title}</Show>
         </b>
         <Show when={props.meta}>
-          <span class="bm">{props.meta}</span>
+          <span class="bm" title={props.meta}>
+            {props.meta}
+          </span>
         </Show>
         <Show when={props.deeds.length > 0 || props.primary}>
           <span class="deeds">
@@ -185,9 +187,7 @@ function Brief(props: {
             </Show>
           </span>
         </Show>
-        <Show when={props.more}>
-          <span class="more">{props.more}</span>
-        </Show>
+        <Show when={props.more}>{(tools) => <span class="more">{tools()}</span>}</Show>
       </div>
       <div class="bt">{props.children}</div>
     </div>

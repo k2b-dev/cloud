@@ -66,7 +66,7 @@ Drag the divider beside a conversation to change the width of the list. A wide l
 - Mark work done or reopen it. Mail tracks whose reply is due. Click a tag or linked item to change it. **+n** reveals the remaining chips. **Later** can also set a private reminder.
 - The reply editor sits above the newest message on phones and desktops. Reading a conversation alone creates no draft. Edit recipients and subject, format the text or attach a file. Expand a quote to read it. Use **×** to leave it out of the reply. The signature shows the HTML that will be sent. Choose the arrow next to **Send** to schedule delivery.
 - Click an address to edit it or **×** to remove it. Correct invalid addresses in place.
-- The current summary appears directly below the reply. Choose **Internal note** to write a private Markdown note for your team. Use the arrow beside **Save note** to save a summary instead. Earlier summaries stay visible between messages. Neither action sends mail.
+- The current summary appears directly below the reply with its author and time when available. Edit it with the pencil or use the trash button to delete just that summary. Choose **Internal note** to write a private Markdown note for your team. Use the arrow beside **Save note** to save a summary instead. Earlier summaries stay visible between messages. Neither action sends mail.
 - Open an attachment to browse the conversation’s files. **Download all** creates a ZIP for two or more attachments.
 - Choose a sender for contact details, up to five earlier conversations and sender actions. Open the message’s **… → Technical details** for headers and source.
 
