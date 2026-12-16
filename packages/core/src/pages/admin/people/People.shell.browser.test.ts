@@ -524,7 +524,7 @@ describe("Personen in the Cloud shell", () => {
     const { context, tab, errors } = await openPeople("", all, 1440, page(found));
     try {
       expect(await tab.locator(".k2-list-group:visible").allInnerTexts()).toEqual(["Brauchen dich\n5", "Alle anderen\n307"]);
-      const search = tab.getByRole("searchbox", { name: "Name, E-Mail oder Kennung" });
+      const search = tab.locator(".k2-fbar-search").getByRole("searchbox", { name: "Name, E-Mail oder Kennung" });
       await search.focus();
       await search.fill("hannah");
       const request = tab.waitForRequest((wanted) => wanted.url().includes("/api/admin/core/people?q=hannah"));

@@ -1,11 +1,11 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Chip, FilterBar, Input, ListOrder, type NavProps, Notice, Pane, Section, StatusRow, Table, Text } from "@k2b/ui/v2";
+import { Bar, Button, Chip, FilterBar, ListOrder, type NavProps, Notice, Pane, Section, StatusRow, Table, Text } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { InfrastructureTabs } from "../../_components/InfrastructureTabs";
 import { type KeyCell, KeyCells } from "../../_components/KeyCells";
+import { ListSearch } from "../../_components/ListSearch";
 import { OpsChartSection } from "../../_components/OpsChartSection";
 import type { OpsChart } from "../../_components/ops-chart";
 import { POSTGRES_PATH, type PostgresState, postgresHref, postgresQuery } from "../query";
@@ -76,24 +76,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
       head={
         <Bar
           start={<InfrastructureTabs current="postgres" />}
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().searchTables}
-                placeholder={t().searchTables}
-                value={props.state.search ?? ""}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) search("");
-                }}
-              />
-              <Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={postgresHref(query(), props.state)} />
-            </>
-          }
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={postgresHref(query(), props.state)} />}
         />
       }
     >
@@ -102,7 +85,13 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         scrollKey="gateway-ops-postgres"
         status={
           <>
-            <FilterBar query={query()} state={props.state} onChange={change} icons={{ schema: "folders" }} />
+            <FilterBar
+              search={<ListSearch label={t().searchTables} href={postgresHref(query(), props.state)} onSearch={search} />}
+              query={query()}
+              state={props.state}
+              onChange={change}
+              icons={{ schema: "folders" }}
+            />
             <StatusRow
               lead={t().tablesOf({ count: String(props.tables.length), total: props.tablesTotal })}
               filters={<ListOrder query={query()} state={props.state} onChange={change} />}

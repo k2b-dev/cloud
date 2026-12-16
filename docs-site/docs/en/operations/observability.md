@@ -5,7 +5,7 @@ section: Operations
 order: 1160
 description: Use logs, traces, metrics, and health data to operate Cloud applications.
 tags: [observability, health, logs]
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 
 # Observability
@@ -39,6 +39,10 @@ Open [NATS diagnostics](/en/docs/operations/nats-operations) for the full
 reply window.
 
 ## Read logs
+
+In Logs and Runs, search the list next to its filters. Enter applies the text
+and Escape clears it while keeping the filters. An active filter moves below
+the search field. On a phone, open the funnel to edit the same filters.
 
 Use structured fields to filter by:
 

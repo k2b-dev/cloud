@@ -140,6 +140,9 @@ describe("the activity page in the Cloud shell", () => {
         });
         try {
           await tab.goto(`${origin}${address}`);
+          if (["audit", "reminders", "deleted"].includes(name)) {
+            expect(await tab.locator('.k2-fbar-search input[name="q"]').count(), address).toBe(1);
+          }
           await tab.evaluate(() => document.fonts.ready);
           await settled(tab);
           if (shots) await tab.screenshot({ path: join(shots, `b-shell-${name}-light-${width}.png`) });

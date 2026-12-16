@@ -4,7 +4,7 @@ import { groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { query as dataQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, Failed, FilterBar, HeadSearch, type NavProps, Pane, Tabs, VirtualList } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, Failed, FilterBar, Input, type NavProps, Pane, Tabs, VirtualList } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
@@ -251,34 +251,25 @@ export default function PeopleScreen(props: PeopleScreenProps) {
                 ]}
               />
             }
-            end={
-              <HeadSearch
+          />
+          <FilterBar
+            search={
+              <Input
+                type="search"
+                icon="search"
                 name="q"
                 label={t().searchPeople}
                 placeholder={t().searchPeople}
-                // the field stands open with its key, as the mockup draws it; beside an open record it is its symbol
-                end={props.open ? undefined : "/"}
                 value={state().search ?? ""}
                 send={{
                   action: props.open ? `${PEOPLE_PATH}/${props.open.id}` : PEOPLE_PATH,
                   params: query().serialize({ ...state(), search: undefined }),
                   onSearch: search,
+                  clearOnEscape: true,
                 }}
               />
             }
-          />
-          {/* the columns' names stay while the rows scroll under them */}
-          <Show when={listed() && !failed()}>
-            <Canvas label={t().people}>
-              <ColumnHead t={t()} grouped={grouped()} />
-            </Canvas>
-          </Show>
-        </>
-      }
-      status={
-        // beside an open account the list keeps its views and its search; filters that are set stay in sight
-        <Show when={!props.open || narrowed()}>
-          <FilterBar
+            resultsState={failed() ? "error" : replacing() || list.loading() ? "loading" : undefined}
             query={query()}
             state={state()}
             onChange={setState}
@@ -290,7 +281,13 @@ export default function PeopleScreen(props: PeopleScreenProps) {
               narrowed() && current() ? t().shownOf({ shown: number(total()), total: number(figures()?.total ?? total()) }) : undefined
             }
           />
-        </Show>
+          {/* the columns' names stay while the rows scroll under them */}
+          <Show when={listed() && !failed()}>
+            <Canvas label={t().people}>
+              <ColumnHead t={t()} grouped={grouped()} />
+            </Canvas>
+          </Show>
+        </>
       }
     >
       {/* on the phone the figures stand under the tabs and scroll away with the rows */}

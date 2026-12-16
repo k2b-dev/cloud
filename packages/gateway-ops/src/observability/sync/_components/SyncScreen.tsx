@@ -1,5 +1,4 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -8,7 +7,6 @@ import {
   type Column,
   Facts,
   FilterBar,
-  Input,
   type NavProps,
   Notice,
   Pane,
@@ -21,6 +19,7 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
+import { ListSearch } from "../../_components/ListSearch";
 import { listHref, type SyncListState, type SyncNatsFacets, syncQuery } from "../../_components/sync-nats-query";
 import { syncOpsMessages } from "../ops-messages";
 import { canRetry, type DeadLetterTarget, deleteDeadLetter, retryDeadLetter } from "./dead-letter-actions";
@@ -146,24 +145,7 @@ export default function SyncScreen(props: SyncScreenProps) {
       head={
         <Bar
           start={<Text type="body">Sync</Text>}
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={o().resource}
-                placeholder={o().resource}
-                value={props.state.search ?? ""}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) search("");
-                }}
-              />
-              <Button variant="ghost" icon="refresh" label={o().refresh} title={o().refresh} href={props.refreshHref} />
-            </>
-          }
+          end={<Button variant="ghost" icon="refresh" label={o().refresh} title={o().refresh} href={props.refreshHref} />}
         />
       }
     >
@@ -174,6 +156,7 @@ export default function SyncScreen(props: SyncScreenProps) {
           status={
             <>
               <FilterBar
+                search={<ListSearch label={o().resource} href={listHref(PATH, query().serialize(props.state))} onSearch={search} />}
                 query={query()}
                 state={props.state}
                 onChange={(next) => change({ ...props.state, filters: next.filters, search: next.search })}

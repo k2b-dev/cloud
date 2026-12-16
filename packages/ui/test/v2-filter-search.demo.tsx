@@ -106,7 +106,8 @@ export function Demo() {
                   Due soon
                 </Chip>
               }
-              results={state().search === "empty" ? "0 orders" : "3 orders"}
+              results={state().search === "sheet" ? undefined : state().search === "empty" ? "0 orders" : "3 orders"}
+              sheetResults={state().search === "sheet" ? "2 orders" : undefined}
               resultsState={state().search === "pending" ? "loading" : state().search === "failed" ? "error" : undefined}
             />
           }

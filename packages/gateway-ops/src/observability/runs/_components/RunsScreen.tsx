@@ -1,7 +1,6 @@
 import { api } from "@k2b/cloud/browser";
 import type { TraceSuccessMinutes } from "@k2b/cloud/services";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { query as readQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -12,7 +11,6 @@ import {
   Empty,
   Failed,
   FilterBar,
-  HeadSearch,
   Icon,
   ListOrder,
   Loading,
@@ -28,6 +26,7 @@ import {
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
+import { ListSearch } from "../../_components/ListSearch";
 import type { JobTimelineInterval } from "../../jobs/service";
 import RunNow from "../../sync/_components/RunNow";
 import type { SyncScheduleRow } from "../../sync/service";
@@ -513,6 +512,8 @@ export default function RunsScreen(props: RunsScreenProps) {
     return [...[0, 0.25, 0.5, 0.75].map((share) => timelineFormat(shown.fromMs + (shown.toMs - shown.fromMs) * share)), t().now];
   });
 
+  const searchField = () => <ListSearch label={t().search} placeholder={t().searchShort} href={href({ page: 1 })} onSearch={search} />;
+
   const runsPane = () => (
     <Pane
       label={t().runs}
@@ -520,6 +521,7 @@ export default function RunsScreen(props: RunsScreenProps) {
       status={
         <>
           <FilterBar
+            search={searchField()}
             query={query()}
             state={state()}
             onChange={change}
@@ -534,7 +536,7 @@ export default function RunsScreen(props: RunsScreenProps) {
               source: "code",
               channel: "send",
             }}
-            results={!failedSource() ? lead() : undefined}
+            sheetResults={!replacing() && !failedSource() ? lead() : undefined}
             names={props.names}
           />
         </>
@@ -921,6 +923,12 @@ export default function RunsScreen(props: RunsScreenProps) {
         status={
           <>
             <FilterBar
+              search={searchField()}
+              sheetResults={
+                !replacing() && !failedSource() && data()
+                  ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 })
+                  : undefined
+              }
               query={query()}
               state={state()}
               onChange={change}
@@ -1115,23 +1123,6 @@ export default function RunsScreen(props: RunsScreenProps) {
           }
           end={
             <>
-              <Show when={props.tab !== "schedules"}>
-                <HeadSearch
-                  icon="search"
-                  label={t().search}
-                  placeholder={t().searchShort}
-                  value={state().search ?? ""}
-                  onKeyDown={(event) => {
-                    if (isComposingKey(event)) return;
-                    const input = event.currentTarget as HTMLInputElement;
-                    if (event.key === "Enter") search(input.value);
-                    if (event.key === "Escape" && input.value) {
-                      input.value = "";
-                      search("");
-                    }
-                  }}
-                />
-              </Show>
               <Menu
                 label={t().moreActions}
                 items={[

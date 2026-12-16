@@ -1,7 +1,6 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { type AiQuotaBalance, type AiQuotaReportQuery, type AiQuotaReportRow, aiQuotaHref, formatDateTime } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   Avatar,
@@ -65,6 +64,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
     const target = peopleHref(q(), next);
     if (target !== href({ page: 1, identity: undefined })) window.location.replace(target);
   };
+  const searchTarget = createMemo(() => new URL(href({ page: 1, identity: undefined }), "http://core.local"));
   const search = (value: string) => window.location.assign(href({ search: value.trim(), page: 1, identity: undefined }));
 
   const selected = () => (q().identity ? report().selected : null);
@@ -199,45 +199,36 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
               ]}
             />
           }
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().search}
-                placeholder={t().searchShort}
-                value={q().search}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) search("");
-                }}
-              />
-              {/* slot for #4208/#4223 (DP): FilterBar end, where this refresh stands at the end of the filter row; until then it stands in the head */}
-              <Button variant="ghost" icon="refresh" href={href({ until: undefined })}>
-                {t().refresh}
-              </Button>
-            </>
+        />
+      }
+      top={
+        <FilterBar
+          search={
+            <Input
+              type="search"
+              icon="search"
+              label={t().search}
+              placeholder={t().searchShort}
+              value={q().search}
+              name="search"
+              send={{ action: searchTarget().pathname, params: searchTarget().searchParams, clearOnEscape: true, onSearch: search }}
+            />
           }
+          end={
+            <Button variant="ghost" icon="refresh" href={href({ until: undefined })}>
+              {t().refresh}
+            </Button>
+          }
+          query={query()}
+          state={state()}
+          onChange={change}
+          timeZone={props.data.timeZone}
+          results={t().accountsCount({ count: n(report().total) })}
         />
       }
     >
       <Pane.Split>
-        <Pane
-          label={t().perPerson}
-          scrollKey="admin-ai-people"
-          width={selected() ? { min: 480, default: 720 } : undefined}
-          status={
-            <FilterBar
-              query={query()}
-              state={state()}
-              onChange={change}
-              timeZone={props.data.timeZone}
-              results={t().accountsCount({ count: n(report().total) })}
-            />
-          }
-        >
+        <Pane label={t().perPerson} scrollKey="admin-ai-people" width={selected() ? { min: 480, default: 720 } : undefined}>
           {/* k2b-ui gap: Hero figure (#4360); the strip of key figures leads until the figure type 30 exists. */}
           <Cells>
             <Cells.Cell

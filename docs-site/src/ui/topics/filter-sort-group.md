@@ -98,6 +98,9 @@ Below 1024 px the search fills its own 44 px row. The funnel below opens the
 filter sheet. `quick` stays available in either layout. Pass the current count
 as `results`, including zero. Set `resultsState` to `"loading"` or `"error"`
 while a count is unavailable. The sheet can still close in both cases.
+If the list already shows a count in its status row, use `sheetResults`
+instead of `results`. The count then labels the action in the sheet only.
+Omit that value during a new search until its result arrives.
 
 Use either `search` or `variant="toolbar"`. Keep a compact toolbar's search in its host.
 

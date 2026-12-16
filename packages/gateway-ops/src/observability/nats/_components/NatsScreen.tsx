@@ -1,25 +1,9 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Chip,
-  Facts,
-  FilterBar,
-  Input,
-  List,
-  type NavProps,
-  Notice,
-  Pane,
-  Row,
-  Section,
-  StatusRow,
-  Table,
-  Text,
-} from "@k2b/ui/v2";
+import { Bar, Button, Chip, Facts, FilterBar, List, type NavProps, Notice, Pane, Row, Section, StatusRow, Table, Text } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { InfrastructureTabs } from "../../_components/InfrastructureTabs";
+import { ListSearch } from "../../_components/ListSearch";
 import { listHref, type NatsListState, natsQuery, type SyncNatsFacets } from "../../_components/sync-nats-query";
 import { natsMessages } from "../messages";
 
@@ -108,24 +92,7 @@ export default function NatsScreen(props: NatsScreenProps) {
       head={
         <Bar
           start={<InfrastructureTabs current="nats" />}
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().resourceFilter}
-                placeholder={t().resourceFilter}
-                value={props.state.search ?? ""}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) search("");
-                }}
-              />
-              <Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={props.refreshHref} />
-            </>
-          }
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={props.refreshHref} />}
         />
       }
     >
@@ -136,11 +103,12 @@ export default function NatsScreen(props: NatsScreenProps) {
           status={
             <>
               <FilterBar
+                search={<ListSearch label={t().resourceFilter} href={listHref(PATH, query().serialize(props.state))} onSearch={search} />}
                 query={query()}
                 state={props.state}
                 onChange={(next) => change({ ...props.state, filters: next.filters, search: next.search })}
                 icons={{ app: "apps", namespace: "folders", state: "alert-triangle" }}
-                results={t().streamsCount({ count: props.streamsTotal })}
+                sheetResults={t().streamsCount({ count: props.streamsTotal })}
               />
               <StatusRow
                 lead={t().streamsCount({ count: props.streamsTotal })}

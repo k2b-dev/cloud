@@ -203,7 +203,10 @@ describe("the service pages of Observability on v2", () => {
             const where = `${screen}${worst ? " worst" : ""} @${view.name}`;
             if (problems) findings.push(`${where}: ${problems}`);
             for (const problem of layout.problems) findings.push(`${where}: ${problem}`);
-            // head rule: Metrics keeps its search and "Neues Token" at the end of its status row, with no head
+            if (["metrics", "postgres", "valkey", "nats", "sync"].includes(screen)) {
+              expect(await tab.locator('.k2-fbar-search input[type="search"]').count(), where).toBe(1);
+            }
+            // Metrics has no extra head. Its search belongs to the filter bar and the token action to the status row.
             if (screen === "metrics") {
               const top = await paneStartsAtTop(tab);
               if (top !== true) findings.push(`${where}: ${top}`);

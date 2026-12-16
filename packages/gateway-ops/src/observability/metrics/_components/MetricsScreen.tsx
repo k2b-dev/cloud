@@ -1,6 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { dates } from "@k2b/stdlib";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -29,6 +28,7 @@ import {
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { type KeyCell, KeyCells } from "../../_components/KeyCells";
+import { ListSearch } from "../../_components/ListSearch";
 import { type MetricsState, metricsHref, metricsQuery } from "../query";
 
 export type MetricRow = {
@@ -86,6 +86,14 @@ export default function MetricsScreen(props: MetricsScreenProps) {
         status={
           <>
             <FilterBar
+              search={
+                <ListSearch
+                  label={t().searchMetricsLabel}
+                  placeholder={t().searchMetrics}
+                  href={metricsHref(query(), props.state)}
+                  onSearch={search}
+                />
+              }
               query={query()}
               state={props.state}
               onChange={(next) => go({ ...props.state, filters: next.filters, search: next.search }, true)}
@@ -94,26 +102,10 @@ export default function MetricsScreen(props: MetricsScreenProps) {
             <StatusRow
               lead={t().metricsCount({ count: String(props.metrics.length), total: props.metricsTotal })}
               facts={[{ value: props.generatedAt }]}
-              // head rule: the admin bar names the place; the search and the new token end the status row
               filters={
-                <>
-                  <Input
-                    type="search"
-                    icon="search"
-                    label={t().searchMetricsLabel}
-                    placeholder={t().searchMetrics}
-                    value={props.state.search ?? ""}
-                    onKeyDown={(event) => {
-                      if (isComposingKey(event)) return;
-                      const input = event.currentTarget as HTMLInputElement;
-                      if (event.key === "Enter") search(input.value);
-                      if (event.key === "Escape" && input.value) search("");
-                    }}
-                  />
-                  <Button variant="text" icon="plus" onClick={() => setTokenDialogOpen(true)}>
-                    {t().newToken}
-                  </Button>
-                </>
+                <Button variant="text" icon="plus" onClick={() => setTokenDialogOpen(true)}>
+                  {t().newToken}
+                </Button>
               }
             />
           </>

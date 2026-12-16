@@ -1,5 +1,4 @@
 import type { AdminAreaGroup } from "@k2b/cloud/ssr";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query as readQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -27,6 +26,7 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
+import { ListSearch } from "../../_components/ListSearch";
 import { apiClient } from "../api-client";
 import type { LogEntry, LogLevel } from "../contracts";
 import { logsMessages } from "../messages";
@@ -336,31 +336,13 @@ export default function LogsScreen(props: LogsScreenProps) {
             />
           }
           end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().search}
-                placeholder={t().searchShort}
-                value={state().search ?? ""}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) {
-                    input.value = "";
-                    search("");
-                  }
-                }}
-              />
-              <Menu
-                label={t().moreActions}
-                items={[
-                  { label: t().retention, icon: "archive", href: "/admin/observability/settings/general" },
-                  { label: t().cleanup, icon: "trash", danger: true, onClick: () => setCleanupOpen(true) },
-                ]}
-              />
-            </>
+            <Menu
+              label={t().moreActions}
+              items={[
+                { label: t().retention, icon: "archive", href: "/admin/observability/settings/general" },
+                { label: t().cleanup, icon: "trash", danger: true, onClick: () => setCleanupOpen(true) },
+              ]}
+            />
           }
         />
       }
@@ -372,13 +354,14 @@ export default function LogsScreen(props: LogsScreenProps) {
           status={
             <>
               <FilterBar
+                search={<ListSearch label={t().search} placeholder={t().searchShort} href={href({ page: 1 })} onSearch={search} />}
                 query={query()}
                 state={state()}
                 onChange={change}
                 base={base()}
                 icons={{ time: "clock", level: "alert-triangle", source: "server", request: "id" }}
                 names={{ source: (state().filters.source ?? []).map((source) => ({ value: source, label: source })) }}
-                results={!failedSource() ? t().entries({ count: number(total()) }) : undefined}
+                sheetResults={!refreshing() && !failedSource() && data() ? t().entries({ count: number(total()) }) : undefined}
               />
               <StatusRow
                 lead={!failedSource() && data() ? t().entriesOf({ count: number(rows().length), total: number(total()) }) : t().unavailable}
