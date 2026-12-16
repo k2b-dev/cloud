@@ -17833,12 +17833,10 @@
   margin-inline: calc(-1 * var(--k2-edge));
 }
 /* Keep the outgoing control focusable until the media change hands focus to its replacement. */
-@media (min-width: 1024px) {
-  .k2-ui .k2-fbar-fold:focus-within {
-    display: flex;
-    position: absolute;
-    clip-path: inset(100%);
-  }
+.k2-ui .k2-fbar-fold:focus-within {
+  display: flex;
+  position: absolute;
+  clip-path: inset(100%);
 }
 @media not all and (min-width: 1024px) {
   .k2-ui .k2-fbar[data-search] > .k2-fbar-search {
@@ -17857,6 +17855,8 @@
   }
   .k2-ui .k2-fbar[data-search] > .k2-fbar-fold {
     display: inline-flex;
+    position: static;
+    clip-path: none;
   }
   .k2-ui .k2-fbar[data-search] > .k2-fbar-tail {
     display: none;
