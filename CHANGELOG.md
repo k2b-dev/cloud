@@ -3,6 +3,34 @@
 release-please maintains this file from the next release on. Do not edit it by
 hand; entries come from squash-commit titles on `main`.
 
+## [0.94.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.93.1...cloud-v0.94.0) (2026-12-16)
+
+
+### Features
+
+* **ai:** preserve usage and prevent repeated tool effects with Nessi 2 ([#6459](https://github.com/k2b-dev/cloud/issues/6459)) ([1751ed5](https://github.com/k2b-dev/cloud/commit/1751ed5929eae4448aa817f9a524f33582361335))
+* **cloud:** streamline Code reviews and navigation and add an event calendar and HTML controls ([#6467](https://github.com/k2b-dev/cloud/issues/6467)) ([b82e155](https://github.com/k2b-dev/cloud/commit/b82e155c944053629a5ab4d3dc9d926a7d9aef94))
+* **code:** send a file from a private page to an approved processor ([#6469](https://github.com/k2b-dev/cloud/issues/6469)) ([e71b2d7](https://github.com/k2b-dev/cloud/commit/e71b2d7cb839915699db6897d0084618e0c0d467))
+* **mail:** keep replies, shared drafts and summary history in the mailbox workspace ([#6470](https://github.com/k2b-dev/cloud/issues/6470)) ([94ad980](https://github.com/k2b-dev/cloud/commit/94ad980a1365b5b51929f3436ee85f79b71aff9a))
+* **ui:** place a photo or map beside record facts and show actions on the map ([#6468](https://github.com/k2b-dev/cloud/issues/6468)) ([6264e38](https://github.com/k2b-dev/cloud/commit/6264e3892614345649e3100296c3cb6a089e259d))
+* **ui:** show the weekday alongside an editable date ([#6471](https://github.com/k2b-dev/cloud/issues/6471)) ([964fe27](https://github.com/k2b-dev/cloud/commit/964fe27326c0c73c60b16890f4519b9c3a237b29))
+
+
+### Bug Fixes
+
+* **admin:** give highlighted routes and host links room on both sides ([#6464](https://github.com/k2b-dev/cloud/issues/6464)) ([67ea212](https://github.com/k2b-dev/cloud/commit/67ea212e2b735c94ad522328af0dcb385f132e13))
+* **cloud:** make the Code entry usable in standalone installations ([#6474](https://github.com/k2b-dev/cloud/issues/6474)) ([cc82a05](https://github.com/k2b-dev/cloud/commit/cc82a0526a1e1de6db0f75fc6b2bb31da35d6cf6))
+* **ui:** accept SSR 0.25 alongside earlier supported versions ([#6472](https://github.com/k2b-dev/cloud/issues/6472)) ([59dd5a6](https://github.com/k2b-dev/cloud/commit/59dd5a62d85983cc5a82924f415f3856d23ee0fd))
+* **ui:** keep record facts, dialog titles and selected labels readable ([#6457](https://github.com/k2b-dev/cloud/issues/6457)) ([d4dda6d](https://github.com/k2b-dev/cloud/commit/d4dda6d16dd3a96c0844c1ceb43082636bbaaf7d))
+* **ui:** show a pointer across clickable v2 controls ([#6463](https://github.com/k2b-dev/cloud/issues/6463)) ([c2601b2](https://github.com/k2b-dev/cloud/commit/c2601b2a49b111f1854fd9a93edaaec8d0573b67))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/ui bumped to 0.74.0
+
 ## [0.93.1](https://github.com/k2b-dev/cloud/compare/cloud-v0.93.0...cloud-v0.93.1) (2026-12-13)
 
 

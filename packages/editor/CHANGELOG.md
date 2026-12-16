@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.21.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.20.1...npm-editor-v0.21.0) (2026-12-16)
+
+
+### Features
+
+* **mail:** keep replies, shared drafts and summary history in the mailbox workspace ([#6470](https://github.com/k2b-dev/cloud/issues/6470)) ([94ad980](https://github.com/k2b-dev/cloud/commit/94ad980a1365b5b51929f3436ee85f79b71aff9a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.73.1 to 0.74.0
+
 ## [0.20.1](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.20.0...npm-editor-v0.20.1) (2026-12-13)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.24.1...npm-ssr-v0.25.0) (2026-12-16)
+
+
+### Features
+
+* **cloud:** streamline Code reviews and navigation and add an event calendar and HTML controls ([#6467](https://github.com/k2b-dev/cloud/issues/6467)) ([b82e155](https://github.com/k2b-dev/cloud/commit/b82e155c944053629a5ab4d3dc9d926a7d9aef94))
+
 ## [0.24.1](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.24.0...npm-ssr-v0.24.1) (2026-12-05)
 
 
