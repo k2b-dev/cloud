@@ -2,8 +2,22 @@ import type { AiAnswerStyle } from "@k2b/cloud/ai";
 import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
 import type { AiModelRequest } from "@k2b/cloud/shared";
 import { Link } from "@k2b/ssr/nav";
-import { confirmDiscardIfDirty, toast, useLocale } from "@k2b/ui";
-import { Button, Canvas, createDraft, Failed, Field, Input, Loading, Menu, Pane, Select, UnsavedBar, useToast } from "@k2b/ui/v2";
+import { toast, useLocale } from "@k2b/ui";
+import {
+  Button,
+  Canvas,
+  createDraft,
+  createSettings,
+  Failed,
+  Field,
+  Input,
+  Loading,
+  Menu,
+  Pane,
+  Select,
+  SettingsBar,
+  useToast,
+} from "@k2b/ui/v2";
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch } from "solid-js";
 import { assistantApi } from "../../api/client";
 import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
@@ -29,10 +43,9 @@ import { assistantV2Messages } from "./assistant-v2-messages";
  * Gustav's settings on v2, ported from the approved mockup (cloud-dev/v2-assistant-mockup v2, screen 4
  * "Gustav-Einstellungen": `.ohead` with its facts and tabs, `.sec` sections with their words on the left). The
  * address names the tab (`?prefs=<tab>`), so reload and Back keep it. Personalization is ported: its two switches save
- * with Cloud's `UnsavedBar`, its memories are rows with their deeds in a menu, the learning activity one press away.
+ * with Cloud's `SettingsBar`, its memories are rows with their deeds in a menu, the learning activity one press away.
  * Chat, Skills, System prompt, Approvals and API access are sections of the same form (`assistant-prefs-tabs.port.tsx`);
- * a Skill's editor keeps v1's form under the same head until its own port. Unsaved switches ask before another
- * tab opens. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
+ * the personal draft survives a tab change. A Skill and its grants share the same review and save action. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
  */
 /** "Über dich" and the memory switches, saved together with Cloud's bar. */
 type PersonalizationForm = {
@@ -75,17 +88,17 @@ export default function AssistantPrefsV2(props: {
   const data = () => (reads() === false ? (props.initial ?? undefined) : read.error ? undefined : read());
   const refetch = () => setReads((count) => (count === false ? 0 : count) + 1);
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
-  const [dirty, setDirty] = createSignal(false);
+  const settings = createSettings();
   // Personalization: the list and its deeds, and the two switches as the page's draft.
   const memory = createPersonalization();
-  const formOf = (prefs: AssistantPrefsSeed["prefs"]) =>
-    createDraft<PersonalizationForm>({
-      memoryEnabled: prefs.memoryEnabled,
-      memoryLearningEnabled: prefs.memoryLearningEnabled,
-      name: prefs.about.name,
-      role: prefs.about.role,
-      answerStyle: prefs.about.answerStyle,
-    });
+  const valuesOf = (prefs: AssistantPrefsSeed["prefs"]): PersonalizationForm => ({
+    memoryEnabled: prefs.memoryEnabled,
+    memoryLearningEnabled: prefs.memoryLearningEnabled,
+    name: prefs.about.name,
+    role: prefs.about.role,
+    answerStyle: prefs.about.answerStyle,
+  });
+  const formOf = (prefs: AssistantPrefsSeed["prefs"]) => createDraft(valuesOf(prefs));
   // The server's settings make the draft at once, so the server's page and the first render in the browser both show
   // "Über dich" and the switches filled (an effect does not run on the server). Settings the browser reads later (no
   // seed) make it when they come.
@@ -94,7 +107,60 @@ export default function AssistantPrefsV2(props: {
     const prefs = data()?.prefs;
     if (prefs && !draft()) setDraft(formOf(prefs));
   });
-  createEffect(() => setDirty((draft()?.dirty() ?? false) || (skillEditor()?.draft()?.dirty() ?? false)));
+  const personalChanges = createMemo(() => {
+    const form = draft();
+    if (!form) return [];
+    const changes: string[] = [];
+    const review = (label: string, before: string, after: string) => changes.push(label + " · " + (before || "—") + " → " + (after || "—"));
+    const stored = form.stored();
+    const value = form.value();
+    if (form.changed("name")) review(v2().aboutName, stored.name, value.name);
+    if (form.changed("role")) review(v2().aboutRole, stored.role, value.role);
+    const style = (style: AiAnswerStyle | null) => (style ? v2().aboutStyleOf({ style }) : v2().aboutStyleNone);
+    if (form.changed("answerStyle")) review(v2().aboutStyle, style(stored.answerStyle), style(value.answerStyle));
+    const state = (on: boolean) => (on ? v2().prefsOn : v2().prefsOff);
+    if (form.changed("memoryEnabled")) review(v2().prefsUse, state(stored.memoryEnabled), state(value.memoryEnabled));
+    if (form.changed("memoryLearningEnabled"))
+      review(v2().prefsLearn, state(stored.memoryLearningEnabled), state(value.memoryLearningEnabled));
+    return changes;
+  });
+  settings.add({
+    changes: personalChanges,
+    discard: () => draft()?.discard(),
+    verify: async () => {
+      const form = draft();
+      if (!form) return;
+      const latest = valuesOf(await assistantApi.getPrefs());
+      const labels = {
+        name: v2().aboutName,
+        role: v2().aboutRole,
+        answerStyle: v2().aboutStyle,
+        memoryEnabled: v2().prefsUse,
+        memoryLearningEnabled: v2().prefsLearn,
+      };
+      for (const key of ["name", "role", "answerStyle", "memoryEnabled", "memoryLearningEnabled"] as const) {
+        if (form.changed(key) && latest[key] !== form.stored()[key]) throw new Error(labels[key] + " · " + v2().prefsConflict);
+      }
+    },
+    save: async () => {
+      const form = draft();
+      if (!form) return;
+      const value = form.value();
+      const stored = form.stored();
+      const about = {
+        ...(form.changed("name") ? { name: value.name } : {}),
+        ...(form.changed("role") ? { role: value.role } : {}),
+        ...(form.changed("answerStyle") ? { answerStyle: value.answerStyle } : {}),
+      };
+      const saved = await assistantApi.updatePrefs({
+        ...(value.memoryEnabled !== stored.memoryEnabled ? { memoryEnabled: value.memoryEnabled } : {}),
+        ...(value.memoryLearningEnabled !== stored.memoryLearningEnabled ? { memoryLearningEnabled: value.memoryLearningEnabled } : {}),
+        ...(Object.keys(about).length ? { about } : {}),
+      });
+      toast.success(v2().prefsSaved);
+      form.saved(valuesOf(saved), value);
+    },
+  });
   const dateOf = (iso: string) => new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit" }).format(new Date(iso));
   // The head's facts (mockup screen 4): how many memories, the person's own Skills, the model new chats start with.
   const [memoryCount, setMemoryCount] = createSignal<number>();
@@ -139,6 +205,7 @@ export default function AssistantPrefsV2(props: {
   const notify = useToast();
   // A Skill to import, from its file: it fills the editor of a new Skill once.
   let imported: AiSkillImport | undefined;
+  let accessFor: string | undefined;
   // The server's Skill for the editor the page opened on: its first picture only.
   let skillSeed = props.initial?.skillEditor;
   // A new Skill's form when its save created it: the next editor goes on from it.
@@ -155,7 +222,11 @@ export default function AssistantPrefsV2(props: {
         imported = undefined;
         const carry = skillCarry?.id === skillId ? skillCarry.carry : undefined;
         skillCarry = undefined;
+        const access = accessFor === skillId;
+        accessFor = undefined;
         return createSkillEditor({
+          settings,
+          access,
           skillId,
           imported: fromFile,
           seed,
@@ -180,13 +251,16 @@ export default function AssistantPrefsV2(props: {
   );
   const openEditor = (request: AssistantSkillEditorRequest) => {
     skillTop = scroll?.scrollTop ?? 0;
+    accessFor = request.access ? request.skillId : undefined;
     imported = request.imported;
     props.onSkill?.(request.skillId ?? "new");
   };
   const choose = async (tab: AssistantPrefsTab) => {
     // The Skills tab is also the way back from a Skill's editor to the list.
     if (tab === props.tab && !(tab === "skills" && props.skill)) return;
-    if (!(await confirmDiscardIfDirty(dirty))) return;
+    if (settings.busy() || settings.question()) return;
+    // The personal form lives across tabs. Leaving an individual Skill closes its editor.
+    if (skillEditor() && !(await settings.confirmDiscard(() => settings.changes().length > personalChanges().length))) return;
     if (tab === props.tab) props.onSkill?.(null);
     else props.onTab(tab);
   };
@@ -237,7 +311,7 @@ export default function AssistantPrefsV2(props: {
                         <Link
                           href={assistantPrefsHref(props.basePath, entry.id)}
                           aria-current={entry.id === props.tab ? "page" : undefined}
-                          // The link took the click; the workspace moves the address, after the question about unsaved changes.
+                          // The link took the click; the workspace moves the address, after checking for edits to a Skill.
                           onNavigate={() => void choose(entry.id)}
                         >
                           {entry.label}
@@ -250,7 +324,7 @@ export default function AssistantPrefsV2(props: {
                     </For>
                   </nav>
                 </header>
-                <div ref={scroll} class="gp-body gp-body--settings" data-dirty={dirty() ? "" : undefined}>
+                <div ref={scroll} class="gp-body gp-body--settings" data-dirty={settings.dirty() ? "" : undefined}>
                   <Switch>
                     <Match when={props.tab === "personalization" ? draft() : undefined}>
                       {(form) => (
@@ -452,32 +526,7 @@ export default function AssistantPrefsV2(props: {
           )}
         </Show>
       </Show>
-      {/* A Skill's draft: the same bar saves the Skill. */}
-      <Show when={props.tab === "skills" ? skillEditor()?.draft() : undefined}>
-        {(form) => <UnsavedBar draft={form()} onSave={(value) => skillEditor()!.save(value)} />}
-      </Show>
-      {/* The switches' changes: Cloud's bar at the pane's end saves only what changed. */}
-      <Show when={props.tab === "personalization" ? draft() : undefined}>
-        {(form) => (
-          <UnsavedBar
-            draft={form()}
-            onSave={async (value) => {
-              const stored = form().stored();
-              const aboutChanged = value.name !== stored.name || value.role !== stored.role || value.answerStyle !== stored.answerStyle;
-              const saved = await assistantApi.updatePrefs({
-                ...(value.memoryEnabled !== stored.memoryEnabled ? { memoryEnabled: value.memoryEnabled } : {}),
-                ...(value.memoryLearningEnabled !== stored.memoryLearningEnabled
-                  ? { memoryLearningEnabled: value.memoryLearningEnabled }
-                  : {}),
-                ...(aboutChanged ? { about: { name: value.name, role: value.role, answerStyle: value.answerStyle } } : {}),
-              });
-              toast.success(v2().prefsSaved);
-              // What the server stored (it trims the words) is what the form shows now.
-              return { ...value, name: saved.about.name, role: saved.about.role, answerStyle: saved.about.answerStyle };
-            }}
-          />
-        )}
-      </Show>
+      <SettingsBar settings={settings} />
     </Pane>
   );
 }

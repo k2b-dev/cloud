@@ -194,6 +194,12 @@ Readable Skills start enabled for each user. Open **Assistant settings → Skill
 to disable a Skill only for yourself or enable it again. This personal choice
 does not change the Skill's Cloud access or availability for other users.
 
+Personalization keeps your edits when you switch tabs. Open a Skill you manage
+to edit its content and access in the same view. Review the changes and use
+**Save** once. If a change fails, the page keeps the remaining edits. Retry
+saves only the outstanding changes. Leaving a Skill with unsaved edits asks
+you to confirm before discarding them.
+
 The empty chat keeps the composer in the center and offers editable starters
 for common mail, scheduling, Cloud search, and planning work. Choosing a starter
 fills the composer without sending it. You can choose or change the Project

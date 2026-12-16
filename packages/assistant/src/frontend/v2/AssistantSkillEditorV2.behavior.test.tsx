@@ -11,7 +11,6 @@ const { createSkillEditor, SkillEditorView } = await import("./assistant-skill-e
 const { LocaleProvider } = await import("@k2b/ui");
 const { Canvas, Pane, UnsavedBar } = await import("@k2b/ui/v2");
 const { assistantApi } = await import("../../api/client");
-const accessDialog = await import("@k2b/cloud/access/v2");
 bootstrap.cleanup();
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -298,7 +297,6 @@ test("a retry while its read runs starts no second read", async () => {
 
 test("grants that cannot be read again say so beside those already shown", async () => {
   let fail = false;
-  const dialog = spyOn(accessDialog, "openAccessDialog").mockResolvedValue(false);
   const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(stored());
   const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockImplementation(async () => {
     if (fail) throw new Error("offline");
@@ -306,12 +304,14 @@ test("grants that cannot be read again say so beside those already shown", async
   });
   const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
   cleanups.push(() => {
-    for (const spy of [dialog, getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
   });
   const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: [], projects: [] }, onSaved: () => {}, onDeleted: () => {} });
   fail = true;
   [...h.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Manage access"))!.click();
   await waitFor(() => h.text().includes("Could not load access"));
+  expect(h.root.querySelector("#gs-access")).not.toBeNull();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
   // the grants read before stay, with the way to read them again
   expect(h.text()).toContain("Manage access");
   expect([...h.root.querySelectorAll<HTMLButtonElement>("button")].some((button) => button.textContent?.trim() === "Retry")).toBe(true);

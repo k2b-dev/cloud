@@ -1,4 +1,3 @@
-import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
 import { files as browserFiles } from "@k2b/stdlib/browser";
 import { LocaleProvider, useLocale } from "@k2b/ui";
@@ -7,7 +6,6 @@ import { createResource, createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
 import { type AiSkillImport, downloadAiSkillMarkdown, downloadAiSkillZip, readAiSkillImport } from "../assistant-skill-files";
-import { SkillProjectsSection } from "../SkillProjectsSection";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
 import type { SkillEditorSeed } from "./assistant-skill-editor.port";
 
@@ -33,7 +31,7 @@ export type AssistantPrefsSeed = {
   skillEditor?: SkillEditorSeed;
 };
 /** Which Skill's editor to open: a stored one, or a new one (empty or from a file). */
-export type AssistantSkillEditorRequest = { skillId?: string; imported?: AiSkillImport };
+export type AssistantSkillEditorRequest = { skillId?: string; access?: boolean; imported?: AiSkillImport };
 
 /** The tab shows where to connect; keys stay in the profile, so there is one place to review and revoke them. */
 export const loadOpenAiApiAccess = async (): Promise<OpenAiApiAccess | null> => {
@@ -349,39 +347,6 @@ export function SkillsTab(props: {
       text("Failed to update skill preference"),
       true,
     );
-  const access = async (skill: AiSkillSummary) => {
-    let loaded: Awaited<ReturnType<typeof readAccess>>;
-    try {
-      loaded = await readAccess(skill);
-    } catch {
-      fail(text("Failed to load skill access"), () => access(skill));
-      return;
-    }
-    // Changes are collected in the access dialog and saved together.
-    await openAccessDialog({
-      target: { type: "core.ai.skill", id: skill.id },
-      resourceName: skill.name,
-      subtitle: text("Skill · Assistant"),
-      initialEntries: loaded.entries,
-      allowPublic: false,
-      grantAccess: (principal, permission) => assistantApi.grantSkillAccess(skill.id, principal, permission),
-      updateAccess: (accessId, permission) => assistantApi.updateSkillAccess(skill.id, accessId, permission),
-      revokeAccess: (accessId) => assistantApi.revokeSkillAccess(skill.id, accessId),
-      // The projects that pass the Skill on stand as the dialog's own read-only section.
-      get extraSections() {
-        return (
-          <Show when={loaded.projects.length}>
-            <SkillProjectsSection
-              projects={loaded.projects}
-              title={text("Access through projects")}
-              summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
-              unnamed={text("Project without access to its details")}
-            />
-          </Show>
-        );
-      },
-    });
-  };
   const meta = (skill: AiSkillSummary) =>
     [
       // A description that only repeats the name says nothing new.
@@ -488,7 +453,11 @@ export function SkillsTab(props: {
                           ...(skill.permission === "admin"
                             ? [
                                 "separator" as const,
-                                { label: text("Manage access"), icon: "users", onClick: () => void access(skill) },
+                                {
+                                  label: text("Manage access"),
+                                  icon: "users",
+                                  onClick: () => props.onOpenEditor({ skillId: skill.id, access: true }),
+                                },
                                 { label: text("Delete"), icon: "trash", danger: true, onClick: () => void remove(skill) },
                               ]
                             : []),
@@ -519,11 +488,6 @@ export function SkillsTab(props: {
     </div>
   );
 }
-
-const readAccess = async (skill: AiSkillSummary) => {
-  const [entries, projects] = await Promise.all([assistantApi.listSkillAccess(skill.id), assistantApi.linkedSkillProjects(skill.id)]);
-  return { entries, projects };
-};
 
 type EditableMemoryKind = Exclude<AiMemoryKind, "workflow">;
 type MemoryDraft = { kind: EditableMemoryKind; content: string };
