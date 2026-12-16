@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { listBrowserFiles } from "../../../scripts/run-tests";
+import { selectPhases } from "./verification";
 import { assertPhaseCoverage, verificationPhases } from "./verification-phases";
 
 test("every Grids test file runs in exactly one certification phase", async () => {
@@ -12,6 +14,21 @@ test("every Grids test file runs in exactly one certification phase", async () =
   expect(phase("files").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
   for (const candidate of phases) {
     expect(candidate.flags.includes("./packages/grids/test/app-events-preload.ts")).toBe(true);
+  }
+});
+
+test("the three CI jobs cover every file once and share the browser work outside the database job", async () => {
+  const root = resolve(import.meta.dir, "../../..");
+  const grids = resolve(root, "packages/grids");
+  const phases = await verificationPhases(root);
+  const browser = new Set((await listBrowserFiles(grids)).map((file) => resolve(grids, file)));
+  const jobs = [1, 2, 3].map((index) => selectPhases(phases, { shard: `${index}/3` }));
+  const files = jobs.map((job) => job.flatMap((phase) => phase.files));
+  expect(files.flat().sort()).toEqual(phases.flatMap((phase) => phase.files).sort());
+  for (const job of jobs) {
+    const hasDatabase = job.some((phase) => phase.name === "database-and-standard");
+    const hasBrowser = job.some((phase) => phase.files.some((file) => browser.has(file)));
+    expect(hasBrowser).toBe(!hasDatabase);
   }
 });
 

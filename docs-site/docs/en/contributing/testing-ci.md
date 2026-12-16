@@ -147,14 +147,18 @@ its own. A process that is still running in that session after the suite
 exited is stopped, and the shard names the suite and the process in a
 "Test suite left processes running" warning. Such a process holds the job's
 output open, and GitHub then waits for it until the job timeout (#4748). Integration keeps the Grids
-exclusion; Grids certification runs in its own path-filtered job. Every
-integration shard gets fresh service containers, and `gate` requires the whole
+exclusion. Every integration shard gets fresh service containers, and `gate` requires the whole
 matrix to succeed. Stalwart starts on every integration shard because suite
 assignment changes with the weights and file set. Its startup overlaps
 installation; immediately before the tests, CI waits up to 90 seconds for
 `/jmap/session` to return `200` (the measured 60-second startup plus 30 seconds
 of reserve). Nightly uses the same server and readiness check in each Postgres
 matrix entry.
+
+Changes to Grids or shared platform inputs trigger Grids certification.
+Its three jobs distribute whole phases. The first two share the browser tests
+so that they can run alongside the long database tests in the third job.
+Each Grids file runs exactly once in certification. A skipped test fails the job.
 
 The path-filtered `stdlib` job runs when `packages/stdlib` changed. It checks
 the finance generators of `@k2b/stdlib` against independent validators: the
