@@ -354,9 +354,15 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
 .spaces-kanban-card-fit {
   display: contents;
 }
+.spaces-kanban-card-fit > [data-spaces-kanban-card-when] {
+  text-wrap: balance;
+}
+.spaces-kanban-card-fit > [data-spaces-kanban-card-when],
+.spaces-kanban-card-fit > [data-spaces-kanban-card-tag] {
+  max-width: 100%;
+}
 .spaces-kanban-card-fit > [data-spaces-kanban-card-tag] {
   flex: 0 1 auto;
-  max-width: 100%;
   align-items: baseline;
 }
 [data-spaces-kanban-card-tag] > .spaces-kanban-card-meta {

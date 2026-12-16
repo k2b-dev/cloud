@@ -241,9 +241,33 @@ describe("a Space on v2", () => {
       }
     }, 60_000);
 
-  // Approved mockup v6 (frame "list"): ONE head – views, filter, count, order, grouping, people, search, menu and New task
-  // – as one block with one line; the filters stand in no status row of their own under it.
-  // With a filter set, the block puts the toolbar in a row of its own under the head, on every width (v2.css).
+  for (const [size, view] of [
+    [wide, "list"],
+    [wide, "table"],
+    [phone, "kanban"],
+  ] as const)
+    test(`${view}: search, Back and Escape retain the active filters`, async () => {
+      const { context, tab, errors, seen } = await open(size, `/app/spaces/Space1?view=${view}&priority=high`);
+      try {
+        const input = tab.locator('.k2-fbar input[type="search"]');
+        await input.fill("shelf");
+        await input.press("Enter");
+        await tab.waitForURL((url) => url.searchParams.get("q") === "shelf");
+        expect(new URL(tab.url()).searchParams.get("priority")).toBe("high");
+        expect(seen.views.filter((href) => href.includes("q=shelf"))).toHaveLength(1);
+        await tab.goBack();
+        await tab.waitForFunction(() => document.querySelector<HTMLInputElement>('.k2-fbar input[type="search"]')?.value === "");
+        await tab.goForward();
+        await tab.waitForFunction(() => document.querySelector<HTMLInputElement>('.k2-fbar input[type="search"]')?.value === "shelf");
+        await input.press("Escape");
+        await tab.waitForURL((url) => !url.searchParams.has("q"));
+        expect(new URL(tab.url()).searchParams.get("priority")).toBe("high");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   for (const address of ["view=list", "view=table", "view=kanban"])
     test(`1440 ${address}: the head is one block with the views and the list's toolbar`, async () => {
       const { context, tab, errors } = await open(wide, `/app/spaces/Space1?${address}`);
@@ -251,16 +275,15 @@ describe("a Space on v2", () => {
         const main = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first();
         expect(await main.locator(':scope > [data-slot="status"]').count()).toBe(0);
         const bar = main.locator(':scope > [data-slot="head"] > [data-k2-part="Bar"]');
+        await settled(tab);
         const box = await bar.boundingBox();
         const views = await bar.locator('[data-k2-part="Tabs"]').boundingBox();
         const toolbar = await bar.locator('[data-k2-part="FilterBar"]').boundingBox();
-        // Without a filter (#4671) the quiet toolbar ("+ Filter", count, order) stands in the head's one row, beside the views
-        // (mockup v6: ONE head row), and inside the bar: its line stays the block's one line. In the row it takes the band
-        // at the row's bottom, just over the views' line, so its words stand on the views' words (@k2b/ui tab-line).
-        expect(box && box.height <= 56).toBe(true);
-        expect(views && toolbar && toolbar.y >= views.y && Math.abs(toolbar.y + toolbar.height - (views.y + views.height - 1)) <= 0.5).toBe(
-          true,
-        );
+        const field = await bar.locator('.k2-fbar input[type="search"]').boundingBox();
+        const add = await bar.locator(".k2-fbar-add button").boundingBox();
+        expect(toolbar!.y).toBeGreaterThanOrEqual(views!.y + views!.height - 1);
+        expect(add!.x).toBeGreaterThan(field!.x + field!.width);
+        expect(Math.abs(add!.y + add!.height / 2 - field!.y - field!.height / 2)).toBeLessThanOrEqual(2);
         expect(box && toolbar && toolbar.y >= box.y && toolbar.y + toolbar.height <= box.y + box.height).toBe(true);
         expect(errors).toEqual([]);
       } finally {
@@ -464,7 +487,7 @@ describe("a Space on v2", () => {
         const pane = tab.locator('[data-k2-workspace] [data-k2-part="Pane"]:not([data-detail])').first();
         const rows = pane.locator('a[href*="item="]');
         expect(await rows.count()).toBeGreaterThan(0);
-        // the Space follows Back and forward to an address with words (the head holds no search field since the head rule)
+        // the Space follows Back and forward to an address with words (the local field follows the address)
         await tab.evaluate(() => {
           const next = new URL(location.href);
           next.searchParams.set("q", "shelf");
@@ -889,14 +912,14 @@ describe("a Space on v2", () => {
   }, 60_000);
 
   // Head rule (maintainer, 29.11.): a head stands only for real value. A Space's head holds its views, the list's
-  // filters and order, its people and its menu; no search field and no New task. New task stands at the top of the
+  // filters and order, its people and its menu; the search in the filter bar and no New task. New task stands at the top of the
   // Spaces sidebar and opens the form; the Space's menu keeps the ways to create from a template and the search in the Space.
-  test("the Space's head holds no search and no New task; the sidebar's New task opens the form", async () => {
+  test("the Space has one list search and no New task in its head; the sidebar's New task opens the form", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list");
     try {
       const head = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="head"]');
       await head.locator('[data-k2-part="Tabs"]').waitFor();
-      expect(await head.locator('input[type="search"], [data-k2-part="Input"][data-search]').count()).toBe(0);
+      expect(await head.locator('.k2-fbar input[type="search"]').count()).toBe(1);
       expect(await head.locator('[aria-label="New task"]').count()).toBe(0);
       expect(await head.getByText("New task").count()).toBe(0);
       await head.getByRole("button", { name: "Space menu" }).click();

@@ -50,7 +50,7 @@ export const useSpacesRouteQuery = <T extends object>(props: {
   const t = useSpaceMessages();
   const initialSource = routeViewSource(props.initialSource);
   const [source, setSource] = createSignal(initialSource);
-  const [pending, setPending] = createSignal<{ href: string; history: "replace" | "popstate"; selection: string } | null>(null);
+  const [pending, setPending] = createSignal<{ href: string; history: "replace" | "push" | "popstate"; selection: string } | null>(null);
   const [searchReset, setSearchReset] = createSignal(0);
   let committedHref = props.initialSource;
   let disposed = false;
@@ -90,11 +90,11 @@ export const useSpacesRouteQuery = <T extends object>(props: {
       // A failed popstate restores another source; retry must retain its target selection.
       const selection = new URL(window.location.href);
       committedHref =
-        request.history === "replace" || routeViewSource(selection.href) === source() || selectionKey(selection) !== request.selection
+        request.history !== "popstate" || routeViewSource(selection.href) === source() || selectionKey(selection) !== request.selection
           ? withSelection(request.href, selection)
           : request.href;
       setPending(null);
-      navigate(committedHref, { replace: true, scroll: "preserve", viewTransition: false });
+      navigate(committedHref, { replace: request.history !== "push", scroll: "preserve", viewTransition: false });
       reconcileSpacesDetailRoute(committedHref);
     } else if (view.error() && request.history === "popstate") {
       const selection = new URL(window.location.href);
@@ -112,7 +112,7 @@ export const useSpacesRouteQuery = <T extends object>(props: {
     if (view.error() instanceof SpacesViewUnavailableError) reloadOnce(`spaces:view:${window.location.pathname}`);
   });
 
-  const open = (href: string, history: "replace" | "popstate" = "replace") => {
+  const open = (href: string, history: "replace" | "push" | "popstate" = "replace") => {
     const target = new URL(href, window.location.origin);
     const initial = new URL(props.initialSource, window.location.origin);
     if (
