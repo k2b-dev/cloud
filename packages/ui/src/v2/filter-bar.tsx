@@ -584,14 +584,15 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   });
   // Nothing set (no statement, no draft): the bar is the filter button in its pane's head and gives up its own row
   // there (Valentin 28.11.: "+ Filter" in the head until a filter is set); with the first statement it takes its row.
-  const quiet = () => search() === undefined && !props.fields?.length && shown().length === 0;
+  const quietOrder = () => !props.fields?.length && shown().length === 0;
+  const quiet = () => search() === undefined && quietOrder();
   const displayed = createMemo(() => [...new Set([...(props.fields ?? []), ...shown()])]);
   useStatusToolbar(quiet, true);
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
   // made inside the bar's quiet state, so a `ListOrder` in it stands as quiet words while nothing is set (mockup v6)
-  const tail = resolveChildren(() => <QuietBar.Provider value={quiet}>{props.end}</QuietBar.Provider>);
+  const tail = resolveChildren(() => <QuietBar.Provider value={quietOrder}>{props.end}</QuietBar.Provider>);
   // the quick filter too: made once, read from here
   const quick = resolveChildren(() => props.quick);
   const countStatus = () =>

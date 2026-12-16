@@ -235,7 +235,7 @@ for (const width of [375, 1024, 1440])
       },
       async (page) => {
         before = await position(page);
-        expect(await page.locator(".k2-fbar-flow").isVisible()).toBe(width >= 1024);
+        await page.locator(".k2-fbar-flow").waitFor({ state: width >= 1024 ? "visible" : "hidden" });
       },
     );
   }, 30_000);
@@ -250,15 +250,19 @@ test("a draft stays beside the search until a value is set, and reset keeps the 
     await flow.locator(".k2-fbar-add button").click();
     await page.getByRole("menuitem", { name: "Invoice date" }).click();
     expect(await page.locator(".k2-stmt[data-draft]:not([data-button])").count()).toBe(1);
+    await settled(page);
     expect((await read(page)).flowTop).toBeLessThan((await read(page)).searchBottom);
     await page.getByText("Last seven days", { exact: true }).click();
     await page.keyboard.press("Escape");
+    await settled(page);
     expect((await read(page)).flowTop).toBeGreaterThan((await read(page)).searchBottom);
     await flow.locator(".k2-stmt-x").click();
+    await settled(page);
     expect((await read(page)).flowTop).toBeLessThan((await read(page)).searchBottom);
     expect(await page.getByRole("searchbox").inputValue()).toBe("oak");
     await page.goBack();
     await page.locator(".k2-fbar[data-filtered]").waitFor();
+    await settled(page);
     expect((await read(page)).flowTop).toBeGreaterThan((await read(page)).searchBottom);
   });
 }, 30000);
