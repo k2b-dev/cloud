@@ -438,7 +438,12 @@ test("phone: one line that never scrolls, its statements or, without room, their
       expect(new URL(page.url()).searchParams.get("status")).toBe("consigned,photographed,online");
       await page.getByRole("button", { name: "Zurück", exact: true }).tap();
       await page.getByRole("dialog", { name: "Filter" }).waitFor();
-      expect(await page.locator(".k2-fsheet-row").first().textContent()).toContain("Eingeliefert, Fotografiert oder Online");
+      const status = page.locator(".k2-fsheet-row").first().locator(".k2-fsheet-value");
+      expect(await status.textContent()).toContain("Eingeliefert, Fotografiert oder Online");
+      await page.setViewportSize({ width: 320, height: 780 });
+      await settled(page);
+      expect(await status.evaluate((value) => value.scrollWidth - value.clientWidth)).toBe(0);
+      expect(await status.evaluate((value) => value.clientHeight > Number.parseFloat(getComputedStyle(value).lineHeight))).toBe(true);
       expect(await page.getByRole("button", { name: /Artikel zeigen$/ }).textContent()).toBe("8 Artikel zeigen");
     },
     { width: 390, touch: true },
