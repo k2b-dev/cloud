@@ -4,7 +4,7 @@ import { type AuthContext, type Authorized, authorizedId, expectUserBackedActor,
 import { get } from "@k2b/cloud/services";
 import { extractNamedBlockSummaries } from "@k2b/editor/markdown/lib/named-blocks";
 import type { Context } from "hono";
-import { toPublicNotebook, toPublicNoteComment } from "@/api/public-resources";
+import { toPublicNotebook } from "@/api/public-resources";
 import { isPresentationMode, type PresentationMode, resolvePresentationMode } from "@/lib/presentation-mode";
 import { requestedPresentationMode } from "@/lib/presentation-url";
 import { parseQueryPages, QUERY_PAGES_PARAM } from "@/lib/query-blocks";
@@ -141,13 +141,11 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     attachmentCount,
     tags,
     favoriteRows,
-    commentsPage,
     pageTemplates,
     initialAnnotations,
     bookNavigation,
     sidebarTree,
     sidebarList,
-    memberPermission,
     appUrl,
     bookOpenComments,
     bookAuthors,
@@ -161,14 +159,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     notebooksService.attachment.count({ notebookId }),
     notebooksService.tag.listForNotebook({ notebookId }),
     notebooksService.note.favorites.listIds({ notebookId, userId: user.id }),
-    selectedCommentNote
-      ? notebooksService.note.comments.listPage({
-          notebookId,
-          noteId: selectedCommentNote.id,
-          viewerUserId: user.id,
-          pagination: { page: 1, perPage: 30 },
-        })
-      : null,
     notebooksService.pageTemplate.list({ notebookId, permissions, locale }),
     // The margin's comments arrive with the page, so its first render already shows them where they belong.
     selectedCommentNote && selected.note
@@ -191,9 +181,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     readsBook ? loadBookNavigation(notebook, selectedInternalId, locale) : EMPTY_NAVIGATION,
     notebooksService.note.sidebar.tree({ ...sidebarScope, selectedNoteId: selectedInternalId }),
     loadFirstListPage(notebookId, user.id, sidebarFilter),
-    // Everyone with access of their own, a group's, or all signed-in people's may see who else has access; public
-    // access alone may not. `GET /:id/access/members` decides the same way.
-    showDetailPanel && !hasRole(user, "admin") ? notebooksService.notebook.access.memberPermission({ notebookId, permissions }) : null,
     get<string>("app.url"),
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     isBookMode && selected.internalNoteId ? countOpenAnnotations(selected.internalNoteId).catch(() => 0) : 0,
@@ -204,14 +191,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   const publicVersionHistory = versionHistory
     ? { ...versionHistory, versions: versionHistory.versions.map((version) => ({ ...version, noteId: selected.note!.id })) }
     : null;
-  const initialCommentsPage =
-    commentsPage && selected.note
-      ? {
-          ...commentsPage,
-          items: commentsPage.items.map((comment) => toPublicNoteComment(comment, notebook.shortId, selected.note!.id)),
-        }
-      : null;
-
   const ctx: NotebookContext = {
     notebook: publicNotebook,
     sidebarTree,
@@ -232,7 +211,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     presentationMode: isGraphMode ? graphFrom : requestedPresentationMode(new URL(c.req.url).searchParams),
   };
 
-  const accessVisible = showDetailPanel && (hasRole(user, "admin") || (memberPermission ?? "none") !== "none");
   const requestUrl = new URL(c.req.url);
 
   return {
@@ -266,12 +244,10 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     currentHref: `${requestUrl.pathname}${requestUrl.search}`,
     detailPanelOpen,
     showDetailPanel,
-    accessVisible,
     panelAttachments: selected.routeState?.panelAttachments ?? [],
     backlinks: selected.routeState?.backlinks ?? [],
     backlinksTotal: selected.routeState?.backlinksTotal ?? 0,
     relations: selected.routeState?.relations ?? { outgoing: [], tags: [] },
-    initialCommentsPage,
     initialAnnotations,
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     bookOpenComments,

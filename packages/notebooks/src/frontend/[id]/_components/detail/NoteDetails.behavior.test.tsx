@@ -39,7 +39,6 @@ describe("the note details on v2: recovery and pagination", () => {
   let versionReads: URL[];
   let answerVersion: (url: URL) => Response | Promise<Response>;
   let answerBacklinks: () => Response | Promise<Response>;
-  let postedComments: Record<string, unknown>[] = [];
   const originalFetch = globalThis.fetch;
   beforeAll(() => {
     dom = createDomTestHarness();
@@ -52,35 +51,12 @@ describe("the note details on v2: recovery and pagination", () => {
       },
     });
     globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
+      async (input: RequestInfo | URL) => {
         const url = new URL(String(input), "http://localhost");
-        // The comments list reads its own route when a comment changes; it is not what these tests count.
-        if (url.pathname === "/api/notebooks/Book01/notes/Note01/comments/page")
-          return Response.json({ items: postedComments, page: 1, perPage: 30, total: postedComments.length, hasNext: false });
-        if (url.pathname === "/api/notebooks/Book01/notes/Note01/comments" && init?.method === "POST") {
-          const content = (JSON.parse(String(init.body)) as { content: string }).content;
-          const posted = {
-            id: `posted${postedComments.length}`,
-            notebookId: "Book01",
-            noteId: "Note01",
-            authorUserId: "me",
-            authorDisplayName: "Anna Becker",
-            authorAvatarHash: null,
-            content,
-            createdAt: now,
-            updatedAt: now,
-            canEdit: true,
-            canDelete: true,
-          };
-          postedComments = [posted, ...postedComments];
-          return Response.json(posted, { status: 201 });
-        }
-        // The map reads the text of a day ago once when it opens (direction B's dots); counted on its own.
         if (/^\/api\/notebooks\/Book01\/notes\/Note0[12]\/version-before$/.test(url.pathname)) {
           versionReads.push(url);
           return answerVersion(url);
         }
-        if (url.pathname === "/api/notebooks/Book01/access/members") return Response.json([]);
         if (url.pathname === "/api/notebooks/Book01/notes/Note01/backlinks") return answerBacklinks();
         expect(url.pathname).toBe("/api/notebooks/overview/activity");
         expect(url.searchParams.get("notebook")).toBe("Book01");
@@ -95,7 +71,6 @@ describe("the note details on v2: recovery and pagination", () => {
     setSystemTime(new Date(now));
     requests = [];
     versionReads = [];
-    postedComments = [];
     answer = () => Response.json({ data: [], nextCursor: null });
     answerVersion = () => Response.json({ version: null });
     answerBacklinks = () => Response.json({ data: [], pagination: { total: 0, has_next: false } });
@@ -130,8 +105,6 @@ describe("the note details on v2: recovery and pagination", () => {
               backlinks: [],
               backlinksTotal: 0,
               relations: { outgoing: [], tags: [] },
-              accessVisible: false,
-              canManageAccess: false,
               namedBlocks: [],
               currentNotebookId: "Book01",
               notebookId: "Book01",
@@ -145,7 +118,6 @@ describe("the note details on v2: recovery and pagination", () => {
               isLocked: false,
               canWrite: true,
               currentUserId: "me",
-              initialCommentsPage: { items: [], page: 1, perPage: 30, total: 0, hasNext: false },
               dateConfig: { locale: "de", timeZone: "UTC" },
               now: "2026-10-16T19:30:00.000Z",
               ...overrides,
@@ -162,10 +134,7 @@ describe("the note details on v2: recovery and pagination", () => {
     [...dom.root.querySelectorAll<HTMLElement>('[data-k2-part="Section"], .nb-dsec')].find(
       (item) => item.querySelector("h3")?.firstChild?.textContent?.trim() === title,
     );
-  // The activity stands under "Mehr zu dieser Notiz" (direction B): the rows open that list when they are asked for.
-  const openMore = () => dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="more"]')?.click();
   const rows = () => {
-    if (!section("Aktivität")) openMore();
     return [...(section("Aktivität")?.querySelectorAll<HTMLElement>('[data-k2-part="Row"]') ?? [])];
   };
   // The note's own creation closes the timeline: its second line says so.
@@ -176,9 +145,7 @@ describe("the note details on v2: recovery and pagination", () => {
       .filter((row) => row !== created())
       .map((row) => row.querySelector(".k2-row-title")?.textContent?.trim());
   // The last edit and by whom: the meta line in the head.
-  // The map's head says it; an opened list (the activity under "Mehr") goes back to the map first.
   const header = () => {
-    dom.root.querySelector<HTMLButtonElement>('.nb-dhead button[aria-label="Zurück"]')?.click();
     return dom.root.querySelector('[data-k2-part="Pane"] .nb-dhead .nb-ometa > span')?.textContent ?? "";
   };
   const offlineNotice = () => button("Erneut verbinden") ?? null;
@@ -189,7 +156,6 @@ describe("the note details on v2: recovery and pagination", () => {
     answer = () => Response.json({ message: "Unavailable" }, { status: 503 });
     const dispose = await renderPanel();
     try {
-      openMore();
       expect(button("Erneut versuchen")).toBeDefined();
       const covered: Promise<void>[] = [];
       window.dispatchEvent(
@@ -315,7 +281,7 @@ describe("the note details on v2: recovery and pagination", () => {
     }
   });
 
-  test("a new comment or a saved change of this note reads its activity again; other notes do not", async () => {
+  test("only a saved change to this note reloads its activity", async () => {
     const { WORKSPACE_EVENT } = await import("../sidebar/workspace-events");
     const { notebook, other } = { notebook: "Book01", other: "Note02" };
     let rows = 1;
@@ -333,15 +299,12 @@ describe("the note details on v2: recovery and pagination", () => {
     try {
       await until(() => authors().length === 1);
       rows = 2;
-      // The comments list covers the same event; the activity log is the second reader.
-      expect(send({ type: "note.comments.changed", notebookId: notebook, noteId: "Note01", noteShortId: null })).toBe(2);
-      await until(() => authors().length === 2);
-      rows = 3;
+      expect(send({ type: "note.comments.changed", notebookId: notebook, noteId: "Note01", noteShortId: null })).toBe(0);
       expect(send({ type: "note.updated", notebookId: notebook, note: { id: "Note01" } })).toBe(1);
-      await until(() => authors().length === 3);
-      expect(send({ type: "note.comments.changed", notebookId: notebook, noteId: other, noteShortId: null })).toBe(0);
+      await until(() => authors().length === 2);
+      expect(send({ type: "note.updated", notebookId: notebook, note: { id: other } })).toBe(0);
       await Bun.sleep(30);
-      expect(requests).toHaveLength(2);
+      expect(requests).toHaveLength(1);
     } finally {
       dispose();
     }
@@ -379,7 +342,6 @@ describe("the note details on v2: recovery and pagination", () => {
       // The refresh fails: the rows stay, and Retry reads the newest page again, not an older one.
       failing = true;
       updated();
-      // the activity and its failure stand under "Mehr zu dieser Notiz"
       await until(() => rows().length > 0 && Boolean(dom.root.querySelector('[role="alert"]')));
       expect(authors()).toEqual(["Bob Example"]);
       failing = false;
@@ -396,7 +358,8 @@ describe("the note details on v2: recovery and pagination", () => {
           nextCursor: "older",
         });
       updated();
-      await until(() => authors().includes("Author 1"));
+      await until(() => authors().length === 0);
+      expect(dom.root.textContent).not.toContain("Author 1");
       expect(header()).toContain("Cleo Example");
     } finally {
       dispose();
@@ -451,7 +414,8 @@ describe("the note details on v2: recovery and pagination", () => {
       // While the next note's log loads, the old note's rows are still there; the header already names Dana.
       await until(() => header().includes("Dana Example"));
       release();
-      await until(() => authors().includes("Author 1"));
+      await until(() => !!created());
+      expect(authors()).toEqual([]);
       expect(header()).toContain("Dana Example");
       expect(header()).not.toContain("Alice Example");
     } finally {
@@ -624,56 +588,21 @@ describe("the note details on v2: recovery and pagination", () => {
       dispose();
     }
   });
-
-  test("Enter in the short list's field sends the comment, and the list shows it", async () => {
-    const dispose = await renderPanel();
-    try {
-      const field = dom.root.querySelector<HTMLInputElement>('.nb-cfield input[placeholder="Kommentieren …"]')!;
-      field.value = "Rampe 1 ist ab Montag gesperrt.";
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-      await until(() => Boolean(section("Kommentare")?.querySelector(".nb-cm")));
-      expect(section("Kommentare")?.querySelector(".nb-cm p")?.textContent).toBe("Rampe 1 ist ab Montag gesperrt.");
-      expect(field.value).toBe("");
-    } finally {
-      dispose();
-    }
-  });
-
-  test("'Mehr zu dieser Notiz' opens in the panel: who may see it, the properties with the key facts; Back returns to the row", async () => {
+  test("the note keeps its title and version link beside properties and activity", async () => {
     const dispose = await renderPanel(true, {
-      accessVisible: true,
-      canManageAccess: true,
-      initialCommentsPage: { items: [], page: 1, perPage: 30, total: 3, hasNext: false },
       noteAuthors: { createdBy: { kind: "user", id: "paul", displayName: "Paul Wagner", avatarHash: null }, lastEditedBy: null },
     });
     try {
-      openMore();
-      await until(() => Boolean(section("Eigenschaften")));
-      await Bun.sleep(0);
-      // the list's head: its way back has the focus, its name, the note it belongs to
-      const back = dom.root.querySelector<HTMLButtonElement>('.nb-dhead button[aria-label="Zurück"]')!;
-      expect(document.activeElement).toBe(back);
-      expect(dom.root.querySelector(".nb-dhead h2")?.textContent).toBe("Mehr zu dieser Notiz");
-      expect(dom.root.querySelector(".nb-dhead .nb-ometa")?.textContent).toBe("Plan");
+      expect(dom.root.querySelector(".nb-dhead h2")?.textContent).toBe("Plan");
+      expect(dom.root.querySelector(".nb-cfield")).toBeNull();
       const properties = section("Eigenschaften")!;
-      expect([...properties.querySelectorAll("dt")].map((term) => term.textContent?.trim())).toEqual([
-        "Erstellt",
-        "Umfang",
-        "Kommentare",
-        "Größe",
-      ]);
+      expect([...properties.querySelectorAll("dt")].map((term) => term.textContent?.trim())).toEqual(["Erstellt", "Umfang", "Größe"]);
       const values = [...properties.querySelectorAll("dd")].map((value) => value.textContent?.replace(/\s+/g, " ").trim());
       expect(values[0]).toBe("Paul Wagner · 13. Okt. 2026");
-      expect(values[2]).toBe("3");
       expect(properties.querySelector('a[href="/app/notebooks/Book01/notes/Note01?mode=versions"]')).not.toBeNull();
-      expect(section("Zugriff")).toBeDefined();
-      expect(dom.root.textContent).toContain("Zugriff verwalten");
+      expect(section("Zugriff")).toBeUndefined();
+      expect(section("Kommentare")).toBeUndefined();
       expect(section("Aktivität")).toBeDefined();
-      back.click();
-      await until(() => Boolean(section("Inhalt") ?? dom.root.querySelector(".nb-ix")));
-      await Bun.sleep(0);
-      expect(document.activeElement).toBe(dom.root.querySelector('.nb-ix button[data-view="more"]'));
     } finally {
       dispose();
     }

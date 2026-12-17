@@ -20,13 +20,12 @@ const timestamp = "2026-10-01T08:00:00.000Z";
 const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
 
 /**
- * What the notebook page costs (page audit 27.11.): the statements of one SSR load of a note in write mode, measured on
- * 27.11. and pinned. The selected note is read once for the request and the reads after it run in one parallel step;
- * twelve more notes, tags and links add no statement. Of the 29 (including the first activity page): the session and the screen preferences (2) and the
- * AI configuration (5) are Cloud's own per request; the notebook twice (found, then its snapshot after the event
- * cursor); the margin's comments (`annotations.list`) reuse the notebook grant and read the note and its Yjs state again.
+ * One SSR load in write mode, including the first activity page. Removing general comments and the access panel
+ * saved three reads. Twelve more notes, tags and links add no statements. The session, screen preferences and AI
+ * configuration account for seven. The notebook is read before and after the event cursor. Margin annotations
+ * reuse the notebook grant and read the selected note's Yjs state again.
  */
-const NOTE_PAGE_STATEMENTS = 29;
+const NOTE_PAGE_STATEMENTS = 26;
 
 suite("the notebook page's SSR load", () => {
   test("a note opens with a fixed number of statements, the note read once, whatever the notebook holds", async () => {

@@ -4,11 +4,13 @@ import {
   type CompletionContext,
   type CompletionResult,
   type CompletionSource,
+  completionStatus,
   pickedCompletion,
+  startCompletion,
 } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
-import { type EditorView, ViewPlugin } from "@codemirror/view";
+import { EditorView, ViewPlugin } from "@codemirror/view";
 import { fuzzy } from "@k2b/stdlib";
 import type { EditorAction } from "./editor-state";
 import { isInsideFencedCode } from "./markdown/editor-scope";
@@ -215,6 +217,19 @@ const safe =
  */
 export const slashMenu = (options: SlashMenuOptions): Extension => [
   pointerTiming,
+  // CodeMirror stops querying after the last match disappears. Backspace alone
+  // does not activate a new query, even when it restores the slash trigger.
+  EditorView.updateListener.of((update) => {
+    if (!update.transactions.some((tr) => tr.isUserEvent("delete.backward"))) return;
+    const { state, view } = update;
+    const cursor = state.selection.main;
+    if (!cursor.empty || state.readOnly || completionStatus(state) !== null) return;
+    const line = state.doc.lineAt(cursor.head);
+    if (!trigger.test(line.text.slice(0, cursor.head - line.from))) return;
+    queueMicrotask(() => {
+      if (view.hasFocus && view.state.doc === state.doc && view.state.selection.eq(state.selection)) startCompletion(view);
+    });
+  }),
   // The popup also serves the table grid's own cells, which write to the same document.
   caretIntoTableCell,
   tableCellCompletions,

@@ -89,7 +89,6 @@ for (const width of [1440, 390]) {
       });
       await page.goto(`${server.url}?state=standard&activity=older`);
       await page.waitForFunction(() => Boolean(window.harness));
-      await openList(page, "more");
       const activity = page.locator(section("Aktivität"));
       // opened, the activity's end is in view and loads the older entries by itself
       await activity.getByRole("button", { name: "Ältere anzeigen" }).click();
@@ -199,7 +198,6 @@ for (const width of [1440, 390]) {
       });
       await page.goto(`${server.url}?state=standard&activity=older`);
       await page.waitForFunction(() => Boolean(window.harness));
-      await openList(page, "more");
       const activity = page.locator(section("Aktivität"));
       await activity.getByRole("button", { name: "Ältere anzeigen" }).click();
       const loading = activity.locator('.k2-virtual-end [data-k2-part="Loading"]');
@@ -239,25 +237,6 @@ for (const width of [1440, 390]) {
     }
   }, 60_000);
 }
-const accessMembers = [
-  { principal: { type: "group", groupId: "00000000-0000-4000-8000-0000000000a1" }, permission: "write", displayName: "Lager-Team" },
-  ...(
-    [
-      ["00000000-0000-4000-8000-000000000002", "Jana Berger", "admin"],
-      ["00000000-0000-4000-8000-000000000001", "Anna Becker", "admin"],
-      ["00000000-0000-4000-8000-000000000004", "Mira Schulz", "write"],
-      ["00000000-0000-4000-8000-000000000003", "Paul Wagner", "read"],
-      ["00000000-0000-4000-8000-000000000005", "Tom Krüger", "write"],
-    ] as const
-  ).map(([userId, displayName, permission]) => ({
-    principal: { type: "user", userId },
-    permission,
-    displayName,
-    // One picture and initials for the others, so the access list shows both avatar forms.
-    avatarHash: displayName === "Jana Berger" ? "h1" : null,
-  })),
-  { principal: { type: "authenticated" }, permission: "read" },
-];
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 const axeSource = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", `${resolve(import.meta.dir, "../../../../../../ui")}/`)).text();
@@ -323,7 +302,6 @@ beforeAll(async () => {
     fetch(request) {
       const path = new URL(request.url).pathname;
       if (path === "/api/notebooks/overview/activity") return Response.json(activityPage);
-      if (path === "/api/notebooks/book01/access/members") return Response.json(accessMembers);
       // further backlinks of the "linked" note, a page at a time, as the API answers (#4417)
       if (path === "/api/notebooks/book01/notes/note01/backlinks") {
         const query = new URL(request.url).searchParams;
@@ -352,7 +330,7 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-/** The fixture's "now": the harness dates its comments, edits and versions from it. */
+/** The fixture's "now": the harness dates its edits and versions from it. */
 const FIXTURE_NOW = Date.parse("2026-10-16T19:30:00.000Z");
 /** Pins only the page's Date to the fixture's instant and lets it flow from there; timers and frames stay real. */
 const pinPageClock = (at: number) => {
@@ -407,7 +385,6 @@ const open = async (width: number, delayActivity = false, state = "many", activi
     await page.goto(`${server.url}?state=${state}&activity=${activityState ?? "loaded"}`);
     await page.waitForFunction(() => Boolean(window.harness));
     if (delayActivity) {
-      await openList(page, "more");
       await page.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
       await request;
     } else
@@ -431,10 +408,10 @@ const box = async (page: Page, selector: string) =>
       const { x, y, width, height } = element.getBoundingClientRect();
       return { x, y, width, height };
     });
-/** Opens a list of the index in the panel: "linkedBy", "linksTo", "attachments", "comments" or "more". */
 const openList = async (page: Page, view: string) => {
-  await page.locator(`.nb-ix button[data-view="${view}"]:visible, .nb-cmts button[data-view="${view}"]`).first().click();
-  await page.locator('.nb-dhead button[aria-label="Zurück"]').waitFor();
+  const row = page.locator(`.nb-ix button[data-view="${view}"]`);
+  await row.click();
+  await page.locator(`.nb-ix button[data-view="${view}"][aria-expanded="true"]`).waitFor();
 };
 
 const openLinks = async (page: Page) => {
@@ -484,8 +461,7 @@ function backlinksPage(page: number, perPage: number, shift = 0, q = "") {
   };
 }
 
-// cloud-dev/notebooks-details-v2 v1, B2: "Verlinkt von" opens in the panel with Zurück, a search and pages of 100.
-test("Verlinkt von opens in the panel, counts all its notes, holds a page and loads the rest as it is read; Zurück returns", async () => {
+test("Verlinkt von expands inline and loads all pages as the reader scrolls", async () => {
   const { page } = await open(1440, false, "linked");
   const asked: string[] = [];
   try {
@@ -496,10 +472,8 @@ test("Verlinkt von opens in the panel, counts all its notes, holds a page and lo
     const row = page.locator('.nb-ix button[data-view="linkedBy"]');
     expect(await row.locator(".nb-ct").textContent()).toBe("250");
     await openList(page, "linkedBy");
-    // the head names the list and its count over the note's name; the way back has the focus
-    expect(await page.locator(".nb-dhead h2").textContent()).toBe("Verlinkt von 250");
-    expect(await page.locator(".nb-dhead .nb-ometa").textContent()).toBe("Wareneingang");
-    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Zurück");
+    expect(await page.locator(".nb-dhead h2").textContent()).toBe("Wareneingang");
+    expect(await page.locator('.nb-dhead button[aria-label="Zurück"]').count()).toBe(0);
     // grouped by notebook, with the group's count
     expect(await page.locator(".nb-links .nb-grp").allTextContents()).toEqual(["Handbuch Logistik250"]);
     // the first page came with the note; no button asks for more, the end of the list loads the rest as it comes
@@ -510,9 +484,9 @@ test("Verlinkt von opens in the panel, counts all its notes, holds a page and lo
     expect(asked).toEqual(["2", "3"]);
     expect(await last.count()).toBe(1);
     expect(await linksEnd(page).count()).toBe(0);
-    await page.locator('.nb-dhead button[aria-label="Zurück"]').click();
-    await row.waitFor();
-    expect(await page.evaluate(() => document.activeElement?.getAttribute("data-view"))).toBe("linkedBy");
+    await row.click();
+    expect(await row.getAttribute("aria-expanded")).toBe("false");
+    expect(await page.locator(".nb-links").count()).toBe(0);
   } finally {
     await page.close();
   }
@@ -712,7 +686,7 @@ test("the outline carries the panel: rings, faces and dots arrive in place, and 
       "Sonderfälle an Feiertagen|",
       "Rückfragen|0/1",
     ]);
-    const below = await box(page, ".nb-cmts");
+    const below = await box(page, ".nb-ix");
     const titles = await page.locator(".nb-tree .nb-nm").evaluateAll((names) => names.map((name) => name.getBoundingClientRect().left));
     // the text of a day ago arrives after the first picture, read once for the day before now
     release();
@@ -730,7 +704,7 @@ test("the outline carries the panel: rings, faces and dots arrive in place, and 
     expect(await page.locator(".nb-tree .nb-nm").evaluateAll((names) => names.map((name) => name.getBoundingClientRect().left))).toEqual(
       titles,
     );
-    expect((await box(page, ".nb-cmts")).y).toBe(below.y);
+    expect((await box(page, ".nb-ix")).y).toBe(below.y);
     // the current row is tinted and follows the reading, one at a time
     for (const id of ["ablauf-an-rampe-2", "lieferanten-mit-zeitfenster", "rckfragen"]) {
       await page.evaluate((heading) => window.harness.heading(heading), id);
@@ -807,20 +781,11 @@ for (const state of ["readonly", "locked"]) {
   }, 60_000);
 }
 
-test("390: the details are a map for the phone: comments as a row of the index, taller rows, a heading closes and jumps", async () => {
+test("390: tall touch targets and a heading closes the details and jumps", async () => {
   const { page, release } = await open(390, false, "mockup");
   try {
-    // the comments' short list gives way to their row of the index
-    await page.locator(".nb-cmts").waitFor({ state: "hidden" });
-    const comments = page.locator('.nb-ix button[data-view="comments"]');
-    await comments.waitFor({ state: "visible" });
-    expect(await comments.locator(".nb-ct").textContent()).toBe("12");
     expect((await box(page, ".nb-tree .nb-tn")).height).toBe(40);
     expect((await box(page, '.nb-ix button[data-view="linkedBy"]')).height).toBe(44);
-    // the row opens the whole discussion in the panel
-    await comments.click();
-    await page.locator(section("Kommentare")).locator('[data-k2-part="Band"]').first().waitFor();
-    await page.locator('.nb-dhead button[aria-label="Zurück"]').click();
     // a tap on a heading closes the details and the note goes there
     await page.evaluate(() => {
       (window as unknown as { jumped: string[] }).jumped = [];
@@ -891,28 +856,20 @@ for (const width of [1440, 390]) {
   }, 60_000);
 }
 
-test("access is a read-only list under 'Mehr zu dieser Notiz' that public-link readers never see", async () => {
-  const members = await open(1440, false, "readonly");
-  try {
-    await openList(members.page, "more");
-    const access = members.page.locator(section("Zugriff"));
-    await access.getByText("Lager-Team").waitFor();
-    expect(await access.getByText("Zugriff verwalten").count()).toBe(0);
-  } finally {
-    members.release();
-    await members.page.close();
+test("readers and writers see the same flat details without access or general comments", async () => {
+  for (const state of ["standard", "readonly", "publiclink"] as const) {
+    const { page, release } = await open(1440, false, state);
+    try {
+      await page.locator(section("Eigenschaften")).waitFor();
+      await page.locator(section("Aktivität")).waitFor();
+      expect(await page.locator(section("Zugriff")).count()).toBe(0);
+      expect(await page.getByText(/Kommentare|Mehr zu dieser Notiz/).count()).toBe(0);
+    } finally {
+      release();
+      await page.close();
+    }
   }
-  const reader = await open(1440, false, "publiclink");
-  try {
-    expect(await reader.page.locator('.nb-ix [data-view="more"] .nb-ct').textContent()).toBe("Verlauf");
-    await openList(reader.page, "more");
-    await reader.page.locator(section("Eigenschaften")).waitFor();
-    expect(await reader.page.locator(section("Zugriff")).count()).toBe(0);
-  } finally {
-    reader.release();
-    await reader.page.close();
-  }
-}, 60_000);
+}, 60000);
 
 test("server activity is visible without a hydration request, including an explicit server failure", async () => {
   for (const activity of ["loaded", "error"]) {
@@ -927,7 +884,6 @@ test("server activity is visible without a hydration request, including an expli
       await page.waitForFunction(() => Boolean(window.harness));
       await settle(page);
       expect(requests).toEqual([]);
-      await openList(page, "more");
       const log = page.locator(section("Aktivität"));
       expect(await log.locator("[data-k2-part=Loading]").count()).toBe(0);
       if (activity === "error") await log.getByRole("button", { name: "Erneut versuchen" }).waitFor();
@@ -953,68 +909,6 @@ test("a failed server activity read waits for Retry and keeps what stands above 
       .locator(section("Eigenschaften"))
       .evaluate((element) => (element instanceof HTMLElement ? element.offsetTop : null));
     expect(after).toBe(above);
-  } finally {
-    release();
-    await page.close();
-  }
-}, 60_000);
-
-test("an own comment is edited and deleted from its menu, and the list shows each change", async () => {
-  const { page, release } = await open(1440, false, "standard");
-  try {
-    // The fixture's own comment; the server answers each change, then the refreshed page.
-    let content = "Ist fett gesetzt.";
-    let deleted = false;
-    const changes: string[] = [];
-    await page.route("**/api/notebooks/book01/notes/*/comments/**", async (route) => {
-      const request = route.request();
-      const path = new URL(request.url()).pathname;
-      if (path.endsWith("/comments/page")) {
-        const items = (await page.evaluate(() => window.harness.comments())).filter((item) => !(deleted && item.id === "c3"));
-        return route.fulfill({
-          json: {
-            page: 1,
-            perPage: 30,
-            total: items.length,
-            hasNext: false,
-            items: items.map((item) => (item.id === "c3" ? { ...item, content } : item)),
-          },
-        });
-      }
-      changes.push(`${request.method()} ${path.split("/").at(-1)}`);
-      if (request.method() === "PATCH") {
-        content = (request.postDataJSON() as { content: string }).content;
-        const item = (await page.evaluate(() => window.harness.comments())).find((entry) => entry.id === "c3")!;
-        return route.fulfill({ json: { ...item, content, updatedAt: "2026-10-16T19:30:00.000Z" } });
-      }
-      if (request.method() === "DELETE") {
-        deleted = true;
-        return route.fulfill({ status: 204 });
-      }
-      return route.fulfill({ status: 404 });
-    });
-    // the whole discussion opens in the panel from the short list's "Alle anzeigen"
-    await openList(page, "comments");
-    const comments = page.locator(section("Kommentare"));
-    const own = comments.locator('[data-k2-part="Band"]', { hasText: "Ist fett gesetzt." });
-
-    await own.getByRole("button", { name: "Aktionen zum Kommentar" }).click();
-    await page.getByRole("menuitem", { name: "Kommentar bearbeiten" }).click();
-    const field = comments.getByRole("textbox", { name: "Kommentar bearbeiten" });
-    await field.fill("Ist fett gesetzt, und die Grenze steht in der Tabelle.");
-    await comments.getByRole("button", { name: "Kommentar speichern" }).click();
-    await comments.getByText("Ist fett gesetzt, und die Grenze steht in der Tabelle.").waitFor();
-    await field.waitFor({ state: "detached" });
-
-    const edited = comments.locator('[data-k2-part="Band"]', { hasText: "und die Grenze" });
-    await edited.getByRole("button", { name: "Aktionen zum Kommentar" }).click();
-    await page.getByRole("menuitem", { name: "Kommentar löschen" }).click();
-    // The delete asks first, and only Löschen removes it.
-    await page.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).click();
-    await edited.waitFor({ state: "detached" });
-
-    expect(changes).toEqual(["PATCH c3", "DELETE c3"]);
-    expect(await comments.locator('[data-k2-part="Band"]').count()).toBe(2);
   } finally {
     release();
     await page.close();

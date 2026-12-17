@@ -2,7 +2,6 @@ import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import { LocaleProvider } from "@k2b/ui";
 import { Nav, Pane, Prose, Workspace } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
-import type { PublicNoteComment } from "../../../../api/public-resources";
 import type { NoteAuthors } from "../../../../lib/activity-actions";
 import {
   ACTIVE_HEADING_EVENT,
@@ -27,8 +26,6 @@ export type DetailPanelHarness = {
   presenceStatus: (status: PresenceStatusEventDetail["status"]) => void;
   offline: (on: boolean) => void;
   heading: (id: string | null) => void;
-  /** The comments the panel starts with, newest first as the API pages them. */
-  comments: () => PublicNoteComment[];
 };
 
 declare const window: Omit<Window, "harness"> & { harness: DetailPanelHarness };
@@ -46,53 +43,6 @@ const PAUL = "00000000-0000-4000-8000-000000000003";
 const MIRA = "00000000-0000-4000-8000-000000000004";
 const TOM = "00000000-0000-4000-8000-000000000005";
 const LENA = "00000000-0000-4000-8000-000000000006";
-const CAN = "00000000-0000-4000-8000-000000000007";
-
-const comment = (
-  id: string,
-  userId: string,
-  name: string,
-  avatar: boolean,
-  minutes: number,
-  content: string,
-  edited = false,
-): PublicNoteComment => ({
-  id,
-  notebookId: "book01",
-  noteId: "note01",
-  authorUserId: userId,
-  authorDisplayName: name,
-  authorAvatarHash: avatar ? "h1" : null,
-  content,
-  createdAt: minutesAgo(minutes),
-  updatedAt: edited ? minutesAgo(minutes - 5) : minutesAgo(minutes),
-  canEdit: userId === ME,
-  canDelete: userId === ME,
-});
-
-const fewComments = [
-  comment("c1", JANA, "Jana Berger", true, 26 * 60, "Ich habe den Abschnitt zur Kühlkette ergänzt. Bitte einmal gegenlesen."),
-  comment("c2", PAUL, "Paul Wagner", false, 120, "Passt so. Die 7 °C würde ich fett setzen."),
-  comment("c3", ME, "Anna Becker", true, 60, "Ist fett gesetzt.", true),
-];
-const manyComments = [
-  ...[
-    [JANA, "Jana Berger", true, "Ich habe den Abschnitt zur Kühlkette ergänzt. Bitte einmal gegenlesen."],
-    [PAUL, "Paul Wagner", false, "Passt. Sollen wir die 7 °C als Grenzwert fett setzen?"],
-    [JANA, "Jana Berger", true, "Ja, gute Idee."],
-    [TOM, "Tom Krüger", false, "Rampe 4 ist ab November auch für Kühlware freigegeben."],
-    [MIRA, "Mira Schulz", true, "Dann müssen wir die Tabelle der Rampen anpassen."],
-    [TOM, "Tom Krüger", false, "Mache ich heute Nachmittag."],
-    [LENA, "Lena Hoffmann", true, "Wer ist Ansprechpartner für Retouren?"],
-    [JANA, "Jana Berger", true, "Can aus dem Versand. Ich trage ihn ein."],
-    [CAN, "Can Yilmaz", false, "Danke! Durchwahl ist 214."],
-    [PAUL, "Paul Wagner", false, "Die Zählung bei Abweichungen über 2 % machen wir jetzt zu zweit. Steht das schon drin?"],
-    [MIRA, "Mira Schulz", true, "Ja, im Abschnitt Mengen erfassen, zweiter Absatz."],
-    [JANA, "Jana Berger", true, "Ich habe noch ein Foto-Beispiel für Schäden angehängt."],
-  ].map(([userId, name, avatar, content], index) =>
-    comment(`m${index}`, userId as string, name as string, avatar as boolean, (12 - index) * 300, content as string),
-  ),
-];
 
 const shortOutline: TocItem[] = [
   { id: "wareneingang", level: 1, text: "Wareneingang" },
@@ -187,11 +137,6 @@ const mockupOutgoing = ["Rampe 2", "Lieferanten", "Einkauf", "Lagerplätze", "Ge
   updatedAt: minutesAgo(60 * (index + 1)),
 }));
 const empty = state === "empty";
-const mockupComments = [
-  ...manyComments.slice(0, 11),
-  comment("m11", MARA, "Mara Lind", false, 180, "Rampe 1 ist ab Montag gesperrt, bitte alle Lieferungen über Rampe 2 planen."),
-];
-const comments = empty ? [] : many ? manyComments : mockup ? mockupComments : fewComments;
 const jana = { kind: "user" as const, id: JANA, displayName: "Jana Berger", avatarHash: "h1" };
 const ada = { kind: "user" as const, id: "00000000-0000-4000-8000-00000000000a", displayName: "Ada Renz", avatarHash: null };
 const authors: NoteAuthors = empty
@@ -254,7 +199,7 @@ const presence = (count: number) => {
 const offline = (on: boolean) =>
   window.dispatchEvent(new CustomEvent(SYNC_STATE_EVENT, { detail: { connected: !on, lastSavedAt: on ? minutesAgo(6) : null } }));
 const heading = (id: string | null) => window.dispatchEvent(new CustomEvent(ACTIVE_HEADING_EVENT, { detail: { id } }));
-window.harness = { presence, presenceStatus, offline, heading, comments: () => [...comments].reverse() };
+window.harness = { presence, presenceStatus, offline, heading };
 
 const title =
   state === "longtitle"
@@ -414,8 +359,6 @@ Der Wareneingang ist die erste Station im Lager. Hier prüfen wir jede Lieferung
                     tags: many ? ["wareneingang", "kühlkette", "rampe", "schulung"] : mockup ? ["wareneingang", "rampe"] : ["wareneingang"],
                   }
             }
-            accessVisible={state !== "publiclink"}
-            canManageAccess={state !== "readonly"}
             currentNotebookId="book01"
             notebookId="book01"
             noteId="note01"
@@ -429,7 +372,6 @@ Der Wareneingang ist die erste Station im Lager. Hier prüfen wir jede Lieferung
             canWrite={state !== "readonly"}
             currentUserId={ME}
             noteAuthors={authors}
-            initialCommentsPage={{ items: [...comments].reverse(), page: 1, perPage: 30, total: comments.length, hasNext: false }}
             dateConfig={{ locale: "de", timeZone: "Europe/Berlin", ...{ base: "2026-10-16T19:30:00.000Z" } }}
             now="2026-10-16T19:30:00.000Z"
           />

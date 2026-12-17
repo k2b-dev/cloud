@@ -32,7 +32,7 @@ import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { cellFormattingKeys, outsideTable, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { notebookWorkspaceMessages } from "../../messages";
 import EditorToolbar, { formattingKeymap } from "./EditorToolbar";
-import { caretFormat, insertTable, sameCaretFormat } from "./editor-actions";
+import { caretFormat, insertTable, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { keepReadingPosition } from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
 import { createNotebookTableStructure, NOTE_EDITOR_MAX_LENGTH, type UnknownTableAction } from "./table-structure";
@@ -247,6 +247,7 @@ function Harness() {
 
   onMount(() => {
     window.noteHarness = {
+      addTag: () => startTagAtEnd(view()!),
       ready: () => {
         const current = view();
         return !!(
@@ -402,6 +403,7 @@ function Harness() {
 
 export type NoteHarness = {
   ready: () => boolean;
+  addTag: () => void;
   dispose: () => void;
   text: () => string;
   editorText: () => string;

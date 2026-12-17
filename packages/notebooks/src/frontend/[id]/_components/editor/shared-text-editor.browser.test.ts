@@ -1288,3 +1288,101 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 });
+
+test("the caret at a hidden heading marker matches the first letter", async () => {
+  const { page, close } = await open({ doc: "# Einladungen\n\n## **Messe**\n\nText" });
+  try {
+    const height = async (label: string, offset: number) => {
+      await page.evaluate(({ label, offset }) => window.noteHarness.placeCaret(label, offset), { label, offset });
+      await page.evaluate(() => window.noteHarness.settle());
+      return page.locator(".cm-cursor-primary").evaluate((el) => el.getBoundingClientRect().height);
+    };
+    const body = await height("Text", 1);
+    for (const [label, offset] of [
+      ["# Einladungen", 2],
+      ["## **Messe**", 5],
+    ] as const) {
+      const prefix = await height(label, 0);
+      expect(prefix).toBeGreaterThan(body);
+      expect(prefix).toBe(await height(label, offset + 1));
+    }
+  } finally {
+    await close();
+  }
+}, 30_000);
+
+test("toolbar menu shortcuts sit left of single-line actions", async () => {
+  const { page, close } = await open({ doc: "Messe" });
+  try {
+    await toolbarButton(page, "More").click();
+    await settled(page);
+    const geometry = await page.getByRole("menuitem").evaluateAll((items) =>
+      items.map((item) => {
+        const left = item.querySelector(".k2b-dropdown__copy > small");
+        const label = item.querySelector(".k2b-dropdown__copy > span")!;
+        const a = left?.getBoundingClientRect(),
+          b = label.getBoundingClientRect();
+        return {
+          ordered: !a || a.right <= b.left,
+          hasKeys: !!a,
+          delta: a ? Math.abs(a.top + a.height / 2 - b.top - b.height / 2) : 0,
+          lines: b.height / parseFloat(getComputedStyle(label).lineHeight),
+          overflow: item.scrollWidth - item.clientWidth,
+        };
+      }),
+    );
+    expect(geometry.filter((row) => row.hasKeys).length).toBeGreaterThan(1);
+    for (const row of geometry) {
+      expect(row.ordered).toBe(true);
+      expect(row.delta).toBeLessThan(2);
+      expect(row.lines).toBeLessThan(1.1);
+      expect(row.overflow).toBeLessThanOrEqual(1);
+    }
+  } finally {
+    await close();
+  }
+}, 30_000);
+
+test("slash suggestions recover after a miss and tags open from the details action", async () => {
+  const { page, close } = await open({ doc: "Messe #intern\n\nPlan" });
+  try {
+    await page.route("**/api/notebooks/Book01/tags*", (route) => route.fulfill({ json: [{ tag: "messe", count: 2 }] }));
+    await page.evaluate(() => window.noteHarness.placeCaret("Plan", 4));
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/");
+    const list = page.locator(".cm-tooltip-autocomplete > ul");
+    await list.waitFor();
+    expect(await list.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(200);
+    expect(
+      await list
+        .locator('[role="option"]')
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().height),
+    ).toBeGreaterThanOrEqual(32);
+    // A clipped menu still reports its full height. Check the actual hit target
+    // near the bottom, well below the last line of this short note.
+    await page.evaluate(() => window.noteHarness.settle());
+    expect(
+      await list.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(box.left + box.width / 2, box.bottom - 20));
+      }),
+    ).toBe(true);
+    await page.keyboard.type("zzzzzz");
+    await list.waitFor({ state: "detached" });
+    for (let i = 0; i < 6; i++) await page.keyboard.press("Backspace");
+    await list.waitFor({ timeout: 3000 });
+    await page.keyboard.type("table");
+    await list.getByText("Table", { exact: true }).first().waitFor();
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    await page.evaluate(() => window.noteHarness.addTag());
+    for (const tag of ["messe", "intern"]) await list.getByText(tag, { exact: true }).first().waitFor({ timeout: 3000 });
+    await page.keyboard.type("mes");
+    await list.getByText("messe", { exact: true }).first().click();
+    await waitForText(page, "#messe ");
+    expect(await text(page)).not.toContain("##messe");
+  } finally {
+    await close();
+  }
+}, 30_000);

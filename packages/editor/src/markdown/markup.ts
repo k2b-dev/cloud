@@ -19,6 +19,30 @@ import {
   revealedSelection,
 } from "./_lib/cursor-zone-field";
 
+/** The hidden prefix and the first visible letter share one caret position.
+ * An empty span alone reports the line's body font, even in a large heading. */
+class HeadingPrefix extends WidgetType {
+  override toDOM(view: EditorView) {
+    return view.dom.ownerDocument.createElement("span");
+  }
+  override coordsAt(dom: HTMLElement) {
+    const line = dom.closest(".cm-line");
+    if (!line) return null;
+    // The title can begin with another hidden marker, as in "## **Title**".
+    const doc = dom.ownerDocument;
+    const words = doc.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    words.currentNode = dom;
+    const first = words.nextNode();
+    if (!first) return null;
+    const caret = doc.createRange();
+    caret.setStart(first, 0);
+    caret.collapse(true);
+    const rect = caret.getBoundingClientRect();
+    return rect.height ? rect : null;
+  }
+}
+const headingPrefix = Decoration.replace({ widget: new HeadingPrefix() });
+
 class HorizontalRuleWidget extends WidgetType {
   override toDOM(view: EditorView) {
     const hr = document.createElement("div");
@@ -64,7 +88,10 @@ const build = (state: EditorState, span?: MarkdownSpan): MarkupState => {
       if (name.startsWith("ATXHeading")) {
         if (cursorOnLine(state, from, to)) return;
         const mark = node.node.getChild("HeaderMark");
-        if (mark) decorations.push(Decoration.replace({}).range(from, mark.to + Number(state.sliceDoc(mark.to, mark.to + 1) === " ")));
+        if (mark) {
+          const end = mark.to + Number(state.sliceDoc(mark.to, mark.to + 1) === " ");
+          decorations.push(headingPrefix.range(from, end));
+        }
       } else if (name === "StrongEmphasis" || name === "Emphasis" || name === "Strikethrough") {
         if (cursorInRange(state, from, to)) return;
         const size = name === "Emphasis" ? 1 : 2;
