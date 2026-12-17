@@ -5500,6 +5500,66 @@
 /* ── Facts: label quiet 12, value 13, 32 px per row, copy at the value ──────────────────────────────────────── */
 /* the label column takes the longest label, at least 80 px (short labels keep the values on one edge) and at most
    160 px, where a longer label wraps */
+/* Short attributes grow in full cells. The outer border clips the last shared edges. */
+.k2-ui .k2-fact-grid {
+  display: grid;
+  gap: 18px;
+  padding-inline: var(--k2-edge);
+  grid-template-columns: minmax(0,1fr);
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-fact-grid h4 {
+  margin: 0 0 6px;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-fact-grid dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(168px,100%),1fr));
+  border: 1px solid var(--k2-line);
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 0;
+}
+.k2-ui .k2-fact-grid dl > div {
+  padding: 8px 12px;
+  box-shadow: 0 0 0 1px var(--k2-line);
+  min-width: 0;
+}
+.k2-ui .k2-fact-grid dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-fact-grid small {
+  font-size: 11px;
+  margin-inline-start: 6px;
+  white-space: nowrap;
+}
+.k2-ui .k2-fact-grid small::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-inline-end: 4px;
+  vertical-align: 1px;
+}
+.k2-ui .k2-fact-grid dd {
+  margin: 2px 0 0;
+  font: var(--k2-t-body);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+}
+.k2-ui .k2-fact-grid [data-missing] {
+  background: var(--k2-warn-tint);
+}
+.k2-ui .k2-fact-grid [data-missing] > dd {
+  color: var(--k2-warn);
+}
 .k2-ui .k2-facts {
   display: grid;
   grid-template-columns: minmax(80px, max-content) minmax(0, 1fr);
@@ -10897,6 +10957,21 @@
   color: var(--k2-text);
   overflow-wrap: anywhere;
 }
+.k2-ui .k2-ohead-fact[data-lead] > dd,
+.k2-ui .k2-ohead-lead {
+  font: var(--k2-t-lead);
+  color: var(--k2-app-text);
+}
+.k2-ui .k2-ohead-lead {
+  max-width: 40%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+}
+.k2-ui .k2-ohead-line[data-k2-measuring] > .k2-ohead-lead {
+  max-width: none;
+}
 /* A descriptive chip can grow with its text. An amount keeps the arrow, number and currency on one line. */
 .k2-ui .k2-ohead-fact > dd > .k2-chip:not([data-kind="amount"]) {
   height: auto;
@@ -11152,6 +11227,10 @@
 .k2-ui .k2-pane[data-head-scrolls][data-wide-back] {
   --k2-head-stick: calc(var(--k2-head-line) - var(--k2-h-tabs));
 }
+/* The outer pane owns this scroll. Wheel and touch must reach it even over a short split column. */
+.k2-ui .k2-pane[data-head-scrolls] > .k2-scroll > .k2-split > .k2-pane > .k2-scroll {
+  overscroll-behavior-y: auto;
+}
 /* the focus never lands behind the line or the tabs */
 .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll {
   scroll-padding-top: var(--k2-head-stick);
@@ -11351,7 +11430,7 @@
     pointer-events: none;
     transition: none;
   }
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > :is(.k2-ohead-line-back, .k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-line-facts) {
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > :is(.k2-ohead-line-back, .k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-lead, .k2-ohead-line-facts) {
     display: none;
   }
   .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end {

@@ -34,7 +34,7 @@ import {
   zoomStateTimelineViewport,
 } from "./chart-state-timeline";
 import { selectedChartSvg } from "./chart-svg";
-import { stretchedAxisCornerSvg, stretchedTickRoomsSvg } from "./chart-tick-room";
+import { fitLineLabels, stretchedAxisCornerSvg, stretchedTickRoomsSvg } from "./chart-tick-room";
 import { useViewportMessages } from "./viewport-messages";
 
 /**
@@ -604,6 +604,7 @@ export const renderChartRoot = (props: ChartProps, renderChartSvg: typeof import
   const svgMarkup = createMemo(() => (props.kind === "line" && props.timeAxis ? stretchedTickRoomsSvg(cornered()) : cornered()));
   createEffect(() => {
     svgMarkup();
+    if (containerRef && props.kind === "line") onCleanup(fitLineLabels(containerRef));
     inspection.invalidate();
     untrack(() => inspection.selectDatum(props.selected));
   });

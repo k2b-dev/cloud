@@ -1767,6 +1767,8 @@ export type RecordId = {
 
 /** A fact in a record's own head: its quiet label over its value, and a quiet word after the value. */
 export type RecordFact = {
+  /** Emphasize one amount or count. Give it a string or number so the compact head can repeat it safely. */
+  lead?: boolean;
   label: string;
   /** The value, 13/500, such as a date, a count, a state's word or faces. */
   value: JSX.Element;
@@ -1937,10 +1939,10 @@ const RecordBlock = (props: RecordHeadProps) => {
   // own deeds, once.
   const problem = resolveChildren(() => props.problem);
   const tabs = resolveChildren(() => props.tabs);
-  // the line's brief, only for a head that condenses (never with a head that scrolls away)
-  const brief = resolveChildren(() => (props.condense && !scrolls ? props.brief : undefined));
   // The facts are read once as well: a fact's value can be JSX (a link), which each read of the prop would make anew.
   const facts = createMemo(() => props.facts);
+  // the line's brief, only for a head that condenses (never with a head that scrolls away)
+  const brief = resolveChildren(() => (props.condense && !scrolls ? (props.brief ?? leadFact(facts())?.value) : undefined));
   return (
     <>
       <Show when={scrolls}>{(scrolls) => <RecordHeadLine {...props} facts={facts()} problem={problem()} back={scrolls().back()} />}</Show>
@@ -2027,6 +2029,9 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
   };
 };
 
+const leadFact = (facts?: readonly RecordFact[]) =>
+  facts?.find((fact) => fact.lead && (typeof fact.value === "string" || typeof fact.value === "number"));
+
 /**
  * The line of a head that has scrolled away: its sign, its name, its quiet line and the facts that fit, which repeat
  * the head and stay hidden from assistive technology, and the same deeds (its own copies of them; on
@@ -2037,13 +2042,14 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
  * says it (Valentin 03.12.).
  */
 const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
+  const lead = createMemo(() => leadFact(props.facts));
   const meta = createMemo(() => {
     const value = props.meta;
     return typeof value === "string" ? value : undefined;
   });
   // its own copy of the deeds, made once (#5378), which fold as the block's do
   const head = useHeadFold(
-    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-line-name)", end: ":scope > .k2-ohead-line-end" },
+    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-lead)", end: ":scope > .k2-ohead-line-end" },
     () => props.actions,
   );
   const actions = head.deeds;
@@ -2084,12 +2090,19 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
       <b class="k2-ohead-line-name" aria-hidden="true">
         {props.name}
       </b>
+      <Show when={lead()}>
+        {(fact) => (
+          <span class="k2-ohead-lead" aria-hidden="true" title={fact().label}>
+            {fact().value}
+          </span>
+        )}
+      </Show>
       <span class="k2-ohead-line-facts" aria-hidden="true">
         {/* The summary is aria-hidden. Never repeat a focusable link here. */}
         <Show when={meta()}>
           <span class="k2-ohead-line-fact k2-ohead-line-meta">{meta()}</span>
         </Show>
-        <For each={props.facts?.filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
+        <For each={props.facts?.filter((fact) => fact !== lead() && (typeof fact.value === "string" || typeof fact.value === "number"))}>
           {(fact) => (
             <span class="k2-ohead-line-fact">
               <Show when={fact.status} fallback={<span class="k2-ohead-line-label">{fact.label}</span>}>
@@ -2207,7 +2220,7 @@ const RecordHeadBlock = (
         <dl class="k2-ohead-facts">
           <For each={props.facts}>
             {(fact) => (
-              <div class="k2-ohead-fact" data-wide-only={fact.wideOnly ? "" : undefined}>
+              <div class="k2-ohead-fact" data-lead={fact.lead ? "" : undefined} data-wide-only={fact.wideOnly ? "" : undefined}>
                 <dt>{fact.label}</dt>
                 <dd>
                   <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>

@@ -214,8 +214,8 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   line, that line fades in over the pane's top (56 px): the sign, the
   name (no sign of a problem or a note beside it), the quiet line and
   the facts that fit (from the first; the rest goes whole), and the same
-  deeds. The name wins
-  over the facts: they take only the room it leaves, and the name is cut
+  deeds. One short text or numeric fact marked `lead` stays by the name.
+  The name wins over the remaining facts: they take only the room it leaves, and the name is cut
   only when it is longer than the line beside its deeds. The head's
   `tabs` stick under the line. On the phone the head scrolls away whole,
   its tabs with it, and no line comes: the way back (`back`) stays and
@@ -985,6 +985,13 @@ with the way to `current`. On the phone only the top level shows.
 rows hold the place of the rows. Existing phone rows supply their avatar or mark, time and marks to the loading shape, with or without groups. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape; without data, two text lines remain.
 `empty` (`{ icon, text, action? }`): with
 no rows and nothing loading, the empty state stands in place of the table.
+
+### FactGrid
+
+Use `FactGrid groups={[{ title, items }]}` for named groups of short attributes.
+Each item has a `label` and `value`. Give a required item a localized marker
+such as `required: "Required"`. Pass `missing: true` and a visible value such
+as "Missing" to explain the warning. Cells wrap at 168 px.
 
 ### Facts
 
@@ -1949,9 +1956,9 @@ screens. Compact buttons keep 28 px.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (wraps in the expanded head), `actions` at the end, `facts: { label, value,
-  hint?, status?, wideOnly? }[]` (usually up to four; every fact given shows, folding to a second line where the room ends;
+  hint?, status?, wideOnly?, lead? }[]` (usually up to four; every fact given shows, folding to a second line where the room ends;
   label over value, 36 px apart, no box; each value on the face line of 24 px, a word, a face and a control centred
-  on it. Text wraps. Phones fit two facts per row when possible and keep the arrow, number and currency of
+  on it. Give one short text or numeric fact `lead: true` for the large app-colored value. It stays beside the name when the head scrolls away on desktop. Text wraps. Phones fit two facts per row when possible and keep the arrow, number and currency of
   an amount together on one line. `wideOnly` leaves a fact out on the phone, where the app keeps it elsewhere), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
   (a problem or a fact to know first: what it is over what follows from it, its one deed at the end, under the words on
   the phone; `RecordNote`) and

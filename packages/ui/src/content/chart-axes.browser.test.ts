@@ -67,3 +67,34 @@ for (const width of [1440, 390])
       expect(overlaps).toEqual([]);
     });
   });
+
+test("the bid curve keeps dates and prices inside the box with the same axis gap at phone and desktop sizes", async () => {
+  await withPage(390, async (page) => {
+    for (const width of [390, 320, 1180]) {
+      await page.setViewportSize({ width, height: 1200 });
+      await settled(page);
+      const metrics = await page.locator(".k2b-chart:has(.stdlib-chart-reference-label)").evaluate((chart) => {
+        const box = chart.getBoundingClientRect();
+        const ticks = [...chart.querySelectorAll(".stdlib-chart-tick-label,.stdlib-chart-reference-label")].filter(
+          (el) => Number(getComputedStyle(el).opacity) > 0,
+        );
+        const axis = chart.querySelectorAll(".stdlib-chart-axis")[1]!.getBoundingClientRect();
+        const dates = ticks.filter((el) => el.hasAttribute("data-x-tick"));
+        return {
+          count: dates.length,
+          clipped: ticks
+            .filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.left < box.left - 1 || r.right > box.right + 1 || r.bottom > box.bottom + 1;
+            })
+            .map((el) => el.textContent),
+          gap: dates[0]!.getBoundingClientRect().top - axis.bottom,
+        };
+      });
+      expect(metrics.clipped).toEqual([]);
+      expect(metrics.count).toBeGreaterThanOrEqual(2);
+      expect(metrics.gap).toBeGreaterThanOrEqual(4);
+      expect(metrics.gap).toBeLessThanOrEqual(10);
+    }
+  });
+});

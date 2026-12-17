@@ -87,8 +87,78 @@ export const stretchedAxisCornerSvg = (svg: string): string => {
     .filter(([, count]) => count > 1)
     .map(([y]) => y)
     .sort((a, b) => Number(b) - Number(a))[0];
-  const first = labels.filter((label) => label.y === row && Number.isFinite(label.x)).sort((a, b) => a.x - b.x)[0];
-  if (!first?.tag.includes('text-anchor="middle"')) return svg;
-  const moved = first.tag.replace('text-anchor="middle"', 'text-anchor="start"');
-  return svg.slice(0, first.at) + moved + svg.slice(first.at + first.tag.length);
+  const axis = labels.filter((label) => label.y === row && Number.isFinite(label.x));
+  if (!axis.length) return svg;
+  const first = axis[0]!;
+  const last = axis[axis.length - 1]!;
+  const result = svg.replace(tickLabel, (tag, at) => {
+    if (attribute(tag, "y") !== row) return tag;
+    const anchored = at === first.at ? tag.replace('text-anchor="middle"', 'text-anchor="start"') : tag;
+    return anchored.replace(" text-anchor=", ' data-x-tick="" text-anchor=');
+  });
+  // A vertical reference has its label four drawing units to its right. At the far edge, face inward.
+  return result.replace(/<text class="stdlib-chart-reference-label"[^>]*>/g, (tag) => {
+    const x = Number(attribute(tag, "x"));
+    if (tag.includes("text-anchor=") || !(x > (first.x + last.x) / 2)) return tag;
+    const moved = x - 8;
+    return tag
+      .replace(' x="' + x + '"', ' text-anchor="end" x="' + moved + '"')
+      .replace("transform-origin:" + x + "px", "transform-origin:" + moved + "px");
+  });
 };
+
+/** Refine the server's estimates with the loaded font. Keep the SVG, focus and inspection coordinates intact. */
+export function fitLineLabels(host: HTMLElement) {
+  const box = host.querySelector<HTMLElement>(".k2b-chart__svg[data-stretch]");
+  const svg = box?.querySelector("svg");
+  if (!box || !svg || !host.closest(".k2-ui") || typeof ResizeObserver === "undefined") return () => {};
+  const values = [...svg.querySelectorAll<SVGTextElement>(".stdlib-chart-grid + text.stdlib-chart-tick-label")];
+  const dates = [...svg.querySelectorAll<SVGTextElement>("[data-x-tick]")];
+  const fit = () => {
+    if (!svg.isConnected || !box.clientWidth) return;
+    if (values.length) {
+      const room = Math.ceil(Math.max(...values.map((tick) => tick.getComputedTextLength()))) + 12;
+      if (!svg.hasAttribute("data-line-axis-room")) {
+        const fraction = (Number(values[0]!.getAttribute("x")) + 6) / svg.viewBox.baseVal.width;
+        svg.setAttribute("data-line-axis-room", "true");
+        svg.style.setProperty("--k2b-line-axis-fraction", String(fraction));
+        svg.style.setProperty("--k2b-line-axis-expand", String(1 / (1 - fraction)));
+      }
+      svg.style.setProperty("--k2b-line-label-room", Math.min(room, box.clientWidth / 2) + "px");
+    }
+    const bounds = box.getBoundingClientRect();
+    const rects = dates.map((tick) => tick.getBoundingClientRect());
+    // Keep both ends when they fit. Thin the inner ticks in pairs until every surviving date clears its neighbours.
+    let step = 1;
+    const last = rects.length - 1;
+    while (step < last) {
+      let right = rects[0]!.right;
+      let fits = true;
+      for (let i = step; i < last; i += step) {
+        if (rects[i]!.left < right + 8 || rects[i]!.right > rects[last]!.left - 8) {
+          fits = false;
+          break;
+        }
+        right = rects[i]!.right;
+      }
+      if (fits) break;
+      step *= 2;
+    }
+    dates.forEach((tick, i) => {
+      const rect = rects[i]!;
+      const hidden =
+        (i !== 0 && (i === last ? rect.left < rects[0]!.right + 8 : i % step !== 0)) ||
+        rect.left < bounds.left - 1 ||
+        rect.right > bounds.right + 1;
+      tick.toggleAttribute("data-tick-hidden", hidden);
+    });
+  };
+  const observer = new ResizeObserver(fit);
+  observer.observe(box);
+  document.fonts?.addEventListener("loadingdone", fit);
+  fit();
+  return () => {
+    observer.disconnect();
+    document.fonts?.removeEventListener("loadingdone", fit);
+  };
+}

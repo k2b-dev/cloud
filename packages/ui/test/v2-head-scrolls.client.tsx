@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { hydrate, render } from "solid-js/web";
 import DeliveryRecord from "../skills/k2b-ui/recipes/record-scroll";
-import { attachWorkspaces, Button, Dialog, List, Menu, Pane, Popover, RecordHead, Row, Text, Workspace } from "../src/v2";
+import { attachWorkspaces, Button, Dialog, FactGrid, List, Menu, Pane, Popover, RecordHead, Row, Text, Workspace } from "../src/v2";
 
 declare global {
   interface Window {
@@ -13,7 +13,7 @@ declare global {
      * `hydrate`: the server's page hydrated; `room` and `crowded`: a long way back with two deeds with words and "…",
      * or one more than its room.
      */
-    __headLive: "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded" | "controlled";
+    __headLive: "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded" | "article" | "controlled";
     /** `controlled`: opens or closes the panel from outside, as its caller does from its own "…". */
     __openPanel?: (open: boolean) => void;
   }
@@ -76,7 +76,48 @@ const Controlled = () => {
 };
 
 if (window.__headLive === "hydrate") hydrate(() => <DeliveryRecord />, root);
-else if (window.__headLive === "controlled") {
+else if (window.__headLive === "article") {
+  root.replaceChildren();
+  render(
+    () => (
+      <Workspace>
+        <Pane
+          label="Artikel"
+          headScrolls
+          head={
+            <RecordHead
+              name={"Tisch ".repeat(20)}
+              facts={[
+                { label: "Beobachter", value: 23 },
+                { label: "Preis", value: "120 €", lead: true },
+              ]}
+            />
+          }
+        >
+          <Pane.Split>
+            <Pane label="Merkmale">
+              <FactGrid
+                groups={[
+                  {
+                    title: "Zustand",
+                    items: [
+                      { label: "Farbe", value: "Blau" },
+                      { label: "Material", required: "Pflicht", value: "Fehlt", missing: true },
+                    ],
+                  },
+                ]}
+              />
+            </Pane>
+            <Pane label="Verlauf">
+              <div style={{ height: "1600px" }} />
+            </Pane>
+          </Pane.Split>
+        </Pane>
+      </Workspace>
+    ),
+    root,
+  );
+} else if (window.__headLive === "controlled") {
   root.replaceChildren();
   render(() => <Controlled />, root);
 } else if (window.__headLive === "room" || window.__headLive === "crowded") {

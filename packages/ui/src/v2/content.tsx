@@ -261,6 +261,37 @@ export const Tools = (props: ToolsProps) => (
 
 // ── Facts ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+export type FactGridProps = {
+  /** The app supplies localized labels, including the required marker and missing value. */
+  groups: readonly { title: string; items: readonly { label: string; value: JSX.Element; required?: string; missing?: boolean }[] }[];
+};
+
+/** Named groups of short attributes in a wrapping definition grid. */
+export const FactGrid = (props: FactGridProps) => (
+  <div class="k2-fact-grid" data-k2-part="FactGrid">
+    <For each={props.groups}>
+      {(group) => (
+        <div>
+          <h4>{group.title}</h4>
+          <dl>
+            <For each={group.items}>
+              {(item) => (
+                <div data-missing={item.missing ? "" : undefined}>
+                  <dt>
+                    {item.label}
+                    <Show when={item.required}>{(word) => <small>{word()}</small>}</Show>
+                  </dt>
+                  <dd>{item.value}</dd>
+                </div>
+              )}
+            </For>
+          </dl>
+        </div>
+      )}
+    </For>
+  </div>
+);
+
 export type Fact = {
   /** The quiet label before the value. */
   label: string;

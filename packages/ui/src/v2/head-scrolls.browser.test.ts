@@ -43,7 +43,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded" | "controlled";
+type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded" | "article" | "controlled";
 /** What the last page warned of in the console, from its first line on. */
 let warnings: string[] = [];
 const withPage = async (width: number, live: Live, run: (page: Page) => Promise<void>, motion: "reduce" | "no-preference" = "reduce") => {
@@ -881,3 +881,23 @@ test("a phone's sheet takes no head that scrolls away, on the desktop and the ph
     expect(await look()).toEqual({ scrolls: false, line: false, above: true });
   });
 });
+
+for (const width of [390, 1180])
+  test(`a short split column passes scrolling to the record and keeps its lead value at ${width}`, async () => {
+    await withPage(width, "article", async (page) => {
+      const grid = page.locator(".k2-fact-grid");
+      expect(await grid.locator("dt small").innerText()).toBe("Pflicht");
+      expect(await grid.locator("[data-missing] dd").innerText()).toBe("Fehlt");
+      expect(await grid.evaluate((grid) => grid.scrollWidth <= grid.clientWidth)).toBe(true);
+      expect(await page.locator(".k2-ohead-fact[data-lead] dd").evaluate((el) => getComputedStyle(el).fontSize)).toBe("18px");
+      expect(await grid.evaluate((el) => getComputedStyle(el.closest(".k2-scroll")!).overscrollBehaviorY)).toBe("auto");
+      await grid.hover();
+      await page.mouse.wheel(0, 550);
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-scrolls] > .k2-scroll")!.scrollTop > 100);
+      if (width < 1024) return; // The phone keeps the back row and scrolls the title away.
+      await page.waitForSelector(".k2-pane[data-head-rolled]");
+      const lead = page.locator(".k2-ohead-lead");
+      expect(await lead.innerText()).toBe("120 €");
+      expect(await lead.evaluate((el) => el.clientWidth >= el.scrollWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    });
+  });

@@ -151,6 +151,13 @@ Keep any kind-specific presentation adaptation in `renderChartSvg`. Add a
 fixture to `packages/ui/test/charts/fixtures.ts`; the namespace render test checks both forms.
 
 
+## Line charts in a narrow pane
+
+Give the chart the available height. On v2 screens the axes keep a gap in
+screen pixels when the drawing stretches. After the font loads, the chart
+measures the tick labels, makes room for the widest amount and hides dates
+that would overlap. A vertical reference near the right edge faces inward.
+
 ## Reference lines
 
 Give each reference its own `style` (`solid`, `dashed`, or `dotted`) and optional

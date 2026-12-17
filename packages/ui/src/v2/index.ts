@@ -88,6 +88,8 @@ export {
   type CellValue,
   type Column,
   type Fact,
+  FactGrid,
+  type FactGridProps,
   Facts,
   type FactsProps,
   Hit,
