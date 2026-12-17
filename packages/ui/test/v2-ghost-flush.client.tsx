@@ -101,6 +101,16 @@ render(
           <Button variant="ghost" flush icon="upload">
             Datei wählen
           </Button>
+          {["Selbstabholung", "DHL Paket International"].map((label) => (
+            <div class="shipping" style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;width:280px">
+              <span>Versandart</span>
+              <span>
+                <Menu variant="ghost" flush items={[{ title: "", choice: "x", onChoose: () => {}, items: [{ value: "x", label }] }]}>
+                  {label}
+                </Menu>
+              </span>
+            </div>
+          ))}
         </Pane>
       </Workspace>
     </LocaleProvider>

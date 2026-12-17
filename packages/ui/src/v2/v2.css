@@ -7579,6 +7579,11 @@
   min-width: 0;
   max-width: 100%;
 }
+/* A shrink-to-fit parent measures the flush button including its negative start margin.
+   Restore the inset once and respect both margins when the column supplies an edge. */
+.k2-ui .k2-btn[data-variant="ghost"][data-flush]:has(> .k2-btn-label[data-reserve]) {
+  max-width: calc(100% + 8px - 2 * var(--k2-btn-edge, 0px));
+}
 .k2-ui .k2-btn-label[data-reserve] > [data-value] {
   visibility: hidden;
 }
@@ -17824,7 +17829,7 @@
   align-items: center;
   gap: 12px;
   min-height: 52px;
-  padding: 0 var(--k2-edge);
+  padding: 6px var(--k2-edge);
   text-align: start;
   outline: none;
 }
@@ -17838,13 +17843,14 @@
 }
 .k2-ui .k2-fsheet-label {
   flex: none;
+  max-width: 50%;
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-fsheet-value {
-  margin-left: auto;
+  margin-inline-start: auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: end;
   color: var(--k2-subtle);
 }
 .k2-ui .k2-fsheet-value[data-set] {

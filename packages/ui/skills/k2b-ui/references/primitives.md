@@ -1333,7 +1333,8 @@ screens. Compact buttons keep 28 px.
   is about, such as a row's title: its name is its own words, then those;
   `Row` does this for its `action`), `flush` (a `ghost` button with words
   that starts a value: its words stand on the text edge; also on `Menu`
-  and on the button of a `Popover`),
+  and on the button of a `Popover`. A choice menu keeps room for its
+  longest value even inside a wrapper that fits its contents),
   `disabled` (dimmed), `reason` (with
   `disabled`: why the deed cannot be taken now, such as "Erst die Zahlung
   zuordnen"; the button keeps the focus (`aria-disabled`), a press does

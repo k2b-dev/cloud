@@ -142,6 +142,7 @@ supplier calls `query.set(state, "supplier", [id])`. Keep the old state and
 explain the error if the address cannot hold the change. Use `field.lookup`
 for remote results with a second line (`meta`) and a result limit.
 A number range with equal ends reads as an exact match, including zero.
+On phones, long selections wrap in the filter sheet so the full value stays visible.
 
 For a fixed category tree, supply parent codes on the choices. Each count
 includes that category and its descendants. Pass counts to the bar with

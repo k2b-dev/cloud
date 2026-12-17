@@ -134,6 +134,10 @@ for (const width of [1440, 390])
         rtlAlone: onEdge,
         rtlNested: onEdge,
       });
+      const clipped = await page
+        .locator(".shipping .k2-btn-label[data-reserve] > :not([aria-hidden], .k2-hidden-text)")
+        .evaluateAll((labels) => labels.map((label) => label.scrollWidth - label.clientWidth));
+      expect(clipped).toEqual([0, 0]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
