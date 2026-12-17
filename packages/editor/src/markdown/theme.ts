@@ -79,6 +79,7 @@ const richFontCSS = EditorView.theme({
   ".cm-line": { fontFamily: "var(--font-sans)" },
   // The Book's code sizes (`.notebook-book-content pre` and inline `code`).
   ".cm-md-code": { fontFamily: "var(--font-mono)", fontSize: "0.9em" },
+  ".cm-md-code span": { fontFamily: "inherit" },
   ".cm-md-code.cm-md-code-block": { fontSize: "0.85em" },
   ".cm-content": { marginInline: "auto" },
   // CodeMirror wraps with `break-spaces`, where a space at the end of a line

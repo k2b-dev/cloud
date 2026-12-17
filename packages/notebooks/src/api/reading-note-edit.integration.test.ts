@@ -326,6 +326,15 @@ if (process.env.NOTEBOOKS_READING_EDIT_CHILD !== "1") {
         doc.destroy();
       }
 
+      const linked = await createNote("# Show\n\n## Plan\n\n**One**\n\n## Plan\n\nTwo\n\n## Other\nPrivate");
+      const excerptPath = "/" + notebookShortId + "/notes/" + linked.shortId + "/excerpt";
+      const excerpt = await app.request(excerptPath + "?anchor=heading-plan-2", { headers });
+      expect(excerpt.status).toBe(200);
+      expect(await excerpt.json()).toEqual({ title: "Show", section: "Plan", text: "Two" });
+      expect((await app.request(excerptPath + "?anchor=heading-unknown", { headers })).status).toBe(404);
+      expect(excerpt.headers.get("cache-control")).toContain("no-store");
+      expect(await (await app.request(excerptPath, { headers })).json()).toEqual({ title: "Show", section: "Plan", text: "One" });
+
       // Store-only Markdown/snapshot writes use the same post-commit hint,
       // without publishing a shared-text update (templates use this seam).
       const direct = await createNote("# Direct\nold");

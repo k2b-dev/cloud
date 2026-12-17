@@ -16,8 +16,9 @@ const decodeEntity = (entity: string): string => {
   };
   const body = entity.slice(1, -1);
   if (body in named) return named[body]!;
-  if (/^#\d+$/.test(body)) return String.fromCodePoint(Number(body.slice(1)));
-  if (/^#x[\da-f]+$/i.test(body)) return String.fromCodePoint(Number.parseInt(body.slice(2), 16));
+  if (!body.startsWith("#")) return entity;
+  const point = /^#x/i.test(body) ? Number.parseInt(body.slice(2), 16) : Number(body.slice(1));
+  if (Number.isInteger(point) && point >= 0 && point <= 0x10ffff) return String.fromCodePoint(point);
   return entity;
 };
 

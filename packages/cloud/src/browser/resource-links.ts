@@ -38,13 +38,16 @@ if (typeof window !== "undefined")
     true,
   );
 
+/** Whether this paste explicitly requests literal text. Read before pastedCloudLink consumes the gesture. */
+export const isPlainTextPaste = (event: ClipboardEvent) => event.timeStamp - plainPasteAt < 1_000;
+
 /**
  * The Cloud link a paste carries: one absolute URL on this Cloud, as copied from the address bar or "Copy Cloud ID",
  * and nothing else. Returns null for other text, other origins, and a paste as plain text. Recognize the link with
  * `resolveCloudUrl()`.
  */
 export const pastedCloudLink = (event: ClipboardEvent): string | null => {
-  const plain = event.timeStamp - plainPasteAt < 1_000;
+  const plain = isPlainTextPaste(event);
   plainPasteAt = -Infinity;
   const text = (event.clipboardData?.getData("text/plain") ?? "").trim();
   if (plain || text.startsWith("/")) return null;

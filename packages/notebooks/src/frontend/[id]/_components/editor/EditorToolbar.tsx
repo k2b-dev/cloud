@@ -5,6 +5,7 @@ import { indentListItems, outdentListItems, setListKind } from "@k2b/editor/mark
 import { type DictationSource, type DropdownChoice, type DropdownItem, useLocale } from "@k2b/ui";
 import { type InlineFormat, TableSizePicker, type TextEditorControls } from "@k2b/ui/text-editor";
 import { children, createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { editBlock } from "../../../lib/editor/writing";
 import { ariaShortcut, isApple, shortcutLabel } from "../../../lib/shortcut-label";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
@@ -86,6 +87,9 @@ export function formattingKeymap(opts: { notebookId: string }) {
       },
     }),
     keymap.of([
+      { key: "Alt-ArrowUp", run: command((view) => editBlock(view, -1)) },
+      { key: "Alt-ArrowDown", run: command((view) => editBlock(view, 1)) },
+      { key: "Mod-Shift-d", run: command((view) => editBlock(view, "duplicate")) },
       { key: "Mod-b", run: command((view) => toggleInlineMark(view, "bold")) },
       { key: "Mod-i", run: command((view) => toggleInlineMark(view, "italic")) },
       { key: "Mod-Shift-s", run: command((view) => toggleInlineMark(view, "strikethrough")) },
@@ -355,6 +359,17 @@ export default function EditorToolbar(props: Props) {
           action("table-picker", "ti-table", t().table, () => queueMicrotask(() => openTablePicker()), outsideCell),
           action("code-block", "ti-code-plus", t().codeBlock, insertCodeBlock, outsideCell),
           ...(layout() === "full" ? [] : commentsAction()),
+        ],
+      },
+      {
+        label: t().arrange,
+        actions: [
+          action("block-up", "ti-arrow-up", t().blockUp, (view) => editBlock(view, -1), { shortcut: "Alt-ArrowUp", ...outsideCell }),
+          action("block-down", "ti-arrow-down", t().blockDown, (view) => editBlock(view, 1), { shortcut: "Alt-ArrowDown", ...outsideCell }),
+          action("block-copy", "ti-copy", t().blockCopy, (view) => editBlock(view, "duplicate"), {
+            shortcut: "Mod-Shift-d",
+            ...outsideCell,
+          }),
         ],
       },
       {

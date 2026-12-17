@@ -47,7 +47,7 @@ export default function BookHead(props: BookHeadProps) {
     requestBookState();
     onCleanup(() => window.removeEventListener(BOOK_SNAPSHOT_EVENT, onBook));
   });
-  // Write and Read keep the address's query (the navigation's filters) and only switch the mode.
+  // Links into the workspace keep the address's query (the navigation's filters) and only switch the mode.
   const workspaceHref = (mode: "write" | "readonly") =>
     withPresentationMode(shown().selectedNoteId ? shown().href : `/app/notebooks/${props.notebookId}`, mode);
   const openComments = () => (shown().selectedNoteId ? (shown().openComments ?? 0) : 0);
@@ -116,10 +116,9 @@ export default function BookHead(props: BookHeadProps) {
             <Tabs
               label={t().view}
               items={[
-                ...(shown().selectedNoteId && !shown().locked
-                  ? [{ label: t().openAsEdit, icon: "pencil", href: workspaceHref("write") }]
-                  : []),
-                { label: t().openAsRead, icon: "eye", href: workspaceHref("readonly") },
+                shown().selectedNoteId && !shown().locked
+                  ? { label: t().openAsEdit, icon: "pencil", href: workspaceHref("write") }
+                  : { label: book().openWorkspace, icon: "layout-sidebar", href: workspaceHref("readonly") },
                 { label: book().book, icon: "book", current: true, href: withPresentationMode(shown().href, "book") },
               ]}
             />

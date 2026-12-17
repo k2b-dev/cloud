@@ -52,6 +52,7 @@ import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { noteDocumentSessionSchema, noteGenerationSchema } from "@/lib/document-session";
+import { linkExcerpt } from "@/lib/link-excerpt";
 import { isNoteCover, isSingleEmoji, NOTE_ICON_MAX_LENGTH, parseNoteIcon } from "@/lib/note-appearance";
 import { NOTE_DELETE_ADMIN_ONLY, NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "@/lib/note-delete-permission";
 import { NOTE_PATH_MAX_LENGTH, NOTE_PATH_MAX_SEGMENTS } from "@/lib/note-path";
@@ -2533,7 +2534,33 @@ const app = new Hono<AuthContext>()
     },
   )
 
-  // Get Note with Content
+  // A saved excerpt for the current link only
+  .get(
+    "/:id/notes/:noteId/excerpt",
+    describeRoute({
+      tags: ["Notebooks"],
+      summary: "Preview a saved note or heading",
+      description: "Returns a short plain text excerpt without loading the collaboration state or executing blocks.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(z.object({ title: z.string(), section: z.string().nullable(), text: z.string() }), "Note excerpt"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        404: jsonResponse(ErrorResponseSchema, "Note or heading not found"),
+      },
+    }),
+    v("query", z.object({ anchor: z.string().optional() })),
+    async (c) => {
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      if (error) return error;
+      const note = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      if (!note.ok) return respond(c, note);
+      const excerpt = linkExcerpt(note.data.title, note.data.contentMd, c.req.valid("query").anchor);
+      if (!excerpt) return respond(c, fail(notFoundMessage(messages(c).noteNotFound)));
+      c.header("Cache-Control", "private, no-store");
+      return respond(c, ok(excerpt));
+    },
+  )
+
   .get(
     "/:id/notes/:noteId/content",
     describeRoute({

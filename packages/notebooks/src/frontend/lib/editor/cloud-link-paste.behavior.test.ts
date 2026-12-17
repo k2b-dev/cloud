@@ -99,6 +99,33 @@ describe("pasted Cloud links", () => {
     }
   };
 
+  test("a pasted URL links selected prose unless plain text is requested, each undo restores the words", async () => {
+    const editor = await mount("See Messe Berlin now", EditorSelection.single(4, 16));
+    try {
+      editor.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, shiftKey: true, bubbles: true }));
+      await editor.paste("https://example.org/");
+      expect(editor.text()).toBe("See https://example.org/ now");
+      expect(undo(editor.view)).toBe(true);
+      expect(editor.text()).toBe("See Messe Berlin now");
+      await editor.paste("https://example.org/a(b)");
+      expect(editor.text()).toBe("See [Messe Berlin](https://example.org/a%28b%29) now");
+      expect(undo(editor.view)).toBe(true);
+      expect(editor.text()).toBe("See Messe Berlin now");
+    } finally {
+      editor.cleanup();
+    }
+  });
+
+  test("pasting into selected code still pastes literal text", async () => {
+    const editor = await mount("Use `Messe`", EditorSelection.single(5, 10));
+    try {
+      await editor.paste("https://example.org/");
+      expect(editor.text()).toBe("Use `https://example.org/`");
+    } finally {
+      editor.cleanup();
+    }
+  });
+
   test("a recognized link becomes a Markdown link with the resource's title on one line", async () => {
     expect(await pasteInto("See ", LINK, " today")).toBe("See [Pallets \\[north\\] dock](/open/spaces.item/~Itm001) today");
     expect(await pasteInto("", ODD_LINK)).toBe("[Odd](/open/spaces.item/~a%28b%29)");

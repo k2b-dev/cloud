@@ -1386,3 +1386,114 @@ test("slash suggestions recover after a miss and tags open from the details acti
     await close();
   }
 }, 30_000);
+
+for (const [name, doc, at, keys, expected] of [
+  ["paragraph", "First\nline\n\nSecond", "Second", "Alt+ArrowUp", "Second\n\nFirst\nline"],
+  [
+    "section",
+    "# One\n\nBody\n\n## Child\n\nLeaf\n\n# Two\n\nNext",
+    "One",
+    "Alt+ArrowDown",
+    "# Two\n\nNext\n\n# One\n\nBody\n\n## Child\n\nLeaf",
+  ],
+  [
+    "task",
+    "- [ ] Ship\n  - Label\n- [x] Pay",
+    "Ship",
+    "ControlOrMeta+Shift+KeyD",
+    "- [ ] Ship\n  - Label\n- [ ] Ship\n  - Label\n- [x] Pay",
+  ],
+  ["ordered item", "1. First\n2. Last", "First", "ControlOrMeta+Shift+KeyD", "1. First\n2. First\n3. Last"],
+  ["paragraph copy", "First\nline\n\nSecond", "First", "ControlOrMeta+Shift+KeyD", "First\nline\n\nFirst\nline\n\nSecond"],
+] as const)
+  test("writing blocks with one undo: " + name, async () => {
+    const { page, close } = await open({ doc });
+    try {
+      await page.evaluate((word) => window.noteHarness.placeCaret(word, word.length), at);
+      await page.keyboard.press(keys);
+      await settled(page);
+      expect(await text(page)).toBe(expected);
+      await page.keyboard.press("ControlOrMeta+z");
+      await settled(page);
+      expect(await text(page)).toBe(doc);
+    } finally {
+      await close();
+    }
+  });
+
+for (const width of [320, 1280])
+  test("local heading folds hide a subtree without editing the shared document at " + width, async () => {
+    const doc = "# Plan\n\nBudget\n\n## Team\n\nPeople\n\n# Dates\n\nFriday";
+    const { page, close } = await open({ doc, device: { viewport: { width, height: 740 } } });
+    try {
+      const fold = page.getByRole("button", { name: "Collapse section" }).first();
+      expect((await fold.boundingBox())!.x).toBeGreaterThanOrEqual(0);
+      await fold.click({ timeout: 3000 });
+      await settled(page);
+      expect(await page.locator(".cm-content").textContent()).not.toContain("People");
+      expect(await page.locator(".cm-content").textContent()).toContain("Friday");
+      expect(await text(page)).toBe(doc);
+      await page.getByRole("button", { name: "Expand section" }).press("Enter");
+      await settled(page);
+      expect(await page.locator(".cm-content").textContent()).toContain("People");
+      expect(await text(page)).toBe(doc);
+    } finally {
+      await close();
+    }
+  });
+
+for (const width of [320, 1280])
+  test("linked note preview follows the selection and typing stays after the link at " + width, async () => {
+    const { page, errors, close } = await open({
+      doc: "[Plan](note://Note02#aufbau)\n\nNext",
+      device: { viewport: { width, height: 750 } },
+    });
+    try {
+      await page.route("**/Book01/titles*", (route) =>
+        route.fulfill({
+          json: {
+            data: [
+              { id: "Note01", title: "Standort" },
+              { id: "Note02", title: "Standplanung" },
+            ],
+            hasMore: false,
+          },
+        }),
+      );
+      await page.route("**/notes/Note02/excerpt*", (route) =>
+        route.fulfill({
+          json: {
+            title: "Standplanung",
+            section: route.request().url().includes("anchor=heading-aufbau") ? "Aufbau" : null,
+            text: "Halle 5",
+          },
+        }),
+      );
+      await page.evaluate(() => window.noteHarness.placeCaret("Next", 4));
+      await page.keyboard.type("[[Sta");
+      const list = page.locator(".cm-tooltip-autocomplete");
+      await list.getByText("Standort", { exact: true }).first().waitFor({ timeout: 4000 });
+      await page.keyboard.press("ArrowDown");
+      const preview = list.locator(".notebook-link-preview");
+      await preview.getByText("Halle 5").waitFor({ timeout: 4000 });
+      expect(await preview.evaluate((el) => el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+      await page.keyboard.press("Enter");
+      await page.keyboard.insertText("weiter");
+      await settled(page);
+      expect(await text(page)).toBe("[Plan](note://Note02#aufbau)\n\nNext[Standplanung](note://Note02) weiter");
+      await page.locator("[data-note-href]").first().hover({ timeout: 3000 });
+      const floating = page.locator(".notebook-link-preview--floating");
+      await floating.getByText("Aufbau").waitFor({ timeout: 3000 });
+      await page.keyboard.press("Escape");
+      expect(await floating.count()).toBe(0);
+      await page.evaluate(() => window.noteHarness.placeCaret("Plan", 2));
+      await settled(page);
+      await page.keyboard.press("F2");
+      await floating.getByText("Aufbau").waitFor({ timeout: 3000 });
+      await page.keyboard.press("ArrowRight");
+      expect(await floating.count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 30000);

@@ -1,4 +1,6 @@
 import { caretIntoTableCell, createEditor, tableCellCompletions } from "@k2b/editor";
+import { noteLinkPreview } from "../../../lib/editor/note-link-autocomplete";
+import { sectionFolding } from "../../../lib/editor/section-folding";
 /**
  * The Notebook editor composition from NoteEditor.tsx around the shared
  * @k2b/ui TextEditor, with an in-page server and a second person instead of
@@ -219,7 +221,9 @@ function Harness() {
           blockPreviews.extension,
           editor.namedBlocksExtension(),
           editor.linksExtension(notebookUrlOptions("Book01")),
+          noteLinkPreview("Book01", locale),
           editor.markupExtension(),
+          sectionFolding(t),
           editor.markExtension(),
           editor.subSupExtension(),
           editor.ligaturesExtension(notebookListOptions),

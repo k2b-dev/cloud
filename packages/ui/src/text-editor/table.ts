@@ -136,12 +136,13 @@ const refreshTables = StateEffect.define<null>();
 
 // Browsers write a trailing or doubled space as U+00A0; a typed no-break space between words stays.
 
-const parsedTables = new WeakMap<EditorState, T.Table[]>();
+const parsedTables = new WeakMap<EditorState["doc"], T.Table[]>();
+/** Shared table coordinates for this immutable document. Treat the result as read-only. */
 export const tablesIn = (state: EditorState): T.Table[] => {
-  const cached = parsedTables.get(state);
+  const cached = parsedTables.get(state.doc);
   if (cached) return cached;
   const tables = T.findTables(state.doc.toString());
-  parsedTables.set(state, tables);
+  parsedTables.set(state.doc, tables);
   return tables;
 };
 

@@ -262,11 +262,11 @@ describe("notebook page presentation authorization", () => {
       test(`${permission} honors the ${mode} notebook default`, async () => {
         fixtures(permission, mode);
         const data = await load();
-        expect(data.presentationMode).toBe(mode);
-        expect(data.isBookMode).toBe(mode === "book");
+        expect(data.presentationMode).toBe(mode === "write" ? "write" : "book");
+        expect(data.isBookMode).toBe(mode !== "write");
         expect(data.readonlyMode).toBe(mode !== "write");
-        expect(data.showDetailPanel).toBe(mode !== "book");
-        expect(data.selectedRouteState !== null).toBe(mode !== "book");
+        expect(data.showDetailPanel).toBe(mode === "write");
+        expect(data.selectedRouteState !== null).toBe(mode === "write");
       });
     }
   }
