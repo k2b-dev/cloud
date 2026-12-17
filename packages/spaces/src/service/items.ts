@@ -936,6 +936,19 @@ const assignedOpenTaskMatch = (userId: string, kinds: WorkKinds = "tasks", dateC
     AND ${kinds === "work" ? sql`((i.starts_at IS NULL OR i.ends_at IS NULL) OR i.ends_at >= ${deadlineWindow(dateConfig).todayStart}::timestamptz)` : sql`(i.starts_at IS NULL OR i.ends_at IS NULL)`}
     AND EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${userId}::uuid))`;
 
+/** The web sidebar needs just one count. Start with the reader's assignments instead of computing the
+ * dashboard's other five totals and date buckets for every item in every reachable Space. */
+export async function countMyWork(userId: string, spaceIds: ReachableSpaceIds, dateConfig?: DateContext) {
+  const [row] = await sql<{ count: number }[]>`
+    SELECT COUNT(*)::int AS count
+    FROM spaces.items i
+    JOIN spaces.columns c ON c.id = i.column_id
+    WHERE i.space_id = ANY(${toPgUuidArray(reachableIdsForSql(spaceIds))}::uuid[])
+      AND ${assignedOpenTaskMatch(userId, "work", dateConfig)}
+  `;
+  return row?.count ?? 0;
+}
+
 /**
  * Dashboard widget query: today's events and the next deadlines, across
  * every space the user can reach (direct user grant, group grant,
@@ -1427,15 +1440,17 @@ const itemListSql = (params: Omit<ItemListParams, "viewer">) => {
     case "deadline": {
       const timeZone = params.dateConfig?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
       const todayKey = dates.formatDateKey(dates.today(params.dateConfig), params.dateConfig);
-      const schedule = sql`CASE WHEN i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL THEN i.starts_at ELSE ${deadlineSortSql(deadlineTimeZone(params.dateConfig))} END`;
-      const dayKey = sql`(CASE WHEN i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL THEN (i.starts_at AT TIME ZONE ${timeZone})::date ELSE ${deadlineDaySql(timeZone)} END)::text`;
+      const event = sql`i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL`;
+      const day = sql`CASE WHEN ${event} THEN (i.starts_at AT TIME ZONE ${timeZone})::date ELSE ${deadlineDaySql(timeZone)} END`;
+      const past = sql`i.completed_at IS NULL AND ${day} < ${todayKey}::date`;
       groupKey = sql`CASE
-        WHEN ${schedule} IS NULL THEN 'none'
-        WHEN ${dayKey} < ${todayKey} AND i.completed_at IS NULL THEN
-          CASE WHEN i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL THEN 'past-events' ELSE 'overdue' END
-        ELSE 'date:' || ${dayKey}
+        WHEN ${past} THEN CASE WHEN ${event} THEN 'past-events' ELSE 'overdue' END
+        ELSE COALESCE('date:' || (${day})::text, 'none')
       END`;
-      orderClause = sql`CASE ${groupKey} WHEN 'overdue' THEN 0 WHEN 'past-events' THEN 1 WHEN 'none' THEN 3 ELSE 2 END ASC, ${groupKey} ASC, ${orderClause}`;
+      // Compare dates directly. Past tasks and past events each form one bucket, so within
+      // either bucket the selected sort alone decides the order. Undated rows come last.
+      orderClause = sql`CASE WHEN ${past} THEN CASE WHEN ${event} THEN 1 ELSE 0 END ELSE 2 END,
+        CASE WHEN ${past} THEN NULL ELSE ${day} END ASC NULLS LAST, ${orderClause}`;
       break;
     }
   }
@@ -1469,13 +1484,16 @@ export const listFiltered = async (params: ItemListParams): Promise<ItemListResu
     groupCounts = Object.fromEntries(counts.map(({ key, count }) => [key, Number(count)]));
   }
 
-  // Get total count
-  const [countResult] = await sql<{ count: string }[]>`
-    SELECT COUNT(*) as count
-    FROM spaces.items i
-    WHERE ${conditions}
-  `;
-  const total = parseInt(countResult?.count ?? "0", 10);
+  // Every item belongs to exactly one group, except when an item can have several tags.
+  let total: number;
+  if (groupCounts && groupBy !== "tag") {
+    total = Object.values(groupCounts).reduce((sum, count) => sum + count, 0);
+  } else {
+    const [row] = await sql<{ count: string }[]>`
+      SELECT COUNT(*) AS count FROM spaces.items i WHERE ${conditions}
+    `;
+    total = Number(row?.count ?? 0);
+  }
 
   // Calculate pagination
   const totalPages = Math.ceil(total / pageSize);
