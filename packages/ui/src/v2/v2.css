@@ -17198,11 +17198,9 @@
 }
 /* A narrow desktop column can run out of room even with two statements.
    The single-filter calendar keeps its compact row. */
-@media (min-width: 1024px) {
-  .k2-ui .k2-fbar[data-variant="toolbar"]:not([data-quiet], [data-single]),
-  .k2-ui .k2-fbar[data-variant="toolbar"]:not([data-quiet], [data-single]) > .k2-fbar-flow {
-    flex-wrap: wrap;
-  }
+.k2-ui .k2-fbar[data-variant="toolbar"]:where(:not([data-quiet], [data-single])),
+.k2-ui .k2-fbar[data-variant="toolbar"]:where(:not([data-quiet], [data-single])) > .k2-fbar-flow {
+  flex-wrap: wrap;
 }
 .k2-ui .k2-fbar[data-variant="toolbar"][data-many] > .k2-fbar-flow {
   flex-grow: 1;
@@ -17243,9 +17241,9 @@
 @media not all and (min-width: 1024px) {
   .k2-ui .k2-fbar[data-variant="toolbar"][data-many] {
     flex-basis: auto;
-    flex-wrap: nowrap;
   }
   .k2-ui .k2-fbar[data-variant="toolbar"] {
+    flex-wrap: nowrap;
     gap: 0;
     overflow: visible;
     -webkit-mask-image: none;
