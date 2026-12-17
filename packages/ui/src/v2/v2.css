@@ -17195,11 +17195,17 @@
 /* A wrapping host can place its search first. Three statements start a row of their own. */
 .k2-ui .k2-fbar[data-variant="toolbar"][data-many] {
   flex-basis: 100%;
-  flex-wrap: wrap;
+}
+/* A narrow desktop column can run out of room even with two statements.
+   The single-filter calendar keeps its compact row. */
+@media (min-width: 1024px) {
+  .k2-ui .k2-fbar[data-variant="toolbar"]:not([data-quiet], [data-single]),
+  .k2-ui .k2-fbar[data-variant="toolbar"]:not([data-quiet], [data-single]) > .k2-fbar-flow {
+    flex-wrap: wrap;
+  }
 }
 .k2-ui .k2-fbar[data-variant="toolbar"][data-many] > .k2-fbar-flow {
   flex-grow: 1;
-  flex-wrap: wrap;
 }
 .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail {
   flex-wrap: nowrap;

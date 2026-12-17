@@ -135,7 +135,8 @@ the selected task and adds a history entry when the matching list, table
 or board arrives. Back and Forward restore both the query and its results.
 
 For a compact host toolbar place the search and a `FilterBar variant="toolbar"`
-in a wrapping flex row. Three filters move the whole bar below search.
+in a wrapping flex row. Two filters wrap between statements when the column
+is too narrow. Three filters move the whole bar below search.
 Keep each suggestion in the search combobox tied to its field. Picking a
 supplier calls `query.set(state, "supplier", [id])`. Keep the old state and
 explain the error if the address cannot hold the change. Use `field.lookup`
