@@ -1,5 +1,6 @@
 import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
+import { LocaleProvider } from "../src/intl/locale";
 import { Bar, Button, FilterBar, Inline, Input, List, Nav, navRail, Pane, Row, Section, Table, Text, Tiles, Workspace } from "../src/v2";
 import { defineListQuery, field } from "../src/v2/list-query";
 
@@ -10,6 +11,7 @@ declare global {
   interface Window {
     __k2Mounted?: boolean;
     __tableDetail?: boolean;
+    __shippingFilters?: boolean;
   }
 }
 
@@ -103,9 +105,29 @@ const ListWithDetail = () => {
     </Workspace>
   );
 };
+const ShippingFilters = () => {
+  const query = defineListQuery({
+    key: "shipping",
+    fields: {
+      status: field.choice({ label: "Stand", options: [{ value: "due", label: "Noch nicht bezahlt" }] }),
+      method: field.choice({ label: "Versandart", options: [{ value: "parcel", label: "Paket" }] }),
+    },
+    sort: { fixed: { field: "id", direction: "asc", label: "Bestellung" } },
+  });
+  const [state, setState] = createSignal(query.parse("?status=due&method=parcel").state);
+  return (
+    <LocaleProvider locale="de">
+      <div style="width:336px;display:flex;align-items:start">
+        <FilterBar variant="toolbar" query={query} state={state()} onChange={setState} results="12 Treffer" />
+      </div>
+    </LocaleProvider>
+  );
+};
 render(
   () =>
-    window.__tableDetail ? (
+    window.__shippingFilters ? (
+      <ShippingFilters />
+    ) : window.__tableDetail ? (
       <ListWithDetail />
     ) : (
       <Workspace>

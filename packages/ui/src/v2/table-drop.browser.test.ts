@@ -206,3 +206,38 @@ test("the third filter takes the toolbar below the search and removal restores t
     await page.close();
   }
 });
+
+test("two shipping filters wrap in a 336 px toolbar on desktop and stay beside each other when widened", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 720 } });
+  try {
+    await page.addInitScript(() => {
+      window.__shippingFilters = true;
+    });
+    await open(page);
+    const filters = page.locator(".k2-fbar");
+    const chips = filters.locator(".k2-stmt");
+    expect(await chips.count()).toBe(2);
+    const boxes = () =>
+      chips.evaluateAll((items) =>
+        items.map((item) => {
+          const { right, top, bottom } = item.getBoundingClientRect();
+          return { right, top, bottom };
+        }),
+      );
+    const [first, second] = await boxes();
+    expect(second!.right).toBeLessThanOrEqual(336);
+    expect(second!.top).toBeGreaterThanOrEqual(first!.bottom);
+    expect(await filters.evaluate((bar) => bar.scrollWidth)).toBeLessThanOrEqual(336);
+    await filters.evaluate((bar) => {
+      bar.parentElement!.style.width = "800px";
+    });
+    await settled(page);
+    const [wideFirst, wideSecond] = await boxes();
+    expect(wideSecond!.top).toBe(wideFirst!.top);
+    await page.setViewportSize({ width: 390, height: 720 });
+    await filters.locator(".k2-fbar-phone-filter button").click();
+    await page.getByRole("button", { name: /12 Treffer/ }).waitFor();
+  } finally {
+    await page.close();
+  }
+});

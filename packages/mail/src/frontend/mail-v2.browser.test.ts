@@ -479,6 +479,16 @@ describe("Mail on the v2", () => {
       await notice.waitFor({ state: "visible" });
       expect(await notice.textContent()).toContain("Vom Server angenommen: einkauf@holzwerk-brandt.example.");
       expect(await notice.textContent()).toContain("Nicht angenommen: lager@holzwerk-brandt.example.");
+      // The first message loads its own font and reports its height after the mailbox mounts.
+      // Let the reader apply it before pressing the next message's action, which moves with it.
+      await page
+        .frameLocator('iframe[title="Inhalt der E-Mail"]')
+        .first()
+        .locator("#mail-message-root")
+        .evaluate(async (root) => {
+          await root.ownerDocument.fonts.ready;
+        });
+      await settled(page);
       // everyone again could send twice: it asks first, and No sends nothing
       await notice.getByRole("button", { name: "Alle Empfänger erneut prüfen..." }).click();
       const ask = page.getByRole("alertdialog", { name: "Erneut einen Entwurf für alle Empfänger erstellen?" });
