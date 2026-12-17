@@ -16982,21 +16982,21 @@
   border: 0;
   min-height: var(--k2-h-control-small);
   flex: 0 1 auto;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
 }
 .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-flow {
   flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+/* A wrapping host can place its search first. Three statements start a row of their own. */
+.k2-ui .k2-fbar[data-variant="toolbar"][data-many] {
+  flex-basis: 100%;
   flex-wrap: wrap;
 }
-@media (min-width: 1024px) {
-  /* A host can place its search first in a wrapping flex row. Three statements start a row of their own. */
-  .k2-ui .k2-fbar[data-variant="toolbar"][data-many] {
-    flex-basis: 100%;
-  }
-  .k2-ui .k2-fbar[data-variant="toolbar"][data-many] > .k2-fbar-flow {
-    flex-grow: 1;
-  }
+.k2-ui .k2-fbar[data-variant="toolbar"][data-many] > .k2-fbar-flow {
+  flex-grow: 1;
+  flex-wrap: wrap;
 }
 .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail {
   flex-wrap: nowrap;
@@ -17032,6 +17032,10 @@
   pointer-events: none;
 }
 @media not all and (min-width: 1024px) {
+  .k2-ui .k2-fbar[data-variant="toolbar"][data-many] {
+    flex-basis: auto;
+    flex-wrap: nowrap;
+  }
   .k2-ui .k2-fbar[data-variant="toolbar"] {
     gap: 0;
     overflow: visible;
@@ -17310,6 +17314,7 @@
 
 /* Options of an editor and a lookup: rows of 32 px, the check (or tick) first, a count at the end */
 .k2-ui .k2-opt-tree {
+  --k2-depth: 0;
   overflow-y: auto;
   max-height: min(44dvh, 360px);
 }
