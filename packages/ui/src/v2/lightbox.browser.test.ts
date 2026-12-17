@@ -462,20 +462,25 @@ describe("v2 Lightbox", () => {
     }
   });
 
-  /** Plays the shown video muted; when it has played past `at` seconds, its address runs out (the element's own error). */
+  // Seek to a known playback position. In WebKit a playing or timeupdate callback can arrive only once
+  // this short clip has ended. Dispatch the expiry in the same turn as play, then verify actual playback
+  // at the renewed URL before continuing.
   const expireAt = (page: Page, at: number) =>
-    page.locator("video.k2-lightbox-video").evaluate((element, seconds) => {
+    page.locator("video.k2-lightbox-video").evaluate(async (element, seconds) => {
       const video = element as HTMLVideoElement;
       video.muted = true;
-      return new Promise<number>((resolve, reject) => {
-        video.addEventListener("timeupdate", function expire() {
-          if (video.currentTime < seconds) return;
-          video.removeEventListener("timeupdate", expire);
-          resolve(video.currentTime);
-          video.dispatchEvent(new Event("error"));
-        });
-        video.play().catch(reject);
+      video.pause();
+      const sought = new Promise<void>((resolve) => video.addEventListener("seeked", () => resolve(), { once: true }));
+      video.currentTime = seconds;
+      await sought;
+      void video.play().catch((error) => {
+        if (error.name !== "AbortError") throw error;
       });
+      const expired = video.currentTime;
+      if (video.paused || video.ended || Math.abs(expired - seconds) > 0.1)
+        throw new Error("Cannot expire clip at " + seconds + ", at " + expired);
+      video.dispatchEvent(new Event("error"));
+      return expired;
     }, at);
   /** The video shows address `n` at `time` or later, with a picture. */
   const shownFrom = (page: Page, n: number, time: number) =>
@@ -494,9 +499,13 @@ describe("v2 Lightbox", () => {
       await shownFrom(page, 0, 0);
       const first = await expireAt(page, 0.4);
       await shownFrom(page, 1, first);
+      await page.waitForFunction((time) => {
+        const video = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video");
+        return video && !video.paused && video.currentTime > time;
+      }, first);
       // the renewed address held for longer than the grace: the next expiry is one again, not a broken video
       await page.clock.fastForward(11_000);
-      const second = await expireAt(page, first + 0.4);
+      const second = await expireAt(page, 0.8);
       await shownFrom(page, 2, second);
       await page.waitForFunction(() => !document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.paused);
       expect(await page.evaluate(() => (window as unknown as { renewed: number }).renewed)).toBe(3);
