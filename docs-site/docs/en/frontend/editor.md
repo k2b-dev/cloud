@@ -90,7 +90,8 @@ place, such as a keymap.
 `{ kind: "menu" }` with sections of actions behind one icon, or a
 `{ kind: "custom", render }` control for things such as a style picker. `start`
 and `end` hold controls before and after the actions, such as navigation or a
-sync status. Pressing a control keeps focus and selection in the editor. With
+sync status. Each action in a menu has one row with its keyboard shortcut on
+the left. Pressing a control keeps focus and selection in the editor. With
 `liftAboveKeyboard`, the toolbar rises to the top edge of a phone keyboard while
 the editor has focus. With `mainClass`, `start`, the actions, and dictation share
 one wrapper with that class and `end` stands beside it, so a host can draw them
@@ -107,7 +108,8 @@ cover it. Children after the actions hold extra controls, such as **Comment**.
 
 `<SlashMenu>` opens when a person types `/` at the start of a line or after a
 space, outside fenced, indented and inline code. Exact names and aliases come
-first, then fuzzy matches. A slash action
+first, then fuzzy matches. If a command has no matches, pressing Backspace
+until the command matches again brings the suggestions back. A slash action
 adds `name`, optional `aliases`, `description`, and `params`: with
 `params: /^(\d+)x(\d+)$/`, typing `/table2x4` passes the match to `run`. A
 block action typed after text starts on a new line; set `inline: true` to

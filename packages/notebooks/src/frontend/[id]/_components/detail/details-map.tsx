@@ -214,57 +214,6 @@ export const TasksOnly = (props: { title: string; tasks: { done: number; total: 
   </section>
 );
 
-/** A comment as the short list draws it: the face on the title edge, name and time, at most two lines of text. */
-export type PreviewComment = { id: string; author: Face; name: string; time: string; text: string };
-
-/** The newest comments, the way to all of them, and the field to add one (`field`, a v2 input). */
-export const CommentsPreview = (props: {
-  title: string;
-  total: number;
-  all?: { label: string; onOpen: () => void };
-  comments: PreviewComment[];
-  /** What stands instead of the comments while they load or failed, or "none yet". */
-  state?: JSX.Element;
-  field?: JSX.Element;
-}) => (
-  <section class="nb-dsec nb-cmts" aria-labelledby="nb-details-comments">
-    <h3 id="nb-details-comments">
-      {props.title}
-      <Show when={props.total > 0}>
-        {" "}
-        <em>{props.total}</em>
-      </Show>
-      <Show when={props.all}>
-        {(all) => (
-          <span class="nb-end">
-            <button type="button" class="nb-lnk" data-view="comments" onClick={() => all().onOpen()}>
-              {all().label}
-            </button>
-          </span>
-        )}
-      </Show>
-    </h3>
-    {props.state}
-    <For each={props.comments}>
-      {(comment) => (
-        <div class="nb-cm">
-          <FaceMark face={comment.author} size={22} />
-          <div class="nb-txt">
-            <div class="nb-l1">
-              <b>{comment.name}</b>
-              {comment.time}
-            </div>
-            <p>{comment.text}</p>
-          </div>
-        </div>
-      )}
-    </For>
-    <Show when={props.field}>
-      <div class="nb-cfield">{props.field}</div>
-    </Show>
-  </section>
-);
-
 /** A row of the index: a symbol, a name and a count, opening its list in the panel; without anything, no arrow. */
 export type IndexRow = {
   key: string;
@@ -273,8 +222,6 @@ export type IndexRow = {
   count?: string;
   /** Opens the list in the panel; a row without it only says what there is. */
   onOpen?: () => void;
-  /** Only on the phone, where it stands in place of its section (the comments). */
-  phone?: boolean;
 };
 
 const IndexLine = (props: { row: IndexRow }) => (
@@ -288,47 +235,48 @@ const IndexLine = (props: { row: IndexRow }) => (
   </>
 );
 
-/** The connections and the rest as a short index under the comments; tags stand as chips in their own row. */
+/** Each connection opens directly after its row. Tags stay in the same pane. */
 export const IndexSection = (props: {
   label: string;
   rows: IndexRow[];
   /** The row of tags: chips, or a hint when there are none. */
   tags: JSX.Element;
   tagsLabel: string;
-  more: IndexRow;
+  expanded: string;
+  children: JSX.Element;
 }) => (
   <section class="nb-dsec nb-ix" aria-label={props.label}>
     <Index each={props.rows}>
       {(row) => (
-        <Show
-          when={row().onOpen}
-          fallback={
-            <div class="nb-rw" classList={{ "nb-phone": row().phone === true }}>
-              <IndexLine row={row()} />
-            </div>
-          }
-        >
-          {(open) => (
-            <button
-              type="button"
-              class="nb-rw"
-              classList={{ "nb-phone": row().phone === true }}
-              data-view={row().key}
-              onClick={() => open()()}
-            >
-              <IndexLine row={row()} />
-            </button>
-          )}
-        </Show>
+        <>
+          <Show
+            when={row().onOpen}
+            fallback={
+              <div class="nb-rw">
+                <IndexLine row={row()} />
+              </div>
+            }
+          >
+            {(open) => (
+              <button
+                type="button"
+                class="nb-rw"
+                aria-expanded={props.expanded === row().key}
+                data-view={row().key}
+                onClick={() => open()()}
+              >
+                <IndexLine row={row()} />
+              </button>
+            )}
+          </Show>
+          <Show when={props.expanded === row().key}>{props.children}</Show>
+        </>
       )}
     </Index>
     <div class="nb-rw nb-tags" role="group" aria-label={props.tagsLabel}>
       <i class="ti ti-tag" aria-hidden="true" />
       {props.tags}
     </div>
-    <button type="button" class="nb-rw" data-view={props.more.key} onClick={() => props.more.onOpen?.()}>
-      <IndexLine row={props.more} />
-    </button>
   </section>
 );
 

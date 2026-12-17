@@ -254,8 +254,6 @@ describe("Notebook attachment and recovery surface integration", () => {
             backlinks={[]}
             backlinksTotal={0}
             relations={{ outgoing: [], tags: ["ware"] }}
-            accessVisible={false}
-            canManageAccess={false}
             namedBlocks={[]}
             currentNotebookId="Book01"
             notebookId="Book01"
@@ -269,7 +267,6 @@ describe("Notebook attachment and recovery surface integration", () => {
             isLocked={false}
             canWrite
             currentUserId="User01"
-            initialCommentsPage={{ items: [], page: 1, perPage: 30, total: 0, hasNext: false }}
             dateConfig={{ locale: "de", timeZone: "UTC" }}
             now="2026-01-01T00:00:00Z"
           />

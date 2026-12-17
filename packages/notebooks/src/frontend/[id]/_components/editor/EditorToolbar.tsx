@@ -326,7 +326,7 @@ export default function EditorToolbar(props: Props) {
     icon: "ti-dots-vertical",
     label: t().moreInsert,
     position: "top-right",
-    width: "14rem",
+    width: "min(21rem, 94vw)",
     sections: [
       { label: t().history, actions: [undo(), redo()] },
       {

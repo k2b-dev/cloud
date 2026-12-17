@@ -141,8 +141,6 @@ export default ssr<AuthContext>(async (c) => {
     backlinks,
     backlinksTotal,
     relations,
-    accessVisible,
-    initialCommentsPage,
     initialAnnotations,
     dateConfig,
   } = data;
@@ -278,8 +276,6 @@ export default ssr<AuthContext>(async (c) => {
                         backlinks,
                         backlinksTotal,
                         relations,
-                        accessVisible,
-                        canManageAccess: data.permission === "admin",
                         namedBlocks,
                         currentNotebookId: notebook.id,
                         notebookId: notebook.id,
@@ -294,7 +290,6 @@ export default ssr<AuthContext>(async (c) => {
                         isLocked: !!selectedNote.lockedAt,
                         canWrite,
                         currentUserId: user.id,
-                        initialCommentsPage: initialCommentsPage ?? undefined,
                         dateConfig,
                         now: new Date().toISOString(),
                       }

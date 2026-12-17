@@ -4,8 +4,7 @@
    `.nb-details` (each Canvas of the body). The markup is `NoteDetails.tsx` and `details-map.tsx`.
 
    The outline carries the panel: per heading its tasks as a ring with "done/total", the faces of who writes there,
-   and a dot when its section changed since yesterday; the current row is tinted. Then the newest comment with a
-   field, then a short index whose lists open in the panel. A line stands only between sections, none between rows.
+   and a dot when its section changed since yesterday; the current row is tinted. Then the connections, tags, properties and activity. A line stands only between sections, none between rows.
 
    Mockup values without a token (kept as numbers):
    - head 16 px above, 14 px below, 12 px at its end, 12 px between sign, name and actions; the sign 32 px, radius 9,
@@ -14,7 +13,6 @@
    - section 16 px above, 14 px below; title 14/600 on 20 px with its count 12 px, 8 px under it; its end 12.5/500;
    - outline row 32 px (40 px on the phone), radius 7, 8 px between its parts; sub-levels 20 px in, lines at 11 px;
      the ring 14 px; the dot 6 px; faces 16 px in a row, 22 px in the head, 3 px apart, the live dot 8 px;
-   - comment 6 px above and below, at most two lines of 19 px; the field 8 px under it;
    - index row 36 px (44 px on the phone), its count in the label's 13 px (the mockup draws 12.5, half a pixel off the
      label's baseline); a list row 32 px (40 px), its mark 20 px, radius 6, symbol 13;
    - group header 12 px above, 2 px below; the search 14 px above, 6 px below;
@@ -450,51 +448,6 @@
   margin-left: auto;
 }
 
-/* ── comments: the face on the title edge, at most two lines, then the field ── */
-.nb-details .nb-cm {
-  display: flex;
-  gap: 10px;
-  padding: 6px 0;
-}
-.nb-details .nb-cm .nb-txt {
-  flex: 1;
-  min-width: 0;
-}
-.nb-details .nb-cm .nb-l1 {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--k2-n500);
-}
-.nb-details .nb-cm .nb-l1 b {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--k2-n950);
-}
-.nb-details .nb-cm p {
-  display: -webkit-box;
-  margin-top: 2px;
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 19px;
-  color: var(--k2-n800);
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.nb-details .nb-cfield {
-  margin-top: 8px;
-}
-.nb-details .nb-cerr {
-  margin-top: 4px;
-  font: var(--k2-t-meta);
-  color: var(--k2-bad);
-}
-
 /* ── rows of the index and of the opened lists ── */
 .nb-details .nb-rw {
   display: flex;
@@ -545,7 +498,7 @@
   font-size: 14px;
   color: var(--k2-n400);
 }
-.nb-details .nb-ix .nb-rw {
+.nb-details .nb-ix > .nb-rw {
   min-height: 36px;
 }
 .nb-details .nb-ix .nb-ct {
@@ -645,17 +598,11 @@
   padding: 8px 0;
 }
 
-/* ── the phone: comments become a row of the index; rows grow for touch ── */
-.nb-details .nb-phone {
-  display: none;
+/* Connections open directly beneath their own row. */
+.nb-details .nb-ix button[aria-expanded="true"] > .nb-chev {
+  transform: rotate(90deg);
 }
 @media not all and (min-width: 1024px) {
-  .nb-details.nb-desk {
-    display: none;
-  }
-  .nb-details .nb-phone {
-    display: flex;
-  }
   .nb-details .nb-rw {
     min-height: 40px;
   }
@@ -668,7 +615,7 @@
   .nb-details .nb-tree ul > li::after {
     top: 20px;
   }
-  .nb-details .nb-ix .nb-rw {
+  .nb-details .nb-ix > .nb-rw {
     min-height: 44px;
   }
 }
