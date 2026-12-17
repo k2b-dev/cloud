@@ -10,6 +10,8 @@ Long `Field` and `Setting` labels wrap to at most two lines, including a name wi
 
 Put `Field` and `Field.Row` directly in a `Section` when a detail form has a topic heading. Use `Band` for fields without a section title; the fields keep their labels, hints and errors in either container. A short form directly in a pane's column, such as an entry beside its list, needs no container: each field and field row keeps 12 px from what stands above it, as in a section or a dialog, so a hint never sits on the next field's label.
 
+Use `<Input variant="subtle" value="25,90" align="end" end="€" inputMode="decimal" />` for a suggested price people usually keep. A dashed line marks the value or placeholder. Hover or focus reveals the ordinary field without moving its text. For a longer note, add `multiline`. Empty fields without a placeholder, errors and disabled fields keep their ordinary appearance. Use the default `Input` when entering a value is the main task.
+
 ## A form on its own page
 
 A new source with required fields, a range limit, an option and a switch. The server answered the last save with an error at the address and at the interval, and someone else changed the source meanwhile: the conflict is a `Notice` with a way out, and "Speichern" stays dimmed until it is solved. Switch the state: a fresh form, errors at their fields, and the save under way.

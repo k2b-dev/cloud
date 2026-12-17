@@ -1432,6 +1432,9 @@ screens. Compact buttons keep 28 px.
   that takes no input; the browser leaves it out of a sent form),
   `autofocus` (only for the one field a page is for, never in a dialog).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
+  Use `variant="subtle"` for a value people usually keep. A dashed
+  underline marks the editable text until hover or focus. It also works
+  with `multiline`. Keep the ordinary field for values people need to enter.
   `amount` is the one amount of a dialog (a payment's sum): 24 px figures
   at the end of a field of 48 px at every width, the unit (`end="€"`)
   quiet in 18 px; once per dialog, other amounts keep `align="end"`.

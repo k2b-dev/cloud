@@ -222,6 +222,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // Measured 16.12.2026 on main 5cb9de7abd: 67 846 bytes, with both 69 248 (1 402 more). The reserve stays.
 // Workspace reacts to a changed sidebar state and settles a newly mounted bar before paint.
 // Measured 17.12.2026 on 4523521ed2: 69 441 bytes, with both 69 508 (67 more). The reserve stays.
+// Nav's search includes Input. The subtle variant marks its unit, keeps an empty field visible and focuses the
+// native control on a click beside it. Measured 17.12.2026 on b15943574f at 69 508 bytes, with it 69 831 (+323).
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -255,7 +257,8 @@ const leanBudget =
   58 +
   55 +
   1_402 +
-  67;
+  67 +
+  323;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

@@ -440,6 +440,8 @@ test("phone: one line that never scrolls, its statements or, without room, their
       await page.getByRole("dialog", { name: "Filter" }).waitFor();
       const status = page.locator(".k2-fsheet-row").first().locator(".k2-fsheet-value");
       expect(await status.textContent()).toContain("Eingeliefert, Fotografiert oder Online");
+      // Back replaces the picker with a taller sheet. Let it finish resizing at 390 before changing the viewport.
+      await settled(page);
       await page.setViewportSize({ width: 320, height: 780 });
       await settled(page);
       expect(await status.evaluate((value) => value.scrollWidth - value.clientWidth)).toBe(0);

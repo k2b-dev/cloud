@@ -1275,3 +1275,14 @@ test("inline labels name select triggers and choice groups by their rendered lab
     }
   }
 });
+
+test("subtle Input sends one native field with an editable value and a quiet unit", () => {
+  const markup = renderToString(() =>
+    createComponent(Input, { variant: "subtle", label: "Versand", value: "25,90", align: "end", end: "€" }),
+  );
+  expect(markup).toContain('data-variant="subtle"');
+  expect(markup).toContain("data-unit");
+  expect(markup.match(/25,90/g)).toHaveLength(1);
+  expect(markup).toContain('value="25,90"');
+  expect(renderToString(() => createComponent(Input, { label: "Versand" }))).not.toContain("data-variant");
+});
