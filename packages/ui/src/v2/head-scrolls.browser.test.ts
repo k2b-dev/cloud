@@ -914,3 +914,30 @@ test("the image button has a stable crop, one name and a keyboard action", async
     expect(await button.getAttribute("aria-pressed")).toBe("true");
   });
 });
+
+for (const width of [390, 1800])
+  test("media and free section content share one text edge at " + width, async () => {
+    await withPage(width, "article", async (page) => {
+      const parts = await page.locator(".k2-media-layout").evaluate((el) => {
+        const photo = el.querySelector(".k2-preview")!;
+        const body = el.querySelector(".k2-prose")!;
+        const lines = [...document.querySelectorAll(".k2-section-body .k2-inline")];
+        return {
+          gap: getComputedStyle(el).gap,
+          same: photo.getBoundingClientRect().y === body.getBoundingClientRect().y,
+          edges: lines.map((row) => row.getBoundingClientRect().x === photo.getBoundingClientRect().x),
+          inset: getComputedStyle(body).paddingLeft,
+          padding: getComputedStyle(photo).padding,
+          flows: lines.map((row) => getComputedStyle(row).gap),
+        };
+      });
+      expect(parts).toEqual({
+        gap: "24px",
+        same: width === 1800,
+        edges: [true, true],
+        inset: "0px",
+        padding: "16px",
+        flows: ["8px 16px", "4px 12px"],
+      });
+    });
+  });

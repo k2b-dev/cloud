@@ -7,13 +7,17 @@ import {
   Dialog,
   FactGrid,
   ImageButton,
+  Inline,
   List,
+  MediaSplit,
   Menu,
   Pane,
   Popover,
   Preview,
+  Prose,
   RecordHead,
   Row,
+  SectionBody,
   Text,
   Workspace,
 } from "../src/v2";
@@ -123,6 +127,19 @@ else if (window.__headLive === "article") {
                   },
                 ]}
               />
+              <MediaSplit media={<Preview label="Stück" icon="camera" emptyText="Ohne Bild" />}>
+                <Prose>Beschreibung</Prose>
+              </MediaSplit>
+              <SectionBody separate>
+                <Inline flow="between">
+                  <Text>Gebote</Text>
+                  <Text>Verlauf</Text>
+                </Inline>
+                <Inline flow="facts">
+                  <Text>Preis</Text>
+                  <Text>120 €</Text>
+                </Inline>
+              </SectionBody>
               <div style={{ width: "120px" }}>
                 <Preview label="Fotos" icon="camera" emptyText="Noch keine Fotos" />
                 <ImageButton

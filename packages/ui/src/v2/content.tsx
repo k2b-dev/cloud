@@ -219,6 +219,35 @@ export const Prose = (props: ProseProps) => {
   );
 };
 
+export type MediaSplitProps = {
+  /** A lead ImageButton and up to four thumbnails, or a single empty Preview. */
+  media: JSX.Element;
+  children: JSX.Element;
+};
+
+/** Pictures beside the description, stacked when the actual column is narrow. */
+export const MediaSplit = (props: MediaSplitProps) => (
+  <div class="k2-media-split" data-k2-part="MediaSplit">
+    <div class="k2-media-layout">
+      <div class="k2-media-images">{props.media}</div>
+      <div class="k2-media-description">{props.children}</div>
+    </div>
+  </div>
+);
+
+export type SectionBodyProps = {
+  children: JSX.Element;
+  /** A related group begins a short distance below the previous one. */
+  separate?: boolean;
+};
+
+/** Free content on the section's text edge. Controls that already carry an edge stand outside it. */
+export const SectionBody = (props: SectionBodyProps) => (
+  <div class="k2-section-body" data-k2-part="SectionBody" data-separate={props.separate ? "" : undefined}>
+    {props.children}
+  </div>
+);
+
 export type InlineProps = {
   children: JSX.Element;
   /**
@@ -231,6 +260,8 @@ export type InlineProps = {
    * them, so each pair reads as one beside the 6 px inside it. Lines that wrap stay 8 px apart.
    */
   loose?: boolean;
+  /** Related facts sit close together. A heading and its actions stand at opposite ends. */
+  flow?: "facts" | "between";
 };
 
 /**
@@ -238,7 +269,13 @@ export type InlineProps = {
  * than 480 px it wraps onto more lines instead of cutting a thing; in a bar it flows together with the bar's end.
  */
 export const Inline = (props: InlineProps) => (
-  <div class="k2-inline" data-k2-part="Inline" data-wrap={props.wrap ? "" : undefined} data-loose={props.loose ? "" : undefined}>
+  <div
+    class="k2-inline"
+    data-k2-part="Inline"
+    data-flow={props.flow}
+    data-wrap={props.wrap || props.flow ? "" : undefined}
+    data-loose={props.loose ? "" : undefined}
+  >
     {props.children}
   </div>
 );

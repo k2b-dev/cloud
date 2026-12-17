@@ -593,6 +593,21 @@ A detail shows a 4:3 picture with `<Preview label={name} icon="camera" image={ph
 The optional caption appears under the icon only when there is no image
 address. A slow or broken image keeps the icon alone.
 
+### MediaSplit
+
+Place a lead picture and its thumbnails beside a description. Pass a fragment
+of `ImageButton`s as `media`, first a 4:3 image and then up to four squares.
+For missing photos pass a single `Preview` with `emptyText`. The two sides
+stack at 640 px of available width. A direct `Prose` child shares the inset.
+
+### SectionBody
+
+Put free content such as a timeline on the text edge of a `Section`.
+Children sit 4 px apart. A new group with `separate` starts 14 px lower.
+Use `Inline flow="facts"` for related values and `Inline flow="between"`
+for a heading with actions at the end. Both wrap. Keep components that
+already own their edge, such as a `FactGrid`, outside the body.
+
 ### ImageButton
 
 Use `<ImageButton src={url} label={openLabel} onClick={openPhoto} />` for a
