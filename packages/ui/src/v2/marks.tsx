@@ -241,6 +241,8 @@ const MarkFace = (props: MarkProps & { record?: boolean }) => {
 };
 
 export type PreviewProps = {
+  /** Caption under the symbol when there is no image. A loading or failed address is not an empty collection. */
+  emptyText?: string;
   /** What the picture shows, for assistive technology, such as "Vorschau von Ansicht Front Eiche.jpg". */
   label: string;
   /** The thing's symbol, which stands while the picture loads, when it fails, and for a thing without a picture. */
@@ -267,10 +269,13 @@ export const Preview = (props: PreviewProps) => {
       data-k2-part="Preview"
       data-image={props.image ? (picture.state() ?? "") : undefined}
       role="img"
-      aria-label={props.label}
+      aria-label={!props.image && props.emptyText ? [props.label, props.emptyText].join(" · ") : props.label}
       style={custom({ "--k2-c": props.color })}
     >
       <Icon name={props.icon} />
+      <Show when={!props.image && props.emptyText}>
+        <span class="k2-preview-empty">{props.emptyText}</span>
+      </Show>
       <picture.Picture />
       <Show when={props.kind}>
         <span class="k2-mk-kind" data-k2-glyph="">
@@ -278,6 +283,46 @@ export const Preview = (props: PreviewProps) => {
         </span>
       </Show>
     </div>
+  );
+};
+
+export type ImageButtonProps = {
+  src: string;
+  /** Name the action, the image and, for a stack, how many more pictures there are. */
+  label: string;
+  onClick: () => void;
+  ratio?: "1/1" | "4/3";
+  fit?: "cover" | "contain";
+  remaining?: number;
+  disabled?: boolean;
+  /** For toggles only. Leave out for a button that opens a lightbox. */
+  pressed?: boolean;
+};
+
+/** A picture that opens a preview. The image never changes the button's dimensions. */
+export const ImageButton = (props: ImageButtonProps) => {
+  const picture = createPicture(() => props.src);
+  return (
+    <button
+      type="button"
+      class="k2-image-button"
+      data-k2-part="ImageButton"
+      data-image={picture.state()}
+      data-ratio={props.ratio}
+      data-fit={props.fit}
+      aria-label={props.label}
+      disabled={props.disabled}
+      aria-pressed={props.pressed}
+      onClick={() => props.onClick()}
+    >
+      <picture.Picture />
+      <Show when={picture.state() === "failed" || !props.src}>
+        <Icon name="photo-off" />
+      </Show>
+      <Show when={(props.remaining ?? 0) > 0}>
+        <span aria-hidden="true">+{props.remaining}</span>
+      </Show>
+    </button>
   );
 };
 

@@ -531,7 +531,9 @@ describe("Personen in the Cloud shell", () => {
       await search.press("Enter");
       await request;
       const list = tab.getByRole("list", { name: "Personen" });
+      // The old names leave while the new window is still loading. Wait for the result, too.
       await list.getByText("Ada Renz").waitFor({ state: "detached" });
+      await list.locator(".pl-t").filter({ hasText: "Hannah Stein" }).waitFor();
       expect(await list.locator(".pl-t:visible").allInnerTexts()).toEqual(["Hannah Stein"]);
       expect(new URL(tab.url()).searchParams.get("q")).toBe("hannah");
       // a narrowed list is one list by name, with how many of all it holds

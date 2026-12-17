@@ -379,6 +379,18 @@ return 404, and a first visit shows the fallback font. Update
 
 Do not reproduce Cloud chrome inside application content.
 
+### Keep a record’s main value visible
+
+Give one short string or number in `RecordHead.facts` the flag `lead: true`.
+It uses the app color and stays in the compact desktop header when a
+`Pane headScrolls` scrolls over a split. On phones the title scrolls away.
+A condensing header uses this value unless you provide a `brief`.
+
+For groups of short attributes, pass `FactGrid` an array of `groups`.
+Each group has a `title` and `items` with a `label` and `value`.
+Give required attributes a localized `required` marker. For a missing value,
+set `missing: true` and supply text that explains what is missing.
+
 ## Show the way up
 
 Give every page its title array and nothing else: on signed-in pages the shell

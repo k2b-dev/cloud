@@ -43,7 +43,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded" | "controlled";
+type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded" | "article" | "controlled";
 /** What the last page warned of in the console, from its first line on. */
 let warnings: string[] = [];
 const withPage = async (width: number, live: Live, run: (page: Page) => Promise<void>, motion: "reduce" | "no-preference" = "reduce") => {
@@ -881,3 +881,63 @@ test("a phone's sheet takes no head that scrolls away, on the desktop and the ph
     expect(await look()).toEqual({ scrolls: false, line: false, above: true });
   });
 });
+
+for (const width of [390, 1180])
+  test(`a short split column passes scrolling to the record and keeps its lead value at ${width}`, async () => {
+    await withPage(width, "article", async (page) => {
+      const grid = page.locator(".k2-fact-grid");
+      expect(await grid.locator("dt small").innerText()).toBe("Pflicht");
+      expect(await grid.locator("[data-missing] dd").innerText()).toBe("Fehlt");
+      expect(await grid.evaluate((grid) => grid.scrollWidth <= grid.clientWidth)).toBe(true);
+      expect(await page.locator(".k2-ohead-fact[data-lead] dd").evaluate((el) => getComputedStyle(el).fontSize)).toBe("18px");
+      expect(await grid.evaluate((el) => getComputedStyle(el.closest(".k2-scroll")!).overscrollBehaviorY)).toBe("auto");
+      await grid.hover();
+      await page.mouse.wheel(0, 550);
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-scrolls] > .k2-scroll")!.scrollTop > 100);
+      if (width < 1024) return; // The phone keeps the back row and scrolls the title away.
+      await page.waitForSelector(".k2-pane[data-head-rolled]");
+      const lead = page.locator(".k2-ohead-lead");
+      expect(await lead.innerText()).toBe("120 €");
+      expect(await lead.evaluate((el) => el.clientWidth >= el.scrollWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    });
+  });
+
+test("the image button has a stable crop, one name and a keyboard action", async () => {
+  await withPage(390, "article", async (page) => {
+    const preview = page.getByRole("img", { name: "Fotos · Noch keine Fotos" });
+    expect(await preview.innerText()).toContain("Noch keine Fotos");
+    const button = page.getByRole("button", { name: "Foto wählen" });
+    await button.locator("img").waitFor();
+    expect(await button.innerText()).toBe("+3");
+    expect(await button.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual([120, 90]);
+    await button.press("Space");
+    expect(await button.getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+for (const width of [390, 1800])
+  test("media and free section content share one text edge at " + width, async () => {
+    await withPage(width, "article", async (page) => {
+      const parts = await page.locator(".k2-media-layout").evaluate((el) => {
+        const photo = el.querySelector(".k2-preview")!;
+        const body = el.querySelector(".k2-prose")!;
+        const lines = [...document.querySelectorAll(".k2-section-body .k2-inline")];
+        return {
+          gap: getComputedStyle(el).gap,
+          same: photo.getBoundingClientRect().y === body.getBoundingClientRect().y,
+          edges: lines.map((row) => row.getBoundingClientRect().x === photo.getBoundingClientRect().x),
+          inset: getComputedStyle(body).paddingLeft,
+          padding: getComputedStyle(photo).padding,
+          flows: lines.map((row) => getComputedStyle(row).gap),
+        };
+      });
+      expect(parts).toEqual({
+        gap: "24px",
+        same: width === 1800,
+        edges: [true, true],
+        inset: "0px",
+        padding: "16px",
+        flows: ["8px 16px", "4px 12px"],
+      });
+    });
+  });

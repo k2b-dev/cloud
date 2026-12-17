@@ -8,6 +8,7 @@ import { closeChartInspectionOnOutside, sameChartDatum } from "./chart-inspectio
 import { useChartMessages } from "./chart-messages";
 import type { ChartSnapshot } from "./chart-snapshot";
 import { selectedChartSvg } from "./chart-svg";
+import { fitLineLabels } from "./chart-tick-room";
 
 /** Internal display for server-prepared geometry. Viewports are snapshot-owned. */
 export function ChartSnapshotView(props: {
@@ -41,7 +42,7 @@ export function ChartSnapshotView(props: {
     },
   });
   createEffect(() => {
-    props.snapshot;
+    if (props.snapshot.kind === "line" && container) onCleanup(fitLineLabels(container));
     inspection.invalidate();
   });
   createEffect(() => inspection.selectData(props.snapshot.marks.filter((m) => m.rowKey === props.selectedKey).map((m) => m.datum)));

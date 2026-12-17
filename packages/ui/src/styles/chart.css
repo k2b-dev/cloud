@@ -184,6 +184,30 @@
   opacity: clamp(0, tan(atan2(calc(100cqw - var(--k2b-tick-room, 0px)), 1px)), 1);
 }
 
+/* The stroke is drawn after the inspection points. Let taps reach the points it crosses.
+   The plot still inspects movement between points through the SVG host. */
+.k2-ui .k2b-chart[data-chart-kind="line"][data-interactive] .k2b-chart__svg[data-stretch] path.stdlib-chart-line:not([data-chart-datum]) {
+  pointer-events: none;
+}
+
+/* The renderer puts a baseline 14 drawing units below the axis and the Y labels 6 units to its left.
+   Keep the gap at screen size, including before hydration. Reserve room for the line below a shallow plot. */
+.k2-ui .k2b-chart[data-chart-kind="line"] .k2b-chart__svg[data-stretch] > svg {
+  --k2b-extra-bottom: max(0px, calc(26px - 100cqh * 0.11));
+  --k2b-chart-inverse-y: tan(atan2(var(--k2b-chart-height), calc(100cqh - var(--k2b-extra-bottom))));
+  height: calc(100% - var(--k2b-extra-bottom));
+  overflow: visible;
+}
+.k2-ui .k2b-chart[data-chart-kind="line"] .k2b-chart__svg[data-stretch] .stdlib-chart-tick-label:not(.stdlib-chart-grid + text, .k2b-line-track-tick) {
+  translate: 0 calc((0.85em + 8px) * var(--k2b-chart-inverse-y) - 14px);
+}
+.k2-ui .k2b-chart[data-chart-kind="line"] .stdlib-chart-grid + text.stdlib-chart-tick-label {
+  translate: calc(6px - 8px * var(--k2b-chart-inverse-x)) 0;
+}
+.k2-ui .k2b-chart[data-chart-kind="line"] .k2b-chart__svg[data-stretch] > svg text[data-tick-hidden] {
+  opacity: 0;
+}
+
 /* The bottom Y label must clear the first centred date label in small cards. */
 @container (max-width: 400px) {
   :is(.k2b-ui, .k2-ui) .k2b-chart[data-chart-kind="line"] .k2b-chart__svg[data-stretch] > svg[data-line-details="true"] > .stdlib-chart-grid:nth-child(1 of .stdlib-chart-grid) + .stdlib-chart-tick-label {
