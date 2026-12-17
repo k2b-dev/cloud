@@ -15,6 +15,9 @@ export const resolvePresentationMode = (params: {
   // Readers open Book unless they ask for the read-only editor, where comments show (Read).
   if (params.permission !== "write" && params.permission !== "admin")
     return params.permission === "read" && params.requestedMode === "readonly" ? "readonly" : "book";
-  const mode = isPresentationMode(params.requestedMode) ? params.requestedMode : params.defaultPresentationMode;
+  // Old comment links can still request the protected editor. A saved reading preference now opens Book.
+  const mode = isPresentationMode(params.requestedMode) ? params.requestedMode : defaultView(params.defaultPresentationMode);
   return mode === "write" && params.locked ? "readonly" : mode;
 };
+
+export const defaultView = (mode: PresentationMode): "write" | "book" => (mode === "write" ? "write" : "book");

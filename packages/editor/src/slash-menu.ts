@@ -239,6 +239,8 @@ export const slashMenu = (options: SlashMenuOptions): Extension => [
       ...(options.sources ?? []).map((entry) => safe(entry.name, entry.source)),
     ],
     activateOnTyping: true,
+    // Navigation and confirmation should work on the first frame of an explicit menu.
+    interactionDelay: 0,
     selectOnOpen: true,
     closeOnBlur: true,
     icons: false,

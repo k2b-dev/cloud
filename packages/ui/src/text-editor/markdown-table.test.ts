@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { ChangeSet } from "@codemirror/state";
-import { GFM, parser } from "@lezer/markdown";
+import { GFM, MarkdownParser, parser } from "@lezer/markdown";
 import * as Y from "yjs";
 import * as T from "./markdown-table";
 
@@ -498,4 +498,16 @@ describe("approved table menu transformations", () => {
     const deleted = T.applyChanges(source, T.deleteTable(T.findTables(source)[0]!));
     expect(deleted).toBe(`Before\n\n\n\nBetween\n\n${second}\n\nAfter`);
   });
+});
+
+test("plain prose does not enter the table parser and narrow GFM tables still do", () => {
+  const parse = spyOn(MarkdownParser.prototype, "parse");
+  try {
+    expect(T.findTables("## Heading\n\nProse\n".repeat(500))).toEqual([]);
+    expect(parse).not.toHaveBeenCalled();
+    expect(T.findTables("a|b\n-|-\n1|2")).toHaveLength(1);
+    expect(T.findTables("|head|\n|-|")).toHaveLength(1);
+  } finally {
+    parse.mockRestore();
+  }
 });

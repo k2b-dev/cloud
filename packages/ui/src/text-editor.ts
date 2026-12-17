@@ -19,4 +19,5 @@ export {
   type TableTarget,
   tableGrid,
   tableHost,
+  tablesIn,
 } from "./text-editor/table";

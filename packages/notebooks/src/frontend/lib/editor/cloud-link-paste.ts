@@ -1,8 +1,8 @@
 import { isolateHistory } from "@codemirror/commands";
-import { syntaxTree } from "@codemirror/language";
-import { type EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { type EditorState, type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { pastedCloudLink, resolveCloudUrl } from "@k2b/cloud/browser/resource-links";
+import { isPlainTextPaste, pastedCloudLink, resolveCloudUrl } from "@k2b/cloud/browser/resource-links";
 import { cloudResourceHref } from "@k2b/cloud/contracts/resource-href";
 
 type CloudResource = { ref: { type: string; id: string }; title: string };
@@ -17,6 +17,47 @@ export const cloudResourceMarkdownLink = ({ ref, title }: CloudResource): string
     .replace(/[\\[\]]/g, (character) => `\\${character}`);
   const href = ref.type === "notebooks.note" ? `note://${ref.id}` : cloudResourceHref(ref).replace(/\(/g, "%28").replace(/\)/g, "%29");
   return `[${label}](${href})`;
+};
+
+/** A single address pasted over prose keeps the author's words. Other
+ * clipboard content still goes through the shared HTML and file handlers. */
+const linkSelection = (event: ClipboardEvent, view: EditorView, plain: boolean) => {
+  const { state } = view;
+  const { from, to } = state.selection.main;
+  if (!writable(state) || from === to || event.clipboardData?.files?.length) return false;
+  const raw = event.clipboardData?.getData("text/plain");
+  if (!raw || !/^(?:https?:\/\/|www\.|mailto:|xmpp:)/i.test(raw.trimStart())) return false;
+  const literal = () => {
+    view.dispatch(state.replaceSelection(raw), { annotations: isolateHistory.of("full"), userEvent: "input.paste", scrollIntoView: true });
+    return true;
+  };
+  const address = raw.trim().replace(/^www\./i, "https://www.");
+  if (plain || state.selection.ranges.length !== 1 || /[\s<>\\]/.test(address) || !URL.canParse(address)) return literal();
+  const label = state.sliceDoc(from, to);
+  if (!label.trim() || label.includes("\n")) return literal();
+  const tree = ensureSyntaxTree(state, to, 30);
+  if (!tree) return literal();
+  let protectedText = false;
+  tree.iterate({
+    from,
+    to,
+    enter(node) {
+      if (node.from < to && node.to > from && (/Code|Link|URL|Image|Table|HTML|Mark/.test(node.name) || node.from > from || node.to < to))
+        protectedText = true;
+    },
+  });
+  if (protectedText) return literal();
+  const url = address.replaceAll("(", "%28").replaceAll(")", "%29");
+  const insert = "[" + label.replace(/[\\[\]]/g, "\\$&") + "](" + url + ")";
+  event.preventDefault();
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor: from + insert.length },
+    annotations: isolateHistory.of("full"),
+    userEvent: "input.paste",
+    scrollIntoView: true,
+  });
+  return true;
 };
 
 /** A link pasted into code, an autolink, or the destination of a Markdown link stays as it is. */
@@ -109,14 +150,19 @@ const recognize = (view: EditorView, link: string, pasted: string) => {
  */
 export const cloudLinkPasteExtension = (): Extension => [
   pendingLinks,
-  EditorView.domEventHandlers({
-    paste(event, view) {
-      const link = pastedCloudLink(event);
-      if (!link) return false;
-      // The clipboard is readable only during the event; CodeMirror inserts the text right after this handler.
-      const pasted = (event.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
-      queueMicrotask(() => recognize(view, link, pasted));
-      return false;
-    },
-  }),
+  // Run before the Markdown language’s built-in URL paste, which ignores plain paste and leaves text selected.
+  Prec.high(
+    EditorView.domEventHandlers({
+      paste(event, view) {
+        const plain = isPlainTextPaste(event);
+        const link = pastedCloudLink(event);
+        if (linkSelection(event, view, plain)) return true;
+        if (!link) return false;
+        // The clipboard is readable only during the event; CodeMirror inserts the text right after this handler.
+        const pasted = (event.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
+        queueMicrotask(() => recognize(view, link, pasted));
+        return false;
+      },
+    }),
+  ),
 ];

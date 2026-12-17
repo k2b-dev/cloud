@@ -1023,10 +1023,8 @@ for (const mode of ["write", "book", "graph", "graph&from=readonly"] as const)
 test.each(["write", "readonly"] as const)("%s: the note's pill holds the views and the Details toggle", async (mode) => {
   const html = await renderNotebookWithNotes({}, mode);
   const views = await select(html, ".nb-pill .nb-seg a");
-  expect(views.map((view) => view.text.trim())).toEqual(["Bearbeiten", "Lesen", "Buch"]);
-  expect(views.map((view) => view.attributes["aria-current"])).toEqual(
-    mode === "write" ? ["page", undefined, undefined] : [undefined, "page", undefined],
-  );
+  expect(views.map((view) => view.text.trim())).toEqual(["Bearbeiten", "Buch"]);
+  expect(views.map((view) => view.attributes["aria-current"])).toEqual(mode === "write" ? ["page", undefined] : [undefined, undefined]);
   expect(await select(html, ".nb-pill button.nb-det[aria-pressed]")).toHaveLength(1);
   expect(await select(html, '.nb-pill button[aria-label="Weitere Aktionen"]')).toHaveLength(1);
   expect(await select(html, '.nb-fab button[aria-label="Notiz: Schreiben, Ansicht, Details"]')).toHaveLength(1);

@@ -4,7 +4,7 @@ import { Check, createDraft, Section, Select, Setting, type Settings } from "@k2
 import { createSignal, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "@/api/client";
-import { isPresentationMode, type PresentationMode } from "@/lib/presentation-mode";
+import { defaultView, type PresentationMode } from "@/lib/presentation-mode";
 import { TAB_KEY_PREFERENCE_EVENT } from "../detail/events";
 import { changeFullWidth } from "../full-width";
 import type { Notebook } from "../sidebar/types";
@@ -80,8 +80,8 @@ export function DefaultPresentationSection(props: {
   });
   onCleanup(mutation.abort);
 
-  const draft = createDraft({ mode: props.notebook.defaultPresentationMode });
-  const label = (mode: PresentationMode) => (mode === "book" ? t().bookView : mode === "write" ? t().writeView : t().readonlyView);
+  const draft = createDraft({ mode: defaultView(props.notebook.defaultPresentationMode) });
+  const label = (mode: PresentationMode) => (mode === "write" ? t().writeView : t().bookView);
   props.settings.add({
     changes: () => (draft.dirty() ? [t().defaultView + " · " + label(draft.stored().mode) + " → " + label(draft.value().mode)] : []),
     discard: draft.discard,
@@ -105,12 +105,11 @@ export function DefaultPresentationSection(props: {
           value={draft.value().mode}
           disabled={!props.isAdmin}
           onChange={(next) => {
-            if (props.isAdmin && isPresentationMode(next)) draft.set("mode", next);
+            if (props.isAdmin && (next === "write" || next === "book")) draft.set("mode", next);
           }}
           options={[
             { value: "write", label: t().writeView },
             { value: "book", label: t().bookView },
-            { value: "readonly", label: t().readonlyView },
           ]}
         />
       </Setting>

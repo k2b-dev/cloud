@@ -4,8 +4,8 @@ import { type EditorState, type Extension, type Range, StateField } from "@codem
 import { Decoration, type DecorationSet, EditorView, ViewPlugin } from "@codemirror/view";
 import { i18n } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
-import type { TableHost } from "@k2b/ui/text-editor";
-import { displayCell, findTables, type Table } from "@k2b/ui/text-editor/model";
+import { type TableHost, tablesIn } from "@k2b/ui/text-editor";
+import { displayCell, type Table } from "@k2b/ui/text-editor/model";
 import { isFormula } from "../formula";
 import { refreshMarkdownDecorationsEffect } from "./_lib/cursor-zone-field";
 import { applyLigatures } from "./ligatures";
@@ -178,7 +178,7 @@ const activeFormulaPreview = (options: TablePresentationOptions): Extension =>
           return;
         }
         const wrap = target.closest<HTMLElement>(".k2b-ste-table");
-        const table = wrap && findTables(view.state.doc.toString()).find((table) => table.from === view.posAtDOM(wrap));
+        const table = wrap && tablesIn(view.state).find((table) => table.from === view.posAtDOM(wrap));
         const row = Number(target.dataset.r),
           column = Number(target.dataset.c);
         if (!table || row === 0) {
@@ -304,7 +304,7 @@ export const notebookSourceFormulasExtension = (
   const decorate = (state: EditorState): DecorationSet => {
     const ranges: Range<Decoration>[] = [];
     const locale = options.locale?.() ?? (typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
-    for (const table of findTables(state.doc.toString())) {
+    for (const table of tablesIn(state)) {
       if (options.sourceVisible && !options.sourceVisible(state, table)) continue;
       const presentation = createPrettyTablePresentation(presentationData(table), { locale });
       table.lines.slice(2).forEach((line, row) => {

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../../ui/test/browser";
 import { renderNotebookBook } from "../../../lib/book-renderer";
 import type { ReadingColumnHarness } from "./reading-column.browser-harness";
 
@@ -154,6 +154,7 @@ beforeAll(async () => {
         ]),
       });
       const { html } = result;
+      const article = '<article class="notebook-book-content">' + html + "</article>";
       if (url.pathname === "/query-html")
         return new Response(result.blocks[0]!.html, { headers: { "content-type": "text/html; charset=utf-8" } });
       return new Response(
@@ -162,8 +163,9 @@ beforeAll(async () => {
       #navigation { width:288px; flex:none; }
       #main { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
       #main.book { overflow-y:auto; display:block; }
+      #main.book:has(.nb-book) {scrollbar-gutter:stable;}
       @media(max-width:600px) { #navigation { display:none; } }
-    </style></head><body class="k2b-ui" style="margin:0"><div id="layout" class="notebook-book-shell"><nav id="navigation">Notizbuch</nav><main id="main"${book ? ' class="book"' : ""}>${book ? `<article class="notebook-book-content">${html}</article>` : ""}</main></div><script id="note-source" type="text/plain">${note}</script><script type="module" src="/harness.js"></script></body></html>`,
+    </style></head><body class="k2b-ui" style="margin:0"><div id="layout" class="notebook-book-shell"><nav id="navigation">Notizbuch</nav><main id="main"${book ? ' class="book"' : ""}>${book ? (url.searchParams.has("server") ? `<div class="nb-book"><div class="nb-book-col">${article}</div></div>` : article) : ""}</main></div><script id="note-source" type="text/plain">${note}</script><script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -631,3 +633,65 @@ for (const width of [390, 1280]) {
     }
   });
 }
+
+for (const width of [390, 1280])
+  test("server Book without scripts matches editor glyph positions at " + width, async () => {
+    const write = await open("write", width);
+    const book = await browser.newPage({
+      viewport: { width, height: 800 },
+      javaScriptEnabled: false,
+      isMobile: width === 390,
+      hasTouch: width === 390,
+    });
+    try {
+      await book.goto(server.url + "?mode=book&server");
+      await settled(write);
+      // Scripts are disabled in Book. Its first article and loaded fonts are the measurement boundary.
+      await book.locator("article .md-table-wrap").waitFor();
+      await book.evaluate(() => document.fonts.ready);
+      const spots = (page: Page) =>
+        page.evaluate(() => {
+          const root = document.querySelector("article, .cm-content")!;
+          const words = [
+            "Gemeinsam schreiben",
+            "Planung der Woche",
+            "Notes for everyone",
+            "Unser Team",
+            "Everyone can",
+            "wichtige Gedanken",
+            "leise Fragen",
+            "cld notes list",
+            "const",
+            "Wir halten",
+            "Format",
+          ];
+          return words.map((word) => {
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+              const at = n.textContent?.indexOf(word) ?? -1;
+              if (at < 0) continue;
+              const range = new Range();
+              range.setStart(n, at);
+              range.setEnd(n, at + word.length);
+              const { x, y, width, height } = range.getBoundingClientRect();
+              return { word, x, y, width, height };
+            }
+            return null;
+          });
+        });
+      const a = await spots(write),
+        b = await spots(book);
+      for (const [index, entry] of a.entries()) {
+        expect(entry).not.toBeNull();
+        const read = b[index]!;
+        expect(read).not.toBeNull();
+        closeTo(read.x, entry!.x);
+        closeTo(read.y - b[0]!.y, entry!.y - a[0]!.y);
+        closeTo(read.width, entry!.width);
+        closeTo(read.height, entry!.height);
+      }
+    } finally {
+      await write.close();
+      await book.close();
+    }
+  }, 30000);

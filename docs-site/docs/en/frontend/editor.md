@@ -5,7 +5,7 @@ section: Frontend
 order: 885
 description: Place an editor, a toolbar, a bubble menu, and a slash menu on one shared editor state with @k2b/editor.
 tags: [editor, markdown, toolbar, slash-menu]
-updated: 2026-12-03
+updated: 2026-12-17
 ---
 
 # Write with the editor package
@@ -379,6 +379,34 @@ The preview helpers `inline-syntax`, `math-syntax`, `fade-scroll-margins`,
 `mermaid-render`, `mermaid-viewport`, and `urls` also have direct imports
 under `@k2b/editor/markdown/` to keep read-only previews and print independent
 of the full extension set.
+
+## Keep a note in context
+
+Notebooks offers Edit and Book. Book sends the article, navigation, and chapter
+links as HTML. A saved read-only preference opens Book. Locked documents,
+existing read-only links and links to comments can still open a protected
+editor. A presentation choice never changes access.
+
+In Edit, use Alt + Up or Down to move a paragraph, list item or section.
+Use Control + Shift + D (Command + Shift + D on a Mac) to duplicate it. A heading
+moves with its subsections. Collapsing a heading affects only this editor.
+Paste a web address over selected prose to keep the selection as its label.
+Paste as plain text to replace the words with the address instead.
+
+Type `[[` to look up a note. Arrow keys move the selection. Enter inserts
+the link and leaves the caret after it. Hover over the link, focus it in Book
+or press F2 inside the link in Edit to read an excerpt. Escape closes it.
+The active link alone requests a saved excerpt from
+`GET /api/notebooks/:id/notes/:noteId/excerpt`. An optional `anchor` names
+the Book heading, including the `heading-` prefix. The response contains
+`title`, a nullable `section` and plain `text`. The endpoint checks access
+to the notebook and membership of the note before returning content.
+
+For a custom host, `editListItem(-1 | 1 | "duplicate")` from
+`@k2b/editor/markdown` returns the CodeMirror command for a list item and
+its nested content. `tablesIn(state)` from `@k2b/ui/text-editor` shares a
+table parse across extensions for the same immutable document. Treat its
+result as read-only.
 
 ## Formulas and charts
 

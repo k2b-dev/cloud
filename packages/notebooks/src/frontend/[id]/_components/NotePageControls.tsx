@@ -33,16 +33,15 @@ export type NotePageProps = {
 /** The note's open comments and how to open them; only the editor knows them. */
 export type NoteComments = { open: number; onOpen: () => void };
 
-type View = "write" | "readonly" | "book";
+type View = "write" | "book";
 
 const useViews = (props: NotePageProps) => {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const book = () => bookMessages.resolve([locale()]).t;
-  const shown = (view: View) => (view === "write" && props.mode === "edit") || (view === "readonly" && props.mode === "read");
+  const shown = (view: View) => view === "write" && props.mode === "edit";
   const views = () => [
     ...(props.canEdit ? [{ view: "write" as const, label: t().openAsEdit, icon: "pencil" }] : []),
-    { view: "readonly" as const, label: t().openAsRead, icon: "eye" },
     { view: "book" as const, label: book().book, icon: "book" },
   ];
   // Another view goes through the editor's leave guard, as a link click does, so unsent text is never dropped. The
@@ -56,7 +55,7 @@ const useViews = (props: NotePageProps) => {
 const toggleDetails = () => window.dispatchEvent(new CustomEvent(DETAIL_PANEL_TOGGLE_EVENT));
 
 /**
- * The page half of the note's tool pill (ported from cloud-dev/notebooks-editor-pill v1): the three views as one
+ * The page half of the note's tool pill (ported from cloud-dev/notebooks-editor-pill v1): the two views as one
  * segmented switch, the other people here, the Details toggle (tinted while the details are open) and the note's menu.
  * In Write it stands right of the writing tools in the same pill; in Read it is the whole pill. The stylesheet decides
  * which words show (note.port.css): all of them over a wide note, only the current view's in the docked bar, none

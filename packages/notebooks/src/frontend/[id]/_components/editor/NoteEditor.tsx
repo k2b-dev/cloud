@@ -37,9 +37,11 @@ import type { NoteActivitySnapshot, NoteDetailRelations } from "../../../../serv
 import { editor } from "../../../lib/editor";
 import { extractAttachmentIds } from "../../../lib/editor/attachment-url";
 import { cloudLinkPasteExtension } from "../../../lib/editor/cloud-link-paste";
+import { noteLinkPreview } from "../../../lib/editor/note-link-autocomplete";
 import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "../../../lib/editor/notebook-options";
 import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
+import { sectionFolding } from "../../../lib/editor/section-folding";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { consumeInitialTitleSelection, handleSoftNoteNavigationRequests, type SoftNavigationResult } from "../../../lib/soft-navigation";
 import { extractTags } from "../../../lib/tag-extract";
@@ -795,7 +797,9 @@ function EditorInstance(
           blockPreviews.extension,
           editor.namedBlocksExtension(),
           editor.linksExtension(notebookUrlOptions(props.notebookId)),
+          noteLinkPreview(props.notebookId, locale()),
           editor.markupExtension(),
+          sectionFolding(t()),
           editor.markExtension(),
           editor.subSupExtension(),
           editor.ligaturesExtension(notebookListOptions),

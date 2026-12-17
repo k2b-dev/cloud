@@ -16,19 +16,11 @@ import {
 import type { EditorState, Extension } from "@codemirror/state";
 import { type EditorView, getTooltip, repositionTooltips, showTooltip, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { tableHost } from "@k2b/ui/text-editor";
-import { displayCell, findTables, gridLine, rowCount, type Table } from "@k2b/ui/text-editor/model";
+import { tableHost, tablesIn } from "@k2b/ui/text-editor";
+import { displayCell, gridLine, rowCount, type Table } from "@k2b/ui/text-editor/model";
 
-const tables = new WeakMap<EditorState, Table[]>();
-/** The tables of this document state, parsed once per state. */
-export const tablesOf = (state: EditorState) => {
-  let found = tables.get(state);
-  if (!found) {
-    found = findTables(state.doc.toString());
-    tables.set(state, found);
-  }
-  return found;
-};
+/** The shared grid and the Markdown presentation use the same document parse. */
+export const tablesOf = tablesIn;
 
 /** The table whose source contains `pos`, including its edges. */
 export const tableAround = (state: EditorState, pos: number): Table | null =>

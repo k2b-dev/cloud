@@ -440,14 +440,19 @@ for (const width of [1440, 390]) {
       expect(await page.evaluate(() => (window as BookWindow).serverArticle === document.getElementById("notebook-book-content"))).toBe(
         true,
       );
-      expect(await tabs(page).evaluateAll((links) => links.map((link) => link.textContent?.trim()))).toEqual([
-        "Bearbeiten",
-        "Lesen",
-        "Buch",
-      ]);
+      expect(await tabs(page).evaluateAll((links) => links.map((link) => link.textContent?.trim()))).toEqual(["Bearbeiten", "Buch"]);
       expect(await tabs(page).first().getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=write");
 
-      await page.getByRole("link", { name: "Weiter zum Wareneingang" }).click();
+      const nextLink = page.getByRole("link", { name: "Weiter zum Wareneingang" });
+      await page.route("**/book01/notes/note02/excerpt*", (route) =>
+        route.fulfill({ json: { title: "Wareneingang", section: null, text: "Tor 4" } }),
+      );
+      await nextLink.focus();
+      const card = page.locator(".notebook-link-preview--floating");
+      await card.getByText("Tor 4").waitFor({ timeout: 3000 });
+      await page.keyboard.press("Escape");
+      expect(await card.count()).toBe(0);
+      await nextLink.click();
       await page.locator("#notebook-book-content h1", { hasText: "Wareneingang" }).waitFor();
       expect(new URL(page.url()).pathname).toBe("/app/notebooks/book01/notes/note02");
       expect(await page.evaluate(() => (window as BookWindow).bookPageMarker)).toBe("first load");
@@ -549,7 +554,7 @@ for (const [sample, path] of breakUi)
     }, 60_000);
 
 for (const width of [1440, 390])
-  test(`${width}: the info boxes have the mockup's measures, headings step down, tasks stand on the text edge, code keeps one type`, async () => {
+  test(`${width}: the info boxes have the editor's measures, headings step down, tasks stand on the text edge, code keeps one type`, async () => {
     const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=blocks");
     try {
       const measured = await page.evaluate(() => {
@@ -564,7 +569,7 @@ for (const width of [1440, 390])
             radius: style.borderRadius,
             padding: style.padding,
             borders: [style.borderTopWidth, style.borderLeftWidth],
-            margin: [style.marginTop, style.marginBottom],
+            margin: [style.marginTop, style.marginBottom].map((value) => Math.round(Number.parseFloat(value) * 10) / 10),
             // WebKit computes 1.55 of it as 22.474998 px
             type: [getComputedStyle(words).fontSize, Math.round(Number.parseFloat(getComputedStyle(words).lineHeight) * 10) / 10],
             icon: icon.width,
@@ -635,19 +640,19 @@ for (const width of [1440, 390])
       for (const box of measured.boxes)
         expect(box).toEqual({
           edge: 0,
-          radius: "10px",
-          padding: "12px 14px",
-          borders: ["0px", "0px"],
-          margin: ["6px", "16px"],
-          type: ["14.5px", 22.5],
-          icon: 18,
-          gap: 10,
+          radius: "16px",
+          padding: "16px 18px",
+          borders: ["1px", "1px"],
+          margin: [0, 25.6],
+          type: ["16px", 26],
+          icon: 20,
+          gap: 12,
         });
       expect(measured.boxes).toHaveLength(7);
       // five types, each with its own ground
       expect(measured.tones).toBe(5);
       expect(measured.title).toBe(measured.sign);
-      expect(measured.headings).toEqual([width === 390 ? 26 : 30, 19, 17, 16]);
+      expect(measured.headings).toEqual([30, 24, 20, 18]);
       expect(measured.task).toEqual([0, "none"]);
       const opened = ["none", "text", false];
       const done = ["line-through", "quiet", false];
@@ -757,7 +762,7 @@ for (const [who, query] of [
           document.querySelector('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]')?.getAttribute("aria-label") ===
             "Ada Renz",
       );
-      expect(await tabs(page).count()).toBe(query ? 0 : 3);
+      expect(await tabs(page).count()).toBe(query ? 0 : 2);
       const ways = page.locator("[data-k2-workspace] a[href*='mode=write']");
       expect(await ways.count()).toBe(query ? 0 : 1);
     } finally {

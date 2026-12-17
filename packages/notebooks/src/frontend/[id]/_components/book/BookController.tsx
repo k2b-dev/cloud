@@ -6,6 +6,7 @@ import { apiClient } from "@/api/client";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import { formatQueryPages, parseQueryPages, QUERY_PAGES_PARAM } from "../../../../lib/query-blocks";
 import { attachmentFromContentUrl } from "../../../lib/editor/attachment-url";
+import { followNoteLinks } from "../../../lib/editor/link-preview";
 import { notebookWorkspaceMessages } from "../../messages";
 import { followFullWidth } from "../full-width";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
@@ -192,6 +193,7 @@ export default function BookController(props: Props) {
   onMount(() => {
     mounted = true;
     article = document.getElementById("notebook-book-content");
+    if (article) onCleanup(followNoteLinks(article, props.notebookId, locale()).destroy);
     scrollContainer = article?.closest<HTMLElement>(".notebook-book-main") ?? null;
     // Full width changes the article's width, which the reading position follows below; no second restore here.
     if (scrollContainer) followFullWidth(scrollContainer, () => null, workspaceText);

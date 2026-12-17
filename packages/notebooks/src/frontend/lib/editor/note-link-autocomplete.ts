@@ -39,9 +39,12 @@ import {
   pickedCompletion,
   startCompletion,
 } from "@codemirror/autocomplete";
-import { EditorView } from "@codemirror/view";
+import { syntaxTree } from "@codemirror/language";
+import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { isInsideFencedCode, withIcon } from "@k2b/editor/markdown";
+import { parseNoteLink } from "@k2b/editor/markdown/lib/heading-anchors";
 import { apiClient } from "../../../api/client";
+import { followNoteLinks, notePreview } from "./link-preview";
 
 /** Lightweight note projection — only what the popup needs. */
 type NoteRef = {
@@ -83,7 +86,7 @@ const buildMarkdownLink = (note: NoteRef): string => {
   // Escape `]` and `\` in the title since markdown link text uses
   // bracket delimiters. Most titles won't contain these, but we
   // handle them for safety.
-  const escapedTitle = note.title.replace(/\\/g, "\\\\").replace(/]/g, "\\]");
+  const escapedTitle = note.title.replace(/[\\[\]]/g, "\\$&");
   return `[${escapedTitle}](note://${note.id})`;
 };
 
@@ -101,7 +104,7 @@ const buildMarkdownLink = (note: NoteRef): string => {
  *  so; a heading is not an option, so nothing can pick it. */
 const truncationSection = { name: "More notes match — keep typing to narrow", rank: 0 };
 
-const buildCompletions = (notes: NoteRef[], triggerStart: number, truncated: boolean): Completion[] => {
+const buildCompletions = (notes: NoteRef[], notebookId: string, truncated: boolean, locale?: string): Completion[] => {
   return notes.map((n) => {
     const linkText = buildMarkdownLink(n);
     const c: Completion = {
@@ -110,7 +113,7 @@ const buildCompletions = (notes: NoteRef[], triggerStart: number, truncated: boo
       // titles, the filter matches typed prefix.
       label: n.title,
       type: "namespace",
-      detail: n.id,
+      info: () => notePreview(notebookId, { noteId: n.id }, locale),
       ...(truncated ? { section: truncationSection } : {}),
       // Apply as a function so we can dispatch a change range
       // that INCLUDES the leading `[[`. `to` is the doc position
@@ -118,7 +121,16 @@ const buildCompletions = (notes: NoteRef[], triggerStart: number, truncated: boo
       // a stale cursor if the user typed more since the popup
       // opened). pickedCompletion annotation tells CM to tear
       // the popup down cleanly.
-      apply: (view, completion, _from, to) => {
+      apply: (view, completion, from, to) => {
+        // Use the mapped positions even if a collaborator inserted text above the link.
+        const triggerStart = from - 2;
+        if (
+          view.state.readOnly ||
+          triggerStart < 0 ||
+          view.state.sliceDoc(triggerStart, from) !== "[[" ||
+          view.state.selection.main.head !== to
+        )
+          return;
         // Consume a trailing `]]` if CodeMirror's bracket-pair
         // extension auto-closed the trigger. Without this the
         // doc ends up as `[…](note://…)]]` — observed bug. We
@@ -149,13 +161,13 @@ const buildCompletions = (notes: NoteRef[], triggerStart: number, truncated: boo
 
 /** Build a result for a given trigger match. An empty result keeps the
  *  source active, so the next keystroke asks the server again. */
-const buildResult = (word: { from: number; to: number }, data: NotePage): CompletionResult => {
+const buildResult = (word: { from: number; to: number }, data: NotePage, notebookId: string, locale?: string): CompletionResult => {
   return {
     // `from` = right after the `[[`; the apply functions replace the
     // brackets themselves via an explicit dispatch from word.from.
     from: word.from + 2,
     to: word.to,
-    options: buildCompletions(data.notes, word.from, data.truncated),
+    options: buildCompletions(data.notes, notebookId, data.truncated, locale),
     // The server already matched what was typed; every keystroke asks it again.
     filter: false,
   };
@@ -165,7 +177,7 @@ const buildResult = (word: { from: number; to: number }, data: NotePage): Comple
  * Factory — closes over the notebookId so the source can hit the
  * right notes endpoint. Mirrors `buildTagCompletionSource`.
  */
-export const buildNoteLinkCompletionSource = (notebookId: string): CompletionSource => {
+export const buildNoteLinkCompletionSource = (notebookId: string, locale?: string): CompletionSource => {
   return (context: CompletionContext): Promise<CompletionResult> | null => {
     // Trigger: `[[` followed by zero or more "title-body" chars.
     // We allow spaces because note titles often have spaces ("My
@@ -193,7 +205,7 @@ export const buildNoteLinkCompletionSource = (notebookId: string): CompletionSou
     context.addEventListener("abort", () => controller.abort(), { onDocChange: true });
     return fetchNotes(notebookId, word.text.slice(2).trim(), controller.signal)
       .catch(() => NO_NOTES)
-      .then((data) => buildResult(word, data));
+      .then((data) => buildResult(word, data, notebookId, locale));
   };
 };
 
@@ -215,3 +227,36 @@ export const noteLinkSuggestionsAfterDelete = EditorView.updateListener.of((upda
   // Starting a completion dispatches; it waits until this update is done.
   queueMicrotask(() => startCompletion(update.view));
 });
+
+/** F2 reads the link under the caret while its Markdown is exposed. */
+export const noteLinkPreview = (id: string, locale: string) =>
+  ViewPlugin.define(
+    (view) => {
+      const preview = followNoteLinks(view.dom, id, locale);
+      return {
+        preview,
+        destroy: preview.destroy,
+        update(update: ViewUpdate) {
+          if (update.docChanged || update.selectionSet) preview.close();
+        },
+      };
+    },
+    {
+      eventHandlers: {
+        keydown(event, view) {
+          if (event.key !== "F2" || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+          const { state } = view;
+          const at = state.selection.main.head;
+          const node = syntaxTree(state).resolveInner(at, -1);
+          const url = (node.name === "Link" ? node : node.parent?.name === "Link" ? node.parent : null)?.getChild("URL");
+          if (!url) return false;
+          const link = parseNoteLink(state.sliceDoc(url.from, url.to));
+          const box = view.coordsAtPos(at);
+          if (!link || !box) return false;
+          this.preview.close();
+          this.preview.display({ noteId: link.noteId, anchor: link.anchor ?? undefined }, box);
+          return true;
+        },
+      },
+    },
+  );

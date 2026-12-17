@@ -19,7 +19,9 @@ describe("notebook presentation modes", () => {
     for (const permission of ["write", "admin"]) {
       for (const defaultPresentationMode of PRESENTATION_MODES) {
         for (const requestedMode of [undefined, null, "", "editor", "READONLY"]) {
-          expect(resolvePresentationMode({ permission, defaultPresentationMode, requestedMode })).toBe(defaultPresentationMode);
+          expect(resolvePresentationMode({ permission, defaultPresentationMode, requestedMode })).toBe(
+            defaultPresentationMode === "readonly" ? "book" : defaultPresentationMode,
+          );
         }
         for (const requestedMode of PRESENTATION_MODES) {
           expect(resolvePresentationMode({ permission, defaultPresentationMode, requestedMode })).toBe(requestedMode);
@@ -32,7 +34,7 @@ describe("notebook presentation modes", () => {
     for (const permission of ["write", "admin"]) {
       for (const mode of PRESENTATION_MODES) {
         expect(resolvePresentationMode({ permission, defaultPresentationMode: mode, locked: true })).toBe(
-          mode === "write" ? "readonly" : mode,
+          mode === "write" ? "readonly" : "book",
         );
         expect(resolvePresentationMode({ permission, defaultPresentationMode: "book", requestedMode: mode, locked: true })).toBe(
           mode === "write" ? "readonly" : mode,

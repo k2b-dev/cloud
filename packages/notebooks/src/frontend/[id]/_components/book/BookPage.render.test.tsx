@@ -164,7 +164,7 @@ describe("Book on v2", () => {
     expect(html).toMatch(/role="treeitem"[^>]*aria-expanded="true"[^>]*data-k2b-nav-tree-id="note01"/);
     expect(html).toContain('<a href="/app/notebooks/book01/notes/note02?mode=book"');
   });
-  test("authors get the views Edit, Read and Book in the head, Edit only on unlocked notes", async () => {
+  test("authors get the views Edit and Book in the head, Edit only on unlocked notes", async () => {
     const views = async (html: string) =>
       (await selectHtml(html, '[data-k2-part="Tabs"] a')).map((tab) => [
         tab.text.trim(),
@@ -173,19 +173,18 @@ describe("Book on v2", () => {
       ]);
     expect(await views(render(true))).toEqual([
       ["Edit", "/app/notebooks/book01/notes/note02?mode=write", undefined],
-      ["Read", "/app/notebooks/book01/notes/note02?mode=readonly", undefined],
       ["Book", "/app/notebooks/book01/notes/note02?mode=book", "page"],
     ]);
-    expect((await views(render(true, true))).map(([label]) => label)).toEqual(["Read", "Book"]);
+    expect((await views(render(true, true))).map(([label]) => label)).toEqual(["Open workspace", "Book"]);
     // readers stay in Book: no views; the note's title is the article's first heading
     expect(await views(render())).toEqual([]);
     expect(render()).not.toMatch(/mode=write|mode=readonly/);
   });
   test("authors can leave an empty Book without exposing an edit action to readers", async () => {
-    // the head's Read leads into the workspace; the navigation offers no second way
+    // the head's workspace link leads into the workspace; the navigation offers no second way
     const empty = render(true, false, "en", null);
     expect(empty).toContain("/app/notebooks/book01?mode=readonly");
-    expect(empty).not.toContain("Open workspace");
+    expect(empty).toContain("Open workspace");
     expect(empty).not.toContain("mode=write");
     expect(render(false, false, "en", null)).not.toContain("mode=readonly");
   });
