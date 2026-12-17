@@ -464,6 +464,9 @@ on the screen ([content links](look.md#content-links)).
 
 ### Tiles
 
+For long titles in a media grid use `variant="media" titleLines={2}`.
+File names default to one line.
+
 Like things to press, such as attachments: `items: { icon, title, meta?,
 href?, onNavigate?, color?, copy?, menu? }[]`, `more` (an action after them), `label`.
 Never nested. With `color` the symbol becomes the thing's `Mark`. A plain
@@ -800,6 +803,17 @@ a 400 px panel): two lines `[customer, "1.280,00 € · fällig 12. Nov."]`,
 the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Table
+
+Give supplementary columns a minimum pane width with `from: 900` (CSS pixels).
+Keep the opening column and the column that takes the rest visible. A hidden
+column gives back its width even on the first server paint. To open a
+preview separately from the row link, use
+`rowAction={row => ({ icon: "info-circle", label: row.title, pressed: current() === row.id, onClick: () => preview(row) })}`.
+The button keeps the primary ink and gains a background while pressed.
+An `href` instead of `onClick` gives a separate link. The shortcut takes 36 px
+ahead of the row menu. The phone form uses the actions of its own `Row`.
+A changed `Workspace sidebarCollapsed` updates the mounted rail without
+writing the preference. Keep the list pane mounted when adding a detail.
 
 Use `rowKey={(row) => row.id}` for quiet refreshes. New row objects with matching keys keep their mounted rows, selection and the table's row-opening control. A reorder moves existing rows; new keys mount and removed keys unmount. The desktop, phone form and mounted virtual rows share this behavior. Rows outside the virtual window still recycle unless focused. Without `rowKey`, replacing row objects remounts the rows.
 

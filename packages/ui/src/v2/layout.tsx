@@ -246,7 +246,8 @@ export type WorkspaceProps = {
   collapsible?: RailLook | false;
   /**
    * The sidebar starts as its rail, as the person left it; read it on the server (a cookie), so the page comes with the
-   * right width. Inside `WorkspaceLayout` it comes from there when not set.
+   * right width. Inside `WorkspaceLayout` it comes from there when not set. A changed value also updates a mounted
+   * workspace, without changing the saved preference for the next page.
    */
   sidebarCollapsed?: boolean;
   /** The head across the main column: a `Bar` with tabs or a path and actions; 56 px, or 44 px with standalone phone navigation. */
@@ -470,6 +471,9 @@ export const Workspace = (incoming: WorkspaceProps) => {
   const page = layout.sidebarCollapsed === undefined ? pageLayout() : {};
   // whether the sidebar is shut now: the server's state, then every change `attachWorkspace` makes (its seam, Mod+Alt+S)
   const [shut, setShut] = createSignal(props.sidebarCollapsed ?? layout.sidebarCollapsed ?? page.sidebarCollapsed ?? false);
+  createRenderEffect(() => {
+    if (props.sidebarCollapsed !== undefined) setShut(props.sidebarCollapsed);
+  });
   const accent = () => props.accent?.vars;
   // Below that room (from 1024 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
@@ -1894,6 +1898,8 @@ export type TileCreate = {
 
 /** Like things side by side, such as attachments. Each is pressed, so each is round; never nested. */
 export type TilesProps = {
+  /** Lines available to the title in a media grid. Defaults to one for file names. */
+  titleLines?: 1 | 2;
   /** The tiles, in order. */
   items: readonly Tile[];
   /**
@@ -2119,6 +2125,7 @@ export const Tiles = (props: TilesProps) => {
       class="k2-tiles"
       data-k2-part="Tiles"
       data-variant={props.variant}
+      data-title-lines={props.titleLines}
       data-selecting={props.select && props.select.selected.length > 0 ? "" : undefined}
       data-flat={props.variant === "media" && props.flat ? "" : undefined}
       data-per-row={props.perRow ? "" : undefined}

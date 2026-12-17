@@ -8,6 +8,17 @@ const query = defineListQuery({
   sort: { fixed: { field: "number", direction: "asc", label: "Number" } },
   search: { label: "Search orders" },
   fields: {
+    bids: field.numberRange({ label: "Bids", presets: [{ min: 0, max: 0 }] }),
+    category: field.choice({
+      label: "Category",
+      counts: true,
+      options: [
+        { value: "home", label: "Home" },
+        { value: "table", parent: "home", label: "Tableware" },
+        { value: "vase", parent: "table", label: "Vases" },
+        { value: "book", label: "Books" },
+      ],
+    }),
     date: field.dateRange({ label: "Invoice date", presets: [{ value: "last-7d", label: "Last seven days" }] }),
     kind: field.choice({
       label: "Kind",
@@ -85,6 +96,7 @@ export function Demo() {
           status={
             <FilterBar
               query={query}
+              counts={{ category: { home: 15, table: 12, vase: 7, book: 2 } }}
               state={state()}
               onChange={setState}
               fields={["kind", "status", "owner", "year", "place"]}

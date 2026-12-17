@@ -41,7 +41,7 @@ import {
   type VirtualPaging,
   virtualTailHeight,
 } from "./behavior/virtual";
-import { ActionButton, CopyButton } from "./button";
+import { ActionButton, Button, CopyButton } from "./button";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
 import { linkOr } from "./link";
@@ -1321,6 +1321,8 @@ export type Column<T> = {
   rest?: boolean;
   /** Drops away on the phone (rule 7: columns drop, they do not shrink). */
   drop?: boolean;
+  /** Show this supplementary column from this pane width in CSS pixels. Keep the primary and rest columns visible. */
+  from?: number;
   /**
    * The rows can be sorted by this column: its head is pressed to sort. Give the address of the page sorted so
    * (`href`, which reload, back and links keep; with `onNavigate` it opens in place) or a deed (`onSort`). The app
@@ -1378,6 +1380,15 @@ type TableBase<T> = {
   sort?: { column: number; direction: "ascending" | "descending" };
   /** What a row opens, on the desktop and on the phone: its first cell is the link or button. */
   open?: (row: T) => OpenTarget;
+  /** A separate shortcut at the end of a table row, before its menu. The main link remains the row's target. */
+  rowAction?: (
+    row: T,
+  ) =>
+    | ({ icon: string; label: string; disabled?: boolean } & (
+        | { href: string; onNavigate?: OnNavigate; pressed?: never }
+        | { onClick: () => void; href?: never; pressed?: boolean }
+      ))
+    | undefined;
   /**
    * The deeds of a row, such as "Umbenennen" and "In den Papierkorb". A "…" at the row's end shows while the pointer is
    * over the row, the focus is in it or its menu is open (the row then keeps the pointer's tint); its column keeps its
@@ -2746,10 +2757,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const open =
       event.currentTarget.querySelector<HTMLElement>(".k2-row-open") ??
       (pressUnfolds(event, event.currentTarget) ? event.currentTarget.querySelector<HTMLElement>(".k2-row-expand") : null);
-    if (!open || event.altKey) return;
+    if (!open || event.altKey || event.defaultPrevented) return;
+    if (event.type === "auxclick" && (event.button !== 1 || !(open instanceof HTMLAnchorElement))) return;
     // With Ctrl, Cmd or Shift a link opens elsewhere, as on the link itself. A click handed on loses that in WebKit,
     // which follows it in this tab, so the row opens the link's address in a new tab itself.
-    if (open instanceof HTMLAnchorElement && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+    if (open instanceof HTMLAnchorElement && (event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey)) {
+      event.preventDefault();
       window.open(open.href, "_blank", "noopener");
       return;
     }
@@ -2784,7 +2797,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!select || !eligibleKeys().has(rowKey)) return;
     select.onChange(on ? [...select.selected, rowKey] : select.selected.filter((selectedKey) => selectedKey !== rowKey));
   };
-  const span = () => props.columns.length + (selection() ? 1 : 0) + (props.menu ? 1 : 0);
+  const actionWidth = () => (props.rowAction ? 36 : 0);
+  const span = () => props.columns.length + (selection() ? 1 : 0) + (props.menu ? 1 : 0) + (props.rowAction ? 1 : 0);
   // The widths the grips gave columns, by index; a column keeps its default until then.
   const [sizes, setSizes] = createSignal<Readonly<Record<number, number>>>({});
   const columnWidth = (index: number) => {
@@ -2796,12 +2810,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // table): every width together, the rest's own as its least, is the table's least, so a place narrower than that
   // scrolls sideways instead of squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0); in a
   // narrow pane the columns that `drop` leave, and their widths with them
-  const leastOf = (narrow: boolean) =>
+  const leastOf = (narrow: boolean, below = Number.POSITIVE_INFINITY) =>
     restIndex() < 0 && (grid() || !sized())
       ? undefined
       : `${props.columns.reduce(
-          (sum, column, index) => sum + (narrow && column.drop ? 0 : (columnWidth(index) ?? 0)),
-          (selection() ? 44 : 0) + (props.menu ? ROW_MENU_PX : 0),
+          (sum, column, index) => sum + ((narrow && column.drop) || (column.from ?? 0) >= below ? 0 : (columnWidth(index) ?? 0)),
+          (selection() ? 44 : 0) + actionWidth() + (props.menu ? ROW_MENU_PX : 0),
         )}px`;
   const least = () => leastOf(false);
   const leastNarrow = () => (props.columns.some((column) => column.drop) ? leastOf(true) : undefined);
@@ -2812,9 +2826,31 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // (`k2-pane`, as the 480 px rule does) through a rule made per table, on the server too, so the first picture is
   // already right. A grid table (`select`, `sticky`) keeps scrolling sideways; a table without widths always fits.
   const fitId = createUniqueId();
+  // Use the same pane container as the phone form, including on the first server paint.
+  const steps = createMemo(() =>
+    [...new Set(columns().flatMap((c) => (c.from !== undefined && Number.isFinite(c.from) && c.from > 0 ? [c.from] : [])))].sort(
+      (a, b) => b - a,
+    ),
+  );
+  const columnRules = () =>
+    steps()
+      .map((px) => {
+        const scope = `.k2-ui .k2-table[data-steps="${fitId}"]`;
+        const cell = `[data-from="${px}"]`;
+        const least = leastOf(false, px);
+        const narrow = leastOf(true, px);
+        const width = least ? `${scope} { min-width:max(100%, ${least}); }` : "";
+        const phone =
+          narrow && narrow !== least ? `@container k2-pane (width < 480px) { ${scope} { min-width:max(100%, ${narrow}); } }` : "";
+        return `@container k2-pane (width < ${px}px) { ${scope} > colgroup > ${cell}, ${scope} > :is(thead,tbody) > tr > ${cell} { display:none; } ${width}${phone} }`;
+      })
+      .join(" ");
   const fitPx = () => {
     if (!props.phone || grid() || !sized()) return undefined;
-    const px = props.columns.reduce((sum, column) => sum + (column.width ? columnPx(column.width) : 0), props.menu ? ROW_MENU_PX : 0);
+    const px = props.columns.reduce(
+      (sum, column) => sum + (column.width && !column.from ? columnPx(column.width) : 0),
+      actionWidth() + (props.menu ? ROW_MENU_PX : 0),
+    );
     return px > 480 ? px : undefined;
   };
   // The phone form's rules of the 480 px block (v2.css, "Narrow column"), for this table: the same selectors and weight,
@@ -2923,6 +2959,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           <td
             data-align={column.align}
             data-drop={column.drop ? "" : undefined}
+            data-from={column.from}
             data-sticky={firstSticky(columnIndex())}
             style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
           >
@@ -2937,6 +2974,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           </td>
         )}
       </For>
+      <Show when={props.rowAction}>
+        <td data-row-action="" />
+      </Show>
       <Show when={props.menu}>
         <td data-row-menu="" />
       </Show>
@@ -3054,6 +3094,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         <table
           ref={setTableRoot}
           class="k2-table"
+          data-steps={steps().length ? fitId : undefined}
           data-lines={lines()}
           data-sized={sized() ? "" : undefined}
           data-grid={grid() ? "" : undefined}
@@ -3098,6 +3139,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     {...(dragWidth(index()) ? widthCookieAttrs(props.persist, index()) : {})}
                     // a column that drops leaves its width too, so the cells after it keep theirs
                     data-drop={column.drop ? "" : undefined}
+                    data-from={column.from}
                     style={
                       index() === restIndex()
                         ? undefined
@@ -3108,6 +3150,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   />
                 )}
               </For>
+              <Show when={props.rowAction}>
+                <col data-row-action="" />
+              </Show>
               <Show when={props.menu}>
                 <col data-row-menu="" />
               </Show>
@@ -3154,6 +3199,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     scope="col"
                     data-align={column.align}
                     data-drop={column.drop ? "" : undefined}
+                    data-from={column.from}
                     data-sticky={firstSticky(index())}
                     style={firstSticky(index()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
                     aria-sort={props.sort?.column === index() ? props.sort.direction : undefined}
@@ -3217,6 +3263,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 )}
               </For>
               {/* the column of the rows' "…": no words of its own, as its buttons are the pointer's only */}
+              <Show when={props.rowAction}>
+                <th scope="col" data-row-action="" />
+              </Show>
               <Show when={props.menu}>
                 <td data-row-menu="" />
               </Show>
@@ -3369,6 +3418,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-selected={selection() && selected(current(), item.index) ? "" : undefined}
                               aria-current={props.current !== undefined && props.current === rowKey ? "true" : undefined}
                               onClick={openRow}
+                              onAuxClick={openRow}
                               data-tree-row={inTree ? "" : undefined}
                               ref={(element) => {
                                 if (props.menu) showsRow(rowKey, element);
@@ -3408,6 +3458,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                   <td
                                     data-align={column.align}
                                     data-drop={column.drop ? "" : undefined}
+                                    data-from={column.from}
                                     data-sticky={firstSticky(columnIndex())}
                                     data-tree-cell={inTree && columnIndex() === 0 ? "" : undefined}
                                     data-expand-cell={unfolds() && columnIndex() === 0 ? "" : undefined}
@@ -3458,6 +3509,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                   </td>
                                 )}
                               </For>
+                              <Show when={props.rowAction}>
+                                <td data-row-action="">
+                                  <Show when={props.rowAction?.(current())}>{(action) => <Button {...action()} variant="ghost" />}</Show>
+                                </td>
+                              </Show>
                               <Show when={props.menu}>
                                 <td data-row-menu="">
                                   <Show when={deeds()}>
@@ -3499,6 +3555,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           <div class="k2-table-room" aria-hidden="true" style={{ height: `${endRoom()}px` }} />
         </Show>
         {/* inside the scroller, so no `:first-child` or `:last-child` of the column around the table counts it */}
+        <Show when={steps().length > 0}>
+          <style data-k2-rule="">{columnRules()}</style>
+        </Show>
         <Show when={fitPx()}>{(px) => <style data-k2-rule="">{fitRule(px())}</style>}</Show>
       </div>
       <Show when={props.phone}>

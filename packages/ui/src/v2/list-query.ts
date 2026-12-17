@@ -116,10 +116,14 @@ type FieldCommon = {
   readonly quiet?: boolean;
 };
 
+/** A parent makes this a branch of a multi-select choice. Selecting it includes its descendants. */
+export type ChoiceOption<V extends string = string> = ListQueryOption<V> & { readonly parent?: string };
+
 /** Fixed values declared in code; one or many may be chosen. URL: `status=open,closed`. */
 export type ChoiceField<V extends string = string, M extends boolean = boolean, R = unknown> = FieldCommon & {
   readonly kind: "choice";
-  readonly options: readonly ListQueryOption<V>[];
+  readonly options: readonly ChoiceOption<V>[];
+  readonly tree?: ReturnType<typeof choiceTree<V>>;
   /** `true`: any number of values (the default); `false`: exactly one. */
   readonly multiple: M;
   /** The application supplies a count per value; the UI shows it next to the value. */
@@ -241,14 +245,55 @@ type MultipleSpec<M extends boolean> = [M] extends [false] ? { readonly multiple
 
 type ChoiceValue<V extends string, M extends boolean> = M extends false ? V : readonly V[];
 
+/**
+ * A choice tree is kept in declaration order among siblings. A branch occupies just its own code in the URL.
+ * Use included on the server to match rows against the entire branch, including the parent itself.
+ */
+export function choiceTree<V extends string>(options: readonly ChoiceOption<V>[]) {
+  const children = new Map<string | undefined, ChoiceOption<V>[]>();
+  const values = new Set<string>();
+  for (const option of options) {
+    if (values.has(option.value)) throw new Error("Duplicate choice in tree: " + option.value);
+    values.add(option.value);
+    const siblings = children.get(option.parent) ?? [];
+    siblings.push(option);
+    children.set(option.parent, siblings);
+  }
+  const pending = [...(children.get(undefined) ?? [])].reverse().map((option) => ({ option, depth: 0 }));
+  const rows: { option: ChoiceOption<V>; depth: number }[] = [];
+  for (let row = pending.pop(); row; row = pending.pop()) {
+    rows.push(row);
+    const branch = children.get(row.option.value);
+    if (branch) for (let i = branch.length - 1; i >= 0; i--) pending.push({ option: branch[i]!, depth: row.depth + 1 });
+  }
+  if (rows.length !== options.length) throw new Error("Choice tree has a missing parent or a cycle");
+  const selection = (codes: readonly string[]) => {
+    const picked = new Set(codes);
+    const roots: V[] = [];
+    const included = new Set<string>();
+    for (const {
+      option: { value, parent },
+    } of rows) {
+      if (parent !== undefined && included.has(parent)) included.add(value);
+      else if (picked.has(value)) {
+        roots.push(value);
+        included.add(value);
+      }
+    }
+    return { roots, included };
+  };
+  return { rows, selection };
+}
+
 /** Builders for the filter fields of {@link defineListQuery}. */
 export const field = {
   /** Fixed values declared in code. `multiple: false` allows exactly one value. */
   choice<const V extends string, M extends boolean = true, const R extends ChoiceValue<NoInfer<V>, NoInfer<M>> | undefined = undefined>(
-    spec: FieldSpec<R> & MultipleSpec<M> & { readonly options: readonly ListQueryOption<V>[]; readonly counts?: boolean },
+    spec: FieldSpec<R> & MultipleSpec<M> & { readonly options: readonly ChoiceOption<V>[]; readonly counts?: boolean },
   ): NoInfer<ChoiceField<V, M, R>> {
     return {
       kind: "choice",
+      ...(spec.options.some((option) => option.parent !== undefined) ? { tree: choiceTree(spec.options) } : {}),
       ...common(spec),
       options: spec.options,
       multiple: (spec.multiple ?? true) as M,
@@ -619,7 +664,10 @@ const decode = (definition: ListQueryField, raw: string): Decoded => {
   switch (definition.kind) {
     case "choice": {
       const order = definition.options.map((option) => option.value);
-      return decodeList(raw, (part) => order.includes(part), definition.multiple, order);
+      const parsed = decodeList(raw, (part) => order.includes(part), definition.multiple, order);
+      if (definition.tree && Array.isArray(parsed.value))
+        return { value: definition.tree.selection(parsed.value).roots, invalid: parsed.invalid };
+      return parsed;
     }
     case "lookup":
       return decodeList(raw, () => true, definition.multiple);
@@ -715,6 +763,7 @@ const checkDeclaration = (declaration: ListQueryDeclaration): ReadonlyMap<string
       throw new Error(`defineListQuery: field key "${key}" is reserved or not a stable code`);
     }
     if (pageParams.has(key)) throw new Error(`defineListQuery: "${key}" is both a field and a page parameter`);
+    if (definition.kind === "choice" && definition.tree && !definition.multiple) throw new Error("A choice tree needs multiple selection");
     if (definition.kind === "choice") for (const option of definition.options) assertCode(option.value, `value of ${key}`);
     if (definition.kind === "dateRange" || definition.kind === "timeRange") {
       for (const preset of definition.presets) {

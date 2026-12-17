@@ -537,3 +537,27 @@ describe("a grouping of an app's own", () => {
       ).toThrow("group parameter");
   });
 });
+
+test("category branches cover all descendants but only the selected roots travel in the address", () => {
+  const category = field.choice({
+    label: "Category",
+    options: [
+      { value: "china", parent: "art", label: "Porcelain" },
+      { value: "art", label: "Decorative art" },
+      { value: "vases", parent: "china", label: "Vases" },
+      { value: "books", label: "Books" },
+    ],
+  });
+  const query = defineListQuery({
+    key: "catalog",
+    fields: { category },
+    sort: { fixed: { field: "name", direction: "asc", label: "Name" } },
+  });
+  const state = query.parse("?category=china,vases,books,art").state;
+  expect(query.serialize(state).toString()).toBe("category=art,books");
+  expect(query.set(state, "category", ["china", "vases"])?.filters.category).toEqual(["china"]);
+  expect(category.tree?.selection(["art"]).included).toEqual(new Set(["art", "china", "vases"]));
+  expect(category.tree?.selection(["china"]).included).toEqual(new Set(["china", "vases"]));
+  for (const parent of ["a", "missing"])
+    expect(() => field.choice({ label: "Broken", options: [{ value: "a", label: "A", parent }] })).toThrow();
+});

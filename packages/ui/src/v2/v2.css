@@ -2908,6 +2908,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.k2-ui .k2-tiles[data-variant="media"][data-title-lines="2"] .k2-tile-title,
+.k2-ui .k2-tiles[data-variant="media"][data-title-lines="2"] .k2-tile-title > .k2-row-open {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .k2-ui .k2-tile > .k2-tile-line {
   display: flex;
   flex-direction: row;
@@ -4185,6 +4193,13 @@
   position: absolute;
   inset: 0;
 }
+/* The clip on Inline creates a stacking context above a row link. Pass taps through its text, keeping its controls. */
+.k2-ui .k2-row[data-open] .k2-inline {
+  pointer-events: none;
+}
+.k2-ui .k2-row[data-open] .k2-inline :is(a, button, input, select, textarea, label, [tabindex], .k2-mark) {
+  pointer-events: auto;
+}
 /* (a box's mark stands above as a whole: its input lies over the mark and keeps its place there) */
 .k2-ui .k2-row[data-open] :is(a, button, input, select, textarea, label, [tabindex], .k2-mark):not(.k2-row-open, .k2-mark-input),
 .k2-ui .k2-cell[data-open] :is(a, button, input, select, textarea, label, [tabindex], .k2-mark):not(.k2-row-open, .k2-mark-input) {
@@ -4365,6 +4380,31 @@
 .k2-ui .k2-table [data-align="end"] {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+/* Reserve the shortcut even while hidden. The link or button enters the tab order with the row. */
+.k2-ui .k2-table :is(col, td, th)[data-row-action] {
+  width: 36px;
+  padding: 0;
+  text-align: center;
+  vertical-align: middle;
+}
+.k2-ui .k2-table td[data-row-action] > .k2-btn {
+  display: flex;
+  margin: -6px auto;
+  width: 28px;
+  height: 28px;
+}
+.k2-ui .k2-table td[data-row-action] > .k2-btn[data-icon-only][aria-pressed] {
+  color: var(--k2-primary);
+}
+.k2-ui .k2-table td[data-row-action] > .k2-btn[data-icon-only][aria-pressed="true"] {
+  background: var(--k2-blue-ring);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table tr:not(:hover, :focus-within, [aria-current="true"], [data-selected]) > td[data-row-action] > .k2-btn:not([aria-pressed="true"]) {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 /* the column of the rows' "…" (Table menu): as wide on every row, so nothing moves when one shows; its button stands
    in the middle of the row and reaches into its padding instead of growing it, its icon on the table's edge */
@@ -16949,6 +16989,15 @@
   flex: 0 1 auto;
   flex-wrap: nowrap;
 }
+/* A wrapping host can place its search first. Three statements start a row of their own. */
+.k2-ui .k2-fbar[data-variant="toolbar"][data-many] {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+}
+.k2-ui .k2-fbar[data-variant="toolbar"][data-many] > .k2-fbar-flow {
+  flex-grow: 1;
+  flex-wrap: wrap;
+}
 .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail {
   flex-wrap: nowrap;
   flex: 0 1 auto;
@@ -16983,6 +17032,10 @@
   pointer-events: none;
 }
 @media not all and (min-width: 1024px) {
+  .k2-ui .k2-fbar[data-variant="toolbar"][data-many] {
+    flex-basis: auto;
+    flex-wrap: nowrap;
+  }
   .k2-ui .k2-fbar[data-variant="toolbar"] {
     gap: 0;
     overflow: visible;
@@ -17260,6 +17313,24 @@
 }
 
 /* Options of an editor and a lookup: rows of 32 px, the check (or tick) first, a count at the end */
+.k2-ui .k2-opt-tree {
+  --k2-depth: 0;
+  overflow-y: auto;
+  max-height: min(44dvh, 360px);
+}
+.k2-ui .k2-opt-tree > .k2-opt {
+  padding-inline-start: min(40%, calc(8px + var(--k2-depth) * 16px));
+}
+.k2-ui .k2-opt-tree .k2-choice {
+  flex: 1;
+  padding-block: 6px;
+}
+.k2-ui .k2-opt-tree .k2-choice-text {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
 .k2-ui .k2-opts,
 .k2-ui .k2-lookup-list {
   display: flex;

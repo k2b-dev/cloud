@@ -20,10 +20,11 @@ import { useLocale } from "../intl/locale";
 import { useListbox } from "./behavior/lists";
 import { usePopover } from "./behavior/overlays";
 import { Button } from "./button";
-import { Field, Input } from "./controls";
+import { Check, Field, Input } from "./controls";
 import { DatePicker } from "./date-picker";
 import { type FilterMessages, useFilterMessages } from "./filter-messages";
 import {
+  type choiceTree,
   LIST_QUERY_NO_GROUP,
   type ListQuery,
   type ListQueryField,
@@ -190,6 +191,7 @@ const valueParts = (
       if (!isRange(value)) return [];
       const unit = definition.unit ? ` ${definition.unit}` : "";
       const show = (amount: number) => `${format.number(amount)}${unit}`;
+      if (value.min !== undefined && value.min === value.max) return [{ text: t.is + " " + show(value.min), value: true }];
       if (value.min !== undefined && value.max !== undefined)
         return [{ text: t.between({ min: show(value.min), max: show(value.max) }), value: true }];
       if (value.min !== undefined) return [{ text: `${t.from} ${show(value.min)}`, value: true }];
@@ -845,6 +847,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       data-quiet={quiet() ? "" : undefined}
       // one statement shortens in its place on a tight phone line instead of giving way to the count
       data-single={shown().length === 1 ? "" : undefined}
+      data-many={props.variant === "toolbar" && shown().length >= 3 ? "" : undefined}
       data-view={props.display?.length ? "" : undefined}
       data-off={props.off ? "" : undefined}
       inert={props.off}
@@ -1233,6 +1236,16 @@ const EditorBody = (props: EditorProps) => {
   const definition = props.definition;
   switch (definition.kind) {
     case "choice":
+      if (definition.tree)
+        return (
+          <TreeOptions
+            tree={definition.tree}
+            label={definition.label}
+            value={codes(props.value)}
+            counts={definition.counts ? props.counts : undefined}
+            onChange={props.onChange}
+          />
+        );
       return (
         <Options
           label={definition.label}
@@ -1312,6 +1325,74 @@ const EditorBody = (props: EditorProps) => {
         />
       );
   }
+};
+
+const TreeOptions = (props: {
+  tree: ReturnType<typeof choiceTree>;
+  label: string;
+  value: readonly string[];
+  counts?: Readonly<Record<string, number>>;
+  onChange: (value: readonly string[]) => boolean;
+}) => {
+  const t = useFilterMessages();
+  const [search, setSearch] = createSignal("");
+  const selection = createMemo(() => props.tree.selection(props.value));
+  // A match keeps its ancestors for context. A partial selection marks its ancestors mixed.
+  const ancestors = (values: Set<string>) => {
+    for (let i = props.tree.rows.length - 1; i >= 0; i--) {
+      const { option } = props.tree.rows[i]!;
+      if (option.parent !== undefined && values.has(option.value)) values.add(option.parent);
+    }
+    return values;
+  };
+  const marked = createMemo(() => ancestors(new Set(selection().roots)));
+  const visible = createMemo(() => {
+    const term = search().trim().toLowerCase();
+    if (!term) return props.tree.rows;
+    const matches = ancestors(
+      new Set(props.tree.rows.filter(({ option }) => option.label.toLowerCase().includes(term)).map(({ option }) => option.value)),
+    );
+    return props.tree.rows.filter(({ option }) => matches.has(option.value));
+  });
+  const label = () => t().search({ field: props.label });
+  return (
+    <div class="k2-fed-body">
+      <Input type="search" label={label()} placeholder={label()} icon="search" value={search()} onInput={setSearch} />
+      <div class="k2-opt-tree" role="group" aria-label={props.label}>
+        <For
+          each={visible()}
+          fallback={
+            <p class="k2-fed-hint" role="status">
+              {t().noMatch({ query: search() })}
+            </p>
+          }
+        >
+          {({ option: { value, parent, label }, depth }) => (
+            <div class="k2-opt" style={{ "--k2-depth": depth }}>
+              <Check
+                checked={selection().included.has(value) || (marked().has(value) ? "mixed" : false)}
+                disabled={parent !== undefined && selection().included.has(parent)}
+                label={
+                  <>
+                    {label}
+                    <Show when={props.counts?.[value] !== undefined}>
+                      <span class="k2-opt-count">{props.counts?.[value]}</span>
+                    </Show>
+                  </>
+                }
+                onChange={(on) =>
+                  props.onChange(on ? props.tree.selection([...props.value, value]).roots : props.value.filter((code) => code !== value))
+                }
+              />
+            </div>
+          )}
+        </For>
+      </div>
+      <Show when={props.counts}>
+        <p class="k2-fed-hint">{t().countsHint}</p>
+      </Show>
+    </div>
+  );
 };
 
 /** Fixed values: the ui-sdk listbox, several (checks) or one (a tick), with counts at the end when the app gives them. */
@@ -1465,6 +1546,7 @@ const RangeEditor = (props: {
   const unit = () => (props.definition.unit ? ` ${props.definition.unit}` : "");
   const presetLabel = (range: NumberRange) => {
     const show = (amount: number) => `${format().number(amount)}${unit()}`;
+    if (range.min !== undefined && range.min === range.max) return t().is + " " + show(range.min);
     if (range.min !== undefined && range.max !== undefined) return t().between({ min: show(range.min), max: show(range.max) });
     if (range.min !== undefined) return `${t().from} ${show(range.min)}`;
     return range.max !== undefined ? `${t().upTo} ${show(range.max)}` : "";
