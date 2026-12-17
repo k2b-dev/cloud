@@ -184,6 +184,12 @@
   opacity: clamp(0, tan(atan2(calc(100cqw - var(--k2b-tick-room, 0px)), 1px)), 1);
 }
 
+/* The stroke is drawn after the inspection points. Let taps reach the points it crosses.
+   The plot still inspects movement between points through the SVG host. */
+.k2-ui .k2b-chart[data-chart-kind="line"][data-interactive] .k2b-chart__svg[data-stretch] path.stdlib-chart-line:not([data-chart-datum]) {
+  pointer-events: none;
+}
+
 /* The renderer puts a baseline 14 drawing units below the axis and the Y labels 6 units to its left.
    Keep the gap at screen size, including before hydration. Reserve room for the line below a shallow plot. */
 .k2-ui .k2b-chart[data-chart-kind="line"] .k2b-chart__svg[data-stretch] > svg {
