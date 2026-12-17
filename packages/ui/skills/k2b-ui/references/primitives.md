@@ -587,6 +587,19 @@ shows under what sticks at its top (a head's line). On a wide screen that
 is the column's own height, so a banner of the shell above the page takes
 nothing off its end; where the window scrolls (a phone), the window's.
 
+### Preview
+
+A detail shows a 4:3 picture with `<Preview label={name} icon="camera" image={photo} emptyText={noPhotos} />`.
+The optional caption appears under the icon only when there is no image
+address. A slow or broken image keeps the icon alone.
+
+### ImageButton
+
+Use `<ImageButton src={url} label={openLabel} onClick={openPhoto} />` for a
+square crop that opens a lightbox. To show the whole picture use
+`ratio="4/3" fit="contain"`. A positive `remaining` overlays the number of
+additional pictures. Include it in the label. Use `pressed` for a toggle only.
+
 ### Cover
 
 A picture across its place, such as a place's banner: `src`, `alt` (what

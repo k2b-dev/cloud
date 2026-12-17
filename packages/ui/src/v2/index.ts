@@ -223,6 +223,8 @@ export {
   type DotProps,
   Icon,
   type IconProps,
+  ImageButton,
+  type ImageButtonProps,
   Mark,
   type MarkProps,
   Preview,

@@ -901,3 +901,16 @@ for (const width of [390, 1180])
       expect(await lead.evaluate((el) => el.clientWidth >= el.scrollWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
     });
   });
+
+test("the image button has a stable crop, one name and a keyboard action", async () => {
+  await withPage(390, "article", async (page) => {
+    const preview = page.getByRole("img", { name: "Fotos · Noch keine Fotos" });
+    expect(await preview.innerText()).toContain("Noch keine Fotos");
+    const button = page.getByRole("button", { name: "Foto wählen" });
+    await button.locator("img").waitFor();
+    expect(await button.innerText()).toBe("+3");
+    expect(await button.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual([120, 90]);
+    await button.press("Space");
+    expect(await button.getAttribute("aria-pressed")).toBe("true");
+  });
+});

@@ -1,7 +1,22 @@
 import { createSignal } from "solid-js";
 import { hydrate, render } from "solid-js/web";
 import DeliveryRecord from "../skills/k2b-ui/recipes/record-scroll";
-import { attachWorkspaces, Button, Dialog, FactGrid, List, Menu, Pane, Popover, RecordHead, Row, Text, Workspace } from "../src/v2";
+import {
+  attachWorkspaces,
+  Button,
+  Dialog,
+  FactGrid,
+  ImageButton,
+  List,
+  Menu,
+  Pane,
+  Popover,
+  Preview,
+  RecordHead,
+  Row,
+  Text,
+  Workspace,
+} from "../src/v2";
 
 declare global {
   interface Window {
@@ -78,6 +93,7 @@ const Controlled = () => {
 if (window.__headLive === "hydrate") hydrate(() => <DeliveryRecord />, root);
 else if (window.__headLive === "article") {
   root.replaceChildren();
+  const [picked, setPicked] = createSignal(false);
   render(
     () => (
       <Workspace>
@@ -107,6 +123,18 @@ else if (window.__headLive === "article") {
                   },
                 ]}
               />
+              <div style={{ width: "120px" }}>
+                <Preview label="Fotos" icon="camera" emptyText="Noch keine Fotos" />
+                <ImageButton
+                  src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/%3E"
+                  label="Foto wählen"
+                  ratio="4/3"
+                  fit="contain"
+                  remaining={3}
+                  pressed={picked()}
+                  onClick={() => setPicked(!picked())}
+                />
+              </div>
             </Pane>
             <Pane label="Verlauf">
               <div style={{ height: "1600px" }} />
