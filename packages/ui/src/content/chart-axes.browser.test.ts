@@ -79,7 +79,7 @@ test("the bid curve keeps dates and prices inside the box with the same axis gap
           (el) => Number(getComputedStyle(el).opacity) > 0,
         );
         const axis = chart.querySelectorAll(".stdlib-chart-axis")[1]!.getBoundingClientRect();
-        const dates = ticks.filter((el) => el.hasAttribute("data-x-tick"));
+        const dates = ticks.filter((el) => el.matches(".stdlib-chart-tick-label:not(.stdlib-chart-grid + text, .k2b-line-track-tick)"));
         return {
           count: dates.length,
           clipped: ticks

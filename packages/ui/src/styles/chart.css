@@ -192,7 +192,7 @@
   height: calc(100% - var(--k2b-extra-bottom));
   overflow: visible;
 }
-.k2-ui .k2b-chart[data-chart-kind="line"] [data-x-tick] {
+.k2-ui .k2b-chart[data-chart-kind="line"] .k2b-chart__svg[data-stretch] .stdlib-chart-tick-label:not(.stdlib-chart-grid + text, .k2b-line-track-tick) {
   translate: 0 calc((0.85em + 8px) * var(--k2b-chart-inverse-y) - 14px);
 }
 .k2-ui .k2b-chart[data-chart-kind="line"] .stdlib-chart-grid + text.stdlib-chart-tick-label {

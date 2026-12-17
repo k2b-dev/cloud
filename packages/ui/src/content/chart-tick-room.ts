@@ -87,24 +87,10 @@ export const stretchedAxisCornerSvg = (svg: string): string => {
     .filter(([, count]) => count > 1)
     .map(([y]) => y)
     .sort((a, b) => Number(b) - Number(a))[0];
-  const axis = labels.filter((label) => label.y === row && Number.isFinite(label.x));
-  if (!axis.length) return svg;
-  const first = axis[0]!;
-  const last = axis[axis.length - 1]!;
-  const result = svg.replace(tickLabel, (tag, at) => {
-    if (attribute(tag, "y") !== row) return tag;
-    const anchored = at === first.at ? tag.replace('text-anchor="middle"', 'text-anchor="start"') : tag;
-    return anchored.replace(" text-anchor=", ' data-x-tick="" text-anchor=');
-  });
-  // A vertical reference has its label four drawing units to its right. At the far edge, face inward.
-  return result.replace(/<text class="stdlib-chart-reference-label"[^>]*>/g, (tag) => {
-    const x = Number(attribute(tag, "x"));
-    if (tag.includes("text-anchor=") || !(x > (first.x + last.x) / 2)) return tag;
-    const moved = x - 8;
-    return tag
-      .replace(' x="' + x + '"', ' text-anchor="end" x="' + moved + '"')
-      .replace("transform-origin:" + x + "px", "transform-origin:" + moved + "px");
-  });
+  const first = labels.filter((label) => label.y === row && Number.isFinite(label.x)).sort((a, b) => a.x - b.x)[0];
+  if (!first?.tag.includes('text-anchor="middle"')) return svg;
+  const moved = first.tag.replace('text-anchor="middle"', 'text-anchor="start"');
+  return svg.slice(0, first.at) + moved + svg.slice(first.at + first.tag.length);
 };
 
 /** Refine the server's estimates with the loaded font. Keep the SVG, focus and inspection coordinates intact. */
@@ -113,7 +99,16 @@ export function fitLineLabels(host: HTMLElement) {
   const svg = box?.querySelector("svg");
   if (!box || !svg || !host.closest(".k2-ui") || typeof ResizeObserver === "undefined") return () => {};
   const values = [...svg.querySelectorAll<SVGTextElement>(".stdlib-chart-grid + text.stdlib-chart-tick-label")];
-  const dates = [...svg.querySelectorAll<SVGTextElement>("[data-x-tick]")];
+  const dates = [...svg.querySelectorAll<SVGTextElement>(".stdlib-chart-tick-label:not(.stdlib-chart-grid + text, .k2b-line-track-tick)")];
+  // Face the label of a vertical reference inward on the right half of the plot.
+  for (const ref of svg.querySelectorAll<SVGTextElement>(".stdlib-chart-reference-label:not([text-anchor])")) {
+    const x = Number(ref.getAttribute("x"));
+    if (x > svg.viewBox.baseVal.width / 2) {
+      ref.setAttribute("text-anchor", "end");
+      ref.setAttribute("x", String(x - 8));
+      ref.style.transformOrigin = x - 8 + "px " + ref.getAttribute("y") + "px";
+    }
+  }
   const fit = () => {
     if (!svg.isConnected || !box.clientWidth) return;
     if (values.length) {
