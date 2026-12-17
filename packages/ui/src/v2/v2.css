@@ -7896,6 +7896,37 @@
   background: var(--k2-surface);
   min-width: 0;
 }
+/* Subtle keeps the native field and its border space throughout. A blank field still needs a visible target.
+   Single-line fields clip the line past 3px at 13px and 4px at 16px in Chromium and WebKit. */
+.k2-ui .k2-input[data-variant="subtle"]:not(:hover, :focus-within, [data-invalid]):has(> [placeholder]:enabled:not([placeholder=""]:placeholder-shown)) {
+  border-color: transparent;
+  --k2-input-underline: underline dashed var(--k2-grip) 1px;
+  --k2-unit-underline: 1px dashed var(--k2-grip);
+}
+.k2-ui .k2-input[data-variant="subtle"] > :is(input, textarea),
+.k2-ui .k2-input[data-variant="subtle"] > :is(input, textarea)::placeholder {
+  text-decoration: var(--k2-input-underline, none);
+  text-underline-offset: min(4px, 0.25em);
+  text-decoration-skip-ink: none;
+}
+.k2-ui .k2-input[data-variant="subtle"] > textarea {
+  text-underline-offset: 4px;
+}
+/* Carry the line below a right-aligned amount across the 8px gap and its unit. */
+.k2-ui .k2-input-end[data-unit] {
+  position: relative;
+}
+.k2-ui .k2-input-end[data-unit]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: calc(50% + 8px);
+  border-bottom: var(--k2-unit-underline, none);
+  pointer-events: none;
+}
+.k2-ui .k2-input[data-align="end"] > .k2-input-end[data-unit]::after {
+  inset-inline-start: -8px;
+}
 .k2-ui .k2-input:focus-within {
   border-color: var(--k2-blue);
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
@@ -18785,6 +18816,13 @@
   /* A lazy field's reserved space uses the same height as the field it replaces. */
   .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space) {
     --k2-h-control: 44px;
+  }
+  /* A 16px font in the textarea's 20px row leaves one pixel less below the last baseline in WebKit. */
+  .k2-ui .k2-input[data-variant="subtle"] > textarea {
+    text-underline-offset: 3px;
+  }
+  .k2-ui .k2-input-end[data-unit]::after {
+    top: calc(50% + 10px);
   }
   /* A field in a compact bar, a filter editor or the picker still takes a finger. Tags may wrap; a textarea
      keeps its rows and growth. Focus, errors, disabled and filled never choose a different height. */

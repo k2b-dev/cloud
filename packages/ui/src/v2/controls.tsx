@@ -336,6 +336,8 @@ const FieldFrame = (frame: {
 export const useField = () => useContext(FieldContext);
 
 type InputBase = {
+  /** A value usually read as it stands. A dashed underline gives way to the ordinary field on hover or focus. */
+  variant?: "subtle";
   /** The text in the field. */
   value?: string;
   /** A quiet example while the field is empty. */
@@ -578,7 +580,8 @@ export const Input = (incoming: InputProps) => {
     // in the server's markup only: a browser that honours a late attribute itself (WebKit) would take the focus from
     // where the person put it; a field made in the browser focuses itself on mount (below)
     autofocus: isServer ? props.autofocus : undefined,
-    placeholder: props.placeholder,
+    // An empty placeholder lets CSS keep the ordinary border when there is nothing to underline.
+    placeholder: props.placeholder ?? (props.variant === "subtle" ? "" : undefined),
     value: props.value ?? "",
     "aria-label": field?.label ? undefined : props.label,
     "aria-invalid": field?.invalid ? ("true" as const) : undefined,
@@ -624,6 +627,15 @@ export const Input = (incoming: InputProps) => {
       }}
       class="k2-input"
       data-k2-part="Input"
+      data-variant={props.variant}
+      onClick={
+        props.variant === "subtle"
+          ? (event: MouseEvent) => {
+              if (event.target === event.currentTarget || (event.target instanceof Element && event.target.hasAttribute("data-unit")))
+                control?.focus();
+            }
+          : undefined
+      }
       data-invalid={field?.invalid ? "" : undefined}
       data-disabled={props.disabled ? "" : undefined}
       data-multiline={props.multiline ? "" : undefined}
@@ -684,7 +696,7 @@ export const Input = (incoming: InputProps) => {
         </textarea>
       </Show>
       <Show when={end() !== undefined || reveal()}>
-        <span class="k2-input-end">
+        <span class="k2-input-end" data-unit={props.variant === "subtle" && typeof end() === "string" ? "" : undefined}>
           {/* in the server's markup already, so the field keeps its width when the page comes alive */}
           <Show when={reveal()}>
             <Button
