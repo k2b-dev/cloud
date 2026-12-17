@@ -41,13 +41,13 @@ describe("Contact book settings", () => {
     expect(html).toContain("Book");
     expect(html).toContain("Sharing");
     expect(html).toContain("Data");
-    expect(html).toContain("Lifecycle");
+    expect(html).not.toContain("Lifecycle");
     expect(html).toContain("General");
     expect(html).toContain("Tags");
     expect(html).toContain("Access");
     expect(html).toContain("API keys");
     expect(html).toContain("Import &amp; export");
-    expect(html).toContain("Danger zone");
+    expect(html).toContain(">Delete</button>");
     expect(html).toContain('data-k2-part="Section"');
     expect(html).toContain('class="k2-settings-actions"');
     expect(html).not.toContain("Discard");

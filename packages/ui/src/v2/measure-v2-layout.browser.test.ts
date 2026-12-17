@@ -454,6 +454,25 @@ describe("measureV2Layout", () => {
   );
 
   test(
+    "settings type belongs to the resource, page and group headings only",
+    async () => {
+      const page = await open(
+        columns(
+          '<div class="k2-dialog"><div data-slot="head"><div class="k2-bar-start" data-sign><div class="k2-dialog-name"><h2 class="k2-dialog-title">Mailbox</h2><p class="k2-dialog-meta">Support</p></div></div></div>' +
+            '<div class="k2-dialog-body"><div class="k2-settings-body"><div class="k2-settings-panel"><h3 class="k2-settings-title">Access</h3>' +
+            '<div class="k2-sh"><h4>People</h4></div><b style="font:600 19px/25px sans-serif">Body</b></div></div></div></div>',
+        ),
+      );
+      try {
+        expect((await measureV2Layout(page)).type).toEqual(["text outside the type roles: 19px/25px 600 in b"]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "red: text outside the four roles and three weights; a code field's 21 px lines only inside its grid",
     async () => {
       const page = await open(

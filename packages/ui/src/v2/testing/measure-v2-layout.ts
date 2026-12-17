@@ -1171,6 +1171,19 @@ function measureInPage(options: InPage): DomResult {
       const size = Number.parseFloat(style.fontSize);
       const lineHeight = Number.parseFloat(style.lineHeight);
       const weight = Number(style.fontWeight);
+      // Settings give the resource, its subtitle, the page and its groups distinct type.
+      // Match only the four owning elements, including their line heights.
+      if (
+        (weight === 600 && size === 19 && lineHeight === 25 && parent.matches(".k2-settings-panel > .k2-settings-title")) ||
+        (weight === 500 &&
+          size === 12 &&
+          lineHeight === 17 &&
+          parent.matches(".k2-settings-panel .k2-sh > :is(h4, .k2-sh-count), .k2-settings-panel[data-inline] .k2-sh > h3")) ||
+        (((weight === 600 && size === 16 && lineHeight === 23 && parent.matches(".k2-dialog-title")) ||
+          (weight === 400 && size === 13 && lineHeight === 19 && parent.matches(".k2-dialog-meta"))) &&
+          parent.closest('.k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"]'))
+      )
+        continue;
       const prose = !!parent.closest(options.prose);
       // The phone's field values use 16 px to avoid focus zoom. This exception belongs only to those values (also the
       // values a row box's cells show beside its fields), never to labels, field actions or ordinary body text, nor to a

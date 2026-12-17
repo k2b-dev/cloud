@@ -121,7 +121,8 @@ const server = Bun.serve({
   hostname: "127.0.0.1",
   async fetch(request) {
     const { pathname } = new URL(request.url);
-    if (pathname === "/tabler.css" || pathname.endsWith(".woff2")) return new Response(Bun.file(uiDist + pathname.slice(1)));
+    if (pathname === "/tabler.css" || pathname === "/onest.css" || pathname.endsWith(".woff2"))
+      return new Response(Bun.file(uiDist + pathname.slice(1)));
     if (pathname === "/harness.js") return new Response(harness, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
     if (pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     const match = /^\/api\/mail\/mailboxes\/Box001\/folders\/([^/]+)$/u.exec(pathname);
@@ -134,7 +135,7 @@ const server = Bun.serve({
     return new Response(
       // The settings frame of Mail's settings dialog: centred on wide screens, the whole screen on phones.
       '<!doctype html><html class="light" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-        '<link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"></head>' +
+        '<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"></head>' +
         '<body class="k2b-ui k2-ui" style="margin:0"><div id="root"></div><script src="/harness.js"></script></body></html>',
       { headers: { "Content-Type": "text/html" } },
     );
@@ -548,6 +549,24 @@ for (const viewport of [desktop, phone, { ...phone, viewport: { width: 320, heig
       const dialog = page.getByRole("dialog");
       const name = dialog.locator('input[name="mailbox-name"]');
       const access = dialog.getByRole("tab", { name: "Access" });
+      await access.waitFor();
+      await layoutSettled(page);
+      if ((viewport.viewport?.width ?? 0) >= 1024 && (viewport.viewport?.height ?? 0) >= 800) {
+        const tabs = dialog.getByRole("tablist");
+        expect(await tabs.getByRole("tab").allTextContents()).toEqual([
+          "Reading",
+          "Writing",
+          "General",
+          "Sender",
+          "Account",
+          "Folders",
+          "Organization",
+          "Calendar invitations",
+          "Access",
+          "Delete",
+        ]);
+        expect(await tabs.evaluate((rail) => rail.scrollHeight - rail.clientHeight)).toBe(0);
+      }
       const change = async () => {
         await name.fill("Sales");
         await access.click();
@@ -575,6 +594,32 @@ for (const viewport of [desktop, phone, { ...phone, viewport: { width: 320, heig
         return name.getClientRects().length;
       });
       expect(lines).toBe(1);
+      // The settings panel owns the gutter. A section or row must not indent its content a second time.
+      const geometry = await dialog.evaluate((root) => {
+        const panel = root.querySelector('[role="tabpanel"]:not([hidden])')!;
+        const box = (el: Element) => el.getBoundingClientRect();
+        const middle = (el: Element) => box(el).top + box(el).height / 2;
+        const mark = root.querySelector(".k2-bar-start > .k2-mk")!;
+        const name = root.querySelector(".k2-dialog-name")!;
+        const heading = panel.firstElementChild!;
+        const field = panel.querySelector(".k2-input")!;
+        const group = panel.querySelector("section .k2-sh")!;
+        const avatar = panel.querySelector(".k2-av")!;
+        return {
+          offset: Math.abs(middle(mark) - middle(name)),
+          below: box(root.querySelector('[role="tablist"]')!).top - box(name).bottom,
+          sizes: [heading, group.firstElementChild!].map((el) => getComputedStyle(el).fontSize),
+          edges: [field, group.firstElementChild!, avatar].map((el) => box(el).left - box(heading).left),
+          gap: box(group).top - box(field).bottom,
+          groupHeight: box(group).height,
+        };
+      });
+      expect(geometry.offset).toBeLessThan(1);
+      expect(geometry.below).toBeGreaterThanOrEqual(12);
+      expect(geometry.sizes).toEqual(["19px", "12px"]);
+      expect(geometry.edges).toEqual([0, 0, 0]);
+      expect(geometry.gap).toBeLessThanOrEqual(16);
+      expect(geometry.groupHeight).toBeLessThanOrEqual(22);
       const shots = process.env.CLOUD_MAIL_SETTINGS_SHOTS;
       if (shots) await page.screenshot({ path: resolve(shots, "mailbox-access-" + viewport.viewport?.width + ".png") });
       await dialog.getByRole("button", { name: "Save", exact: true }).click();

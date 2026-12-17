@@ -428,19 +428,20 @@ export function createAccessDialogState(
   };
 
   // ── Rows ──────────────────────────────────────────────────────────────
-  const kindLine = (row: DraftRow) => {
+  const kindLine = (row: DraftRow, options?: { grouped: boolean }) => {
     // A service account of an object always reads as the server describes it, with its level.
     if (row.principal.type === "service_account" && isCodeAccount(row.display.serviceAccountKind)) return accountLine(row);
     if (row.entry && props.entryDetail) {
       const detail = props.entryDetail(row.entry);
       if (detail) return detail;
     }
-    if (row.principal.type === "user") return mails().get(row.principal.userId) ?? t().person;
-    if (row.principal.type === "group") return t().group;
+    if (row.principal.type === "user") return mails().get(row.principal.userId) ?? (options?.grouped ? "" : t().person);
+    if (row.principal.type === "group") return options?.grouped ? "" : t().group;
     if (row.principal.type === "service_account")
       return isCodeAccount(row.display.serviceAccountKind)
         ? t().serviceAccount
-        : ((row.display.serviceAccountKind && serviceAccountKindDisplay(row.display.serviceAccountKind, access()).label) ?? t().agent);
+        : ((row.display.serviceAccountKind && serviceAccountKindDisplay(row.display.serviceAccountKind, access()).label) ??
+            (options?.grouped ? "" : t().agent));
     return "";
   };
   /**

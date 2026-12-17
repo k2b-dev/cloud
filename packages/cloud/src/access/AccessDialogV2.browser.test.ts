@@ -438,6 +438,34 @@ describe("the access dialog on v2", () => {
         }
       });
 
+  test("embedded access keeps the address beside the name until the phone layout takes over", async () => {
+    const { context, tab, dialog, errors } = await open(views[0]!, "?embedded");
+    try {
+      await dialog.getByRole("tab", { name: "Access" }).click();
+      const person = row(dialog, "Jonas Weber").first();
+      const address = person.getByText("jonas.weber@example.org", { exact: true });
+      await address.waitFor();
+      for (const width of [1440, 390, 1024]) {
+        await tab.setViewportSize({ width, height: 900 });
+        await settled(tab);
+        const title = await person.getByText("Jonas Weber", { exact: true }).boundingBox();
+        const mail = await address.boundingBox();
+        expect(title).not.toBeNull();
+        expect(mail).not.toBeNull();
+        if (width >= 1024) {
+          expect(Math.abs(mail!.y - title!.y)).toBeLessThan(5);
+          expect(mail!.x).toBeGreaterThan(title!.x + title!.width);
+          expect(await address.getAttribute("title")).toBe("jonas.weber@example.org");
+        } else expect(mail!.y).toBeGreaterThan(title!.y + 10);
+        expect(await person.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+        if (shots) await tab.screenshot({ path: join(shots, "inline-" + width + ".png") });
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
   test("embedded settings restore the position in a long list when returning to Access", async () => {
     const { context, tab, dialog } = await open(views[2]!, "?embedded&long");
     try {
@@ -490,12 +518,22 @@ describe("the access dialog on v2", () => {
       }
     });
 
-  for (const view of [views[0]!, views[2]!])
+  for (const view of [views[0]!, views[2]!, { ...views[2]!, width: 320, name: "320" }])
     test("embedded settings keeps keys separate and shows group members at " + view.name, async () => {
       const { context, tab, dialog, errors } = await open(view, "?embedded&keys");
       try {
         await dialog.getByRole("tab", { name: "Access" }).click();
-        await row(dialog, "Logistik").getByRole("button", { name: "Members" }).click();
+        await settled(tab);
+        const group = row(dialog, "Logistik");
+        const lines = await group.getByText("Logistik", { exact: true }).evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        });
+        expect(lines).toBe(1);
+        const left = (name: string) => dialog.getByText(name, { exact: true }).evaluate((el) => el.getBoundingClientRect().left);
+        expect(await left("Logistik")).toBe(await left("Jonas Weber"));
+        await group.getByRole("button", { name: "Members" }).click();
         await dialog.getByRole("list", { name: "Members of Logistik" }).getByText("Noah Becker").waitFor();
         await dialog.getByRole("tab", { name: "General" }).click();
         await dialog.getByRole("textbox", { name: "Name" }).fill("New name");

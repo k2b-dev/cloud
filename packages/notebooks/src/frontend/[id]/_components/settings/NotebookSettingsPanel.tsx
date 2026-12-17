@@ -43,7 +43,7 @@ export function NotebookSettingsBody(props: NotebookSettingsProps & { close: () 
         },
         {
           id: "features",
-          icon: "toggle-right",
+          icon: "adjustments",
           group: t().notebook,
           label: t().viewBehavior,
           content: () => (
@@ -94,7 +94,7 @@ export function NotebookSettingsBody(props: NotebookSettingsProps & { close: () 
               {
                 id: "danger",
                 icon: "trash",
-                group: t().lifecycle,
+                group: t().data,
                 label: t().dangerZone,
                 content: () => <DangerZone notebook={notebook()} settings={settings} />,
               },

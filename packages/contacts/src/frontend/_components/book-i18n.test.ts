@@ -9,7 +9,7 @@ describe("contact book message catalog", () => {
   test("resolves representative German messages", () => {
     const { t } = bookMessages.resolve(["de"]);
     expect(t.settingsTitle).toBe("Kontaktbuch-Einstellungen");
-    expect(t.tabDanger).toBe("Gefahrenbereich");
+    expect(t.tabDanger).toBe("Löschen");
     expect(t.deleteBookGroupDescription).toBe("Diese Aktion kann nicht rückgängig gemacht werden.");
     // Confirm dialog body: action + object with the concrete consequence.
     expect(t.deleteTagConfirm({ name: "Lieferant" })).toBe(

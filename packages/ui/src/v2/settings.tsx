@@ -18,6 +18,7 @@ import { Button } from "./button";
 import type { Draft } from "./draft";
 import { Icon } from "./icon";
 import { Dialog } from "./overlays";
+import { SectionLevel } from "./section-level";
 import { Disclosure } from "./structure";
 import { UnsavedBar } from "./unsaved-bar";
 
@@ -160,6 +161,17 @@ export type Settings = ReturnType<typeof createSettings>;
 
 const SettingsContext = createContext<Settings>();
 export const useSettingsDialog = () => useContext(SettingsContext);
+
+/** Compact fields and groups below a linked page's section heading. The page owns scrolling.
+ * A dialog tab already supplies the same layout and the next heading level. */
+export function SettingsContent(props: { children: JSX.Element }) {
+  if (useSettingsDialog()) return <>{props.children}</>;
+  return (
+    <div class="k2-settings-panel" data-inline>
+      <SectionLevel.Provider value={3}>{props.children}</SectionLevel.Provider>
+    </div>
+  );
+}
 
 function SettingsActions(props: { settings: Settings; onClose?: () => void; disabled?: boolean }) {
   const t = useSettingsMessages();
@@ -372,7 +384,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
             </nav>
             <For each={ids()}>
               {(id) => {
-                const render = props.tabs.find((tab) => tab.id === id)!.content;
+                const tab = () => props.tabs.find((item) => item.id === id)!;
+                const render = tab().content;
                 return (
                   <Show when={visited().has(id) || active() === id}>
                     <div
@@ -383,8 +396,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       aria-labelledby={uid + id}
                       hidden={active() !== id}
                     >
+                      <h3 class="k2-settings-title">{tab().label}</h3>
                       <Show when={active() === id}>{props.notice}</Show>
-                      {render()}
+                      <SectionLevel.Provider value={4}>{render()}</SectionLevel.Provider>
                     </div>
                   </Show>
                 );

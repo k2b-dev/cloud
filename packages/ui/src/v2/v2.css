@@ -369,7 +369,7 @@
 .k2-ui :where(.k2-table th, .k2-table td, .k2-fact-pair > dt, .k2-fact-pair > dd, .k2-path > b, .k2-tile > span) {
   box-sizing: border-box;
 }
-.k2-ui :where(.k2-record-name, .k2-sh > :is(h2, h3), .k2-sec-summary, .k2-facts, .k2-fact-pair > dt, .k2-fact-pair > dd) {
+.k2-ui :where(.k2-record-name, .k2-sec-summary, .k2-facts, .k2-fact-pair > dt, .k2-fact-pair > dd) {
   margin: 0;
   padding: 0;
 }
@@ -2982,14 +2982,16 @@
   padding: 8px var(--k2-edge) 0;
   min-width: 0;
 }
-.k2-ui .k2-sh > :is(h2, h3) {
+.k2-ui .k2-sh > :is(h2, h3, h4) {
+  margin: 0;
+  padding: 0;
   font: var(--k2-t-body);
   font-weight: 600;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 /* the symbol, the count and the deeds keep their size; only the title wraps */
-.k2-ui .k2-sh > :not(h2, h3) {
+.k2-ui .k2-sh > :not(h2, h3, h4) {
   flex: none;
 }
 .k2-ui .k2-sh > .k2-sh-count {
@@ -3049,7 +3051,7 @@
 }
 /* what the open field covers is out of sight and out of the keyboard's way, in its place, so nothing moves: the
    head's symbol, title, count and note, its deeds, the fold and the magnifier, never the field's own parts */
-.k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
+.k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, h4, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
   visibility: hidden;
 }
 /* FileDrop (approved Notebooks proposal of 03.12.): a place to drop or pick files on the column's text edges, a thin
@@ -3264,7 +3266,7 @@
 }
 /* In a dialog, sections stand apart by space alone: the dialog is one surface of its own, so a line under each section
    (rule 9 of a pane) would only cut it into strips. */
-.k2-ui .k2-dialog-body > .k2-sec {
+.k2-ui :is(.k2-dialog-body, .k2-settings-panel) > .k2-sec {
   border-bottom: 0;
   padding-bottom: 0;
   --k2-sec-fill: 0px;
@@ -3279,7 +3281,7 @@
   min-height: var(--k2-h-control-small);
   padding: 0 var(--k2-edge);
 }
-.k2-ui .k2-pane[data-side] .k2-sh > :is(h2, h3) {
+.k2-ui .k2-pane[data-side] .k2-sh > :is(h2, h3, h4) {
   font: var(--k2-t-row);
   font-weight: 600;
 }
@@ -18877,6 +18879,39 @@
   }
 }
 
+/* A settings window has a two-line identity above its pages. The mark and close
+   button share the centre of that block, including when a long name wraps. */
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] > .k2-bar {
+  align-items: center;
+  padding: 16px 21px;
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-bar-start[data-sign] {
+  align-items: center;
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-bar > .k2-bar-end {
+  align-self: center;
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-bar-end .k2-btn[data-icon-only] {
+  width: 34px;
+  height: 34px;
+  margin-right: 0;
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-bar-start[data-sign] > .k2-mk {
+  width: 34px;
+  height: 34px;
+  background: var(--k2-app-tint);
+  color: var(--k2-app-text);
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-bar-start[data-sign] .k2-dialog-title {
+  font-size: 16px;
+  line-height: 23px;
+  padding-top: 0;
+}
+.k2-ui .k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"] .k2-dialog-meta {
+  margin: 0;
+  font: var(--k2-t-row);
+  line-height: 19px;
+}
 .k2-ui .k2-dialog[data-stage]:has(> .k2-dialog-body > .k2-settings-body):not([data-presentation="sheet"]) {
   width: min(1000px, calc(100vw - 64px));
   height: min(704px, calc(100dvh - 64px));
@@ -18889,15 +18924,17 @@
 .k2-ui .k2-settings-layout:not([hidden]) {
   display: grid;
   grid-template-columns: 198px minmax(0, 1fr);
+  column-gap: 2px;
   grid-template-rows: minmax(0, 1fr);
 }
 .k2-ui .k2-settings-rail {
   background: var(--k2-canvas);
-  border-inline-end: var(--k2-hairline);
-  padding: 16px 12px;
+  margin-inline-start: 8px;
+  border-radius: 10px;
+  padding: 21px 4px 16px 12px;
 }
 .k2-ui .k2-settings-rail,
-.k2-ui .k2-settings-panel,
+.k2-ui .k2-settings-panel:not([data-inline]),
 .k2-ui .k2-settings-changes {
   overflow: auto;
   scrollbar-gutter: stable;
@@ -18905,9 +18942,10 @@
 }
 .k2-ui .k2-settings-rail > span {
   display: block;
-  padding: 16px 10px 6px;
+  padding: 24px 10px 6px;
   color: var(--k2-muted);
   font: var(--k2-t-meta);
+  font-weight: 500;
 }
 .k2-ui .k2-settings-rail > span:first-child {
   padding-top: 0;
@@ -18918,34 +18956,123 @@
   text-align: start;
   width: 100%;
   gap: 9px;
-  padding: 9px 10px;
+  padding: 8px 3px 8px 10px;
   border-radius: 8px;
   font: var(--k2-t-row);
   cursor: pointer;
 }
+.k2-ui .k2-settings-rail > button > .k2-icon {
+  font-size: 18px;
+}
+.k2-ui .k2-settings-rail > button[aria-selected="false"] > .k2-icon {
+  color: var(--k2-muted);
+}
+.k2-ui .k2-settings-rail > button + button {
+  margin-top: 2px;
+}
 .k2-ui .k2-settings-rail > button[aria-selected="true"] {
-  background: var(--k2-secondary);
+  color: var(--k2-app-text);
+  background: var(--k2-app-tint);
   font-weight: 600;
 }
 .k2-ui .k2-settings-panel:not([hidden]) {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 24px 30px;
-  scroll-padding-block: 20px;
+  min-width: 0;
   container: k2-pane / inline-size;
+}
+.k2-ui .k2-settings-panel:not([data-inline]) {
+  padding: 18px 30px 24px;
+  scroll-padding-block: 20px;
+}
+/* The panel supplies one content edge for headings, fields and lists. Give the
+   row hover a little room on either side without moving the text or the face. */
+.k2-ui .k2-settings-panel {
+  --k2-edge: 0px;
+}
+.k2-ui .k2-settings-panel > .k2-settings-title {
+  margin: 0;
+  font: var(--k2-t-lead);
+  font-size: 19px;
+  line-height: 25px;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-settings-panel > :not(:first-child) {
+  margin-block-start: 16px;
+}
+.k2-ui .k2-settings-panel > .k2-settings-title + * {
+  margin-block-start: 13px;
+}
+.k2-ui .k2-settings-panel > .k2-field[data-setting] + .k2-field[data-setting] {
+  margin-block-start: 0;
+}
+@container k2-pane (min-width: 600px) {
+  .k2-ui .k2-settings-panel .k2-field[data-setting]:not([data-compact], [data-action]) {
+    grid-template-columns: minmax(0, 1fr) 63%;
+  }
+}
+.k2-ui .k2-settings-panel > .k2-input[data-search] {
+  min-height: 38px;
+}
+.k2-ui .k2-settings-panel .k2-sh {
+  min-height: 21px;
+  padding: 0 0 4px;
+}
+.k2-ui .k2-settings-panel .k2-sh > :is(h2,h3,h4,.k2-sh-count) {
+  font: var(--k2-t-meta);
+  line-height: 17px;
+  font-weight: 500;
+  color: var(--k2-muted);
+}
+.k2-ui .k2-settings-panel[data-inline] :is(.k2-field[data-setting], .k2-list > .k2-row) {
+  padding-inline: 0;
+}
+.k2-ui .k2-settings-panel:not([data-inline]) :is(.k2-field[data-setting], .k2-list > .k2-row) {
+  padding-inline: 7px;
+  margin-inline: -7px;
+  border-radius: 6px;
+}
+.k2-ui .k2-settings-panel .k2-list > .k2-row:is([data-avatar], [data-mark]) {
+  --k2-flush-lead: 28px;
+  --k2-flush-lead-icon: 16px;
+  column-gap: 10px;
+  min-height: 42px;
+}
+.k2-ui .k2-settings-panel .k2-list > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
+  width: 28px;
+  height: 28px;
+}
+.k2-ui .k2-settings-panel .k2-row-meta:has(> .k2-btn, > .k2-chip) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  overflow: visible;
+}
+.k2-ui .k2-settings-panel .k2-row-meta > .k2-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-settings-panel .k2-row-l2 > .k2-btn[data-variant="text"]:first-child {
+  margin-inline-start: -8px;
+}
+.k2-ui .k2-settings-panel .k2-row-end .k2-btn-label[data-reserve] {
+  justify-items: end;
+}
+.k2-ui .k2-settings-panel .k2-row-title {
+  font-weight: 500;
 }
 .k2-ui .k2-settings-panel > * {
   flex-shrink: 0;
 }
 /* A role menu reserves its longest label. In a narrow panel give it its own line below the name. */
 @container k2-pane (width < 340px) {
-  .k2-ui .k2-settings-panel .k2-row[data-avatar][data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) {
+  .k2-ui .k2-settings-panel .k2-row:is([data-avatar], [data-mark])[data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas: "lead l1" "lead l2" ". time";
   }
-  .k2-ui .k2-settings-panel .k2-row[data-avatar][data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) > .k2-row-end {
-    justify-content: flex-start;
+  .k2-ui .k2-settings-panel .k2-row:is([data-avatar], [data-mark])[data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) > .k2-row-end {
+    justify-content: flex-end;
     margin-block: 0;
     padding: 4px 0 0;
   }
@@ -18980,12 +19107,6 @@
 .k2-ui .k2-dialog .k2-settings-actions {
   flex: 1;
 }
-.k2-ui .k2-dialog:has(.k2-settings-body) > [data-slot="foot"] > .k2-bar {
-  border-top: var(--k2-hairline);
-}
-.k2-ui .k2-dialog:has(.k2-settings-body) > [data-slot="head"] > .k2-bar {
-  border-bottom: var(--k2-hairline);
-}
 .k2-ui .k2-settings-rail > button:focus-visible {
   outline: 2px solid currentColor;
 }
@@ -18998,12 +19119,16 @@
   justify-self: end;
   max-width: 100%;
 }
+.k2-ui .k2-settings-panel .k2-field[data-setting]:not(:has(> .k2-field-message), [data-was]) {
+  min-height: 44px;
+  padding-block: 4px;
+}
 .k2-ui .k2-field[data-setting]:focus-within {
   background: var(--k2-canvas);
 }
 @media (hover: hover) {
   .k2-ui .k2-field[data-setting]:hover,
-  .k2-ui .k2-settings-rail > button:hover {
+  .k2-ui .k2-settings-rail > button[aria-selected="false"]:hover {
     background: var(--k2-secondary);
   }
 }
@@ -19016,8 +19141,8 @@
     display: flex;
     gap: 4px;
     padding: 6px;
-    border-inline-end: 0;
-    border-bottom: var(--k2-hairline);
+    margin-inline-start: 0;
+    border-radius: 0;
     scrollbar-gutter: auto;
   }
   .k2-ui .k2-settings-rail > span {
@@ -19025,11 +19150,15 @@
   }
   .k2-ui .k2-settings-rail > button {
     width: auto;
+    padding-inline: 10px;
     flex-shrink: 0;
     white-space: nowrap;
     min-height: 44px;
   }
-  .k2-ui .k2-settings-panel:not([hidden]) {
-    padding: 18px 15px;
+  .k2-ui .k2-settings-rail > button + button {
+    margin-top: 0;
+  }
+  .k2-ui .k2-settings-panel:not([data-inline]) {
+    padding: 12px 15px;
   }
 }

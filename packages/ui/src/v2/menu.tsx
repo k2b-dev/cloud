@@ -554,7 +554,7 @@ const Section = (props: {
           const item = () => props.section.items.find((each) => valueOf(each) === value) ?? { label: value };
           return (
             <props.level.RadioItem
-              {...quietEntry(holds)}
+              {...quietPointer(holds)}
               group={props.name}
               value={value}
               label={item().label}
@@ -675,30 +675,19 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
  * without core's roving focus. An author's handler runs before core's and its `preventDefault` skips core's (adapter).
  */
 const HoldsFocus = createContext<Accessor<boolean>>(() => false);
-/** The pointer's handlers of a menu's popup: while it holds the focus, leaving it or pressing its padding takes none. */
-const quietPopup = (holds: Accessor<boolean>) => ({
-  onPointerLeave: (event: Event) => {
+/** When the pointer opens a menu that keeps focus, neither hover nor press may take it. */
+const quietPointer = (holds: Accessor<boolean>, popup = false) => {
+  const prevent = (event: Event) => {
     if (holds()) event.preventDefault();
-  },
-  onPointerDown: (event: Event) => {
-    if (holds()) event.preventDefault();
-  },
-});
-/** The pointer's handlers of an entry: while the menu holds the focus, its hover and press take none. */
-const quietEntry = (holds: Accessor<boolean>) => ({
-  onPointerMove: (event: Event) => {
-    if (holds()) event.preventDefault();
-  },
-  onPointerDown: (event: Event) => {
-    if (holds()) event.preventDefault();
-  },
-});
+  };
+  return popup ? { onPointerLeave: prevent, onPointerDown: prevent } : { onPointerMove: prevent, onPointerDown: prevent };
+};
 
 /** One entry of one kind (submenu, tick, link, deed); its words and states follow the data. */
 const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; value: string; lead: boolean }) => {
   const shared = {
     // keepFocus, opened by the pointer: no focus from hovering or pressing an entry; its click still chooses it
-    ...quietEntry(useContext(HoldsFocus)),
+    ...quietPointer(useContext(HoldsFocus)),
     class: "k2-mi",
     get "data-danger"() {
       return props.item.danger ? "" : undefined;
@@ -730,42 +719,55 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
     // Keep a bottom submenu under the whole row. Reserve at most half the viewport for
     // the child, then lift the parent only by the shortfall. Both levels can scroll.
     let lift = 0;
+    const menu = () => trigger?.closest<HTMLElement>(".k2-menu");
     const below = {
       getBoundingClientRect: () => {
-        const parent = trigger?.closest<HTMLElement>(".k2-menu");
+        const parent = menu();
         if (!parent || !trigger) return new DOMRect();
-        const height = panel?.offsetHeight ?? 0;
-        parent.style.maxHeight = `${window.innerHeight - 2 * edgeRoom - 4 - height}px`;
-        const rect = parent.getBoundingClientRect();
-        const triggerRect = trigger.getBoundingClientRect();
-        if (triggerRect.bottom > rect.bottom) parent.scrollTop += triggerRect.bottom - rect.bottom + 4;
-        const bottom = rect.bottom + lift;
-        lift = Math.max(0, bottom + 4 + height + edgeRoom - window.innerHeight);
-        parent.style.translate = lift ? `0 -${lift}px` : "";
+        const limit = window.innerHeight - edgeRoom - 4 - (panel?.offsetHeight ?? 0);
+        parent.style.maxHeight = `${limit - edgeRoom}px`;
+        const { bottom } = parent.getBoundingClientRect();
+        // Scrolling and lifting affect only y, so the first measurement also gives the anchor's x and width.
         const item = trigger.getBoundingClientRect();
-        return new DOMRect(item.x, bottom - lift, item.width, 0);
+        const excess = item.bottom - bottom;
+        if (excess > 0) parent.scrollTop += excess + 4;
+        const resting = bottom + lift;
+        lift = Math.max(0, resting - limit);
+        parent.style.translate = lift ? `0 -${lift}px` : "";
+        return new DOMRect(item.x, resting - lift, item.width, 0);
       },
     };
+    // Highlight changes also update the store. Only restore the parent on close.
+    const shown = createMemo(() => props.item.submenuBelow && sub.shown());
     createEffect(() => {
-      if (!props.item.submenuBelow || !sub.shown()) return;
-      const parent = trigger?.closest<HTMLElement>(".k2-menu");
+      const open = shown();
+      if (!open && !lift) return;
+      const parent = menu();
       if (!parent || parent.dataset.presentation === "sheet") return;
-      onCleanup(() => {
-        // Moving the open menu back under a stationary pointer can leave keyboard
-        // focus on the menu itself in Chromium. Keep it on the row it came from.
-        if (lift > 0) {
-          requestAnimationFrame(() => {
-            if (document.activeElement === parent && parent.matches(":focus-visible")) trigger?.focus();
-          });
-        }
-        lift = 0;
-        parent.style.translate = "";
-        parent.style.maxHeight = "";
-      });
+      if (open) {
+        onCleanup(() => {
+          parent.style.translate = parent.style.maxHeight = "";
+        });
+        return;
+      }
+      lift = 0;
+      // A late pointerleave caused by lowering the menu is not cancelable. Keep
+      // keyboard focus on its trigger until the mouse moves over the menu again.
+      const guard = new AbortController();
+      const options = { capture: true, signal: guard.signal };
+      const stop = () => guard.abort();
+      parent.addEventListener(
+        "pointerleave",
+        (event) => {
+          if (event.target === parent && document.activeElement === trigger) event.stopImmediatePropagation();
+        },
+        options,
+      );
+      parent.addEventListener("pointermove", stop, options);
+      onCleanup(stop);
     });
     // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
-    const side = () =>
-      props.item.submenuBelow ? "bottom" : trigger?.closest(".k2-menu")?.getAttribute("data-side") === "left" ? "left" : undefined;
+    const side = () => (props.item.submenuBelow ? "bottom" : menu()?.dataset.side === "left" ? "left" : undefined);
     return (
       <>
         <sub.Trigger
@@ -1023,7 +1025,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-columns={columns() === undefined ? undefined : String(columns())}
         style={noMemo(() => (columns() === undefined ? undefined : { "--k2-menu-columns": String(columns()) }))}
         data-keep-focus={quiet() ? "" : undefined}
-        {...quietPopup(quiet)}
+        {...quietPointer(quiet, true)}
         onKeyDown={(event: KeyboardEvent) => {
           byKeys(event);
           if (columns() !== undefined) acrossColumns(event);

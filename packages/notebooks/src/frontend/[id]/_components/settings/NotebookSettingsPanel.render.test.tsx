@@ -165,13 +165,13 @@ describe("Notebook settings", () => {
     expect(html).toContain("Notebook");
     expect(html).toContain("Sharing");
     expect(html).toContain("Data");
-    expect(html).toContain("Lifecycle");
-    expect(html).toContain("View &amp; behavior");
+    expect(html).not.toContain("Lifecycle");
+    expect(html).toContain(">View</button>");
     expect(html).toContain("Templates");
     expect(html).toContain("Access");
     expect(html).toContain("API keys");
     expect(html).toContain("Export &amp; snapshots");
-    expect(html).toContain("Danger zone");
+    expect(html).toContain(">Delete</button>");
     expect(html).toContain('data-k2-part="Section"');
     expect(html).toContain('class="k2-settings-actions"');
     expect(html).not.toContain("Discard");
@@ -182,12 +182,12 @@ describe("Notebook settings", () => {
 
     expect(html.match(/role="tab"/g)).toHaveLength(3);
     expect(html).toContain("General");
-    expect(html).toContain("View &amp; behavior");
+    expect(html).toContain(">View</button>");
     // Everyone who reads the notebook sees its templates; writing decides who changes them.
     expect(html).toContain("Templates");
     expect(html).not.toContain("Sharing");
     expect(html).not.toContain("Export &amp; snapshots");
-    expect(html).not.toContain("Danger zone");
+    expect(html).not.toContain(">Delete</button>");
     expect(html).not.toContain("Discard");
   });
 });

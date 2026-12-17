@@ -293,6 +293,7 @@ export {
   describeChanges,
   type Settings,
   SettingsBar,
+  SettingsContent,
   SettingsDialog,
   type SettingsDialogProps,
   type SettingsPart,

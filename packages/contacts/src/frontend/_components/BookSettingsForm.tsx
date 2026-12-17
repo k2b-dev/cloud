@@ -393,7 +393,7 @@ export default function BookSettingsForm(props: Props) {
       onClose={props.onClose}
       notice={<Show when={reconcileError()}>{(error) => <Failed text={error()} onRetry={() => void settingsCoverage.retry()} />}</Show>}
       tabs={[
-        { id: "general", label: t().tabGeneral, icon: "id", group: t().groupBook, content: general },
+        { id: "general", label: t().tabGeneral, icon: "address-book", group: t().groupBook, content: general },
         { id: "tags", label: t().tabTags, icon: "tags", group: t().groupBook, content: tags },
         ...(props.context().accessEntries
           ? [{ id: "access", label: t().tabAccess, icon: "shield", group: t().groupSharing, content: access }]
@@ -402,7 +402,7 @@ export default function BookSettingsForm(props: Props) {
           ? [{ id: "api-keys", label: t().tabApiKeys, icon: "key", group: t().groupSharing, content: keys }]
           : []),
         { id: "transfer", label: t().tabTransfer, icon: "arrows-exchange", group: t().groupData, content: transfer },
-        { id: "danger", label: t().tabDanger, icon: "trash", group: t().groupLifecycle, content: danger },
+        { id: "danger", label: t().tabDanger, icon: "trash", group: t().groupData, content: danger },
       ]}
     />
   );

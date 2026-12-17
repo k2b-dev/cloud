@@ -133,7 +133,7 @@ then decimal numbers again in the editor, Book view, and PDF.
 
 On wide screens, **Full width** lets text use the available space instead of
 the centered reading column in Write, Read-only, and Book. Toggle it in a
-note's detail panel under **View**, in **Settings → Notebook → View & behavior →
+note's detail panel under **View**, in **Settings → Notebook → View →
 Only for you**, or through **Turn on full width** / **Turn off full width** in
 Cloud search. The choice applies to every notebook and open tab in this browser and
 survives reloads. Full width works only on large screens, where these controls
@@ -160,7 +160,7 @@ undoing your edit preserves other people's concurrent text.
 In the editor, Tab indents: it nests list items together with their sub-items,
 moves between table cells, accepts an open suggestion, and otherwise inserts two
 spaces. Press Esc, then Tab to move focus out of the editor. Each person can
-keep Tab for focus movement under **Settings → Notebook → View & behavior**; the
+keep Tab for focus movement under **Settings → Notebook → View**; the
 choice is stored in that browser. **Ctrl/⌘+]** and **Ctrl/⌘+[** nest and lift list
 items even with that preference; **Indent** and **Outdent** in the editor toolbar
 provide the same controls on phones. **Alt+Up/Down** (Option on a Mac) moves an

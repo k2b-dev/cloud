@@ -57,7 +57,7 @@ Expand **More** for Archive, Trash and Junk.
 | Change the list | **… → Choose list view** switches between conversations and messages. **Select conversations** enables bulk actions. |
 | Continue a draft | **Drafts** lists the most recently edited drafts first. Writers can resume editing. Search matches literal text in the sender, recipients (including Cc and Bcc), subject, body or attachment names. Choose fields under **Filter** before typing. Escape clears the search and returns to **Drafts**. |
 | Cancel delivery | **Outbox** lists scheduled and queued sends after the undo window and grace period. Cancel before processing starts. Counts follow your access and update live. |
-| Add a mailbox | Choose **New mailbox** while signed in. Delivery settings open first when available. |
+| Add a mailbox | Choose **New mailbox** while signed in. The **Account** tab opens first when available. |
 
 Drag the divider beside a conversation to change the width of the list. A wide list shows one line per conversation and keeps search above it. A narrow list moves search into the header.
 
@@ -1034,7 +1034,7 @@ source mailbox.
 `SENDER_IDENTITY_UNVERIFIED` (400) means the selected sender is unavailable or
 not verified. When the identity is available in the mailbox, the message names
 its address. Choose another verified sender, or ask a mailbox administrator to
-open **Mailbox settings → Accounts & identities → Sending identities**, set up
+open **Mailbox settings → Sender → Sending identities**, set up
 and verify the identity, then retry. German draft input errors use a translated
 fallback when no specific translation exists. Structured render and sender
 errors give their specific guidance.

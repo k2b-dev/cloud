@@ -42,7 +42,17 @@ Use `SettingsDialog` for several sections of one resource. Its navigation moves
 above the content on narrow screens. Visited panels keep their inputs and scroll
 positions. Use `settings.openDetail` for a separate item editor and
 `settings.ask` for an inline question. A linked settings page can keep its own
-navigation and place `SettingsBar` last in its pane.
+navigation and place `SettingsBar` last in its pane. Below an `h2` on that page,
+wrap a group of fields and sections in `SettingsContent`. It keeps the same
+compact spacing and puts section titles at level three. The page still owns
+scrolling. Inside a dialog tab, the tab already provides that layout.
+
+Group related tabs under short labels. The active tab uses the app accent.
+Keep each label meaningful on its own because group headings disappear
+when the tabs move above the panel. Each panel starts with its tab label
+as an `h3`. Put fields directly in the panel or give groups distinct
+`Section` titles. They become smaller `h4` headings. The panel sets one
+shared edge for the title, fields, group labels and avatars.
 
 ```tsx
 const settings = createSettings();
