@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, Locator } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 
 const css = readFileSync(new URL("./v2.css", import.meta.url), "utf8");
@@ -51,6 +51,7 @@ for (const width of [390, 1440])
         `<!doctype html><style>${css} #root{padding:16px;display:grid;gap:12px}</style><body class="k2-ui"><div id="root"></div></body>`,
       );
       await page.addScriptTag({ content: client });
+      await settled(page);
       const fields = page.locator('[data-k2-part="Input"]');
       expect(await fields.count()).toBe(12);
       for (let i = 0; i < 6; i++) {
@@ -67,17 +68,21 @@ for (const width of [390, 1440])
         expect(rest.dash).toBe("dashed");
         expect(rest.border).toContain("rgba(0, 0, 0, 0)");
         expect(rest.geometry).toEqual(plain.geometry);
-        await field.hover();
+        await hoverInPlace(field);
+        await settled(page);
         expect(await appearance(field)).toEqual(plain);
         await normal.locator("input,textarea").focus();
+        await settled(page);
         const focused = await appearance(normal);
         expect(focused.ring).not.toBe("none");
         if (i === 0) await field.getByText("€").click();
         else await control.focus();
         await page.mouse.move(0, 0);
+        await settled(page);
         expect(await control.evaluate((e) => document.activeElement === e)).toBe(true);
         expect(await appearance(field)).toEqual(focused);
         await control.blur();
+        await settled(page);
         expect(await appearance(field)).toEqual(rest);
       }
       const unit = fields.first().getByText("€");
@@ -85,9 +90,11 @@ for (const width of [390, 1440])
       expect(await line()).toBe("dashed");
       const first = fields.first().locator("input");
       await first.focus();
+      await settled(page);
       expect(await line()).toBe("none");
       await first.fill("");
       await first.press("Tab");
+      await settled(page);
       expect((await appearance(fields.first())).line).toBe("none");
       expect((await appearance(fields.first())).border).toBe((await appearance(fields.nth(6))).border);
       expect(errors).toEqual([]);
