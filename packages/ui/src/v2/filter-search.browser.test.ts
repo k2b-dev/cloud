@@ -393,3 +393,32 @@ test("a list with a separate count names the phone action without adding a secon
     await page.getByRole("dialog").getByRole("button", { name: "Show 2 orders" }).waitFor();
   });
 }, 30_000);
+
+test("a category search keeps its ancestors and counts, and a branch replaces individual children", async () => {
+  await withPage(1180, async (page) => {
+    await page.locator(".k2-fbar-add button").click();
+    await page.getByRole("menuitem", { name: "Category" }).click();
+    const search = page.getByRole("searchbox", { name: "Search Category" });
+    await search.fill("vas");
+    const tree = page.getByRole("group", { name: "Category", exact: true });
+    expect(await tree.getByRole("checkbox").count()).toBe(3);
+    const vases = tree.getByRole("checkbox", { name: /Vases.*7/ });
+    await vases.focus();
+    await page.keyboard.press("Space");
+    expect(await vases.isChecked()).toBe(true);
+    await search.fill("");
+    const home = tree.getByRole("checkbox", { name: /Home.*15/ });
+    expect(await home.evaluate((el) => el instanceof HTMLInputElement && el.indeterminate)).toBe(true);
+    await home.check();
+    expect(await vases.isDisabled()).toBe(true);
+    expect(await vases.isChecked()).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await page.locator(".k2-fbar-flow").textContent()).toContain("Home");
+    expect(await page.locator(".k2-fbar-flow").textContent()).not.toContain("Vases");
+    await page.locator(".k2-fbar-add button").click();
+    await page.getByRole("menuitem", { name: "Bids" }).click();
+    await page.getByRole("button", { name: "is 0", exact: true }).click();
+    await page.keyboard.press("Escape");
+    expect(await page.locator(".k2-fbar-flow").textContent()).toContain("Bids is 0");
+  });
+}, 30000);

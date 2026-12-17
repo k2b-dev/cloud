@@ -334,6 +334,9 @@ export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts, se
   });
   content.observe(bar, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: states });
   fold([entry]);
+  // New sibling panes and hosted menus can finish mounting after the first synchronous measurement.
+  // Read their final widths once before paint, without waiting for the resize observer's next frame.
+  if (!served) queueMicrotask(() => refold(bar));
   return {
     stop: () => {
       content.disconnect();

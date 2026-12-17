@@ -134,6 +134,35 @@ Accounts and Notebooks navigate to server-rendered results. Spaces keeps
 the selected task and adds a history entry when the matching list, table
 or board arrives. Back and Forward restore both the query and its results.
 
+For a compact host toolbar place the search and a `FilterBar variant="toolbar"`
+in a wrapping flex row. Three filters move the whole bar below search.
+Keep each suggestion in the search combobox tied to its field. Picking a
+supplier calls `query.set(state, "supplier", [id])`. Keep the old state and
+explain the error if the address cannot hold the change. Use `field.lookup`
+for remote results with a second line (`meta`) and a result limit.
+A number range with equal ends reads as an exact match, including zero.
+
+For a fixed category tree, supply parent codes on the choices. Each count
+includes that category and its descendants. Pass counts to the bar with
+the other filters applied. A search keeps the path to each result visible.
+
+```ts
+const category = field.choice({
+  label: t("Category"),
+  counts: true,
+  options: [
+    { value: "home", label: t("Home") },
+    { value: "vases", parent: "home", label: t("Vases") },
+  ],
+})
+```
+
+Include this field in the query. A selection of Home saves only
+`category=home` in the address. On the server, use
+`category.tree?.selection(state.filters.category ?? []).included` to get
+the matching codes, including `vases`. An empty selection adds no restriction.
+Codes must be unique and each branch must lead to a root.
+
 ## Search server-rendered lists
 
 Use the shared `SearchBar` for a list whose results come from its page loader:
