@@ -1,5 +1,14 @@
 # FileDropzone
 
+In `@k2b/ui/v2`, put `FileDrop` directly inside `Field`. Its label focuses
+the Choose files button; the field hint or error and FileDrop’s own hint
+describe that button. An error marks the drop surface, which keeps the
+field’s control edges. A shared field lock disables picking, dropping and
+pasting; a pending custom choice is discarded when the control locks.
+On touch screens Choose files is a quiet action with a full-height target,
+following the rule that framed secondary actions belong in page heads.
+Files still reach `onFiles`; the application owns upload and persistence.
+
 `FileDropzone` provides file-picker and drag-and-drop input. The parent owns validation beyond file type, upload progress, persistence, and the list of accepted files.
 
 ## Use FileDropzone

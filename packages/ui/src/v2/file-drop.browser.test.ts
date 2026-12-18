@@ -133,7 +133,7 @@ test("1440 px: a kind the place does not take is rejected; picking files hands t
   });
 });
 
-test("390 px, touch: the place is its one button, framed, above the hint, without words about dragging", async () => {
+test("390 px, touch: one quiet button above the hint, without words about dragging", async () => {
   await withPage(true, async (page) => {
     const choose = page.locator(".k2-file-drop-note > .k2-btn");
     await choose.waitFor({ state: "visible" });
@@ -141,7 +141,7 @@ test("390 px, touch: the place is its one button, framed, above the hint, withou
       framed: getComputedStyle(button).borderTopColor !== "rgba(0, 0, 0, 0)",
       tall: Math.round(button.getBoundingClientRect().height) >= 32,
     }));
-    expect(look).toEqual({ framed: true, tall: true });
+    expect(look).toEqual({ framed: false, tall: true });
     await page.getByText("Dateien hierher ziehen", { exact: true }).waitFor({ state: "hidden" });
     await page.locator(".k2-file-drop-hint").waitFor({ state: "visible" });
     expect(await page.locator(".k2-file-drop .k2-btn").count()).toBe(1);

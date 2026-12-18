@@ -1,5 +1,6 @@
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { useFilePick } from "./behavior/files";
+import { useField } from "./controls";
 import { useFileDropMessages } from "./file-drop-messages";
 import { Icon } from "./icon";
 import { safeProps } from "./safe-props";
@@ -158,42 +159,57 @@ export type FileDropProps = {
  * a thin dashed edge on the column's text edges, "Drag files here" and a quiet "or Choose files · hint". While files
  * are dragged over it, its edge is whole in the app's colour over its tint and it says "Release to attach"; a drag that
  * leaves the window, ends elsewhere, Escape or a hidden page ends that. On a touch screen, where nothing is dragged, its
- * one button is framed, above the hint. Pasted files arrive too while the focus is in it.
+ * one button is a quiet action above the hint. Pasted files arrive too while the focus is in it.
+ * Inside a Field its label focuses the picker, and its hint and error describe it.
  */
 export const FileDrop = (incoming: FileDropProps) => {
   const props = safeProps(incoming);
+  const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
+  const words = createUniqueId();
+  const note = createUniqueId();
+  let trigger: HTMLElement | undefined;
+  field?.named(() => trigger?.focus());
   const t = useFileDropMessages();
   const pick = useFilePick(() => ({
     onValueChange: (files) => {
-      if (files.length) props.onFiles(files);
+      if (!disabled() && files.length) props.onFiles(files);
     },
-    onReject: (files) => props.onReject?.(files),
+    onReject: (files) => {
+      if (!disabled()) props.onReject?.(files);
+    },
     accept: props.accept,
     maxSize: props.maxSize,
     multiple: !props.single,
-    disabled: props.disabled,
+    disabled: disabled(),
   }));
   // the app's own chooser could not load the files: said in place of the hint until the next choice, in the words of
   // this catalog (a cause's message is no text for the person)
   const [failure, setFailure] = createSignal<string>();
   // one choice at a time: a second press while the chooser runs asks nothing
   let choosing = false;
+  let choice = 0;
+  onCleanup(() => choice++);
   const chooseWith = (choose: () => Promise<readonly File[]>) => {
-    if (choosing) return;
+    if (choosing || disabled()) return;
     choosing = true;
+    const request = ++choice;
     setFailure();
     // a chooser that throws at once fails as one that rejects
     Promise.resolve()
-      .then(choose)
+      .then(() => (!disabled() && request === choice ? choose() : []))
       .then(
         (files) => {
+          if (disabled() || request !== choice) return;
           const fit = (file: File) => accepts(file, props.accept) && (props.maxSize === undefined || file.size <= props.maxSize);
           const taken = files.filter(fit).slice(0, props.single ? 1 : undefined);
           const rejected = files.filter((file) => !fit(file));
           if (taken.length) props.onFiles(taken);
           if (rejected.length) props.onReject?.(rejected);
         },
-        () => setFailure(t().failed),
+        () => {
+          if (!disabled() && request === choice) setFailure(t().failed);
+        },
       )
       .finally(() => {
         choosing = false;
@@ -206,14 +222,28 @@ export const FileDrop = (incoming: FileDropProps) => {
     entered.clear();
     setOver(false);
   };
+  createEffect(() => {
+    if (!disabled()) return;
+    choice++;
+    reset();
+  });
+  const described = () => [field?.described, (failure() ?? props.hint) ? note : undefined].filter(Boolean).join(" ") || undefined;
   onMount(() => onCleanup(watchDragEnd(reset)));
   return (
-    <pick.Root class="k2-file-drop" data-k2-part="FileDrop">
+    <pick.Root
+      class="k2-file-drop"
+      data-k2-part="FileDrop"
+      data-disabled={disabled() ? "" : undefined}
+      data-invalid={field?.invalid ? "" : undefined}
+      role={field?.label ? "group" : undefined}
+      aria-labelledby={field?.label}
+      aria-describedby={field?.described}
+    >
       <pick.Dropzone
         class="k2-file-drop-zone"
         data-over={over() ? "" : undefined}
         onDragEnter={(event: DragEvent) => {
-          if (props.disabled || !carriesFiles(event) || !event.target) return;
+          if (disabled() || !carriesFiles(event) || !event.target) return;
           entered.add(event.target);
           setOver(true);
         }}
@@ -226,19 +256,27 @@ export const FileDrop = (incoming: FileDropProps) => {
         <span class="k2-file-drop-words">{over() ? t().release : t().drag}</span>
         <span class="k2-file-drop-note">
           <span class="k2-file-drop-or">{t().or}</span>
-          {/* one button: a link in the note where files are dragged, framed on a touch screen (v2.css) */}
+          {/* One quiet action; a touch screen gives it a full-height target (v2.css). */}
           <pick.Trigger
+            ref={(element: HTMLElement) => {
+              trigger = element;
+            }}
             class="k2-btn"
             data-k2-part="Button"
+            aria-labelledby={field?.label ? `${field.label} ${words}` : undefined}
+            aria-describedby={described()}
+            aria-invalid={field?.invalid ? "true" : undefined}
             onClick={(event: MouseEvent) => {
               // the app's chooser in place of the device's dialog: the handler runs before core's, which it skips
-              if (!props.choose || props.disabled) return;
+              if (!props.choose || disabled()) return;
               event.preventDefault();
               chooseWith(props.choose);
             }}
           >
             <Icon name="paperclip" />
-            <span class="k2-btn-label">{t().choose}</span>
+            <span class="k2-btn-label" id={words}>
+              {t().choose}
+            </span>
           </pick.Trigger>
           <Show when={failure() ?? props.hint}>
             {(hint) => (
@@ -246,7 +284,7 @@ export const FileDrop = (incoming: FileDropProps) => {
                 <span class="k2-file-drop-dot" aria-hidden="true">
                   ·
                 </span>
-                <span class="k2-file-drop-hint" role={failure() ? "alert" : undefined} data-failed={failure() ? "" : undefined}>
+                <span class="k2-file-drop-hint" id={note} role={failure() ? "alert" : undefined} data-failed={failure() ? "" : undefined}>
                   {hint()}
                 </span>
               </>

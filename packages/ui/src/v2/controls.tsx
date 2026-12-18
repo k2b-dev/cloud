@@ -52,6 +52,8 @@ export type FieldIds = {
   /** The id of the label line, when the field has a label. */
   label?: string;
   invalid: boolean;
+  /** Whether the field locks its control, in addition to the control's own disabled state. */
+  disabled?: boolean;
   required: boolean;
   name?: string;
   /** The id of the hint or error, while there is one. */
@@ -91,7 +93,7 @@ export type FieldProps = {
    * `href` it is a way elsewhere, such as "Passwort vergessen?", and reads as a link, in the link colour.
    */
   action?: Action;
-  /** The one control: `Input`, `Select`, `DateInput`, `TimeInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `CodeField`, `Slider` or `ColorInput`. */
+  /** The one control: `Input`, `Select`, `DateInput`, `TimeInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `CodeField`, `Slider`, `ColorInput` or `FileDrop`. */
   children: JSX.Element;
 };
 
