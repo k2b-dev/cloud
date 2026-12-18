@@ -1,13 +1,13 @@
 import { text } from "@k2b/stdlib";
 import type { ChooseFilesOptions } from "./FileChooser";
-import { fileChooserMessages } from "./file-chooser-messages";
+import { fileActionMessages } from "./file-action-messages";
 
 /**
  * Why files picked or dropped from this device do not fit the caller's limits, in the chooser's words, or
  * `undefined`. The same `maxFiles`, `maxBytes`, and `maxTotalBytes` apply as to files from providers.
  */
 export const deviceFilesProblem = (files: readonly File[], options: ChooseFilesOptions, locale: string): string | undefined => {
-  const t = fileChooserMessages.resolve([locale]).t;
+  const t = fileActionMessages.resolve([locale]).t;
   const bytes = (value: number) => text.pprintBytes(value, { locale });
   const most = options.multiple ? options.maxFiles : 1;
   if (most !== undefined && files.length > most) return t.tooMany({ count: most });
