@@ -28,7 +28,13 @@ export type FieldsScreenProps = {
   liveCursor?: string;
 };
 
-type Pending = { changes: FieldChange[]; dryRun: DryRun; resolve: (stored: FieldsDraft | false) => void };
+type Pending = {
+  value: FieldsDraft;
+  version: number;
+  changes: FieldChange[];
+  dryRun: DryRun;
+  resolve: (stored: FieldsDraft | false) => void;
+};
 
 /**
  * The tab "Felder" of a table's configuration, ported from cloud-dev/grids-v2-neu v19 (parts 4 A, B, F and 6): the
@@ -52,7 +58,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   const [showVersions, setShowVersions] = createSignal(false);
   const store = props.store ?? apiFieldsStore(base().id, config().id, t, locale);
   /** A save in flight: the dialog's button cannot send the same change twice. */
-  let saving = false;
+  const [saving, setSaving] = createSignal(false);
 
   const fields = createMemo(() => fieldsOf(draft.value()));
   const openField = createMemo(() => fields().find((field) => field.id === open()));
@@ -136,12 +142,19 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   const onSave = async (value: FieldsDraft) => {
     const changes = changesOf(draft.stored(), value);
     if (changes.length === 0) return value;
-    const checked = await store.check(version(), fieldsOf(value), changes);
+    const checkedVersion = version();
+    const checked = await store.check(checkedVersion, fieldsOf(value), changes);
+    if (value !== draft.value() || version() !== checkedVersion) {
+      toast(t().checkAgain, { status: "bad" });
+      return false;
+    }
     if (!checked.ok) {
       toast(checked.reason, { status: "bad" });
       return false;
     }
-    return new Promise<FieldsDraft | false>((resolve) => setPending({ changes, dryRun: checked.dryRun, resolve }));
+    return new Promise<FieldsDraft | false>((resolve) =>
+      setPending({ value, version: checkedVersion, changes, dryRun: checked.dryRun, resolve }),
+    );
   };
   const settle = (result: FieldsDraft | false) => {
     pending()?.resolve(result);
@@ -149,15 +162,26 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   };
   const change = async () => {
     const state = pending();
-    if (!state || saving) return;
-    saving = true;
+    if (!state || saving()) return;
+    if (state.value !== draft.value() || state.version !== version()) {
+      settle(false);
+      toast(t().checkAgain, { status: "bad" });
+      return;
+    }
+    setSaving(true);
     // The dialog lets "Ändern" through with failing values only once the person chose to empty them.
-    const clearFailing = state.dryRun.kind === "convert" && state.dryRun.failing > 0;
-    const saved = await store.save(version(), fieldsOf(draft.value()), state.changes, { clearFailing });
-    saving = false;
+    const clearFailing = state.dryRun.conversions.some((run) => run.failing > 0);
+    const saved = await store.save(state.version, fieldsOf(state.value), state.changes, { clearFailing }).finally(() => setSaving(false));
+    if (pending() !== state) return;
     if (!saved.ok) {
       // A busy base keeps the dialog and offers the same change again; any other refusal ends it, the draft stays.
-      if (saved.retry) return void toast(saved.reason, { status: "bad", retry: () => void change() });
+      if (saved.retry)
+        return void toast(saved.reason, {
+          status: "bad",
+          retry: () => {
+            if (pending() === state) void change();
+          },
+        });
       toast(saved.reason, { status: "bad" });
       settle(false);
       return;
@@ -168,7 +192,10 @@ export default function FieldsScreen(props: FieldsScreenProps) {
     if (open() && !saved.config.fields.some((field) => field.id === open())) go(undefined);
     const made = saved.config.schemaVersion;
     // Undoing a change brings the whole base back, so it asks first, as the button in Versionen does.
-    toast(t().versionSaved({ version: made }), { status: "ok", undo: () => void restore(made) });
+    toast(t().versionSaved({ version: made }), {
+      status: "ok",
+      ...(saved.config.versions.some((v) => v.version === made && v.backup) ? { undo: () => void restore(made) } : {}),
+    });
   };
   const addInstead = () => {
     const retype = pending()?.changes.find((change) => change.kind === "type");
@@ -226,7 +253,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
         scrollKey="grids-config-felder"
         wideOnly={configOnPhone(locale(), base().id, config().id)}
       >
-        <Canvas label={t().configTitle({ table: config().name })}>
+        <Canvas sticky label={t().configTitle({ table: config().name })}>
           <div class="gv-cfg" data-open={openField() ? "" : undefined}>
             <ConfigHead
               locale={locale()}
@@ -280,6 +307,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                 {(field) => (
                   <FieldEditor
                     field={field()}
+                    fields={fields()}
                     tables={tables()}
                     examples={config().examples}
                     onChange={update}
@@ -306,6 +334,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
               }}
               base={base().name}
               changes={state().changes}
+              busy={saving()}
               dryRun={state().dryRun}
               recordHref={(id) => v2Paths.record(base().id, config().id, id)}
               onChange={() => void change()}

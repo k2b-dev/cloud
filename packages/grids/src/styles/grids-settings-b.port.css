@@ -43,43 +43,6 @@
   color: var(--k2-text);
 }
 
-/* one setting: words left, the control at a fixed width beside them */
-.gs-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 32px;
-  align-items: start;
-  padding: 14px 0;
-  border-top: var(--k2-hairline-subtle);
-}
-
-.gs-sec > h2 + .gs-row {
-  border-top: 0;
-  padding-top: 0;
-}
-.gs-l {
-  min-width: 0;
-  padding-top: 8px;
-}
-.gs-l b {
-  display: block;
-  font-weight: 500;
-  color: var(--k2-text);
-}
-.gs-l span {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--k2-n500);
-}
-.gs-ctl {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
 /* the preview beside the settings */
 .gs-preview {
   min-width: 0;
@@ -147,13 +110,6 @@
 @container gv-cfg (max-width: 600px) {
   .gs-content {
     padding: 4px 16px 24px;
-  }
-  .gs-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-  }
-  .gs-l {
-    padding-top: 0;
   }
   .gs-preview {
     padding: 16px 16px 88px;

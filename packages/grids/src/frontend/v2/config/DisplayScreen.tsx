@@ -1,4 +1,4 @@
-import { Canvas, Input, Pane, Select, TagsInput, useLocale } from "@k2b/ui/v2";
+import { Canvas, Input, Pane, Select, Setting, TagsInput, useLocale } from "@k2b/ui/v2";
 import { createComputed, createSignal, type JSX, on, Show } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
@@ -9,7 +9,6 @@ import { fileSize } from "../transfer/ExportDialog";
 import ConfigHead from "./ConfigHead";
 import { displayMessages } from "./display-messages";
 import { type DisplaySettings, fieldsOfType, HEAD_FACTS, readableFields, TILE_FIELDS } from "./display-model";
-import SetRow from "./SetRow";
 import { configOnPhone } from "./wide-note";
 
 export type DisplayScreenProps = {
@@ -104,22 +103,22 @@ export default function DisplayScreen(props: DisplayScreenProps) {
               <div class="gs-content">
                 <section class="gs-sec" aria-labelledby={id("record")}>
                   <h2 id={id("record")}>{t().record}</h2>
-                  <SetRow label={t().recordName}>
+                  <Setting label={t().recordName}>
                     <Input
                       label={t().recordName}
                       value={settings().recordName}
                       onInput={(recordName) => change({ ...settings(), recordName })}
                     />
-                  </SetRow>
-                  <SetRow label={t().title}>
+                  </Setting>
+                  <Setting label={t().title}>
                     <Select
                       label={t().title}
                       options={options(fieldsOfType(fields(), "text", "sequence", "reference"))}
                       value={settings().title}
                       onChange={(title) => change({ ...settings(), title })}
                     />
-                  </SetRow>
-                  <SetRow label={t().facts}>
+                  </Setting>
+                  <Setting label={t().facts}>
                     <TagsInput
                       label={t().facts}
                       value={settings().facts.map(nameOf)}
@@ -128,19 +127,19 @@ export default function DisplayScreen(props: DisplayScreenProps) {
                       placeholder={t().pickField}
                       onChange={(names) => change({ ...settings(), facts: ids(names, HEAD_FACTS) })}
                     />
-                  </SetRow>
+                  </Setting>
                 </section>
                 <section class="gs-sec" aria-labelledby={id("tiles")}>
                   <h2 id={id("tiles")}>{t().tiles}</h2>
-                  <SetRow label={t().picture}>
+                  <Setting label={t().picture}>
                     <Select
                       label={t().picture}
                       options={options(fieldsOfType(fields(), "file"), true)}
                       value={settings().tiles.picture ?? ""}
                       onChange={(picture) => change({ ...settings(), tiles: { ...settings().tiles, picture: picture || null } })}
                     />
-                  </SetRow>
-                  <SetRow label={t().tileFields} hint={t().tileFieldsHint({ count: TILE_FIELDS })}>
+                  </Setting>
+                  <Setting label={t().tileFields} hint={t().tileFieldsHint({ count: TILE_FIELDS })}>
                     <TagsInput
                       label={t().tileFields}
                       value={settings().tiles.fields.map(nameOf)}
@@ -149,35 +148,35 @@ export default function DisplayScreen(props: DisplayScreenProps) {
                       placeholder={t().pickField}
                       onChange={(names) => change({ ...settings(), tiles: { ...settings().tiles, fields: ids(names, TILE_FIELDS) } })}
                     />
-                  </SetRow>
-                  <SetRow label={t().choiceOnPicture}>
+                  </Setting>
+                  <Setting label={t().choiceOnPicture}>
                     <Select
                       label={t().choiceOnPicture}
                       options={options(fieldsOfType(fields(), "select"), true)}
                       value={settings().tiles.choice ?? ""}
                       onChange={(choice) => change({ ...settings(), tiles: { ...settings().tiles, choice: choice || null } })}
                     />
-                  </SetRow>
-                  <SetRow label={t().columnSum} hint={t().columnSumHint}>
+                  </Setting>
+                  <Setting label={t().columnSum} hint={t().columnSumHint}>
                     <Select
                       label={t().columnSum}
                       options={options(fieldsOfType(fields(), "integer", "decimal", "money", "sum"), true)}
                       value={settings().tiles.sum ?? ""}
                       onChange={(sum) => change({ ...settings(), tiles: { ...settings().tiles, sum: sum || null } })}
                     />
-                  </SetRow>
+                  </Setting>
                 </section>
                 <section class="gs-sec" aria-labelledby={id("calendar")}>
                   <h2 id={id("calendar")}>{t().calendar}</h2>
-                  <SetRow label={t().start}>
+                  <Setting label={t().start}>
                     <Select
                       label={t().start}
                       options={options(fieldsOfType(fields(), "date"), true)}
                       value={settings().calendar.start ?? ""}
                       onChange={(start) => change({ ...settings(), calendar: { ...settings().calendar, start: start || null } })}
                     />
-                  </SetRow>
-                  <SetRow label={t().end}>
+                  </Setting>
+                  <Setting label={t().end}>
                     <Select
                       label={t().end}
                       options={options(
@@ -187,15 +186,15 @@ export default function DisplayScreen(props: DisplayScreenProps) {
                       value={settings().calendar.end ?? ""}
                       onChange={(end) => change({ ...settings(), calendar: { ...settings().calendar, end: end || null } })}
                     />
-                  </SetRow>
-                  <SetRow label={t().colourBy}>
+                  </Setting>
+                  <Setting label={t().colourBy}>
                     <Select
                       label={t().colourBy}
                       options={options(fieldsOfType(fields(), "select"), true)}
                       value={settings().calendar.color ?? ""}
                       onChange={(color) => change({ ...settings(), calendar: { ...settings().calendar, color: color || null } })}
                     />
-                  </SetRow>
+                  </Setting>
                 </section>
               </div>
               <aside class="gs-preview" aria-label={t().preview}>

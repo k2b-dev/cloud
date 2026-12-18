@@ -154,16 +154,14 @@ export type FormulaExample = { expression: string; factors: [string, string]; pa
  * What a dry run of a change to one field found: how many values convert, are empty or fail, a few of them as an
  * example, or why the change cannot be made at all.
  */
-export type DryRun =
-  | {
-      kind: "convert";
-      convertible: number;
-      empty: number;
-      failing: number;
-      /** A few records with their value now and after; `after` is undefined where the value fails. */
-      samples: { id: string; title: string; now: string; after?: string }[];
-      /** The failing values as a phrase for the phone's list ("„zehn“ ist keine Zahl"). */
-      failingWord: string;
-    }
-  | { kind: "blocked"; finalised: number }
-  | { kind: "none" };
+export type DryRun = {
+  destructive: boolean;
+  blocked?: { field: string; finalised: number };
+  conversions: {
+    field: string;
+    convertible: number;
+    empty: number;
+    failing: number;
+    samples: { id: string; title: string; now: string; after?: string }[];
+  }[];
+};

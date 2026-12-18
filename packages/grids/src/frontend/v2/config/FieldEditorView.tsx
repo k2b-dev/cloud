@@ -73,9 +73,6 @@ export default function FieldEditorView(props: FieldEditorViewProps) {
                   {(entry) => (
                     <tr data-on={entry.id === columns().open ? "" : undefined}>
                       <td>
-                        <i class="ti ti-grip-vertical" aria-hidden="true" />
-                      </td>
-                      <td>
                         <button
                           type="button"
                           class="gv-subtbl-open"

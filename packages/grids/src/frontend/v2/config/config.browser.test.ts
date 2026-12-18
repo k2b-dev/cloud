@@ -83,6 +83,15 @@ describe("Konfiguration › Felder", () => {
       expect(await list.getByRole("listitem").count()).toBe(14);
       expect(await list.innerText()).toContain("Laufende Nummer · Format RE-2026-#####");
       expect(await list.innerText()).toContain("Liste · 5 Spalten · bis 500 Zeilen");
+      await field(tab, "Datum").click();
+      const panel = tab.getByRole("complementary", { name: "Datum" });
+      await panel.waitFor();
+      // The shell leaves an inset outside the pane. The separator runs to the pane's own lower edge.
+      expect(
+        await panel.evaluate((el) => el.closest(".k2-scroll")!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom),
+      ).toBeLessThanOrEqual(1);
+      await tab.goBack();
+      await panel.waitFor({ state: "detached" });
       await field(tab, "Positionen").click();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("field") === "positionen");
       const editor = tab.getByRole("complementary", { name: "Positionen" });
@@ -132,6 +141,7 @@ describe("Konfiguration › Felder", () => {
       const dialog = tab.getByRole("dialog", { name: "„Positionen“ ändert sich" });
       await dialog.waitFor();
       expect(await dialog.innerText()).toContain("Kein gespeicherter Wert ändert sich.");
+      expect(await dialog.locator(".gv-safe").count()).toBe(0);
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       await dialog.waitFor({ state: "detached" });
       expect(await bar(tab).innerText()).toContain("1 Änderung");
@@ -141,6 +151,24 @@ describe("Konfiguration › Felder", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("field removal never promises unchanged values", async () => {
+    const { context, tab } = await openV2(wide, `${KUNDEN}?field=rabatt`);
+    try {
+      await tab.getByRole("button", { name: "Aktionen für Rabatt" }).click();
+      await tab.getByRole("menuitem", { name: "Feld löschen" }).click();
+      await tab
+        .getByRole("alertdialog")
+        .getByRole("button", { name: /löschen/i })
+        .click();
+      await bar(tab).getByRole("button", { name: "Vorschau" }).click();
+      const confirmation = tab.getByRole("dialog");
+      expect(await confirmation.innerText()).toContain("gespeicherten Werte dieses Felds werden gelöscht");
+      expect(await confirmation.innerText()).not.toContain("Kein gespeicherter Wert");
+    } finally {
+      await context.close();
+    }
+  }, 60000);
 
   test("a type change runs the dry run; Ändern waits until the failing values are handled, then makes a version", async () => {
     const { context, tab, errors } = await openV2(wide, `${KUNDEN}?field=rabatt`);
@@ -204,6 +232,42 @@ describe("Konfiguration › Felder", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("discard resets the open column's unit without leaving the editor", async () => {
+    const { context, tab } = await openV2(wide, `${RECHNUNGEN}?field=positionen`);
+    try {
+      const editor = tab.getByRole("complementary", { name: "Positionen" });
+      await editor.getByRole("button", { name: "Menge", exact: true }).click();
+      const unit = editor.getByRole("textbox", { name: "Einheit" });
+      await unit.fill("kg");
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      expect(await unit.inputValue()).toBe("");
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+
+  test("a new list column takes focus and becomes a selectable source for a sum", async () => {
+    const { context, tab } = await openV2(wide, `${RECHNUNGEN}?field=positionen`);
+    try {
+      const editor = tab.getByRole("complementary", { name: "Positionen" });
+      await editor.getByRole("button", { name: "Spalte", exact: true }).click();
+      const name = editor.getByRole("textbox", { name: "Spaltenname" });
+      expect(await name.evaluate((el) => el === document.activeElement)).toBe(true);
+      await name.fill("Tage");
+      await editor.getByRole("combobox", { name: "Typ ändern" }).click();
+      await tab.getByRole("option", { name: "Dezimal" }).click();
+      await tab.getByRole("button", { name: "Feld", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Summe", exact: true }).click();
+      await tab.getByRole("combobox").first().click();
+      await tab.getByRole("option", { name: "Positionen" }).click();
+      await tab.getByRole("combobox", { name: "Spalte" }).click();
+      await tab.getByRole("option", { name: "Tage" }).click();
+      expect(await tab.getByRole("combobox", { name: "Spalte" }).innerText()).toContain("Tage");
+    } finally {
+      await context.close();
+    }
+  }, 60000);
 
   test("+ Feld offers the field types in three groups and opens the new field", async () => {
     const { context, tab, errors } = await openV2(wide, RECHNUNGEN);

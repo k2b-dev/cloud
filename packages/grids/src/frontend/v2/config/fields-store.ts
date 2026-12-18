@@ -69,21 +69,26 @@ export const tableConfigOf = (config: V2TableConfig, t: V2Words, locale: string)
   };
 };
 
-/** The dry run of the first type change, or the change as a whole when it changes no type. */
+/** Preserve every affected field and the engine's backup decision. */
 export const dryRunOf = (preview: SchemaPreview, table: string, changes: FieldChange[]): DryRun => {
-  const retype = changes.find((change) => change.kind === "type");
-  const field = retype?.kind === "type" ? retype.before.id : undefined;
-  const blocked = preview.blocked.find((entry) => entry.table === table && (!field || entry.field === field));
-  if (blocked) return { kind: "blocked", finalised: blocked.finalised };
-  const run = field ? preview.conversions.find((entry) => entry.table === table && entry.field === field) : undefined;
-  if (!run) return { kind: "none" };
+  const label = (id: string) => changes.find((change) => "before" in change && change.before.id === id);
+  const name = (id: string) => {
+    const change = label(id);
+    return change && "before" in change ? change.before.name : id;
+  };
+  const blocked = preview.blocked.find((entry) => entry.table === table);
   return {
-    kind: "convert",
-    convertible: run.convertible,
-    empty: run.empty,
-    failing: run.failingCount,
-    samples: run.failing.map((value) => ({ id: String(value.id), title: `#${value.id}`, now: String(value.value) })),
-    failingWord: run.failing[0] ? String(run.failing[0].value) : "",
+    destructive: preview.destructive,
+    blocked: blocked ? { field: name(blocked.field ?? ""), finalised: blocked.finalised } : undefined,
+    conversions: preview.conversions
+      .filter((entry) => entry.table === table)
+      .map((run) => ({
+        field: name(run.field),
+        convertible: run.convertible,
+        empty: run.empty,
+        failing: run.failingCount,
+        samples: run.failing.map((value) => ({ id: String(value.id), title: `#${value.id}`, now: String(value.value) })),
+      })),
   };
 };
 

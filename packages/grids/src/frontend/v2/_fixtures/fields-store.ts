@@ -21,7 +21,13 @@ export const fixtureFieldsStore = (
     },
     async check(_version, _fields, changes) {
       const retype = changes.find((change) => change.kind === "type");
-      return { ok: true, dryRun: retype?.kind === "type" ? dryRunFixture(config.id, retype.before, retype.after) : { kind: "none" } };
+      return {
+        ok: true,
+        dryRun:
+          retype?.kind === "type"
+            ? dryRunFixture(config.id, retype.before, retype.after)
+            : { destructive: changes.some((c) => c.kind === "remove"), conversions: [] },
+      };
     },
     async save(version, fields, changes) {
       const made = version + 1;

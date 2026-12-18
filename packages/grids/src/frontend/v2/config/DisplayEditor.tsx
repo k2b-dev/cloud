@@ -86,19 +86,26 @@ export default function DisplayEditor(props: DisplayEditorProps) {
   // one save at a time, always the newest settings: a slow older answer never lands after a newer one
   const saveLatest = latestSave(save);
   /** Saves the newest settings; a success takes the mark away, a failure throws. */
+  let sending = 0;
   const send = async () => {
     clearTimeout(timer);
-    await saveLatest(latest());
+    sending++;
+    try {
+      await saveLatest(latest());
+    } finally {
+      sending--;
+    }
     setFailed(false);
   };
   const changes = {
-    count: () => (failed() ? changesOf(latest(), stored()) : 0),
+    count: () => changesOf(latest(), stored()),
     discard: () => {
       clearTimeout(timer);
       setFailed(false);
       const back = { ...stored() };
       setLatest(back);
       setShown(back);
+      if (sending) void send().catch(() => setFailed(true));
     },
     save: send,
   };
@@ -122,7 +129,7 @@ export default function DisplayEditor(props: DisplayEditorProps) {
       }
       unsaved={
         <Show when={props.editable}>
-          <UnsavedBar changes={changes} saveLabel={words().retry} />
+          <UnsavedBar changes={changes} saveLabel={failed() ? words().retry : undefined} />
         </Show>
       }
     />

@@ -46,7 +46,7 @@ describe("Regeln", () => {
       // the invoices' check: drafts pass, a finalised invoice's Brutto is Netto plus USt
       await tab.getByText("Brutto ist Netto plus USt.").waitFor();
       await tab.getByText("nicht finalisiert oder Brutto = Netto + USt", { exact: true }).waitFor();
-      await tab.getByText("Alle 214 Rechnungen erfüllen die Regel.").first().waitFor();
+      expect(await tab.getByText("Alle 214 Rechnungen erfüllen die Regel.").count()).toBe(0);
       await settled(tab);
       await shoot(tab, "rules-light-1440");
       await expectClean(tab);
@@ -81,7 +81,7 @@ describe("Regeln", () => {
       await pick(tab, "dann: Vergleich", "ist nicht");
       await tab.getByRole("textbox", { name: "dann: Ein Wert" }).fill("?");
       await tab.getByRole("textbox", { name: "Meldung" }).fill("Eine Bestellnummer ist mehr als ein Fragezeichen.");
-      await tab.getByText("Alle 214 Rechnungen erfüllen die Regel.").nth(1).waitFor();
+      await tab.getByText("Alle 214 Rechnungen erfüllen die Regel.").first().waitFor();
       // while the check saves (its answer held back here), the editor holds still: its controls and "Abbrechen" are
       // disabled and no other rule opens; the answer then closes this editor
       let release = () => {};

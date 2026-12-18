@@ -1,9 +1,8 @@
-import { Button, Select, useLocale } from "@k2b/ui/v2";
+import { Button, Select, Setting, useLocale } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type { TableRetention } from "../../../v2/retention-contracts";
 import { type RetentionRefusal, retentionApi } from "./retention-api";
 import { rulesMessages } from "./rules-messages";
-import SetRow from "./SetRow";
 
 /** v3's retention section, drawn inside RulesScreen's Canvas with its existing settings styles. */
 export default function RetentionSection(props: {
@@ -81,7 +80,7 @@ export default function RetentionSection(props: {
         <p class="gr-desc">{t().retainedContents}</p>
       </div>
       <div class="gr-body">
-        <SetRow label={t().trashPeriod} hint={t().periodHint}>
+        <Setting label={t().trashPeriod} hint={t().periodHint}>
           <Select
             label={t().trashPeriod}
             value={value()}
@@ -89,10 +88,10 @@ export default function RetentionSection(props: {
             disabled={!editable() || pending() || !!problem()}
             onChange={(value) => void save(value)}
           />
-          <span role="status" aria-live="polite">
-            {pending() ? t().periodSaving : saved() ? t().periodSaved : ""}
-          </span>
-        </SetRow>
+        </Setting>
+        <span role="status" aria-live="polite">
+          {pending() ? t().periodSaving : saved() ? t().periodSaved : ""}
+        </span>
         <Show when={!editable()}>
           <p class="gr-desc">{t().periodNeedsManage}</p>
         </Show>
