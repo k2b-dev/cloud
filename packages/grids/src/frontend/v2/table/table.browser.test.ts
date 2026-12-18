@@ -4,7 +4,7 @@ import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
 import { tablePage } from "../../../engine/page";
 import { applySchema } from "../../../engine/schema-change";
-import { serveWerkstatt, werkstattEngine, werkstattSchema } from "../_fixtures/werkstatt-engine";
+import { serveWerkstatt, tableProps, werkstattEngine, werkstattSchema } from "../_fixtures/werkstatt-engine";
 import { BASE_COLORS, optionColor } from "../bases/identity";
 import {
   axeViolations,
@@ -164,6 +164,57 @@ const open = (address: string, view = wide, engine = werkstatt.engine, calls?: {
   openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls), shellOf(address));
 
 describe("Tabelle", () => {
+  test("even a table containing only long text has a visible record link on phones", async () => {
+    const props = (await tableProps(werkstatt.engine, TABLE, ""))!;
+    const row = props.page.rows[0]!;
+    const { tab, context } = await openV2(phone, TABLE, async (tab) => {
+      await tab.route("**/__grids-view/**", (route) =>
+        route.fulfill({
+          json: {
+            ...props,
+            table: { ...props.table, finalise: undefined, fields: [{ type: "longtext", name: "details", label: "Details" }] },
+            page: { ...props.page, rows: [row] },
+          },
+        }),
+      );
+    });
+    try {
+      const link = tab.locator(".gv-c-lead a");
+      await link.waitFor({ state: "visible" });
+      expect(await link.innerText()).toContain(String(row.id));
+      expect(await link.getAttribute("href")).toEndWith("/" + row.id);
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+  test("the configured title leads and zero stays in the amount column and group total", async () => {
+    const props = (await tableProps(werkstatt.engine, TABLE, "?group=state"))!;
+    const { tab, context } = await openV2(phone, ALLE, async (tab) => {
+      await tab.route("**/__grids-view/**", (route) =>
+        route.fulfill({
+          json: {
+            ...props,
+            titleField: "zweck",
+            table: { ...props.table, fields: [...props.table.fields, { type: "text", name: "zweck", label: "Zweck" }] },
+            page: {
+              ...props.page,
+              groups: props.page.groups.map((group) => ({ ...group, sums: { ...group.sums, brutto: 0 } })),
+              rows: props.page.rows.map((row) => ({ ...row, zweck: "Reparatur", brutto: 0, ust: 123 })),
+            },
+          },
+        }),
+      );
+    });
+    try {
+      expect(await words(tab.locator(".gv-cust-nm").first())).toBe("Reparatur");
+      expect(await words(tab.locator(".gv-pamt").first())).toBe("0,00 €");
+      await tab.setViewportSize({ width: 1280, height: 900 });
+      await tab.locator(".gv-grp-more").first().waitFor({ state: "visible" });
+      expect(await words(tab.locator(".gv-grp").first())).toContain("Brutto 0,00 €");
+    } finally {
+      await context.close();
+    }
+  }, 30000);
   test("counting the held rows waits for the end window after a delayed scroll event", async () => {
     const { context, tab, errors } = await open(ALLE);
     let reading: Promise<number> | undefined;
@@ -237,9 +288,9 @@ describe("Tabelle", () => {
       await tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check();
       await settled(tab);
       expect(await words(tab.locator(".gv-count"))).toContain("3 von 214");
-      // the selected row keeps open and "…" at its end, as the mockup draws it
+      // The menu stays reachable on the selected row.
       await tab.mouse.move(0, 0);
-      await tab.getByRole("link", { name: "Öffnen: Mia Lindqvist" }).waitFor({ state: "visible" });
+      await tab.getByRole("button", { name: "Aktionen für Mia Lindqvist" }).waitFor({ state: "visible" });
       await shoot(tab, "table-filtered-light-1440");
       expect(errors).toEqual([]);
     } finally {
@@ -261,7 +312,7 @@ describe("Tabelle", () => {
     const { context, tab, errors } = await open(`${TABLE}?q=gibt-es-nicht`);
     try {
       expect(await held(tab)).toBe(100);
-      expect(await words(tab.locator(".gv-count"))).not.toContain(" von ");
+      expect(await tab.locator(".gv-count").count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

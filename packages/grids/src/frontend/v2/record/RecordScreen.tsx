@@ -72,6 +72,7 @@ export type RecordScreenProps = {
   titles: Record<string, string>;
   /** The field the table's display names its records by (`V2Display.title`): a reference heads it with that record's title. */
   titleField?: string | null;
+  factFields?: string[] | null;
   people: Record<string, V2Person>;
   history: V2RecordChange[];
   changes: number;
@@ -219,11 +220,16 @@ export default function RecordScreen(props: RecordScreenProps) {
     people: named(),
   });
   // the head is the stored record's identity: its title follows the draft only while the record was never stored
-  const draftTitle = () =>
-    props.table.fields
+  const draftTitle = () => {
+    const chosen = props.table.fields.find((entry) => entry.name === props.titleField);
+    const value = chosen && draft.value()[chosen.name];
+    if (chosen?.type === "text" && typeof value === "string" && value.trim()) return value;
+    if (chosen?.type === "reference" && value != null) return words().titles[chosen.name]?.[String(value)];
+    return props.table.fields
       .filter((entry) => entry.type === "text")
       .map((entry) => draft.value()[entry.name])
       .find((value): value is string => typeof value === "string" && value.trim() !== "");
+  };
   const title = () => {
     const stored = row();
     if (!stored) return draftTitle() ?? t().newRecordTitle({ record: props.table.recordName });
@@ -279,9 +285,12 @@ export default function RecordScreen(props: RecordScreenProps) {
     return answer.message;
   };
 
-  // ── the record's facts in its head: its state and its first and last number
+  // ── the record's facts in its head: its state and the configured fields, or its first and last number
   const numbers = () => props.table.fields.filter(numeric);
-  const facts = () => [...new Set([numbers()[0], numbers().at(-1)].filter((entry) => entry !== undefined))];
+  const facts = () =>
+    props.factFields?.map(field).filter((entry) => entry !== undefined) ?? [
+      ...new Set([numbers()[0], numbers().at(-1)].filter((entry) => entry !== undefined)),
+    ];
   const headFacts = (): RecordFact[] => [
     ...(props.table.finalise
       ? [{ label: t().state, value: final() ? t().stateFinal : t().stateDraft, ...(final() ? { status: "ok" as const } : {}) }]

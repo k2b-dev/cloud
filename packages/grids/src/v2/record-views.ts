@@ -3,6 +3,7 @@ import type { GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { type PageQuery, tablePage, titleSql } from "../engine/page";
 import { GridsDbError } from "../engine/store";
+import { displayOf } from "../frontend/v2/views/view-model";
 import type { BaseCaller } from "./access";
 import { getBase, openBase, openEngine, type V2Base } from "./bases";
 import { people, type V2Person } from "./people";
@@ -89,6 +90,7 @@ export type V2RecordView = {
   titles: Record<string, string>;
   /** The field the table's display names its records by, as stored (`V2Display.title`); null without one. */
   titleField: string | null;
+  factFields: string[] | null;
   people: Record<string, V2Person>;
   /** The latest writes of the record, newest first, and how many there are in all. */
   history: V2RecordChange[];
@@ -130,8 +132,14 @@ const frame = (open: { base: V2Base; engine: GridsBase; table: Table }) => ({
   schemaVersion: open.engine.schema.version,
 });
 
-/** What a record's page shows from the base alone: everything but the names of the people. */
-export type RecordRead = Pick<V2RecordView, "titles" | "titleField" | "history" | "changes"> & { record: Row };
+/** Saving a calendar or title also stores the default empty facts. Keep automatic facts until a field is selected. */
+function headFields(t: Table, raw: unknown) {
+  if (typeof raw !== "string") return { titleField: null, factFields: null };
+  const display = displayOf(t, JSON.parse(raw));
+  return { titleField: display.title, factFields: display.facts.length ? display.facts : null };
+}
+
+export type RecordRead = Pick<V2RecordView, "titles" | "titleField" | "factFields" | "history" | "changes"> & { record: Row };
 
 /**
  * A record with what its page shows beside its values, in two reads of the base: the record, then in one statement
@@ -162,19 +170,19 @@ export async function readRecord(engine: GridsBase, t: Table, id: number): Promi
     'history', ${changesPart(bind, table, id, { limit: HISTORY })},
     'changes', (SELECT count(*) FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}),
     'titles', json_object(${titles().join(", ")}),
-    'titleField', (SELECT json_extract(value, '$.title') FROM grids_meta WHERE key = ${bind(displayKey(table))})
+    'display', (SELECT value FROM grids_meta WHERE key = ${bind(displayKey(table))})
   ) AS view`;
   const [raw] = (await engine.store.query(sql, params)).map((r) => r.view);
   const view = JSON.parse(String(raw)) as {
     history: V2RecordChange[];
     changes: number;
     titles: Record<string, string | null>;
-    titleField: unknown;
+    display: string | null;
   };
   return {
     record: row,
     titles: Object.fromEntries(Object.entries(view.titles).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
-    titleField: typeof view.titleField === "string" ? view.titleField : null,
+    ...headFields(t, view.display),
     history: view.history,
     changes: Number(view.changes),
   };
@@ -263,8 +271,11 @@ export const recordView = async (
   const open = await opened(baseId, table, caller);
   if (!open.ok) return open;
   const { engine, table: t } = open.data;
-  if (record === null) return ok({ ...frame(open.data), record: null, titles: {}, titleField: null, people: {}, history: [], changes: 0 });
   try {
+    if (record === null) {
+      const [stored] = await engine.store.query("SELECT value FROM grids_meta WHERE key = ?", [displayKey(table)]);
+      return ok({ ...frame(open.data), record: null, titles: {}, ...headFields(t, stored?.value), people: {}, history: [], changes: 0 });
+    }
     const read = await readRecord(engine, t, Number(record));
     if (!read) return fail(err.notFound("Record"));
     const named = await people(
