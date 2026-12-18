@@ -194,6 +194,29 @@ describe("a head with tabs above a toolbar", () => {
           expect(await linesOf(page)).toBe(1);
         });
       });
+
+  // Valentin 28.11. (gateway-ops Läufe): "jetzt kleben die Tabs direkt am Filter … da muss schon ein Gap sein". Where
+  // the toolbar stands under the tabs, 8 px (the v2 spacing step) stand between the tabs' line and the toolbar's first
+  // control; the block grows by them from the first render. Where the pane is 1200 px wide both share one row.
+  for (const live of [false, true])
+    for (const [width, rows] of [
+      [390, 2],
+      [1024, 2],
+      [1440, 1],
+    ] as const)
+      test(`keeps a gap between the tabs and the toolbar at ${width}px (${live ? "hydrated" : "server"})`, async () => {
+        await withPage(width, "tabs", live, async (page) => {
+          const tabs = await boxOf(page, '.k2-pane > [data-slot="head"] .k2-tabs-nav');
+          const control = await boxOf(page, '.k2-pane > [data-slot="head"] [data-slot="status"] .k2-btn');
+          if (!tabs || !control) throw new Error("the fixture lacks a part");
+          if (rows === 2) {
+            const gap = control.y - (tabs.y + tabs.height);
+            expect(gap).toBeGreaterThanOrEqual(8);
+            expect(gap).toBeLessThanOrEqual(12);
+          } else expect(Math.abs(middle(control) - middle(tabs))).toBeLessThan(8);
+          expect(await linesOf(page)).toBe(1);
+        });
+      });
 });
 
 describe("a line of state under a head is no toolbar", () => {
