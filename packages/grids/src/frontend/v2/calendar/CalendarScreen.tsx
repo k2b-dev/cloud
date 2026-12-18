@@ -1,7 +1,7 @@
 import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import { Calendar, type CalendarEvent } from "@k2b/ui";
 import { Canvas, Notice, Pane, useLocale } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import type { ViewKind } from "../views/view-kind";
@@ -10,6 +10,7 @@ import { type CalendarEntry, dayOf, dotColor, drawnEnd } from "./calendar-model"
 
 export type CalendarScreenProps = {
   table: { name: string };
+  filters?: JSX.Element;
   view: string;
   /** The week shown: its first day as `YYYY-MM-DD`. */
   week: string;
@@ -80,7 +81,7 @@ export default function CalendarScreen(props: CalendarScreenProps) {
   };
 
   return (
-    <Pane label={props.table.name} scrollKey={`grids-calendar-${props.view}`}>
+    <Pane status={props.filters} label={props.table.name} scrollKey={`grids-calendar-${props.view}`}>
       <Show when={props.more}>
         {(more) => (
           <Notice tone="warn" actions={more().load ? [{ label: more().load!.label, onClick: more().load!.onClick }] : undefined}>

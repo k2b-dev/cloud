@@ -64,11 +64,6 @@ a.gw-kind:hover {
   color: var(--k2-text);
   font-weight: 600;
 }
-.gw-sep {
-  width: 1px;
-  height: 16px;
-  background: var(--k2-line);
-}
 
 /* the phone: the view's head keeps its tabs and filters; how many and the kind wait for a wider screen (mockup p-tiles,
    phone) */

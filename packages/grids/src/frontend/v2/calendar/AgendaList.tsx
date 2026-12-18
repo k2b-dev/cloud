@@ -67,8 +67,12 @@ export default function AgendaList(props: AgendaListProps) {
                         <span class="gc-dot" style={{ "--c": dotColor(entry) }} aria-hidden="true" />
                         <span class="gc-main">
                           <span class="gc-name">{entry.title}</span>
-                          <Show when={entry.meta}>
-                            <span class="gc-meta">{entry.meta}</span>
+                          <Show
+                            when={[entry.category, ...entry.meta.split(" · ")]
+                              .filter((part, index, parts) => part && part !== entry.title && parts.indexOf(part) === index)
+                              .join(" · ")}
+                          >
+                            {(meta) => <span class="gc-meta">{meta()}</span>}
                           </Show>
                         </span>
                       </a>

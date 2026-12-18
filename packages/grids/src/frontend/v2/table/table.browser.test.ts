@@ -4,7 +4,7 @@ import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
 import { tablePage } from "../../../engine/page";
 import { applySchema } from "../../../engine/schema-change";
-import { serveWerkstatt, werkstattEngine, werkstattSchema } from "../_fixtures/werkstatt-engine";
+import { serveWerkstatt, tableProps, werkstattEngine, werkstattSchema } from "../_fixtures/werkstatt-engine";
 import { BASE_COLORS, optionColor } from "../bases/identity";
 import {
   axeViolations,
@@ -229,6 +229,32 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
+  test("the phone menu keeps the table filter when switching to another available kind", async () => {
+    const props = await tableProps(werkstatt.engine, TABLE, "?state=draft");
+    const { tab, context } = await openV2(
+      phone,
+      TABLE + "?state=draft",
+      async (tab) => {
+        await tab.route("**/__grids-view/**", (route) =>
+          route.fulfill({
+            json: { ...props, views: { open: "", query: "", calendar: true, tabs: [{ id: "", name: "Alle", kind: "table" }] } },
+          }),
+        );
+      },
+      shellOf(TABLE),
+      { pageMenu: true },
+    );
+    try {
+      await tab.getByRole("button", { name: "Mehr zu Rechnungen" }).click();
+      for (const kind of ["Kacheln", "Kalender"]) {
+        const item = tab.getByRole("menuitem", { name: kind });
+        await item.waitFor();
+        expect(await item.getAttribute("href")).toContain("state=draft");
+      }
+    } finally {
+      await context.close();
+    }
+  }, 30000);
   test("a filter lives in the address; a box selects a row and the count stays the table's, as in the mockup; reset loads all again", async () => {
     const { context, tab, errors } = await open(`${TABLE}?state=draft`);
     try {

@@ -90,6 +90,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
                   <Canvas label={t().kindGroup}>
                     <KindSwitch
                       kind={tools().kind}
+                      unavailable={tools().unavailable}
                       href={tools().href}
                       labels={{ group: t().kindGroup, table: t().kindTable, tiles: t().kindTiles, calendar: t().kindCalendar }}
                     />

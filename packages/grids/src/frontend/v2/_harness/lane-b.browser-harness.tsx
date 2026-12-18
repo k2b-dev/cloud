@@ -251,7 +251,8 @@ const RealTilesPage = () => {
       writable
       tiles={{
         records: rows.map((row) => tileOf(row, realContext(PARTS, PARTS_DISPLAY))),
-        matching: variant === "quiet" ? 642 : rows.length,
+        matching: variant === "quiet" || variant === "paged" ? 642 : rows.length,
+        ...(variant === "paged" ? { next: { field: "name", direction: "asc" as const, sort: "Schlauch", id: 8 } } : {}),
         total: 642,
         size: 48,
       }}
@@ -299,7 +300,7 @@ const TermineCalendarPage = () => (
     ]}
     view="1"
     viewQuery=""
-    query=""
+    query={variant === "filtered" ? "titel=Mia" : ""}
     kind="calendar"
     writable
     calendar={{
