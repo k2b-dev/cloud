@@ -1,25 +1,26 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import {
-  Button,
   Canvas,
   Check,
   confirm,
   createDraft,
-  Icon,
+  Disclosure,
   Input,
   type NavProps,
+  Notice,
   Pane,
   Select,
+  Setting,
   UnsavedBar,
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createSignal, on, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { Area, Availability, Configuration, PublicConfiguration, RootSummary } from "../../contracts";
 import { read } from "./actions";
-import { Disclosure, SettingRow, State } from "./drawing";
+import { State } from "./drawing";
 import { filesAdminMessages } from "./messages";
 
 export type SettingsData = {
@@ -31,7 +32,7 @@ export type SettingsData = {
 };
 
 /** The form's values: every stored key, the token only when typed (empty keeps the stored one). */
-type Draft = Configuration & { token: string };
+type Draft = Omit<Configuration, "activityRetentionDays"> & { token: string; activityRetentionDays: string };
 const RETENTION = { min: 30, max: 3650 } as const;
 
 const draftOf = (configuration: PublicConfiguration): Draft => ({
@@ -39,7 +40,7 @@ const draftOf = (configuration: PublicConfiguration): Draft => ({
   cloud: { ...configuration.cloud },
   freeipa: { ...configuration.freeipa },
   collabora: { ...configuration.collabora },
-  activityRetentionDays: configuration.activityRetentionDays,
+  activityRetentionDays: String(configuration.activityRetentionDays),
   token: "",
 });
 
@@ -60,26 +61,19 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     draft.set(area, { ...value()[area], [key]: next } as Draft[A]);
   const setCollabora = <K extends keyof Draft["collabora"]>(key: K, next: Draft["collabora"][K]) =>
     draft.set("collabora", { ...value().collabora, [key]: next });
-  const [retention, setRetention] = createSignal(String(props.configuration.activityRetentionDays));
-  // Discard and save put the stored number back into the field; typing keeps what was typed
-  createEffect(
-    on(
-      () => value().activityRetentionDays,
-      (days) => {
-        if (Number(retention()) !== days) setRetention(String(days));
-      },
-      { defer: true },
-    ),
-  );
+  const validDays = (raw: string) => {
+    const days = Number(raw);
+    return Number.isInteger(days) && days >= RETENTION.min && days <= RETENTION.max;
+  };
   const save = async (next: Draft) => {
-    const days = Number(retention());
-    if (!Number.isInteger(days) || days < RETENTION.min || days > RETENTION.max) throw new Error(t().retentionInvalid);
+    if (!validDays(next.activityRetentionDays)) throw new Error(t().retentionInvalid);
+    const days = Number(next.activityRetentionDays);
     const { token, ...stored } = { ...next, activityRetentionDays: days };
     await read(await apiClient.admin.configuration.$put({ json: { ...stored, ...(token ? { token } : {}) } }), t().failed);
     toast(t().saved2, { status: "ok" });
     refreshCurrentPath();
     // the token is never shown again: the form goes back to empty
-    return { ...stored, token: "" };
+    return { ...stored, activityRetentionDays: String(days), token: "" };
   };
   const [resetting, setResetting] = createSignal(false);
   const reset = async () => {
@@ -109,63 +103,49 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
 
   const Paths = (pathProps: { area: Area }) => (
     <Disclosure
-      chevron={<Icon name="chevron-right" />}
-      title={t().paths}
-      summary={t().pathsSummary({
-        prefix: value()[pathProps.area].prefix,
-        homes: value()[pathProps.area].homes,
-        groups: value()[pathProps.area].groups,
-        archive: value()[pathProps.area].archive,
-      })}
+      title={
+        t().paths +
+        " · " +
+        t().pathsSummary({
+          prefix: value()[pathProps.area].prefix,
+          homes: value()[pathProps.area].homes,
+          groups: value()[pathProps.area].groups,
+          archive: value()[pathProps.area].archive,
+        })
+      }
     >
-      <SettingRow
-        label={t().prefix}
-        hint={t().prefixHint}
-        control={
-          <Input
-            label={t().prefix}
-            value={value()[pathProps.area].prefix}
-            onInput={(next) => setArea(pathProps.area, "prefix", next)}
-            spellcheck={false}
-          />
-        }
-      />
-      <SettingRow
-        label={t().homesPath}
-        hint={t().relativeHint}
-        control={
-          <Input
-            label={t().homesPath}
-            value={value()[pathProps.area].homes}
-            onInput={(next) => setArea(pathProps.area, "homes", next)}
-            spellcheck={false}
-          />
-        }
-      />
-      <SettingRow
-        label={t().groupsPath}
-        hint={t().relativeHint}
-        control={
-          <Input
-            label={t().groupsPath}
-            value={value()[pathProps.area].groups}
-            onInput={(next) => setArea(pathProps.area, "groups", next)}
-            spellcheck={false}
-          />
-        }
-      />
-      <SettingRow
-        label={t().archivePathSetting}
-        hint={t().relativeHint}
-        control={
-          <Input
-            label={t().archivePathSetting}
-            value={value()[pathProps.area].archive}
-            onInput={(next) => setArea(pathProps.area, "archive", next)}
-            spellcheck={false}
-          />
-        }
-      />
+      <Setting label={t().prefix} hint={t().prefixHint}>
+        <Input
+          label={t().prefix}
+          value={value()[pathProps.area].prefix}
+          onInput={(next) => setArea(pathProps.area, "prefix", next)}
+          spellcheck={false}
+        />
+      </Setting>
+      <Setting label={t().homesPath} hint={t().relativeHint}>
+        <Input
+          label={t().homesPath}
+          value={value()[pathProps.area].homes}
+          onInput={(next) => setArea(pathProps.area, "homes", next)}
+          spellcheck={false}
+        />
+      </Setting>
+      <Setting label={t().groupsPath} hint={t().relativeHint}>
+        <Input
+          label={t().groupsPath}
+          value={value()[pathProps.area].groups}
+          onInput={(next) => setArea(pathProps.area, "groups", next)}
+          spellcheck={false}
+        />
+      </Setting>
+      <Setting label={t().archivePathSetting} hint={t().relativeHint}>
+        <Input
+          label={t().archivePathSetting}
+          value={value()[pathProps.area].archive}
+          onInput={(next) => setArea(pathProps.area, "archive", next)}
+          spellcheck={false}
+        />
+      </Setting>
     </Disclosure>
   );
 
@@ -175,19 +155,14 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
         <Canvas label={t().settings} height="fill">
           <div class="fa">
             <Show when={props.configuration.unreadable}>
-              <div class="fa-notice" role="alert">
-                <span class="fa-ic">
-                  <Icon name="alert-triangle" />
-                </span>
-                <div>
-                  <div class="fa-t1">{t().unreadableTitle}</div>
-                  <p>{t().unreadableText}</p>
-                  <div class="fa-acts">
-                    <Button icon="arrow-back-up" busy={resetting()} onClick={() => void reset()}>
-                      {t().resetConfiguration}
-                    </Button>
-                  </div>
-                </div>
+              <div>
+                <Notice
+                  title={t().unreadableTitle}
+                  tone="bad"
+                  actions={[{ label: t().resetConfiguration, disabled: resetting(), onClick: () => void reset() }]}
+                >
+                  {t().unreadableText}
+                </Notice>
               </div>
             </Show>
             <section class="fa-sec" aria-labelledby="fa-set-filegate">
@@ -197,21 +172,17 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   <State tone={filegateState().tone}>{filegateState().text}</State>
                 </span>
               </div>
-              <SettingRow
-                label={t().address}
-                hint={t().filegateAddressHint}
-                control={
-                  <Input
-                    type="url"
-                    label={t().address}
-                    value={value().url}
-                    placeholder="http://filegate:4000"
-                    onInput={(next) => draft.set("url", next)}
-                    spellcheck={false}
-                  />
-                }
-              />
-              <SettingRow
+              <Setting label={t().address} hint={t().filegateAddressHint}>
+                <Input
+                  type="url"
+                  label={t().address}
+                  value={value().url}
+                  placeholder="http://filegate:4000"
+                  onInput={(next) => draft.set("url", next)}
+                  spellcheck={false}
+                />
+              </Setting>
+              <Setting
                 label={t().token}
                 hint={
                   props.configuration.unreadable
@@ -220,79 +191,54 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                       ? t().tokenPresent
                       : t().tokenMissing
                 }
-                control={
-                  <Input
-                    type="password"
-                    label={t().token}
-                    value={value().token}
-                    placeholder={
-                      props.configuration.tokenConfigured && !props.configuration.unreadable ? "••••••••••••" : t().tokenPlaceholder
-                    }
-                    autocomplete="new-password"
-                    onInput={(next) => draft.set("token", next)}
-                  />
-                }
-              />
+              >
+                <Input
+                  type="password"
+                  label={t().token}
+                  value={value().token}
+                  placeholder={
+                    props.configuration.tokenConfigured && !props.configuration.unreadable ? "••••••••••••" : t().tokenPlaceholder
+                  }
+                  autocomplete="new-password"
+                  onInput={(next) => draft.set("token", next)}
+                />
+              </Setting>
             </section>
             <section class="fa-sec" aria-labelledby="fa-set-cloud">
               <div class="fa-sec-h">
                 <h2 id="fa-set-cloud">{t().cloudStorages}</h2>
               </div>
               <p class="fa-lead">{t().cloudStoragesLead}</p>
-              <SettingRow
-                toggle
-                label={t().active}
-                hint={available("cloud") ? undefined : t().areaUnavailable}
-                control={
-                  <Check
-                    switch
-                    label={value().cloud.enabled ? t().on : t().off}
-                    checked={value().cloud.enabled}
-                    disabled={!available("cloud") && !value().cloud.enabled}
-                    onChange={(next) => setArea("cloud", "enabled", next)}
-                  />
-                }
-              />
-              <SettingRow
-                label={t().root}
-                hint={t().rootHint}
-                control={
-                  <Input
-                    label={t().root}
-                    value={value().cloud.root}
-                    onInput={(next) => setArea("cloud", "root", next)}
-                    spellcheck={false}
-                  />
-                }
-              />
-              <SettingRow
-                toggle
-                label={t().autoCreate}
-                hint={t().autoCreateHint}
-                control={
-                  <Check
-                    switch
-                    label={value().cloud.autoCreate ? t().on : t().off}
-                    checked={value().cloud.autoCreate}
-                    disabled={!value().cloud.enabled}
-                    onChange={(next) => setArea("cloud", "autoCreate", next)}
-                  />
-                }
-              />
-              <SettingRow
-                toggle
-                label={t().autoArchive}
-                hint={t().autoArchiveHint}
-                control={
-                  <Check
-                    switch
-                    label={value().cloud.autoArchive ? t().on : t().off}
-                    checked={value().cloud.autoArchive}
-                    disabled={!value().cloud.enabled}
-                    onChange={(next) => setArea("cloud", "autoArchive", next)}
-                  />
-                }
-              />
+              <Setting label={t().active} hint={available("cloud") ? undefined : t().areaUnavailable}>
+                <Check
+                  switch
+                  label={value().cloud.enabled ? t().on : t().off}
+                  checked={value().cloud.enabled}
+                  disabled={!available("cloud") && !value().cloud.enabled}
+                  onChange={(next) => setArea("cloud", "enabled", next)}
+                />
+              </Setting>
+              <Setting label={t().root} hint={t().rootHint}>
+                <Input label={t().root} value={value().cloud.root} onInput={(next) => setArea("cloud", "root", next)} spellcheck={false} />
+              </Setting>
+              <Setting label={t().autoCreate} hint={t().autoCreateHint}>
+                <Check
+                  switch
+                  label={value().cloud.autoCreate ? t().on : t().off}
+                  checked={value().cloud.autoCreate}
+                  disabled={!value().cloud.enabled}
+                  onChange={(next) => setArea("cloud", "autoCreate", next)}
+                />
+              </Setting>
+              <Setting label={t().autoArchive} hint={t().autoArchiveHint}>
+                <Check
+                  switch
+                  label={value().cloud.autoArchive ? t().on : t().off}
+                  checked={value().cloud.autoArchive}
+                  disabled={!value().cloud.enabled}
+                  onChange={(next) => setArea("cloud", "autoArchive", next)}
+                />
+              </Setting>
               <Paths area="cloud" />
             </section>
             <section class="fa-sec" aria-labelledby="fa-set-freeipa">
@@ -300,46 +246,32 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                 <h2 id="fa-set-freeipa">{t().freeipaStorages}</h2>
               </div>
               <p class="fa-lead">{t().freeipaStoragesLead}</p>
-              <SettingRow
-                toggle
-                label={t().active}
-                hint={available("freeipa") ? undefined : t().areaUnavailable}
-                control={
-                  <Check
-                    switch
-                    label={value().freeipa.enabled ? t().on : t().off}
-                    checked={value().freeipa.enabled}
-                    disabled={!available("freeipa") && !value().freeipa.enabled}
-                    onChange={(next) => setArea("freeipa", "enabled", next)}
-                  />
-                }
-              />
-              <SettingRow
-                label={t().root}
-                hint={t().freeipaRootHint}
-                control={
-                  <Input
-                    label={t().root}
-                    value={value().freeipa.root}
-                    onInput={(next) => setArea("freeipa", "root", next)}
-                    spellcheck={false}
-                  />
-                }
-              />
-              <SettingRow
-                toggle
-                label={t().freeipaAutoCreate}
-                hint={t().freeipaAutoCreateHint}
-                control={
-                  <Check
-                    switch
-                    label={value().freeipa.autoCreate ? t().on : t().off}
-                    checked={value().freeipa.autoCreate}
-                    disabled={!value().freeipa.enabled}
-                    onChange={(next) => setArea("freeipa", "autoCreate", next)}
-                  />
-                }
-              />
+              <Setting label={t().active} hint={available("freeipa") ? undefined : t().areaUnavailable}>
+                <Check
+                  switch
+                  label={value().freeipa.enabled ? t().on : t().off}
+                  checked={value().freeipa.enabled}
+                  disabled={!available("freeipa") && !value().freeipa.enabled}
+                  onChange={(next) => setArea("freeipa", "enabled", next)}
+                />
+              </Setting>
+              <Setting label={t().root} hint={t().freeipaRootHint}>
+                <Input
+                  label={t().root}
+                  value={value().freeipa.root}
+                  onInput={(next) => setArea("freeipa", "root", next)}
+                  spellcheck={false}
+                />
+              </Setting>
+              <Setting label={t().freeipaAutoCreate} hint={t().freeipaAutoCreateHint}>
+                <Check
+                  switch
+                  label={value().freeipa.autoCreate ? t().on : t().off}
+                  checked={value().freeipa.autoCreate}
+                  disabled={!value().freeipa.enabled}
+                  onChange={(next) => setArea("freeipa", "autoCreate", next)}
+                />
+              </Setting>
               <Paths area="freeipa" />
             </section>
             <section class="fa-sec" aria-labelledby="fa-set-collabora">
@@ -351,98 +283,72 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   </span>
                 </span>
               </div>
-              <SettingRow
-                label={t().address}
-                hint={t().collaboraAddressHint}
-                control={
+              <Setting label={t().address} hint={t().collaboraAddressHint}>
+                <Input
+                  type="url"
+                  label={t().address}
+                  value={value().collabora.url}
+                  placeholder="https://office.example.org"
+                  onInput={(next) => setCollabora("url", next)}
+                  spellcheck={false}
+                />
+              </Setting>
+              <Setting label={t().documentFormat}>
+                <Select
+                  label={t().documentFormat}
+                  options={[
+                    { value: "odf", label: t().formatOdf },
+                    { value: "ooxml", label: t().formatOoxml },
+                  ]}
+                  value={value().collabora.documentFormat}
+                  onChange={(next) => setCollabora("documentFormat", next === "ooxml" ? "ooxml" : "odf")}
+                />
+              </Setting>
+              <Disclosure title={t().internalAddresses + " · " + t().internalSummary}>
+                <Setting label={t().internalUrl} hint={t().internalUrlHint}>
                   <Input
                     type="url"
-                    label={t().address}
-                    value={value().collabora.url}
-                    placeholder="https://office.example.org"
-                    onInput={(next) => setCollabora("url", next)}
+                    label={t().internalUrl}
+                    value={value().collabora.internalUrl}
+                    placeholder="http://collabora:9980"
+                    onInput={(next) => setCollabora("internalUrl", next)}
                     spellcheck={false}
                   />
-                }
-              />
-              <SettingRow
-                label={t().documentFormat}
-                control={
-                  <Select
-                    label={t().documentFormat}
-                    options={[
-                      { value: "odf", label: t().formatOdf },
-                      { value: "ooxml", label: t().formatOoxml },
-                    ]}
-                    value={value().collabora.documentFormat}
-                    onChange={(next) => setCollabora("documentFormat", next === "ooxml" ? "ooxml" : "odf")}
+                </Setting>
+                <Setting label={t().wopiOrigin} hint={t().wopiOriginHint}>
+                  <Input
+                    type="url"
+                    label={t().wopiOrigin}
+                    value={value().collabora.wopiOrigin}
+                    placeholder="http://gateway:3000"
+                    onInput={(next) => setCollabora("wopiOrigin", next)}
+                    spellcheck={false}
                   />
-                }
-              />
-              <details class="fa-disc">
-                <summary>
-                  <span class="fa-chev">
-                    <Icon name="chevron-right" />
-                  </span>
-                  {t().internalAddresses}
-                  <span class="fa-muted">· {t().internalSummary}</span>
-                </summary>
-                <SettingRow
-                  label={t().internalUrl}
-                  hint={t().internalUrlHint}
-                  control={
-                    <Input
-                      type="url"
-                      label={t().internalUrl}
-                      value={value().collabora.internalUrl}
-                      placeholder="http://collabora:9980"
-                      onInput={(next) => setCollabora("internalUrl", next)}
-                      spellcheck={false}
-                    />
-                  }
-                />
-                <SettingRow
-                  label={t().wopiOrigin}
-                  hint={t().wopiOriginHint}
-                  control={
-                    <Input
-                      type="url"
-                      label={t().wopiOrigin}
-                      value={value().collabora.wopiOrigin}
-                      placeholder="http://gateway:3000"
-                      onInput={(next) => setCollabora("wopiOrigin", next)}
-                      spellcheck={false}
-                    />
-                  }
-                />
-              </details>
+                </Setting>
+              </Disclosure>
             </section>
             <section class="fa-sec" aria-labelledby="fa-set-activity">
               <div class="fa-sec-h">
                 <h2 id="fa-set-activity">{t().activity}</h2>
               </div>
-              <SettingRow
+              <Setting
                 label={t().activityKeep}
                 hint={t().activityKeepHint}
-                control={
-                  <>
-                    <Input
-                      type="number"
-                      label={t().activityKeep}
-                      min={RETENTION.min}
-                      max={RETENTION.max}
-                      value={retention()}
-                      onInput={(next) => {
-                        setRetention(next);
-                        const days = Number(next);
-                        if (Number.isInteger(days)) draft.set("activityRetentionDays", days);
-                      }}
-                      end={<span class="fa-muted">{t().days}</span>}
-                    />
-                    <span class="fa-muted fa-small">{t().retentionRange}</span>
-                  </>
-                }
-              />
+                error={validDays(value().activityRetentionDays) ? undefined : t().retentionInvalid}
+              >
+                <>
+                  <Input
+                    type="number"
+                    label={t().activityKeep}
+                    min={RETENTION.min}
+                    max={RETENTION.max}
+                    value={value().activityRetentionDays}
+                    onInput={(next) => draft.set("activityRetentionDays", next)}
+                    end={<span class="fa-muted">{t().days}</span>}
+                  />
+                  <span class="fa-muted fa-small">{t().retentionRange}</span>
+                </>
+              </Setting>
             </section>
           </div>
         </Canvas>

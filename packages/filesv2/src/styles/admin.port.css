@@ -719,37 +719,6 @@ button.fa-open.fa-ttl {
   max-width: 680px;
   margin-bottom: 4px;
 }
-.fa-srow {
-  display: grid;
-  grid-template-columns: minmax(240px, 1fr) 360px;
-  gap: 6px 32px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--k2-line-subtle);
-  align-items: start;
-  max-width: 980px;
-}
-.fa-srow:last-child {
-  border-bottom: 0;
-}
-.fa-srow[data-switch] {
-  grid-template-columns: minmax(240px, 1fr) auto;
-}
-.fa-l {
-  font-weight: 500;
-  color: var(--k2-n950);
-}
-.fa-d {
-  color: var(--k2-n500);
-  font-size: 12px;
-  margin-top: 2px;
-  max-width: 460px;
-}
-.fa-ctl {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
 .fa-stline {
   display: flex;
   align-items: center;
@@ -758,50 +727,9 @@ button.fa-open.fa-ttl {
   font-size: 12px;
   color: var(--k2-n600);
 }
-.fa-disc {
-  padding-top: 12px;
-}
-.fa-disc > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--k2-n800);
-  font-weight: 500;
-  cursor: pointer;
-  list-style: none;
-}
-.fa-disc > summary::-webkit-details-marker {
-  display: none;
-}
-.fa-disc > summary .fa-muted {
-  font-weight: 400;
-}
-.fa-disc[open] > summary .fa-chev {
-  rotate: 90deg;
-}
-
-/* notices inside the content */
-.fa-notice {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 12px 14px;
-  border-radius: var(--k2-r-control);
-  background: var(--k2-warn-tint);
-  color: var(--k2-n800);
-  margin: 16px var(--k2-edge) 0;
-  max-width: 980px;
-}
-.fa-notice > .fa-ic {
-  color: var(--k2-warn-ink);
-  margin-top: 1px;
-}
 .fa-t1 {
   font-weight: 600;
   color: var(--k2-n950);
-}
-.fa-notice .fa-acts {
-  margin-top: 10px;
 }
 
 /* the filter row, only while a filter is active */
@@ -810,7 +738,6 @@ button.fa-open.fa-ttl {
   align-items: center;
   gap: 8px;
   padding: 8px var(--k2-edge);
-  border-bottom: 1px solid var(--k2-line);
   flex-wrap: wrap;
 }
 .fa-fchip {
@@ -1010,6 +937,11 @@ button.fa-open.fa-ttl {
     font: inherit;
     color: inherit;
   }
+  .fa-prow .fa-open {
+    display: block;
+    width: 100%;
+    text-align: left;
+  }
   .fa-prow:last-child {
     border-bottom: 0;
   }
@@ -1099,16 +1031,6 @@ button.fa-open.fa-ttl {
   }
   .fa-sec {
     padding: 18px 16px;
-  }
-  .fa-srow {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-  .fa-srow[data-switch] {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .fa-notice {
-    margin: 12px 16px 0;
   }
   .fa-empty {
     padding: 40px 16px;
