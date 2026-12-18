@@ -39,7 +39,7 @@ test("the phone is one query, `not all and (min-width: 1024px)`, so a fractional
   });
   // A host's bar (Cloud's phone bar) shows under 64rem, which a browser font other than 16 px moves away from 1024px.
   // The rules that hand a part to that bar, or keep it where no such bar shows, use its edge: a query and its complement.
-  const edges = ["not all and (min-width: 1024px)", "not all and (min-width: 64rem)", "(min-width: 64rem)"];
+  const edges = ["not all and (min-width: 1024px)", "(min-width: 1024px)", "not all and (min-width: 64rem)", "(min-width: 64rem)"];
   expect(media.filter((params) => /width/.test(params))).toEqual(media.filter((params) => edges.includes(params)));
   expect(media.filter((params) => /max-width/.test(params))).toEqual([]);
 });

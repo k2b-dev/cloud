@@ -14,10 +14,12 @@
    columns, the 118 px editor labels, the 1040 px measure of the head row. */
 
 .gv-cfg {
-  container: gv-cfg / inline-size;
   font: var(--k2-t-row);
   color: var(--k2-text);
   min-height: 100%;
+}
+.gv-cfg:not([data-column]) {
+  container: gv-cfg / inline-size;
 }
 .gv-cfg :where(h1, h2, h3, p, ul, ol, dl, dd) {
   margin: 0;
@@ -170,13 +172,6 @@
 }
 
 /* ---------- the list of fields beside the open field's editor (.tset, .flist) ---------- */
-.gv-tset {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-.gv-tset[data-open] {
-  grid-template-columns: minmax(0, 1fr) 380px;
-}
 .gv-content {
   padding: 16px 32px 88px;
   min-width: 0;
@@ -274,7 +269,6 @@
 
 /* the open field's editor (.editor, .ef, .esec) */
 .gv-editor {
-  border-left: 1px solid var(--k2-line);
   padding: 18px 22px 96px;
   background: var(--k2-surface);
   min-width: 0;
@@ -452,13 +446,6 @@
   }
   .gv-cfg[data-kind="base"] .gv-orow {
     display: flex;
-  }
-  .gv-tset,
-  .gv-tset[data-open] {
-    display: block;
-  }
-  .gv-tset[data-open] .gv-content {
-    display: none;
   }
   .gv-content {
     padding: 0 0 88px;

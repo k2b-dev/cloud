@@ -1,6 +1,6 @@
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { ActionBar, Button, Canvas, List, Pane, Row, SelectionBar, UnsavedBar, Workspace } from "../src/v2";
+import { ActionBar, Button, Canvas, Field, Input, List, Pane, Row, Section, SelectionBar, UnsavedBar, Workspace } from "../src/v2";
 
 // A long list in a column with one floating bar at its bottom (src/v2/bar-room.browser.test.ts): what is chosen, unsaved
 // changes, the actions on one thing, or an app's own floating toolbar (`k2-floatbar`), in a pane, in a pane beside its
@@ -8,7 +8,8 @@ import { ActionBar, Button, Canvas, List, Pane, Row, SelectionBar, UnsavedBar, W
 
 export type BarRoomScene = {
   bar: "selection" | "unsaved" | "action" | "float";
-  place: "pane" | "split" | "canvas";
+  place: "pane" | "split" | "canvas" | "nested";
+  trailing?: boolean;
 };
 
 declare global {
@@ -79,7 +80,24 @@ if (!root) throw new Error("bar-room: #root is missing");
 render(
   () => (
     <Workspace>
-      {scene.place === "split" ? (
+      {scene.place === "nested" ? (
+        <Pane label="Einstellungen">
+          <Pane.Split>
+            <Pane label="Einträge">{list()}</Pane>
+            <Pane label="Angaben" width={{ fixed: 380 }}>
+              <Row lines={["Angabe"]} />
+            </Pane>
+          </Pane.Split>
+          <Show when={scene.trailing}>
+            <Section title="Weitere Angaben">
+              <Field label="Letzte Angabe">
+                <Input />
+              </Field>
+            </Section>
+          </Show>
+          <Show when={shown()}>{bar()}</Show>
+        </Pane>
+      ) : scene.place === "split" ? (
         <Pane.Split>
           {main()}
           <Pane side label="Angaben">
