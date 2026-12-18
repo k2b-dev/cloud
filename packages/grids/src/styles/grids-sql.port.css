@@ -20,7 +20,10 @@
   font: var(--k2-t-row);
   color: var(--k2-text-2);
 }
-.sq button {
+/* only the console's own plain buttons; the buttons of @k2b/ui (Button, Menu, Empty) keep their own look. `:where`
+   keeps the weight of `.sq button`, so `.sq .lnk`, `.sq-tree .chev`, `.sq-tree .fl` and `.sq-hist .h` still win over
+   this reset */
+.sq button:where(.chip, .lnk, .chev, .tb-name, .fl, .h, .sv-open) {
   font: inherit;
   color: inherit;
   background: none;
@@ -96,10 +99,11 @@
 }
 .sq-meta {
   display: flex;
+  flex-wrap:wrap;
   align-items: center;
   gap: 10px;
   padding: 10px 16px 10px 24px;
-  font-size: 12.5px;
+  font: var(--k2-t-meta);
   color: var(--k2-text-2);
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -127,25 +131,6 @@
   font-size: 14px;
   color: var(--k2-data-emerald);
 }
-.sq-cap {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin: 0 16px 10px 24px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--k2-warn-tint);
-  color: var(--k2-warn-ink);
-  font-size: 13px;
-  line-height: 1.45;
-  flex: none;
-}
-.sq-cap > :first-child {
-  color: var(--k2-warn);
-  font-size: 17px;
-  margin-top: 1px;
-}
-.sq-cap b,
 .sq-err b {
   font-weight: 600;
 }
@@ -268,40 +253,10 @@
   align-content: center;
   gap: 6px;
   text-align: center;
-  padding: 40px 24px;
+  padding: 12px 24px;
   flex: 1;
   color: var(--k2-text-2);
   font-size: 13px;
-}
-/* the mockup's marks of 40 px (nothing run, Grids green) and 32 px (nothing saved, star amber), drawn here */
-.sq-big,
-.sq-mid {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  color: var(--k2-data-emerald);
-  background: color-mix(in srgb, var(--k2-data-emerald) 12%, var(--k2-surface));
-  font-size: 22px;
-}
-.sq-mid {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  color: var(--k2-data-amber);
-  background: color-mix(in srgb, var(--k2-data-amber) 12%, var(--k2-surface));
-  font-size: 18px;
-}
-.sq-empty h4 {
-  margin: 6px 0 0;
-  font-size: 14px;
-  color: var(--k2-text);
-  font-weight: 600;
-}
-.sq-empty p {
-  margin: 0;
-  max-width: 420px;
 }
 .sq-skel td span {
   display: inline-block;
@@ -580,26 +535,6 @@
   display: block;
   padding: 8px 10px 8px 12px;
 }
-.sv-empty {
-  padding: 28px 20px 12px;
-  text-align: center;
-  font-size: 13px;
-  color: var(--k2-text-2);
-  line-height: 1.5;
-}
-.sv-empty > :first-child {
-  margin: 0 auto 10px;
-}
-.sv-empty b {
-  display: block;
-  color: var(--k2-text);
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-.sv-empty p {
-  margin: 0 auto;
-  max-width: 240px;
-}
 /* a list longer than one page ends in its "load more" button, at the list's text edge */
 .sq-more {
   padding: 8px 10px;
@@ -646,9 +581,6 @@
   .sq-bar,
   .sq-meta {
     padding: 10px 16px;
-  }
-  .sq-cap {
-    margin: 0 16px 10px;
   }
   .sq-err {
     margin: 0 16px;

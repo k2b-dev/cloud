@@ -178,6 +178,125 @@ describe("Grids v2 SQL console", () => {
     }
   }, 30_000);
 
+  test("search offers every matching column and a reset for no hits", async () => {
+    const { context, tab } = await openConsole(wide, CONSOLE, async (tab) => {
+      await serve(tab);
+    });
+    try {
+      const search = tab.getByRole("searchbox", { name: "Tabelle oder Feld" });
+      await search.fill("rechnungen");
+      await tab
+        .getByRole("button", { name: /weitere/ })
+        .first()
+        .click();
+      await tab.locator(".sq-side").getByText("finalised_by", { exact: true }).waitFor();
+      await search.fill("xxmissing");
+      await tab.getByRole("button", { name: "Suche zurücksetzen" }).click();
+      expect(await search.inputValue()).toBe("");
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+
+  test("the tables tree stays compact: fields 26 px high, indented under their table, without lines; more is a plain line", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openConsole(view, CONSOLE, async (tab) => {
+        await serve(tab);
+      });
+      try {
+        if (view === phone) {
+          await tab.getByRole("button", { name: "SQL-Konsole", exact: true }).click();
+          await tab.getByRole("menuitem", { name: "Tabellen", exact: true }).click();
+          await tab.getByRole("dialog", { name: "Tabellen" }).waitFor();
+        }
+        // on the phone the tree to measure is the one in the sheet
+        const scope = view === phone ? "[role=dialog]" : ".sq-side";
+        await tab.locator(`${scope} .sq-tree .fl`).first().waitFor();
+        const tree = await tab.evaluate((scope) => {
+          const group = document.querySelector<HTMLElement>(`${scope} .sq-tree .grp:has(.fl)`)!;
+          const name = group.querySelector(".tb-name")!.getBoundingClientRect();
+          const fields = [...group.querySelectorAll<HTMLElement>(".fl:not(.quiet)")];
+          const more = group.querySelector<HTMLElement>(".fl.quiet");
+          const next = group.nextElementSibling?.querySelector(".tb")?.getBoundingClientRect();
+          const last = group.lastElementChild!.getBoundingClientRect();
+          return {
+            heights: [...new Set(fields.map((field) => Math.round(field.getBoundingClientRect().height)))],
+            lines: [...new Set(fields.map((field) => getComputedStyle(field).borderBottomWidth))],
+            // a field's name starts right of its table's name, and is never cut
+            indented: fields.every((field) => field.querySelector(".mono")!.getBoundingClientRect().left > name.left),
+            whole: fields.every((field) => {
+              const text = field.querySelector<HTMLElement>(".mono")!;
+              return text.scrollWidth <= text.clientWidth;
+            }),
+            more: more && {
+              height: Math.round(more.getBoundingClientRect().height),
+              icons: more.querySelectorAll("svg, [data-k2-part='Icon']").length,
+              indented: more.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(more).paddingLeft) > name.left,
+            },
+            gap: next ? Math.round(next.top - last.bottom) : 0,
+            // the plain-button reset never outweighs the tree's own rules: the chevron stays quieter than its table
+            quietChevron: getComputedStyle(group.querySelector(".chev")!).color !== getComputedStyle(group.querySelector(".tb")!).color,
+          };
+        }, scope);
+        expect(tree).toEqual({
+          heights: [26],
+          lines: ["0px"],
+          indented: true,
+          whole: true,
+          more: { height: 26, icons: 0, indented: true },
+          gap: 4,
+          quietChevron: true,
+        });
+        await shoot(tab, `sql-tree-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 30_000);
+
+  test("the saved queries and the runs keep the side's text edge: nothing touches or leaves the column", async () => {
+    const { context, tab, errors } = await openConsole(wide, CONSOLE, async (tab) => {
+      await serve(tab);
+    });
+    try {
+      const edges = async (row: string) =>
+        tab.evaluate((row) => {
+          const side = document.querySelector(".sq-side")!.getBoundingClientRect();
+          const rows = [...document.querySelectorAll<HTMLElement>(`.sq-side ${row}`)];
+          return {
+            count: rows.length > 0,
+            // the text starts 18 px in, as the tree's does, and every part ends inside the column
+            start: [...new Set(rows.map((each) => Math.round(each.querySelector(".q")!.getBoundingClientRect().left - side.left)))],
+            inside: rows.every((each) =>
+              [...each.querySelectorAll("*")].every((part) => part.getBoundingClientRect().right <= side.right + 0.5),
+            ),
+          };
+        }, row);
+      await tab
+        .locator(".sq-seg")
+        .getByText(/^Gemerkt/)
+        .click();
+      await tab.locator(".sq-side .h.sv").first().waitFor();
+      expect(await edges(".h.sv")).toEqual({ count: true, start: [18], inside: true });
+      await tab.locator(".sq-seg").getByText("Verlauf", { exact: true }).click();
+      await tab.locator(".sq-side .h").first().waitFor();
+      expect(await edges(".h")).toEqual({ count: true, start: [18], inside: true });
+      // a failed run reads in the colour of the error, the query in the mono face
+      const look = await tab.evaluate(() => {
+        const color = (part: string) => getComputedStyle(document.querySelector(`.sq-side .h ${part}`)!).color;
+        return {
+          redError: color(".w.bad") !== color(".w:not(.bad):not(.at)"),
+          mono: getComputedStyle(document.querySelector(".sq-side .h .q")!).fontFamily.includes("Mono"),
+        };
+      });
+      expect(look).toEqual({ redError: true, mono: true });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
   test("running shows the rows in the order written, with their types, and keeps the run in the history", async () => {
     for (const view of [wide, laptop, phone]) {
       let calls: Call[] = [];
@@ -197,7 +316,10 @@ describe("Grids v2 SQL console", () => {
           "offen",
         ]);
         expect(await tab.locator(".sq-meta").innerText()).toContain("18");
+        await tab.getByText("Geld in Cent", { exact: true }).waitFor();
         await shoot(tab, `sql-result-${view.name}`);
+        await editor(tab).fill("SELECT 1");
+        expect(await tab.locator(".sq-meta,.sq-tbl").count()).toBe(0);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -462,7 +584,12 @@ describe("Grids v2 SQL console", () => {
         .locator(".sq-seg")
         .getByText(/^Gemerkt/)
         .click();
-      await tab.locator(".sq-side").getByText("Umsatz je Kunde", { exact: true }).click();
+      const other = tab.locator(".sq-side").getByText("Umsatz je Kunde", { exact: true });
+      await other.click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Abbrechen" }).click();
+      expect(await editor(tab).inputValue()).toContain("-- langsam");
+      await other.click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Verwerfen und öffnen" }).click();
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
       expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
       // Run answers at once, for the query now in the editor
