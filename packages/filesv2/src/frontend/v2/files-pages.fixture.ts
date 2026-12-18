@@ -200,6 +200,11 @@ export const sharesStates: Record<string, () => FilesSharesProps> = {
       },
       access: frontAccess,
     }),
+  "freigabe-viele": () =>
+    sharesProps({
+      open: { ...shareItems[1]!, items: Array.from({ length: 7 }, (_, i) => `Ordner ${i + 1}/Plan.pdf`) },
+      access: frontAccess,
+    }),
   "freigaben-suche": () => sharesProps({ q: "Angebot" }),
   "freigaben-beendet": () => sharesProps({ tab: "ended" }),
 };

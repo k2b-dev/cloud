@@ -52,10 +52,13 @@ and **Restore** puts it back where it was in one step. An entry whose deletion i
 confirmed yet cannot be restored. Entries stay until an administrator empties the trash.
 
 **Shares** (`?view=shares`) lists your links and upload inboxes under **Active** and
-**Ended**, with what each one shares, when it expires, and how often it was opened; links
-that expire within three days stand above the list. One link opens beside the list
+**Ended**, with what each one shares, when it expires, and how often it was opened.
+The expiry column highlights links ending soon in your time zone. Search covers
+the links loaded so far. One link opens beside the list
 (`&share=…`) with its facts, its accesses of the last 30 days, its content, its note for
-visitors, and **Revoke**. The sidebar counts your active links beside **Shares**.
+visitors, and **Revoke**. After the first five items, **Show all** reveals the
+remaining paths. Keep the creation dialog open until your link appears and copy
+it before closing. The sidebar counts your active links beside **Shares**.
 
 Your home directory is listed as **Personal** with its
 technical name as secondary text; group directories carry the group's name.

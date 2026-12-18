@@ -485,6 +485,11 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       const url = `${origin}/share/filesv2/${row.kind === "inbox" ? "inbox" : "s"}/${token}`;
       return { ...(await shareView(row, binding)), url };
     },
+    async ownShare(call: UserFilesCall, id: string): Promise<ShareView> {
+      if (!z.uuid().safeParse(id).success) throw new FilesError("not_found", 404);
+      const { row, binding } = await management(call.actor, id);
+      return shareView(row, binding);
+    },
     async listShares(call: UserFilesCall, input: z.input<typeof SharePageQuerySchema> & { admin?: boolean } = {}): Promise<SharePage> {
       const actor = call.actor;
       const userId = await deps.actorUserId(actor);

@@ -90,6 +90,10 @@ describe("the trash and the shares on v2", () => {
     const asked: unknown[] = [];
     const service = (fail = false) => ({
       bases: summary({ items: bases, issues: [], editor: null }),
+      ownShare: async (_call: unknown, id: string) => {
+        if (fail) throw new Error("unavailable");
+        return pages.shareItems.find((item) => item.id === id)!;
+      },
       listShares: async () => {
         if (fail) throw new Error("unavailable");
         return { items: pages.shareItems, next: null };
@@ -119,22 +123,34 @@ describe("the trash and the shares on v2", () => {
     expect(open?.openEntries.map((entry) => entry.path)).toEqual(["Projekte/Küche Lindqvist/Ansicht Front Eiche.jpg"]);
     expect(ShareAccessInput.safeParse({ ...(asked[0] as object), shareId: crypto.randomUUID() }).success).toBe(true);
     expect((await loadShares(call, { ...options, open: null }, service()))?.access).toBeNull();
+    const later = await loadShares(
+      call,
+      { ...options, open: "s2" },
+      {
+        ...service(),
+        listShares: async () => ({ items: [pages.shareItems[0]!], next: "cursor" }),
+      },
+    );
+    expect(later?.open?.title).toBe("Front für Kundin");
+    expect(later?.page?.items).toHaveLength(1);
     const failed = await loadShares(call, { ...options, open: "s2" }, service(true));
     expect(failed?.page).toBeNull();
     expect(failed?.open).toBeNull();
   });
 
-  test("the shares stand under Aktiv and Beendet, those that end soon above them, one open with its facts", () => {
+  test("the shares stand under Aktiv and Beendet, near expiry on each row, one open with its facts", () => {
     const html = de(FilesShares, pages.sharesStates.freigaben!());
     expect(html).toMatch(/Aktiv[\s\S]{0,120}7/);
     expect(html).toMatch(/Beendet[\s\S]{0,120}5/);
-    expect(html).toContain("2 laufen in 3 Tagen ab");
-    expect(html).toContain("Angebot Küche Lindqvist · Unterlagen Steuerberatung");
+    expect(html).not.toContain("laufen in 3 Tagen ab");
+    expect(html).toContain("morgen");
+    const today = de(FilesShares, { ...pages.sharesStates.freigaben!(), now: "2026-12-03T08:00:00Z" });
+    expect(today).toContain("heute, 13:00");
     expect(html).toContain("4 Einträge");
     expect(html).toContain("ohne Ende");
     // a link with a password carries a lock beside its name, every row its menu
     expect(html).toContain('aria-label="Mit Passwort geschützt"');
-    expect(html).toContain('aria-label="Weitere Aktionen für Front für Kundin"');
+    expect(html).toContain("data-row-menu");
     // the search keeps only matching links, also from the address
     const found = de(FilesShares, pages.sharesStates["freigaben-suche"]!());
     expect(found).toContain("Angebot Küche Lindqvist");
