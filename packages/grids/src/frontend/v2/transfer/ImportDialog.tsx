@@ -200,7 +200,7 @@ export default function ImportDialog(props: ImportDialogProps) {
       <Show when={!failed()}>
         <Field.Beside>
           <Field label={t().name} name="name" error={props.nameError}>
-            <Input value={props.name} maxLength={200} onInput={props.onNameChange} />
+            <Input disabled={props.busy} value={props.name} maxLength={200} onInput={props.onNameChange} />
           </Field>
         </Field.Beside>
       </Show>

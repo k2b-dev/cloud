@@ -119,13 +119,7 @@ describe("Grids v2 trash", () => {
               .last()
               .evaluate((element) => getComputedStyle(element).borderBottomWidth),
           ).toBe("0px");
-          const gap = await tab.locator(".k2-prose .k2-text").evaluate((element) => {
-            const pane = element.closest(".k2-pane");
-            const toolbar = pane?.querySelector('[data-slot="status"]') ?? pane?.querySelector('[data-slot="head"]');
-            if (!toolbar) throw new Error("Trash toolbar missing");
-            return element.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom;
-          });
-          expect(gap).toBeGreaterThanOrEqual(16);
+          expect(await tab.locator(".k2-prose").count()).toBe(0);
           if (view.touch) {
             const restore = row(tab, page.entries[0]!.name).getByRole("button", { name: /^Wiederherstellen:/ });
             expect(await restore.innerText()).toBe("");
@@ -537,6 +531,16 @@ describe("Grids v2 trash", () => {
     }
   }, 60_000);
 
+  test("an empty later page stays scoped to its table and links back", async () => {
+    const { context, tab } = await openV2(phone, RECORDS + "?empty&after=opaque&table=kunden");
+    try {
+      await tab.getByText("Auf dieser Seite gibt es keine Einträge mehr.").waitFor();
+      expect(await tab.getByRole("link", { name: "Erste Seite" }).getAttribute("href")).toBe(RECORDS + "?table=kunden");
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+
   test("empty and failed reads have explicit states and recovery; readers get no mutation controls", async () => {
     const reader = await openV2(phone, `${RECORDS}?as=read`);
     try {
@@ -553,9 +557,14 @@ describe("Grids v2 trash", () => {
       });
       try {
         await opened.tab
-          .getByText(state === "empty" ? "Der Papierkorb ist leer." : "Der Papierkorb konnte nicht geladen werden. Versuche es erneut.", {
-            exact: true,
-          })
+          .getByText(
+            state === "empty"
+              ? "Keine gelöschten Entwürfe in dieser Tabelle."
+              : "Der Papierkorb konnte nicht geladen werden. Versuche es erneut.",
+            {
+              exact: true,
+            },
+          )
           .waitFor();
         expect(calls).toEqual([]);
         await shoot(opened.tab, `trash-${state}-light-1440`);

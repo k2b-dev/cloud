@@ -160,7 +160,8 @@ test("closing stops progress reads; reopening resumes the same job, and automati
     await tab.getByRole("button", { name: "Herunterladen", exact: true }).click();
     await started;
     await settled(tab);
-    await tab.getByText("Der Export wird vorbereitet.", { exact: true }).first().waitFor();
+    await tab.getByText("Der Export wird vorbereitet.", { exact: true }).waitFor();
+    expect(await tab.getByText("Der Export wird vorbereitet.", { exact: true }).count()).toBe(1);
     await tab.getByRole("button", { name: "Abbrechen", exact: true }).click();
     const closed = paths.length;
     await tab.clock.runFor(TRANSFER_EXPORT_MS + 2000);

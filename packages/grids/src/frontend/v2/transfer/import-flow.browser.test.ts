@@ -345,6 +345,10 @@ describe("Grids v2 › a new base from a file", () => {
         await expectClean(tab);
         expect(await axeViolations(tab, dialog)).toEqual([]);
         expect(new URL(tab.url()).searchParams.get("name")).toBe("Werkstatt Süd");
+        await box.locator('[data-slot="foot"]').getByRole("button", { name: "Schließen" }).click();
+        const confirm = tab.getByRole("alertdialog", { name: "Geänderten Namen verwerfen?" });
+        await confirm.getByRole("button", { name: "Abbrechen" }).click();
+        expect(await box.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt Süd");
         // read in this page, before the base's page replaces it
         const sent = await partsSent(tab);
         await box.getByRole("button", { name: "Base öffnen" }).click();

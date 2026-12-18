@@ -25,14 +25,12 @@
   padding-inline: var(--k2-edge);
 }
 
-/* the file the export writes: its sign, name and size, parted from the sentence by the dialog's one line */
+/* the file the export writes: its sign, name and size */
 .gt-file {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 0 12px;
   margin-bottom: 12px;
-  border-bottom: var(--k2-hairline);
 }
 .gt-file-name {
   min-width: 0;

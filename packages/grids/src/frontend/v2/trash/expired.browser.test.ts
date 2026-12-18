@@ -52,6 +52,16 @@ const pick = async (tab: Page, title: string) => {
 };
 
 describe("Grids v2 › Frist erreicht", () => {
+  test("an empty later page links to the first review", async () => {
+    const { context, tab } = await openV2(phone, REVIEW + "?empty&after=bmV4dA");
+    try {
+      await tab.getByText("Auf dieser Seite gibt es keine Einträge mehr.").waitFor();
+      expect(await tab.getByRole("link", { name: "Erste Seite" }).getAttribute("href")).toBe(REVIEW);
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+
   test("keeps the v2 rules and axe at 1440 and 390 px, reader and empty review included", async () => {
     for (const [width, size] of [
       [wide, "1440"],

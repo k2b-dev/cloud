@@ -1,6 +1,6 @@
 import { SaveFilesButton } from "@k2b/cloud/browser/files";
 import { timed } from "@k2b/stdlib/solid";
-import { Button, Notice, useLocale } from "@k2b/ui/v2";
+import { Button, Text, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
 import { TRANSFER_EXPORT_MS, type Transfer } from "../../../v2/transfer-contracts";
 import ExportDialog from "./ExportDialog";
@@ -142,12 +142,12 @@ export default function ExportTransferDialog(props: {
     <>
       <iframe ref={downloadFrame} hidden title={t().download} onLoad={() => void downloadFailed()} onError={() => void downloadFailed()} />
       <ExportDialog
-        base={{ ...props.base, ...(job() ? { fileName: job()!.fileName } : {}), ...(ready() ? { bytes: job()!.bytes } : {}) }}
+        base={{ ...props.base, ...(job() ? { fileName: job()!.fileName } : {}), bytes: ready() ? job()!.bytes : null }}
         open={props.open}
         onOpenChange={props.onOpenChange}
         status={
-          <Show when={job() || issue() || busy()}>
-            <Notice tone={issue() ? "warn" : "note"}>{description()}</Notice>
+          <Show when={job() || issue() || busy()} fallback={<Text>{t().sizeUnknown}</Text>}>
+            <Text tone={issue() ? "bad" : undefined}>{description()}</Text>
           </Show>
         }
         action={
@@ -156,13 +156,11 @@ export default function ExportTransferDialog(props: {
             fallback={
               <Show when={issue() !== "tooLarge" && issue() !== "access"}>
                 <Button variant="primary" icon="download" disabled={running()} onClick={() => void run(true)}>
-                  {running()
-                    ? t().preparing
-                    : issue() === "waiting" || (!running() && job()?.status === "running")
-                      ? t().checkProgress
-                      : issue()
-                        ? t().retry
-                        : t().download}
+                  {issue() === "waiting" || (!running() && job()?.status === "running")
+                    ? t().checkProgress
+                    : issue()
+                      ? t().retry
+                      : t().download}
                 </Button>
               </Show>
             }

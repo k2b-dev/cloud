@@ -1,6 +1,6 @@
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Text } from "@k2b/ui/v2";
+import { Dialog, Text } from "@k2b/ui/v2";
 import { createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { TRANSFER_CHUNK_BYTES, type Transfer, type TransferErrorCode } from "../../../v2/transfer-contracts";
 import { basesApi } from "../bases/api";
@@ -338,6 +338,15 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
    * and is followed again.
    */
   const close = async () => {
+    if (busy()) return;
+    if (transfer()?.status === "ready" && name().trim() !== begun) {
+      const discard = await Dialog.confirm({
+        title: t().discardName,
+        description: t().nameUnchanged({ name: begun }),
+        confirm: t().discard,
+      });
+      if (!discard || disposed) return;
+    }
     end();
     picking += 1;
     // leaving the page or another run ends this close: nothing after an await writes or starts work then

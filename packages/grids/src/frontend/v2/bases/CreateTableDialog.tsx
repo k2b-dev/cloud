@@ -46,10 +46,13 @@ export default function CreateTableDialog(props: CreateTableDialogProps) {
       title={t().newTable}
       mark={{ icon: "table-plus" }}
       open={props.open}
+      busy={saving()}
       onOpenChange={props.onOpenChange}
       foot={
         <>
-          <Button onClick={() => props.onOpenChange(false)}>{t().cancel}</Button>
+          <Button disabled={saving()} onClick={() => props.onOpenChange(false)}>
+            {t().cancel}
+          </Button>
           <Button variant="primary" busy={saving()} onClick={() => void create()}>
             {t().create}
           </Button>
@@ -64,6 +67,7 @@ export default function CreateTableDialog(props: CreateTableDialogProps) {
       >
         <Field label={t().tableName} hint={t().tableHint} error={error()} required>
           <Input
+            disabled={saving()}
             value={name()}
             maxLength={200}
             onInput={(text) => {

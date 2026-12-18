@@ -27,6 +27,7 @@ export default function ExportDialog(props: ExportDialogProps) {
       mark={props.base.sign}
       open={props.open}
       onOpenChange={props.onOpenChange}
+      status={props.status}
       foot={
         <>
           <Button onClick={() => props.onOpenChange(false)}>{t().cancel}</Button>
@@ -42,11 +43,10 @@ export default function ExportDialog(props: ExportDialogProps) {
             </span>
             <div class="gt-file-name">
               <b>{props.base.fileName}</b>
-              <span class="gt-meta">{props.base.bytes === null ? t().sizeUnknown : fileSize(props.base.bytes, locale())}</span>
+              <span class="gt-meta">{props.base.bytes === null ? "SQLite" : fileSize(props.base.bytes, locale())}</span>
             </div>
           </div>
           <p class="gt-lead">{t().exportHolds({ tables: props.base.tables })}</p>
-          {props.status}
         </div>
       </Canvas>
     </Dialog>
