@@ -14,7 +14,7 @@ reader contract, not proof that a sender used version 2.5.
 
 The slice supports EUR invoices, positive credit notes referring to an earlier
 invoice, and self-billing (including self-billed credit notes). It requires seller and buyer names and addresses,
-buyer reference and due date. Service date, invoicing period and payment
+buyer reference and, when an amount remains due, a due date. Service date, invoicing period and payment
 instructions are optional. Seller always means supplier, including in self-billing. Notes are
 preserved as text; the reader does not infer agreement references from prose.
 
@@ -37,7 +37,7 @@ These are the generation and default reader limits. For broader incoming CII
 documents, use the additive `mode: "incoming"` reader described below. It also
 accepts CII XRechnung 3.0 and 2.3, additional payment variants, price base quantities,
 adjustments and declared prepayments. UBL and generation of those additional
-features remain outside this module.
+features other than prepayments remain outside this module.
 
 ## Generate XML
 
@@ -79,6 +79,39 @@ maximum: the official Schematron has floating-point sum checks that can fail at
 extreme scales. `calculate` retains its larger exact-decimal range. Limits include 1,000 lines and 100 notes. Text fields reject
 invalid XML characters; unknown input fields are rejected.
 
+## Amount already paid (BT-113)
+
+Pass an optional `prepaidAmount` to `calculate`, then transfer its returned
+totals to `Invoice.totals`. The amount is a nonnegative decimal string with
+exactly two decimal places, from zero up to gross plus rounding.
+
+```ts
+const result = einvoice.calculate(invoice.lines, { prepaidAmount: "100.00" });
+if (!result.ok) throw new Error(result.error.message);
+const { lines, ...totals } = result.data;
+const paidInvoice = {
+  ...invoice, lines, totals,
+  ...(totals.dueAmount === "0.00" ? { payment: undefined, dueDate: undefined } : {}),
+};
+const file = einvoice.serialize(paidInvoice, { format: "zugferd-2.5-en16931" });
+```
+
+`dueAmount = grossAmount + (roundingAmount ?? "0.00") - (prepaidAmount ?? "0.00")`
+(BR-CO-16). Net, tax and gross stay unchanged. For example, gross `100.00`,
+rounding `-0.01` and prepaid `40.00` leave `59.99` due; prepaid `99.99`
+leaves `0.00` due. Overpayments and negative prepaid amounts are rejected.
+
+At zero due, `dueDate` may be omitted and the writer emits no payment terms
+(BR-CO-25). A positive calculated amount due still requires a due date in this
+slice. `payment` remains optional; omit it when no payment instruction is needed.
+Consumers of parsed `Invoice` values must check `dueDate` before using it.
+
+Omitted prepayment preserves the previous result shape and XML bytes.
+Explicit `"0.00"` is retained in calculated totals but emits no
+`TotalPrepaidAmount`. A positive value emits BT-113 before `DuePayableAmount`.
+Both XML reader modes preserve declared prepaid and due amounts; parsing does
+not verify BR-CO-16. Use `validate` before reserializing strict invoices.
+
 ## Explicit payment rounding (BT-114)
 
 Available since version 0.31.0. Supply `roundingAmount` explicitly when
@@ -106,11 +139,11 @@ argument. Transfer the returned totals to `Invoice.totals`, including
 - `roundingAmount` (BT-114) is a signed decimal string with exactly two decimal
   places: `"-0.01"`, `"0.01"`, or `"0.00"`. No plus sign, negative zero, exponent,
   or leading zeros are accepted.
-- `dueAmount` (BT-115) is gross plus rounding. Prepayments remain unsupported.
+- `dueAmount` (BT-115) is gross plus rounding minus the amount already paid.
   A negative amount due is rejected. Generation limits gross and due to
   `9999999999.99` EUR; this is a library limit, not a legal rounding allowance.
 
-For an otherwise valid generated invoice, the supported adjustment range is
+Without prepayment, for an otherwise valid generated invoice the supported adjustment range is
 `-grossAmount <= roundingAmount <= 9999999999.99 - grossAmount`, in whole cents.
 `calculate` enforces the nonnegative due amount but retains its larger decimal
 range; `validate` and `serialize` also enforce the output maximum. There is no

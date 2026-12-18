@@ -30,7 +30,7 @@ const roundingAmount = z
   .max(411)
   .regex(/^-?(?:0|[1-9]\d*)\.\d{2}$/)
   .refine((value) => value !== "-0.00", "Use 0.00 for zero rounding.");
-const calculationOptionsSchema = z.strictObject({ roundingAmount: roundingAmount.optional() });
+const calculationOptionsSchema = z.strictObject({ roundingAmount: roundingAmount.optional(), prepaidAmount: amount.optional() });
 const rate = decimal.pipe(z.string().refine((value) => new Decimal(value).lte(100), "Expected VAT rate >= 0 and <= 100."));
 const taxFields = {
   taxCategory: z.enum(["S", "Z", "E", "AE", "K", "G", "O"]).optional(),
@@ -117,6 +117,7 @@ const totalsSchema = z.strictObject({
   grossAmount: amount,
   dueAmount: amount,
   roundingAmount: roundingAmount.optional(),
+  prepaidAmount: amount.optional(),
   taxGroups: z
     .array(
       z.strictObject({ ...taxFields, netAmount: amount, taxAmount: amount }).superRefine((group, ctx) => {
@@ -160,7 +161,7 @@ export const invoiceSchema = z
     invoiceDate: date,
     serviceDate: date.optional(),
     period: periodSchema.optional(),
-    dueDate: date,
+    dueDate: date.optional(),
     currency: z.literal("EUR"),
     seller: party.extend({ taxRegistrationId: text(100).optional() }),
     buyer: party,
@@ -173,7 +174,7 @@ export const invoiceSchema = z
     totals: totalsSchema.optional(),
   })
   .superRefine((invoice, ctx) => {
-    if (invoice.dueDate < invoice.invoiceDate)
+    if (invoice.dueDate && invoice.dueDate < invoice.invoiceDate)
       ctx.addIssue({ code: "custom", path: ["dueDate"], message: "Must not precede invoiceDate." });
     if ((invoice.kind === "creditNote" || invoice.kind === "selfBillingCreditNote") && !invoice.precedingInvoice)
       ctx.addIssue({ code: "custom", path: ["precedingInvoice"], message: "Credit notes require an original invoice." });
@@ -273,7 +274,7 @@ export function calculateInvoice(
   if (!checked.ok) return checked;
   const checkedOptions = validate(calculationOptionsSchema, options);
   if (!checkedOptions.ok) return checkedOptions;
-  const { roundingAmount } = checkedOptions.data;
+  const { roundingAmount, prepaidAmount } = checkedOptions.data;
   const calculated = checked.data.map((line) => ({ ...line, netAmount: new Decimal(line.quantity).times(line.unitPrice).toFixed(2, 1) }));
   const groups = new Map<string, Tax & { basis: Big }>();
   for (const line of calculated) {
@@ -307,9 +308,14 @@ export function calculateInvoice(
   const net = calculated.reduce((sum, line) => sum.plus(line.netAmount), new Decimal(0));
   const tax = taxGroups.reduce((sum, group) => sum.plus(group.taxAmount), new Decimal(0));
   const gross = net.plus(tax);
-  const due = gross.plus(roundingAmount ?? "0.00");
-  if (due.lt(0))
+  const payable = gross.plus(roundingAmount ?? "0.00");
+  if (payable.lt(0))
     return invalid([{ code: "invalid_input", path: ["roundingAmount"], message: "Rounding must not make the amount due negative." }]);
+  if (new Decimal(prepaidAmount ?? "0.00").gt(payable))
+    return invalid([
+      { code: "invalid_input", path: ["prepaidAmount"], message: "Prepaid amount must not exceed gross plus rounding (BR-CO-16)." },
+    ]);
+  const due = payable.minus(prepaidAmount ?? "0.00");
   return ok({
     lines: calculated,
     taxGroups,
@@ -318,6 +324,7 @@ export function calculateInvoice(
     grossAmount: gross.toFixed(2),
     dueAmount: due.toFixed(2),
     ...(roundingAmount !== undefined ? { roundingAmount } : {}),
+    ...(prepaidAmount !== undefined ? { prepaidAmount } : {}),
   });
 }
 
@@ -334,12 +341,20 @@ export function checkInvoiceTotals(invoice: Invoice, calculated: InvoiceCalculat
         ]
       : [],
   );
+  if (!invoice.dueDate && new Decimal(calculated.dueAmount).gt(0))
+    issues.push({ code: "invalid_input", path: ["dueDate"], message: "A positive amount due requires a due date (BR-CO-25)." });
   if (invoice.totals) {
     const actual = invoice.totals;
     for (const key of ["netAmount", "taxAmount", "grossAmount", "dueAmount"] as const) {
       if (actual[key] !== calculated[key])
         issues.push({ code: "invalid_input", path: ["totals", key], message: "Declared total differs from calculated amount." });
     }
+    if ((actual.prepaidAmount ?? "0.00") !== (calculated.prepaidAmount ?? "0.00"))
+      issues.push({
+        code: "invalid_input",
+        path: ["totals", "prepaidAmount"],
+        message: "Declared prepaid amount differs from calculated amount.",
+      });
     const expected = new Map(calculated.taxGroups.map((group) => [invoiceTaxKey(group), group]));
     const seen = new Set<string>();
     for (const [index, group] of actual.taxGroups.entries()) {

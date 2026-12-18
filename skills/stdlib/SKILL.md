@@ -39,6 +39,9 @@ Solid mutation `status()`, `settledAt()`, `concurrency`, `cancel()` in `onBefore
 `mutate()` while one runs is dropped unless `concurrency: "replace"` is set, and
 `mutate()` resolves with the call's outcome (`"success" | "error" | "aborted" | "dropped" | "superseded"`).
 
+E-Invoice paid amounts (BT-113) and zero-due invoices without a due date are
+described in `references/einvoice.md`; check the installed version for support.
+
 Explicit E-Invoice payment rounding (BT-114) requires `@k2b/stdlib >= 0.31.0`.
 
 `err.conflict(message)` taking its full sentence as given (it no longer appends
