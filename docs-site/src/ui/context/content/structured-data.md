@@ -1,5 +1,7 @@
 # StructuredDataPreview
 
+For `@k2b/ui/v2` record facts, use `Facts stacked` when long labels need the width of a narrow column. Each label stands above its value. Copying, hints, quiet row actions and loading keep their usual behavior. Optional `lines` separate whole facts; inline lists and calculations keep their existing layout.
+
 `StructuredDataPreview` presents one small JSON-like value as key-value rows or formatted JSON. The caller owns the data and decides which fields are safe to expose.
 
 ## Use StructuredDataPreview

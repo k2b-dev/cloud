@@ -64,7 +64,7 @@ Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, witho
 
 ### Facts
 
-Values with their labels; `mono` and `copy` make a key, a token or an ID easy to read and copy.
+Values with their labels; `mono` and `copy` make a key, a token or an ID easy to read and copy. Use `stacked` for long labels in narrow columns: each label stands above its value, with hints, copy buttons and quiet row ends preserved. `fixedLabels` has no effect there. Optional `lines` separate whole pairs, never label from value. Inline lists and calculations (`total`) keep their existing layout.
 
 Use `media` for a photo or map next to the values. The picture keeps a 3:2
 frame up to 460 px wide. When there is less than 660 px inside the record,
