@@ -17,7 +17,8 @@ export type AssistantQueueHost = {
   content: (id: string) => readonly AiDraftContentPart[] | undefined;
   reload: () => Promise<unknown>;
   hasDraft: (conversationId: string) => boolean;
-  putIntoField: (conversationId: string, content: readonly AiDraftContentPart[]) => void;
+  generation: (conversationId: string) => number;
+  putIntoField: (conversationId: string, content: readonly AiDraftContentPart[], preserve: boolean) => void;
   fail: (message: string) => void;
   sendingId: Accessor<string | null>;
   setSendingId: Setter<string | null>;
@@ -97,14 +98,16 @@ export default function AssistantQueueConnected(props: {
     const conversationId = ready();
     const content = host().content(entry.id);
     if (!conversationId || !content) return;
+    const generation = host().generation(conversationId);
     if (
       host().hasDraft(conversationId) &&
       !(await prompts.confirm(texts().replaceDraft, { title: texts().edit, confirmText: texts().edit }))
     )
       return;
+    if (ready() !== conversationId || generation !== host().generation(conversationId)) return;
     await change(async () => {
       await assistantApi.cancelQueuedMessage(conversationId, entry.id);
-      if (host().conversationId() === conversationId) host().putIntoField(conversationId, content);
+      host().putIntoField(conversationId, content, generation !== host().generation(conversationId));
       await host().reload();
     });
   };
