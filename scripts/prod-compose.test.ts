@@ -47,4 +47,10 @@ describe("production Compose release set", () => {
     const service = new RegExp(`^  ${name}:\\n((?: {4}.*\\n)*)`, "m").exec(compose)?.[1];
     expect(service).toContain('    profiles: ["unreleased"]\n');
   });
+  // While app-pwa does not run, the shell hides the profile menu's App item and Security & devices hides pairing.
+  test("keeps the hidden Cloud app out of the default development stack", async () => {
+    const dev = await Bun.file(new URL("../compose.dev.yml", import.meta.url)).text();
+    const service = /^ {2}app-pwa:\n((?: {4}.*\n)*)/m.exec(dev)?.[1];
+    expect(service).toContain("    profiles: [extra]\n");
+  });
 });
