@@ -6,12 +6,9 @@ export const executionMessages = i18n.define({
   messages: {
     en: {
       title: "Execution in Files",
-      scope:
-        "This record shows one action and its recorded effect in Files, with the available source context. It does not describe the outcome of the whole originating run.",
       sourceUnavailable: "The source conversation is not available through this record.",
       actor: "Performed by",
       via: "Via",
-      action: "Recorded action",
       result: "Result in Files",
       done: "Completed",
       time: "Recorded at",
@@ -39,12 +36,9 @@ export const executionMessages = i18n.define({
     },
     de: {
       title: "Ausführung in Dateien",
-      scope:
-        "Dieser Eintrag zeigt eine Aktion und ihre aufgezeichnete Wirkung in Dateien mit dem verfügbaren Quellkontext. Er beschreibt nicht den Ausgang der gesamten ursprünglichen Ausführung.",
       sourceUnavailable: "Die Quellkonversation ist über diesen Eintrag nicht verfügbar.",
       actor: "Ausgeführt von",
       via: "Über",
-      action: "Aufgezeichnete Aktion",
       result: "Ergebnis in Dateien",
       done: "Abgeschlossen",
       time: "Aufgezeichnet am",

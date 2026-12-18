@@ -20,10 +20,13 @@ export type StartNews = {
 export type StartRow = { base: MarkedEntry["base"]; entry: FileEntry; what: string; time: string };
 
 export type FilesStartProps = {
+  /** Exclude one's own activity when retrying the news column. */
+  self?: string | null;
   bases: BaseSummary[];
   /** Storage areas that could not be read: they say so above the lists, so a storage never vanishes silently. */
   issues: BasesResult["issues"];
-  favorites: MarkedEntry[];
+  /** null means the initial read failed. An empty array is a successful, empty result. */
+  favorites: MarkedEntry[] | null;
   /**
    * How many favorites there are, known when all of them were checked: on `?favorites=all`, or when they all fit the
    * first row. null otherwise: "Favoriten" and "Alle anzeigen" then stand without a number.

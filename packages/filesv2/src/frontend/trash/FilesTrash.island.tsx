@@ -76,8 +76,11 @@ export default function FilesTrash(props: FilesTrashProps) {
   // One click puts an entry back where it was. Where that is not possible (an entry that only lies in the trash
   // folder has no recorded place; the place is taken now), the person names the place, as before; any other refusal
   // says why and offers the same deed again.
-  const [target, setTarget] = createSignal<{ entry: TrashEntry; path: string; reason: string } | null>(null);
-  const restore = mutation.create({
+  type Destination = { entry: TrashEntry; path: string; reason: string };
+  const [destinations, setDestinations] = createSignal<Destination[]>([]);
+  const target = () => destinations()[0] ?? null;
+  const dismiss = (id: string) => setDestinations((all) => all.filter((item) => item.entry.id !== id));
+  const restore = mutation.keyed((_id: string) => ({
     // the entry travels with its call, so its success and its refusal name it
     onBefore: (input: { entry: TrashEntry; path?: string }) => ({ input }),
     mutation: async (input: { entry: TrashEntry; path?: string }, { abortSignal }) => {
@@ -88,21 +91,24 @@ export default function FilesTrash(props: FilesTrashProps) {
       if (!response.ok) await apiFailure(response, t().restoreFailed);
       return response.json();
     },
-    onSuccess: (_result, context) => {
+    onSuccess: (result, context) => {
       if (!context) return;
-      setTarget(null);
+      dismiss(context.input.entry.id);
       setRestored((current) => new Set([...current, context.input.entry.id]));
-      toast(t().restored(context.input.entry.name), { status: "ok" });
+      toast(t().restored(result.entry.path), { status: "ok" });
     },
     onError: (error, context, run) => {
       if (context && error instanceof FilesApiError && (error.code === "restore_destination_required" || error.code === "path_conflict")) {
         const { entry, path } = context.input;
-        setTarget({ entry, path: path ?? entry.original ?? entry.name, reason: error.message });
+        const next = { entry, path: path ?? entry.original ?? entry.name, reason: error.message };
+        setDestinations((all) =>
+          all.some((item) => item.entry.id === entry.id) ? all.map((item) => (item.entry.id === entry.id ? next : item)) : [...all, next],
+        );
         return;
       }
       toast(error.message, { status: "bad", retry: run.retry });
     },
-  });
+  }));
 
   const time = (iso: string) => {
     const at = new Date(iso);
@@ -131,7 +137,14 @@ export default function FilesTrash(props: FilesTrashProps) {
       fallback={
         // the deed of a row at the small size, so the row keeps its height (mockup v4, image 19)
         <Tools>
-          <Button icon="arrow-back-up" label={t().restoreName(entry.name)} action={() => restore.mutate({ entry })}>
+          <Button
+            icon="arrow-back-up"
+            label={t().restoreName(entry.name)}
+            mutation={restore(entry.id)}
+            failed={false}
+            disabled={destinations().some((item) => item.entry.id === entry.id)}
+            action={() => restore(entry.id).mutate({ entry })}
+          >
             {t().restore}
           </Button>
         </Tools>
@@ -180,25 +193,25 @@ export default function FilesTrash(props: FilesTrashProps) {
       }
       end={
         <Inline>
-          <Show when={loaded()}>
-            <Text muted>
-              {count()} · {t().kept}
-            </Text>
+          <Show when={loaded() && entries().length}>
+            <Text muted>{count()}</Text>
           </Show>
-          <Menu
-            variant="ghost"
-            label={t().switchStorage}
-            items={props.bases
-              .filter((base) => base.status === "existing")
-              .map((base) => ({
-                label: label(base),
-                icon: storageIcon(base),
-                href: trashUrl(base.id),
-                disabled: base.id === props.base.id,
-              }))}
-          >
-            {t().storage}
-          </Menu>
+          <Show when={props.bases.some((base) => base.status === "existing" && base.id !== props.base.id)}>
+            <Menu
+              variant="ghost"
+              label={t().switchStorage}
+              items={props.bases
+                .filter((base) => base.status === "existing")
+                .map((base) => ({
+                  label: label(base),
+                  icon: storageIcon(base),
+                  href: trashUrl(base.id),
+                  disabled: base.id === props.base.id,
+                }))}
+            >
+              {t().storage}
+            </Menu>
+          </Show>
         </Inline>
       }
     />
@@ -211,6 +224,9 @@ export default function FilesTrash(props: FilesTrashProps) {
     >
       <Pane label={t().title(label(props.base))} head={head()}>
         {issues()}
+        <Show when={entries().length}>
+          <Bar start={<Text muted>{t().kept}</Text>} />
+        </Show>
         <Switch>
           <Match when={pages.error() && !loaded()}>
             <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void pages.refresh() }]}>
@@ -227,7 +243,7 @@ export default function FilesTrash(props: FilesTrashProps) {
               paging={pages}
               empty={{ icon: "trash", text: t().empty }}
               phone={(entry) => ({
-                lines: [entry.name, entry.original === null ? (entry.deletedAt ? time(entry.deletedAt) : "") : placeWords(entry)],
+                lines: [entry.name, entry.original === null ? "" : placeWords(entry)],
                 mark: entrySign(entry),
                 time: entry.deletedAt ? time(entry.deletedAt) : undefined,
                 marks: state(entry),
@@ -236,39 +252,46 @@ export default function FilesTrash(props: FilesTrashProps) {
           </Match>
         </Switch>
       </Pane>
-      <Dialog
-        title={t().restoreTo(target()?.entry.name ?? "")}
-        open={target() !== null}
-        onOpenChange={(open) => !open && !restore.loading() && setTarget(null)}
-        foot={
-          <>
-            <Button disabled={restore.loading()} onClick={() => setTarget(null)}>
-              {t().cancel}
-            </Button>
-            <Button
-              variant="primary"
-              mutation={restore}
-              failed={false}
-              disabled={!target()?.path.trim()}
-              action={() => {
-                const chosen = target();
-                if (chosen) return restore.mutate({ entry: chosen.entry, path: chosen.path.trim() });
-              }}
+      <Show when={target()?.entry.id} keyed>
+        {(id) => {
+          const current = restore(id);
+          return (
+            <Dialog
+              title={t().restoreTo(target()?.entry.name ?? "")}
+              open
+              onOpenChange={(open) => !open && !current.loading() && dismiss(id)}
+              foot={
+                <>
+                  <Button disabled={current.loading()} onClick={() => dismiss(id)}>
+                    {t().cancel}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    mutation={current}
+                    failed={false}
+                    disabled={!target()?.path.trim()}
+                    action={() => {
+                      const chosen = target();
+                      if (chosen) return current.mutate({ entry: chosen.entry, path: chosen.path.trim() });
+                    }}
+                  >
+                    {t().restore}
+                  </Button>
+                </>
+              }
             >
-              {t().restore}
-            </Button>
-          </>
-        }
-      >
-        <Field label={t().restorePath} hint={t().restoreHint} error={target()?.reason}>
-          <Input
-            value={target()?.path ?? ""}
-            onInput={(path) => setTarget((current) => current && { ...current, path })}
-            maxLength={4096}
-            disabled={restore.loading()}
-          />
-        </Field>
-      </Dialog>
+              <Field label={t().restorePath} hint={t().restoreHint} error={target()?.reason}>
+                <Input
+                  value={target()?.path ?? ""}
+                  onInput={(path) => setDestinations((all) => all.map((item) => (item.entry.id === id ? { ...item, path } : item)))}
+                  maxLength={4096}
+                  disabled={current.loading()}
+                />
+              </Field>
+            </Dialog>
+          );
+        }}
+      </Show>
     </Workspace>
   );
 }

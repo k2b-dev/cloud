@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { RECENT_LIMIT } from "../mark-limits";
 import { FilesError } from "../service/errors";
 
 /** What the person last did with a recent entry: opened it (to view or edit) or downloaded it. */
@@ -14,7 +15,6 @@ export type MarkRow = {
   /** Recent entries only; favorites have none. */
   kind?: RecentKind;
 };
-const RECENT_LIMIT = 30;
 const FAVORITE_LIMIT = 200;
 export const recent = {
   async touch(input: Pick<MarkRow, "user_id" | "base_id" | "path" | "name" | "directory"> & { kind: RecentKind }): Promise<void> {

@@ -128,7 +128,7 @@ describe("Files execution page guards and SSR", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store, no-transform");
     const html = await response.text();
-    expect(html).toContain("Ausführung in Dateien");
+    expect(html).toMatch(/<h1[^>]*>[^<]*Report\.pdf nach team › New verschoben<\/h1>/);
     expect(html).toContain("Another actor");
     expect(html).toContain("im Auftrag von");
     expect(html).toContain("team/Old/Report.pdf");

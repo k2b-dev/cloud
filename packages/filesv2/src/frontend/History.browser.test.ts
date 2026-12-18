@@ -646,7 +646,8 @@ for (const width of [1440, 768, 390])
         await tab.locator(".filesv2-history-row").first().waitFor();
         expect((await metrics(tab)).overflow).toBe(0);
         if (width === 1440) {
-          expect(Math.round((await metrics(tab)).search.width)).toBe(340);
+          expect(Math.round((await metrics(tab)).search.width)).toBe(420);
+          expect(Math.round((await metrics(tab)).search.height)).toBe(36);
           expect(Math.round((await metrics(tab)).sidebar.width)).toBe(248);
           // Activity uses the full width, like every other page of Files (approved 08.11.).
           expect((await metrics(tab)).list.width).toBeGreaterThan(1040);
@@ -808,7 +809,7 @@ test("a bulk API job reads as one line per change, opens by keyboard in place, a
   }
 }, 30_000);
 
-test("phone activity keeps the menu beside the search and never leaves a dot at a line edge", async () => {
+test("phone activity gives search its own row and never leaves a dot at a line edge", async () => {
   const { context, tab, errors } = await open(390, "light");
   try {
     await tab.locator(".filesv2-history-row").first().waitFor();
@@ -839,11 +840,11 @@ test("phone activity keeps the menu beside the search and never leaves a dot at 
       const menu = rect(".filesv2-history-head__actions");
       const filters = rect(".filesv2-history-head__filters");
       return {
-        menuBesideSearch: Math.abs(menu.top + menu.height / 2 - (search.top + search.height / 2)) <= 2 && menu.left >= search.right,
+        ownRow: search.width >= 350 && menu.top >= search.bottom,
         filtersBelow: filters.top >= search.bottom,
       };
     });
-    expect(head).toEqual({ menuBesideSearch: true, filtersBelow: true });
+    expect(head).toEqual({ ownRow: true, filtersBelow: true });
     const title = tab.locator(".filesv2-workspace--activity > .k2b-app-workspace__head .k2b-page-title");
     await title.waitFor({ state: "visible" });
     expect(await title.innerText()).toContain("Aktivität");

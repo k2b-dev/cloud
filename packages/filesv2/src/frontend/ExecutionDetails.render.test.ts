@@ -31,14 +31,13 @@ describe("one recorded execution effect", () => {
   test("renders actor/delegation, action, recorded outcome, time and visible paths without a whole-run claim", () => {
     const html = render(record());
     for (const text of [
-      "Execution in Files",
+      "Plan.pdf",
       "Assistant on behalf of Lukas Pohl",
       "Result in Files",
       "Completed",
       "team/Old/Plan.pdf",
       "team/New/Plan.pdf",
       "source conversation is not available",
-      "does not describe the outcome of the whole originating run",
     ])
       expect(html).toContain(text);
     expect(html).toContain('datetime="2026-10-20T12:12:00.000Z"');
@@ -94,9 +93,13 @@ describe("one recorded execution effect", () => {
     expect(html).toContain("&lt;img");
     expect(html).not.toContain("<img src=x");
   });
+  test("HTTP actions have no missing conversation warning", () => {
+    const html = render(record({ execution: { origin: "http", requestId: null, invocationId: null, callingApp: null } }));
+    expect(html).not.toContain("source conversation is not available");
+  });
   test("German copy retains the same scope and unavailable source boundary", () => {
     const html = render(record(), "de");
-    expect(html).toContain("Ausführung in Dateien");
+    expect(html).toContain("Plan.pdf");
     expect(html).toContain("Ergebnis in Dateien");
     expect(html).toContain("Quellkonversation ist über diesen Eintrag nicht verfügbar");
   });

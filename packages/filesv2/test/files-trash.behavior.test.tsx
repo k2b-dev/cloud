@@ -85,6 +85,22 @@ describe("the trash on v2 with its island", () => {
     );
   const refusal = (code: string, message: string) => Response.json({ code, message }, { status: 409 });
 
+  test("two independent restores reach the server and present both conflicts in order", async () => {
+    const dom = mount();
+    await flush();
+    button(dom, "Alter Entwurf.pdf wiederherstellen")!.click();
+    button(dom, "Alte Fotos wiederherstellen")!.click();
+    await flush();
+    expect(calls).toHaveLength(2);
+    calls[0]!.resolve(refusal("path_conflict", "First conflict"));
+    await flush();
+    calls[1]!.resolve(refusal("path_conflict", "Second conflict"));
+    await flush();
+    expect(dom.document.querySelector('[role="dialog"]')?.textContent).toContain("First conflict");
+    button(dom, "Abbrechen")!.click();
+    await flush();
+    expect(dom.document.querySelector('[role="dialog"]')?.textContent).toContain("Second conflict");
+  });
   for (const [code, message, entry, prefilled] of [
     [
       "restore_destination_required",
@@ -119,6 +135,7 @@ describe("the trash on v2 with its island", () => {
       await flush();
       expect(dom.document.querySelector('[role="dialog"]')).toBeNull();
       expect(button(dom, `${entry} wiederherstellen`)).toBeUndefined();
+      expect(dom.document.body.textContent).toContain(`Wiederhergestellt unter Archiv/${entry}.`);
     });
 
   test("a first page the server could not read loads in the browser, and a failure there offers to try again", async () => {

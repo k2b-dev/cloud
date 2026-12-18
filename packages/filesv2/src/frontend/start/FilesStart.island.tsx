@@ -1,18 +1,36 @@
 import { startOfDay } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Button, Canvas, Icon, Notice, Pane, useToast, Workspace } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Button,
+  Canvas,
+  Empty,
+  Failed,
+  FileDrop,
+  Icon,
+  Illustration,
+  Loading,
+  Notice,
+  Pane,
+  useToast,
+  Workspace,
+} from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
+import { createFilesUploads } from "../files-uploads";
+import { loadActivity, loadFavorites, loadRecent } from "../history-api";
 import { previewSource } from "../preview-client";
+import { UploadSurface } from "../UploadPanel";
 import { activityUrl, filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
-import { storageIcon } from "../v2/files-places";
+import { personalBase, storageIcon } from "../v2/files-places";
 import { type StartMessages, useStartMessages } from "./start-messages";
 import { FAVORITES_ROW, type FilesStartProps, type StartNews, type StartRow } from "./start-model";
+import { NEWS_LIMIT, recentRows, startOfYesterday, toNewsList } from "./start-rows";
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 /** A file opens beside its folder; a folder opens itself. */
@@ -55,11 +73,41 @@ export default function FilesStart(props: FilesStartProps) {
     );
   };
 
+  const [marks, setMarks] = createSignal(props.favorites);
+  const [recent, setRecent] = createSignal(props.recent);
+  const [news, setNews] = createSignal(props.news);
+  const retryFavorites = mutation.create({
+    mutation: (_: void, { abortSignal }) => loadFavorites(abortSignal, t().favoritesFailed),
+    onSuccess: (items) => setMarks(items),
+  });
+  const retryRecent = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const [opened, changes] = await Promise.all([
+        loadRecent(abortSignal, t().recentFailed),
+        loadActivity({ actor: "me" }, abortSignal, t().recentFailed),
+      ]);
+      return recentRows(opened, changes.items, props.bases);
+    },
+    onSuccess: (items) => setRecent(items),
+  });
+  const retryNews = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const from = startOfYesterday(new Date(props.now), props.timeZone).toISOString();
+      const page = await loadActivity({ from }, abortSignal, t().newsFailed);
+      return toNewsList(
+        page.items.filter((entry) => !(entry.actor.kind === "user" && entry.actor.userId === props.self) && entry.state === "done"),
+      ).slice(0, NEWS_LIMIT);
+    },
+    onSuccess: (items) => setNews(items),
+  });
+  const home = personalBase(props.bases);
+  const uploads = createFilesUploads();
+  const firstVisit = () => !!home && !props.issues.length && marks()?.length === 0 && recent()?.length === 0 && news()?.length === 0;
   // ── favorites: the star is the one deed; a removed tile leaves at once and comes back when the server refuses ──
   const [removed, setRemoved] = createSignal<ReadonlySet<string>>(new Set());
   const favoriteKey = (item: MarkedEntry) => `${item.base.id}\u0000${item.entry.path}`;
-  const unfavorite = mutation.create<unknown, MarkedEntry>({
-    mutation: async (item, { abortSignal }) => {
+  const unfavorite = mutation.keyed((_key: string) => ({
+    mutation: async (item: MarkedEntry, { abortSignal }) => {
       const response = await apiClient.bases[":baseId"].favorite.$post(
         { param: { baseId: item.base.id }, json: { path: item.entry.path, favorite: false } },
         { init: { signal: abortSignal } },
@@ -68,25 +116,30 @@ export default function FilesStart(props: FilesStartProps) {
       return response.json();
     },
     onSuccess: () => toast(t().favoriteRemoved),
-  });
-  const removeFavorite = async (item: MarkedEntry) => {
+  }));
+  const removeFavorite = async (item: MarkedEntry, button: HTMLElement) => {
+    const tile = button.closest("li");
+    const sibling = tile?.nextElementSibling;
+    const next = sibling && sibling.getClientRects().length ? sibling : tile?.previousElementSibling;
+    const focus = next?.querySelector<HTMLButtonElement>("button") ?? tile?.closest("section")?.querySelector("h2");
     const key = favoriteKey(item);
     setRemoved((current) => new Set([...current, key]));
-    const outcome = await unfavorite.mutate(item);
+    focus?.focus();
+    const outcome = await unfavorite(key).mutate(item);
     if (outcome !== "success") {
       setRemoved((current) => new Set([...current].filter((value) => value !== key)));
       toast(t().favoriteFailed);
     }
   };
-  const favorites = () => props.favorites.filter((item) => !removed().has(favoriteKey(item)));
+  const favorites = () => (marks() ?? []).filter((item) => !removed().has(favoriteKey(item)));
   const shownFavorites = () => (props.allFavorites ? favorites() : favorites().slice(0, FAVORITES_ROW));
   // the server sent one more than the row holds when more exist; removing one keeps the way to all of them
-  const moreFavorites = !props.allFavorites && props.favorites.length > FAVORITES_ROW;
+  const moreFavorites = () => !props.allFavorites && (marks()?.length ?? 0) > FAVORITES_ROW;
 
   // ── recent: by day, newest first ──
   const recentDays = () => {
     const days: { day: string; items: StartRow[] }[] = [];
-    for (const item of props.recent ?? []) {
+    for (const item of recent() ?? []) {
       const day = dayOf(item.time, props.timeZone);
       const last = days.at(-1);
       if (last?.day === day) last.items.push(item);
@@ -103,75 +156,133 @@ export default function FilesStart(props: FilesStartProps) {
       <Pane label={t().recent}>
         <Canvas label={t().recent}>
           {/* one drawing with its own column beside it: the column gives way below 1000 px of the page (mockup v4) */}
+          <UploadSurface queue={uploads} />
           <div class="fz-page">
-            <div class="fz">
-              <For each={props.issues}>
-                {(issue) => <Notice tone="warn">{issue.area === "freeipa" ? t().freeipaUnavailable : t().cloudUnavailable}</Notice>}
-              </For>
-              <Favorites
-                t={t()}
-                items={shownFavorites()}
-                more={moreFavorites}
-                count={props.favoriteCount === null ? null : props.favoriteCount - removed().size}
-                all={props.allFavorites}
-                label={label}
-                onRemove={removeFavorite}
-              />
-              <Show when={props.recent} fallback={<p class="fz-note">{t().recentFailed}</p>}>
-                <Show when={recentDays().length > 0} fallback={<p class="fz-note">{t().noRecent}</p>}>
-                  <For each={recentDays()}>
-                    {(group) => (
-                      <section class="fz-group" aria-label={dayName(group.day)}>
-                        <h2 class="fz-gh" data-v2="ListGroup">
-                          {dayName(group.day)} <em>{group.items.length}</em>
-                        </h2>
-                        <ul class="fz-rows">
-                          <For each={group.items}>
-                            {(item) => (
-                              <li class="fz-row" data-v2="Row">
-                                <a class="fz-open" href={entryHref(item.base.id, item.entry)}>
-                                  <Thumb baseId={item.base.id} entry={item.entry} />
-                                  <span class="fz-tx">
-                                    <span class="fz-name">{item.entry.name}</span>
-                                    {/* the phone says the row in one line under the name */}
-                                    <span class="fz-meta">
-                                      {t().what(item.what)} · {time(item.time)} · {folderOf(label(item.base), item.entry.path)}
-                                    </span>
-                                  </span>
-                                </a>
-                                <span class="fz-place">
-                                  <Icon name={storageIcon(item.base)} />
-                                  <span>{placeOf(label(item.base), item.entry.path)}</span>
-                                </span>
-                                <span class="fz-what">{t().what(item.what)}</span>
-                                <time class="fz-time" datetime={item.time}>
-                                  {time(item.time)}
-                                </time>
-                              </li>
-                            )}
-                          </For>
-                        </ul>
-                      </section>
-                    )}
-                  </For>
-                </Show>
-              </Show>
-            </div>
-            <aside class="fz fz-side" aria-label={t().newFromOthers}>
-              <h2 class="fz-sh">
-                {t().newFromOthers} <em>{t().sinceYesterday}</em>
-                <a href={activityUrl({})}>{t().allActivity} ›</a>
-              </h2>
-              <Show when={props.news} fallback={<p class="fz-note">{t().newsFailed}</p>}>
-                {(news) => (
-                  <Show when={news().length > 0} fallback={<p class="fz-note">{t().noNews}</p>}>
-                    <ul class="fz-feed">
-                      <For each={news()}>{(item) => <NewsRow item={item} t={t()} time={time(item.time)} />}</For>
-                    </ul>
-                  </Show>
-                )}
-              </Show>
-            </aside>
+            <Show
+              when={firstVisit() && home}
+              fallback={
+                <>
+                  <div class="fz">
+                    <For each={props.issues}>
+                      {(issue) => <Notice tone="warn">{issue.area === "freeipa" ? t().freeipaUnavailable : t().cloudUnavailable}</Notice>}
+                    </For>
+                    <a class="fz-activity" href={activityUrl({})}>
+                      {t().newFromOthers} ›
+                    </a>
+                    <Show when={news() === null}>
+                      <div class="fz-activity">
+                        <Show when={!retryNews.loading()} fallback={<Loading />}>
+                          <Failed text={t().newsFailed} onRetry={() => void retryNews.mutate()} />
+                        </Show>
+                      </div>
+                    </Show>
+                    <Show
+                      when={marks()}
+                      fallback={
+                        <Show when={!retryFavorites.loading()} fallback={<Loading />}>
+                          <Failed text={t().favoritesFailed} onRetry={() => void retryFavorites.mutate()} />
+                        </Show>
+                      }
+                    >
+                      <Favorites
+                        t={t()}
+                        items={shownFavorites()}
+                        more={moreFavorites()}
+                        count={props.favoriteCount === null ? null : props.favoriteCount - removed().size}
+                        all={props.allFavorites}
+                        label={label}
+                        onRemove={removeFavorite}
+                      />
+                    </Show>
+                    <Show
+                      when={recent()}
+                      fallback={
+                        <Show when={!retryRecent.loading()} fallback={<Loading />}>
+                          <Failed text={t().recentFailed} onRetry={() => void retryRecent.mutate()} />
+                        </Show>
+                      }
+                    >
+                      <Show when={recentDays().length > 0} fallback={<p class="fz-note">{t().noRecent}</p>}>
+                        <For each={recentDays()}>
+                          {(group) => (
+                            <section class="fz-group" aria-label={dayName(group.day)}>
+                              <h2 class="fz-gh" data-v2="ListGroup">
+                                {dayName(group.day)} <em>{group.items.length}</em>
+                              </h2>
+                              <ul class="fz-rows">
+                                <For each={group.items}>
+                                  {(item) => (
+                                    <li class="fz-row" data-v2="Row">
+                                      <a class="fz-open" href={entryHref(item.base.id, item.entry)}>
+                                        <Thumb baseId={item.base.id} entry={item.entry} />
+                                        <span class="fz-tx">
+                                          <span class="fz-name">{item.entry.name}</span>
+                                          {/* the phone says the row in one line under the name */}
+                                          <span class="fz-meta">
+                                            {t().what(item.what)} · {time(item.time)} · {folderOf(label(item.base), item.entry.path)}
+                                          </span>
+                                        </span>
+                                      </a>
+                                      <span class="fz-place">
+                                        <Icon name={storageIcon(item.base)} />
+                                        <span>{placeOf(label(item.base), item.entry.path)}</span>
+                                      </span>
+                                      <span class="fz-what">{t().what(item.what)}</span>
+                                      <time class="fz-time" datetime={item.time}>
+                                        {time(item.time)}
+                                      </time>
+                                    </li>
+                                  )}
+                                </For>
+                              </ul>
+                            </section>
+                          )}
+                        </For>
+                      </Show>
+                    </Show>
+                  </div>
+                  <aside class="fz fz-side" aria-label={t().newFromOthers}>
+                    <h2 class="fz-sh">
+                      {t().newFromOthers} <em>{t().sinceYesterday}</em>
+                      <a href={activityUrl({})}>{t().allActivity} ›</a>
+                    </h2>
+                    <Show
+                      when={news()}
+                      fallback={
+                        <Show when={!retryNews.loading()} fallback={<Loading />}>
+                          <Failed text={t().newsFailed} onRetry={() => void retryNews.mutate()} />
+                        </Show>
+                      }
+                    >
+                      {(news) => (
+                        <Show when={news().length > 0} fallback={<p class="fz-note">{t().noNews}</p>}>
+                          <ul class="fz-feed">
+                            <For each={news()}>{(item) => <NewsRow item={item} t={t()} time={time(item.time)} />}</For>
+                          </ul>
+                        </Show>
+                      )}
+                    </Show>
+                  </aside>
+                </>
+              }
+            >
+              {(base) => (
+                <div class="fz">
+                  <Empty illustration={<Illustration name="folder" />} text={t().empty} />
+                  <FileDrop
+                    hint={label(base())}
+                    onFiles={(files) => {
+                      const baseId = base().id;
+                      uploads.add(
+                        { baseId, root: "", folders: [], policy: "ask", total: files.length },
+                        { key: JSON.stringify([baseId, ""]), label: label(base()), href: filesUrl(baseId) },
+                        files.map((file) => ({ file, path: file.name })),
+                      );
+                    }}
+                  />
+                </div>
+              )}
+            </Show>
           </div>
         </Canvas>
       </Pane>
@@ -188,11 +299,11 @@ function Favorites(props: {
   count: number | null;
   all: boolean;
   label: (base: MarkedEntry["base"]) => string;
-  onRemove: (item: MarkedEntry) => void;
+  onRemove: (item: MarkedEntry, button: HTMLElement) => void;
 }): JSX.Element {
   return (
     <section class="fz-group" aria-label={props.t.favorites}>
-      <h2 class="fz-gh" data-v2="ListGroup">
+      <h2 class="fz-gh" data-v2="ListGroup" tabindex="-1">
         {props.t.favorites}
         <Show when={props.count}>{(count) => <em>{count()}</em>}</Show>
         <Show when={props.more || (props.all && props.items.length > FAVORITES_ROW)}>
@@ -232,7 +343,7 @@ function Favorites(props: {
                       variant="ghost"
                       pressed
                       label={props.t.removeFavorite(item.entry.name)}
-                      onClick={() => props.onRemove(item)}
+                      onClick={(event) => props.onRemove(item, event.currentTarget)}
                     />
                   </span>
                 </li>

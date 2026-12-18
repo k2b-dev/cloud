@@ -232,7 +232,7 @@ const expectations: Record<string, (page: Page) => Promise<void>> = {
     if (!phone) await page.locator(".fz-strip").getByText("+3").waitFor({ state: "visible" });
   },
   leer: async (page) => {
-    await page.getByText("Noch keine Favoriten").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("Noch keine Dateien geöffnet").filter({ visible: true }).first().waitFor({ state: "visible" });
   },
   alle: async (page) => {
     await page.getByText("Weniger anzeigen").filter({ visible: true }).first().waitFor({ state: "visible" });
@@ -256,7 +256,7 @@ for (const state of Object.keys(expectations))
         const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
         // the column of what others changed gives way on a narrow page, and the list keeps its width
-        await page.locator(".fz-side").waitFor({ state: width >= 1280 ? "visible" : "hidden" });
+        await page.locator(".fz-side").waitFor({ state: width >= 1280 && state !== "leer" ? "visible" : "hidden" });
         // the first row beside "Alle 9 anzeigen" shows two rows of two on the phone; all favorites show every one,
         // also the one that stands alone in its row
         const tiles = page.locator(".fz-tile");
@@ -265,7 +265,19 @@ for (const state of Object.keys(expectations))
         const firstRow = (await page.locator(".fz-tiles[data-first-row]").count()) > 0;
         expect(shown).toBe(firstRow && width < 600 ? 4 : held);
         if (state === "alle") expect({ firstRow, held, shown }).toEqual({ firstRow: false, held: 9, shown: 9 });
-        if (state === "zuletzt") expect(firstRow).toBe(true);
+        if (state === "zuletzt") {
+          expect(firstRow).toBe(true);
+          await page.locator("a.fz-activity").waitFor({ state: width < 1280 ? "visible" : "hidden" });
+          expect(
+            await page
+              .locator(".fz-row")
+              .first()
+              .evaluate((row) => {
+                const box = row.getBoundingClientRect();
+                return !!document.elementFromPoint(box.right - 12, box.top + box.height / 2)?.closest("a");
+              }),
+          ).toBeTrue();
+        }
         const list = await page.locator(".fz-page > .fz").first().boundingBox();
         expect(list!.width).toBeGreaterThan(width < 600 ? 340 : 700);
         // nothing reaches past the screen's edge
@@ -282,13 +294,14 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     await page.getByText("Papierkorb von Werkstatt").first().waitFor({ state: "visible" });
     await page.getByText("Alter Entwurf.pdf").filter({ visible: true }).first().waitFor({ state: "visible" });
     await page.getByText("Noch unbestätigt").filter({ visible: true }).first().waitFor({ state: "visible" });
+    if (width < 600) expect(await page.getByText("20.11.2026", { exact: true }).filter({ visible: true }).count()).toBe(1);
     if (width >= 600) {
-      await page.getByText("6 Einträge · bleiben, bis die Administration leert").first().waitFor({ state: "visible" });
+      await page.getByText("6 Einträge").first().waitFor({ state: "visible" });
       expect(await page.getByRole("button", { name: "Alter Entwurf.pdf wiederherstellen" }).count()).toBe(1);
     }
   },
   "papierkorb-leer": async (page) => {
-    await page.getByText("Der Papierkorb dieser Ablage ist leer.", { exact: false }).first().waitFor({ state: "visible" });
+    await page.getByText("Papierkorb ist leer", { exact: false }).first().waitFor({ state: "visible" });
   },
   freigaben: async (page, width) => {
     await page.getByText("Front für Kundin").filter({ visible: true }).first().waitFor({ state: "visible" });

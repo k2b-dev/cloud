@@ -17,7 +17,14 @@
   width: 384px;
   border-left: var(--k2-hairline);
 }
+.fz-activity { display: none; }
 @container fz-page (max-width: 999px) {
+  .fz-activity {
+    display: block;
+    padding: var(--k2-edge);
+    color: var(--k2-app);
+    font: var(--k2-t-row);
+  }
   .fz-page > .fz-side {
     display: none;
   }
@@ -201,6 +208,7 @@
   padding-bottom: 8px;
 }
 .fz-row {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) 104px 44px;
   align-items: center;
@@ -217,6 +225,11 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+.fz-row > .fz-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 .fz-row > .fz-open:hover .fz-name {
   text-decoration: underline;
