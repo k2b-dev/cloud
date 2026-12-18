@@ -4,6 +4,7 @@ import { apiClient } from "../api/client";
 import type { MarkdownLaunch } from "../contracts";
 import { MARKDOWN_LIMIT, markdownRevision } from "../document-assets";
 import { useAssetMessages } from "./asset-messages";
+import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
 import { uploadFile } from "./uploads";
 
@@ -13,6 +14,7 @@ export default function MarkdownDocument(props: {
   onGuard: (guard: (() => Promise<boolean>) | null) => void;
 }) {
   const t = useAssetMessages();
+  const b = useBrowserMessages();
   const [text, setText] = createSignal("");
   const [original, setOriginal] = createSignal("");
   const [revision, setRevision] = createSignal<string>();
@@ -97,9 +99,24 @@ export default function MarkdownDocument(props: {
   };
   const save = async (copy = false) => {
     if (saving() || !ready() || (!copy && !props.launch.canWrite)) return;
-    const name = copy ? await prompts.prompt(t().filename, props.launch.entry.name) : null;
-    if (copy && (!name || /[\/\\]/.test(name))) return;
-    const path = copy ? [...props.launch.entry.path.split("/").slice(0, -1), name!].join("/") : props.launch.entry.path;
+    let path = props.launch.entry.path;
+    if (copy) {
+      const values = await prompts.form({
+        title: t().copy,
+        fields: {
+          name: {
+            type: "text",
+            label: t().filename,
+            default: props.launch.entry.name,
+            required: true,
+            maxLength: 255,
+            validate: (value) => (value?.trim() && value !== "." && value !== ".." && !/[\/\\]/.test(value) ? null : b().newFolderInvalid),
+          },
+        },
+      });
+      if (!values) return;
+      path = [...path.split("/").slice(0, -1), String(values.name)].join("/");
+    }
     const body = new Blob([text()], { type: "text/markdown;charset=utf-8" });
     if (body.size > MARKDOWN_LIMIT) {
       setError(t().tooLarge);
@@ -188,17 +205,15 @@ export default function MarkdownDocument(props: {
       <span role="status" class="sr-only">
         {saving() ? t().saving : dirty() ? t().unsaved : saved() ? t().saved : ""}
       </span>
-      <Show when={error()}>
+      <Show when={ready() && error()}>
         <InlineGuidance tone="warning">
           {error()}{" "}
           <Button size="sm" variant="secondary" disabled={saving()} onClick={() => void load()}>
             {t().reload}
           </Button>
-          <Show when={ready()}>
-            <Button size="sm" variant="secondary" disabled={saving()} onClick={() => void save(true)}>
-              {t().copy}
-            </Button>
-          </Show>
+          <Button size="sm" variant="secondary" disabled={saving()} onClick={() => void save(true)}>
+            {t().copy}
+          </Button>
         </InlineGuidance>
       </Show>
       <Show when={!props.launch.canWrite}>
@@ -214,6 +229,7 @@ export default function MarkdownDocument(props: {
             <Placeholder
               state="error"
               title={t().failed}
+              description={error() !== t().failed ? error() : undefined}
               action={
                 <>
                   <Button onClick={props.onBack}>{t().back}</Button>

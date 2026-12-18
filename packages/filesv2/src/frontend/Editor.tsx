@@ -85,7 +85,12 @@ export default function Editor(props: { launch: OfficeEditorLaunch; onBack: () =
     setTheme(cloudTheme());
     setDark(isDark());
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== frame.contentWindow || event.origin !== new URL(props.launch.action).origin || typeof event.data !== "string")
+      if (
+        failed() ||
+        event.source !== frame.contentWindow ||
+        event.origin !== new URL(props.launch.action).origin ||
+        typeof event.data !== "string"
+      )
         return;
       let message: { MessageId?: string; Values?: Record<string, unknown> };
       try {
@@ -118,9 +123,11 @@ export default function Editor(props: { launch: OfficeEditorLaunch; onBack: () =
   // `lang` only from this URL, never from the posted form.
   const action = () => `${props.launch.action}&closebutton=1&lang=${encodeURIComponent(collaboraLanguage(locale()))}`;
   return (
-    <AppWorkspace.Main scroll={false} class="filesv2-editor" aria-busy={!loaded()}>
+    <AppWorkspace.Main scroll={false} class="filesv2-editor" aria-busy={!loaded() && !failed()}>
       <div class="filesv2-editor__frame">
-        <iframe ref={frame} name={frameName} title={props.launch.entry.name} allow="clipboard-read; clipboard-write" />
+        <Show when={!failed()}>
+          <iframe ref={frame} name={frameName} title={props.launch.entry.name} allow="clipboard-read; clipboard-write" />
+        </Show>
         <Show when={!loaded()}>
           <div class="filesv2-editor__loading">
             <Show
@@ -131,9 +138,14 @@ export default function Editor(props: { launch: OfficeEditorLaunch; onBack: () =
                   variant="panel"
                   title={b().editorFailed}
                   action={
-                    <Button size="sm" variant="secondary" onClick={back}>
-                      {b().backToFolder}
-                    </Button>
+                    <>
+                      <Button size="sm" onClick={() => window.location.reload()}>
+                        {b().retry}
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={back}>
+                        {b().backToFolder}
+                      </Button>
+                    </>
                   }
                 />
               }

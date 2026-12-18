@@ -122,6 +122,9 @@ shows an X for removal. Tapping the selected star removes the favorite too. The 
 others appear without a reload. PDF and office files use file-type icons in lists and grids. Images retain
 direct Filegate thumbnails; PDF contents remain viewable in the details panel.
 
+When extracting pages in Files, retry an unreadable PDF or leave it out if you
+selected multiple PDFs. Your page choices in the other files stay selected.
+
 Search always covers the subtree below the current folder and uses Filegate
 7.1 search. By default it matches names and folder names below the folder
 (`in=path`), tolerates typos and loose abbreviations (`match=fuzzy`), and
@@ -858,7 +861,8 @@ The editor uses the Cloud theme when opened, even if Collabora saved a different
 UI preference. An open Collabora editor keeps its initial theme; close and reopen
 it after a theme change. It is never reloaded automatically while editing.
 
-The editor also opens in the Cloud language. Collabora uses it for its menus and
+If the editor does not load within a minute, try opening it again or go back to
+the folder. The editor also opens in the Cloud language. Collabora uses it for its menus and
 for spellchecking text that does not set its own language, so new documents
 carry no language and are checked in the Cloud language.
 
@@ -1060,7 +1064,8 @@ Save and Close are grouped at the right of the editor toolbar. Successful saves
 briefly show a check on the Save button instead of a permanent status label. **Add → Markdown document** creates
 an empty file without requiring Collabora. Save explicitly or press Ctrl/Cmd+S.
 Unsaved changes are guarded when leaving. A failed save retains the draft;
-reload the current file or save a copy under a new name. Managed roots compare
+reload the current file or save a copy under a new name. Enter a file name
+without slashes. The dialog keeps an invalid name so you can correct it. Managed roots compare
 the revision of the downloaded bytes at publication, so a second editor cannot
 silently replace a newer revision. Unmanaged roots compare observed metadata;
 this is not an atomic filesystem precondition. Direct external NFS editing
