@@ -1,5 +1,14 @@
 # Stats
 
+For interface v2, use `Figures` or `Figures.List` from `@k2b/ui/v2`.
+Main and side figures support decorative `icon`, named `sign: { icon,
+label }`, neutral `direction: "up" | "down"`, and rich `meta` such as a
+path or link. A money `value` is `{ amount, currency }`, with a signed safe
+integer in minor units, formatted in the inherited UI locale. `whole` with
+`href` makes the whole figure one target with a focus ring, while meta links
+stay independent. Without it, `href` retains the number target. Loading
+preserves geometry and takes targets out of reach.
+
 `StatGrid` presents a row of comparable key figures. Each `StatCell` is a
 framed tile of its own: an optional icon and the label at the top, the figure
 with its change below, and one support line with the comparison, a note, and
