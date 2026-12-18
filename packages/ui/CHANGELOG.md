@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.75.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.74.0...npm-ui-v0.75.0) (2026-12-18)
+
+
+### Features
+
+* **apps:** search filtered activity, operations and feedback lists in place ([#6486](https://github.com/k2b-dev/cloud/issues/6486)) ([db482e0](https://github.com/k2b-dev/cloud/commit/db482e0d0084805d84cc6738085683e70d46b6db))
+* **apps:** search filtered spaces, accounts and notes from the list ([#6481](https://github.com/k2b-dev/cloud/issues/6481)) ([bb3a2d4](https://github.com/k2b-dev/cloud/commit/bb3a2d4e6ae277877fa4b9c1823e2b5e0bb7d378))
+* **code:** open interactive pages inside Grids bases ([#6483](https://github.com/k2b-dev/cloud/issues/6483)) ([1d4c7c2](https://github.com/k2b-dev/cloud/commit/1d4c7c29722c8108b4b3bd750ab1a1711222a0eb))
+* **mail:** keep mailbox navigation and search stable while reading and refreshing ([#6485](https://github.com/k2b-dev/cloud/issues/6485)) ([8860cef](https://github.com/k2b-dev/cloud/commit/8860cefb35330cf7a0738fbee1402e18513ee9f7))
+* **notebooks:** write in sections and preview linked notes in Edit and Book ([#6493](https://github.com/k2b-dev/cloud/issues/6493)) ([5b088e2](https://github.com/k2b-dev/cloud/commit/5b088e240ba1f8a414b750573ec5450ba8fbdebc))
+* **settings:** save resource settings and access together ([#6484](https://github.com/k2b-dev/cloud/issues/6484)) ([b5c6082](https://github.com/k2b-dev/cloud/commit/b5c6082991e12929c328ffcb59f8d5fcf716266e))
+* **ui:** keep applied filters visible below search and use a phone sheet ([#6244](https://github.com/k2b-dev/cloud/issues/6244)) ([f04f907](https://github.com/k2b-dev/cloud/commit/f04f907cb198a1137ed5735051b0e431fe0b69de))
+* **ui:** keep filtered lists in place while previewing a row ([#6492](https://github.com/k2b-dev/cloud/issues/6492)) ([44fde4f](https://github.com/k2b-dev/cloud/commit/44fde4f37a731739557ba368652c40680e648a98))
+* **ui:** keep key record values and chart labels readable in split panes ([#6491](https://github.com/k2b-dev/cloud/issues/6491)) ([51884a6](https://github.com/k2b-dev/cloud/commit/51884a64a50870a9d2a4a213b084a709bae6bea1))
+* **ui:** keep suggested input values subtle until hover or focus ([#6496](https://github.com/k2b-dev/cloud/issues/6496)) ([0c7ccc0](https://github.com/k2b-dev/cloud/commit/0c7ccc020abb4740d6108c9bc3b0ca0b362d1ce7))
+* **ui:** link record identifiers and keep headings, actions and list edges legible ([#6476](https://github.com/k2b-dev/cloud/issues/6476)) ([216814d](https://github.com/k2b-dev/cloud/commit/216814d02d3caf36377e5e57167f129715879a50))
+
+
+### Bug Fixes
+
+* **notebooks:** keep note details in place and recover editor suggestions ([#6490](https://github.com/k2b-dev/cloud/issues/6490)) ([ae0f797](https://github.com/k2b-dev/cloud/commit/ae0f79715330658f5e3827ecf5ce3a224c1d90d8))
+* **settings:** keep mailbox tabs and access roles in view ([#6489](https://github.com/k2b-dev/cloud/issues/6489)) ([4523521](https://github.com/k2b-dev/cloud/commit/4523521ed263da6f913f7242077de859d8507a7b))
+* **ui:** fit two filters in a narrow desktop toolbar ([#6494](https://github.com/k2b-dev/cloud/issues/6494)) ([0aee044](https://github.com/k2b-dev/cloud/commit/0aee044ec6a810e84f2f55ff02b2374dfe6d84d8))
+* **ui:** separate calendar weeks and agenda days without a closing rule ([#6487](https://github.com/k2b-dev/cloud/issues/6487)) ([7f4c93e](https://github.com/k2b-dev/cloud/commit/7f4c93eee3bfb85d7989a637fd5c77b90abf09a0))
+* **ui:** show full choice labels in flush menus and phone filters ([#6495](https://github.com/k2b-dev/cloud/issues/6495)) ([b159435](https://github.com/k2b-dev/cloud/commit/b15943574fb04939acde02c800eda3f0a7dcedf4))
+
 ## [0.74.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.73.1...npm-ui-v0.74.0) (2026-12-16)
 
 

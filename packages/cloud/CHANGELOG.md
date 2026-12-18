@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.87.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.86.0...npm-cloud-v0.87.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cloud:** bind resource operations to permission contexts ([#6482](https://github.com/k2b-dev/cloud/issues/6482))
+
+### Features
+
+* **assistant:** keep Skills, their count and editor in sync across settings ([#6479](https://github.com/k2b-dev/cloud/issues/6479)) ([6863fb2](https://github.com/k2b-dev/cloud/commit/6863fb24caba1009c1f5b754d94f3caa30e6677c))
+* **cloud:** bind resource operations to permission contexts ([#6482](https://github.com/k2b-dev/cloud/issues/6482)) ([a425bed](https://github.com/k2b-dev/cloud/commit/a425bed0c0ff1adf58dfbc68d5e043b48ee25a95))
+* **cloud:** keep opening a search result and its actions in the footer ([#6478](https://github.com/k2b-dev/cloud/issues/6478)) ([4f6561b](https://github.com/k2b-dev/cloud/commit/4f6561bea02b399ad0d437bd320f6ea76f23e395))
+* **code:** open interactive pages inside Grids bases ([#6483](https://github.com/k2b-dev/cloud/issues/6483)) ([1d4c7c2](https://github.com/k2b-dev/cloud/commit/1d4c7c29722c8108b4b3bd750ab1a1711222a0eb))
+* **notebooks:** write in sections and preview linked notes in Edit and Book ([#6493](https://github.com/k2b-dev/cloud/issues/6493)) ([5b088e2](https://github.com/k2b-dev/cloud/commit/5b088e240ba1f8a414b750573ec5450ba8fbdebc))
+* **settings:** save resource settings and access together ([#6484](https://github.com/k2b-dev/cloud/issues/6484)) ([b5c6082](https://github.com/k2b-dev/cloud/commit/b5c6082991e12929c328ffcb59f8d5fcf716266e))
+
+
+### Bug Fixes
+
+* **cloud:** retire outage notices when the app returns or its shell closes ([#6475](https://github.com/k2b-dev/cloud/issues/6475)) ([e04cd44](https://github.com/k2b-dev/cloud/commit/e04cd44d3ec3a5670b0636260862e25d8e9bbfd4))
+* **settings:** keep mailbox tabs and access roles in view ([#6489](https://github.com/k2b-dev/cloud/issues/6489)) ([4523521](https://github.com/k2b-dev/cloud/commit/4523521ed263da6f913f7242077de859d8507a7b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.74.0 to 0.75.0
+    * @k2b/editor bumped from 0.21.0 to 0.22.0
+
 ## [0.86.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.85.1...npm-cloud-v0.86.0) (2026-12-16)
 
 
