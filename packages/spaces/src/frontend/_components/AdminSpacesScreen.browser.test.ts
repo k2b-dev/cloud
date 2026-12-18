@@ -186,7 +186,7 @@ beforeAll(async () => {
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
   const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../styles.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
-  css = (await build.outputs[0]!.text()) + (await Bun.file(resolve(import.meta.dir, "../../styles/admin.port.css")).text());
+  css = await build.outputs[0]!.text();
   fonts =
     (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://spaces.test/fonts/") +
     (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://spaces.test/$1");
@@ -245,33 +245,25 @@ for (const state of ["usual", "open", "nobody", "worst", "empty"] as const)
             .first()
             .waitFor({ state: "visible" });
         const sideways = await page
-          .locator(".sp-admin")
+          .locator('[data-k2-part="Pane"]')
           .first()
           .evaluate((element) => element.scrollWidth - element.clientWidth);
         expect(sideways).toBeLessThanOrEqual(0);
         if (state === "usual") {
           // nobody can reach "Altes Lager": the row says so in red words, not only a colour
-          await page
-            .getByRole("row", { name: /Altes Lager/ })
-            .getByText("niemand")
+          await page.getByText("niemand", { exact: true }).filter({ visible: true }).first().waitFor();
+          const space = page
+            .getByRole("link", { name: /^Werkstatt/ })
             .filter({ visible: true })
-            .first()
-            .waitFor();
-          // each row's deeds sit behind its menu, named for the Space, shown on hover and focus only
-          const menu = page.getByRole("button", { name: "Aktionen für Werkstatt" });
-          // (on the phone the deeds live in the open Space, a tap away)
-          expect(await menu.filter({ visible: !phone }).count()).toBe(phone ? 0 : 1);
-          if (!phone) {
-            expect(await menu.evaluate((element) => getComputedStyle(element.closest(".sp-ad-act")!).opacity)).toBe("0");
-            await page.getByRole("row", { name: /Werkstatt/ }).hover();
-            await page.waitForFunction(() => getComputedStyle(document.querySelector(".sp-ad-row .sp-ad-act")!).opacity === "1");
-          }
+            .first();
+          expect(await space.getAttribute("href")).toBe("/admin/spaces?open=sp0000");
+          // The server-rendered row announces the table's keyboard menu before hydration.
+          if (!phone) expect(await space.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
           // the three views with their counts; the row opens the Space beside the list
           await page
             .getByRole("link", { name: /Unverändert seit 30 Tagen/ })
             .first()
             .waitFor({ state: "visible" });
-          expect(await page.getByRole("link", { name: "Werkstatt", exact: true }).getAttribute("href")).toBe("/admin/spaces?open=sp0000");
         }
         if (state === "empty") await page.getByText("Kein Space heißt wie „Lagerhalle“.").waitFor();
         if (state === "open") {
@@ -281,7 +273,11 @@ for (const state of ["usual", "open", "nobody", "worst", "empty"] as const)
           await page.getByRole("heading", { name: /Wer schreibt/ }).waitFor({ state: "visible" });
           expect(await page.getByRole("link", { name: "Schließen" }).getAttribute("href")).toBe("/admin/spaces");
         }
-        if (state === "nobody") await page.getByRole("alert").getByText("Niemand hat Zugriff").waitFor();
+        if (state === "nobody") {
+          await page.getByRole("alert").getByText("Niemand hat Zugriff").waitFor();
+          expect(await page.locator('[data-k2-part="Facts"]').getByText("Erstellt", { exact: true }).count()).toBe(1);
+          expect(await page.locator('[data-k2-part="RecordHead"]').first().textContent()).not.toContain("2025");
+        }
         if (shots) {
           mkdirSync(shots, { recursive: true });
           await page.screenshot({ path: join(shots, `spaces-admin-${state}-light-${width}.png`) });

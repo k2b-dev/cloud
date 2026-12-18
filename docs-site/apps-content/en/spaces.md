@@ -93,6 +93,10 @@ Month scrolls through weeks, keeps weekday headers visible, and holds at most
 366 days; use the arrows to continue beyond that. Old `cv=timeline` links open month.
 See [Day and week views](/en/ui/content/calendar#day-and-week-views-with-dayhours).
 
+In the administration area, open a Space to see its creation date, open item
+count, recent changes and access list. Close the detail to return to the same
+search and page.
+
 ## React to an item
 
 Open a task or event and press an emoji below its properties to add or remove
