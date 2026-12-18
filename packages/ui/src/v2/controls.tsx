@@ -91,6 +91,13 @@ export type FieldProps = {
    * `href` it is a way elsewhere, such as "Passwort vergessen?", and reads as a link, in the link colour.
    */
   action?: Action;
+  /**
+   * Where the value comes from when the form was filled for the person. `ai`: read by AI; the control has a violet
+   * tint and the label line ends in the AI sign, which assistive technology reads with the name. `needs`: the person
+   * must look at it; the control has an amber edge, which wins over `ai`, and `hint` says why. `confirmed`: the
+   * person checked it; the field looks plain.
+   */
+  source?: "ai" | "needs" | "confirmed";
   /** The one control: `Input`, `Select`, `DateInput`, `TimeInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `CodeField`, `Slider` or `ColorInput`. */
   children: JSX.Element;
 };
@@ -228,8 +235,13 @@ const FieldFrame = (frame: {
       <Show when={props.optional && !props.action}>
         <span class="k2-field-optional">{props.optional}</span>
       </Show>
+      <Show when={props.source === "ai"}>
+        <ReadByAi />
+      </Show>
     </>
   );
+  // the source the field shows; a confirmed value looks as any value does
+  const source = () => (props.source === "confirmed" ? undefined : props.source);
   const messageLine = (
     <Show when={props.error ?? props.hint}>
       {(text) => (
@@ -275,6 +287,7 @@ const FieldFrame = (frame: {
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
+      data-src={source()}
       role={hasLabel() ? "group" : undefined}
       aria-labelledby={hasLabel() ? label : undefined}
     >
@@ -297,6 +310,7 @@ const FieldFrame = (frame: {
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
+      data-src={source()}
     >
       <Show when={hasLabel()}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
@@ -318,6 +332,7 @@ const FieldFrame = (frame: {
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
+      data-src={source()}
     >
       <Show when={hasLabel()}>
         <label class="k2-field-label" id={label} for={control} title={labelText()}>
@@ -330,6 +345,12 @@ const FieldFrame = (frame: {
       {messageLine}
     </div>
   );
+};
+
+/** The AI sign of a field whose value AI read, named in the words of the render locale. */
+const ReadByAi = () => {
+  const t = useControlMessages();
+  return <Icon name="sparkles" tone="ai" label={t().readByAi} />;
 };
 
 /** The field around a control, if any: its ids, its name and whether it is required. */
