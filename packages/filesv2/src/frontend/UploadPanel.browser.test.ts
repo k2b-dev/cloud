@@ -124,7 +124,6 @@ const boxes = (tab: Page) =>
         ".filesv2-upload__toggle",
         ".filesv2-upload__bar",
         ".filesv2-upload__scroll",
-        ".filesv2-upload__count",
         ".filesv2-upload__action",
       ].map((selector) => {
         const box = document.querySelector(selector)!.getBoundingClientRect();
@@ -134,6 +133,23 @@ const boxes = (tab: Page) =>
   );
 
 describe("upload panel in a browser", () => {
+  test("leaving warns only while work would be lost and declining keeps the queue alive", async () => {
+    const tab = await open(phone);
+    try {
+      const warned = () => tab.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+      expect(await warned()).toBeFalse();
+      await run(tab, 'window.uploads.add([["Notes.md", 100], ["Budget.xlsx", 100]])');
+      expect(await warned()).toBeTrue();
+      await run(tab, "window.uploads.finish()");
+      await run(tab, "window.uploads.progress(50)");
+      expect(await tab.textContent(".filesv2-upload__summary")).toBe("75% · 1 of 2 files");
+      expect(await tab.isVisible(".filesv2-upload__action")).toBeTrue();
+      await run(tab, "window.uploads.finish()");
+      expect(await warned()).toBeFalse();
+    } finally {
+      await tab.context().close();
+    }
+  });
   test("nothing moves while bytes, counts, failures and appended files change", async () => {
     const tab = await open(desktop);
     try {
@@ -153,7 +169,7 @@ describe("upload panel in a browser", () => {
       expect(await tab.textContent(".filesv2-upload__errors")).toBe("1 error");
       expect(await boxes(tab)).toEqual(first);
       await run(tab, `window.uploads.add(${JSON.stringify(demo.slice(0, 5).map(([name, size]) => [`Scans/${name}`, size]))})`);
-      expect(await tab.textContent(".filesv2-upload__count")).toBe("6 of 17 files");
+      expect(await tab.textContent(".filesv2-upload__summary")).toContain("6 of 17 files");
       expect(await boxes(tab)).toEqual(first);
       // Each row has the same height, with or without a failure reason.
       const heights = await tab.$$eval(".filesv2-upload-row", (rows) => [
@@ -288,8 +304,8 @@ describe("upload panel in a browser", () => {
       expect(await tab.isVisible(".filesv2-upload__scroll")).toBeFalse();
       expect(await tab.isVisible(".filesv2-upload__title")).toBeTrue();
       expect(await tab.isVisible(".filesv2-upload__bar")).toBeTrue();
-      expect(await tab.isVisible(".filesv2-upload__foot")).toBeFalse();
-      expect(await tab.textContent(".filesv2-upload__summary")).toBe("8 of 12 files");
+      expect(await tab.isVisible(".filesv2-upload__action")).toBeTrue();
+      expect(await tab.textContent(".filesv2-upload__summary")).toMatch(/^\d+% · 8 of 12 files$/);
       expect(await tab.getAttribute('button[aria-label="Show file list"]', "aria-expanded")).toBe("false");
       await tab.click('button[aria-label="Show file list"]');
       await settle(tab);
@@ -332,14 +348,12 @@ describe("upload panel in a browser", () => {
         const tab = await open(options, theme, lang, true);
         const text = {
           en: {
-            title: "Waiting for network",
             network: "Waiting for network",
             busy: "File server busy, trying again soon",
             retrying: "Trying again",
             uploading: "Uploading to “Projects”",
           },
           de: {
-            title: "Wartet auf Netzwerk",
             network: "Wartet auf Netzwerk",
             busy: "Dateiserver ausgelastet, gleich neuer Versuch",
             retrying: "Neuer Versuch",
@@ -374,7 +388,7 @@ describe("upload panel in a browser", () => {
           // The network goes away: the file in flight waits, nothing else starts, nothing moves.
           await tab.context().setOffline(true);
           await run(tab, "window.uploads.interrupt('network')");
-          expect(await tab.textContent(".filesv2-upload__title")).toBe(text.title);
+          expect(await tab.textContent(".filesv2-upload__summary")).toContain(text.network);
           const waiting = await rowState();
           expect(waiting).toEqual({ ...row, wait: "network", reason: text.network, fits: true });
           expect(await boxes(tab)).toEqual(first);
@@ -449,8 +463,8 @@ describe("upload panel in a browser", () => {
           const first = await boxes(tab);
           const sending = await rowState();
           expect(sending.reason).toBeNull();
-          // While bytes travel, the second line counts them; it is already there, so later lines move nothing.
-          expect(sending.progress).toMatch(lang === "de" ? / von / : / of /);
+          // While bytes travel, the second line shows the status; it is already there, so later lines move nothing.
+          expect(sending.progress).toBe(lang === "de" ? "Wird hochgeladen" : "Uploading");
           await shot("sending");
 
           // A commit that answers within a second says nothing, so small files do not flicker.
@@ -578,14 +592,14 @@ test("a long upload's byte-based ETA fits in the summary line without moving con
     await tab.clock.runFor(10000);
     await run(tab, "window.uploads.progress(200000)");
     // The phone shows one line: the count, then the remaining time of a long upload.
-    expect(await tab.locator(".filesv2-upload__summary").textContent()).toMatch(/^0 von 81 Dateien · ca\. \d+ Min\.$/);
+    expect(await tab.locator(".filesv2-upload__summary").textContent()).toMatch(/^4 % · 0 von 81 Dateien · ca\. \d+ Min\.$/);
     const after = await boxes(tab);
     expect(after[".filesv2-upload__toggle"]).toEqual(before[".filesv2-upload__toggle"]);
     expect(after[".filesv2-upload"]).toEqual(before[".filesv2-upload"]);
     const fits = await tab.locator(".filesv2-upload__summary").evaluate((element) => element.scrollWidth <= element.clientWidth);
     expect(fits).toBeTrue();
     await run(tab, "window.uploads.interrupt('network')");
-    expect(await tab.locator(".filesv2-upload__summary").textContent()).toBe("0 von 81 Dateien");
+    expect(await tab.locator(".filesv2-upload__summary").textContent()).toContain("Wartet auf Netzwerk");
   } finally {
     await tab.context().close();
   }
@@ -600,7 +614,7 @@ test("a short upload never shows a remaining time", async () => {
     // About 5 s left: below the 10 s from which a remaining time shows.
     await run(tab, "window.uploads.progress(800000)");
     expect(await tab.evaluate(() => window.uploads.queue.remainingSeconds())).toBeLessThan(10);
-    expect(await tab.locator(".filesv2-upload__summary").textContent()).not.toContain("·");
+    expect(await tab.locator(".filesv2-upload__summary").textContent()).not.toContain("left");
   } finally {
     await tab.context().close();
   }

@@ -375,10 +375,14 @@ describe("filesv2 share pages on v2", () => {
           // the list's end loads in the shape of its rows: three placeholder rows in row slots
           expect(await tab.locator(".k2-virtual-end > .k2-virtual-slot").count()).toBe(state.endsWith("worst") ? 3 : 0);
           expect(await tab.getByRole("heading", { level: 1 }).textContent()).toBe(headings[state]);
-          // one primary action in sight: the head's on the desktop, the column's on the phone
-          expect(await tab.locator('[data-k2-part="Button"][data-variant="primary"]:visible').count()).toBe(
-            state === "gone" || state === "uploads" ? 0 : 1,
-          );
+          // The shared drop zone has a single file picker, framed on touch and inline on desktop.
+          if (state.startsWith("inbox")) {
+            expect(await tab.getByRole("button", { name: "Dateien auswählen" }).count()).toBe(1);
+          } else {
+            expect(await tab.locator('[data-k2-part="Button"][data-variant="primary"]:visible').count()).toBe(
+              state === "gone" || state === "uploads" ? 0 : 1,
+            );
+          }
           // the Empfang frame: the operator's plate on top; a file or a list in the column of a document (640 px),
           // a password or a dead link in the one of a form (360 px) (core-besucherseiten-v2, motifs 20 to 23)
           expect(await tab.locator(".minimal-reception-house").textContent()).toBe(

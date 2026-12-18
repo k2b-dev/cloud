@@ -1,5 +1,3 @@
-import { text } from "@k2b/stdlib";
-import { useLocale } from "@k2b/ui";
 import type { ButtonProps } from "@k2b/ui/v2";
 import {
   type Component,
@@ -18,6 +16,7 @@ import {
 import { doneFraction, failedFraction, percent, showsFolder, type UploadAnnouncement, type UploadRow } from "./upload-batch";
 import { useUploadMessages } from "./upload-messages";
 import type { UploadQueue } from "./upload-queue";
+import { useUploadStatus } from "./upload-status";
 
 const VISIBLE_ROWS = 5;
 /** Rows rendered beyond the visible ones, so scrolling never shows a gap. */
@@ -43,15 +42,12 @@ const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
 export function PublicUploads<G>(props: { queue: UploadQueue<G>; Button: Component<ButtonProps> }) {
   const Button = props.Button;
   const u = useUploadMessages();
-  const locale = useLocale();
-  const bytes = (value: number) => text.pprintBytes(value, { locale: locale() });
   const batch = props.queue.batch;
   const titleId = `fp-up-${createUniqueId()}`;
   const [live, setLive] = createSignal("");
   const title = () => {
     switch (batch.phase) {
       case "running":
-        if (batch.active !== null && batch.rows[batch.active]?.wait === "network") return u().waitingForNetwork;
         return batch.target ? u().uploadingTo(batch.target.label) : u().uploading;
       case "done":
         // Every file already existed and was skipped: nothing was uploaded.
@@ -63,11 +59,7 @@ export function PublicUploads<G>(props: { queue: UploadQueue<G>; Button: Compone
         return u().cancelled;
     }
   };
-  const count = () => (batch.count || !batch.skipped ? u().count({ done: batch.done, count: batch.count }) : u().allExist(batch.skipped));
-  const sent = () => {
-    const active = batch.active === null ? null : batch.rows[batch.active];
-    return batch.doneBytes + (active ? Math.min(active.sent, active.size) : 0);
-  };
+  const summary = useUploadStatus(props.queue);
   const action = createMemo(() => (batch.phase === "running" ? "cancel" : batch.failed ? "retry" : null));
 
   // One polite live region. It hears changes of state (start, files added, a failure, offline and back, the summary),
@@ -158,10 +150,7 @@ export function PublicUploads<G>(props: { queue: UploadQueue<G>; Button: Compone
       <div class="fp-up-head">
         <div>
           <h2 id={titleId}>{title()}</h2>
-          <p class="fp-up-count">
-            {count()}
-            <Show when={batch.phase === "running"}>{` · ${u().transferred({ sent: bytes(sent()), size: bytes(batch.totalBytes) })}`}</Show>
-          </p>
+          <p class="fp-up-count">{summary()}</p>
         </div>
         <Show when={action()}>
           {(kind) => (
@@ -239,8 +228,6 @@ function UploadRowView(props: {
 }) {
   const Button = props.Button;
   const u = useUploadMessages();
-  const locale = useLocale();
-  const bytes = (value: number) => text.pprintBytes(value, { locale: locale() });
   // A wait for the network or a busy server says more than the publication in progress; a new try does not.
   const finishing = () =>
     props.row.status === "working" && props.row.phase === "finishing" && (!props.row.wait || props.row.wait === "retrying");
@@ -267,14 +254,12 @@ function UploadRowView(props: {
           <span class="fp-up-base">{props.row.name}</span>
           <span class="fp-up-hidden">, {finishing() ? u().finishingStatus : u().status(props.row.status)}</span>
         </span>
-        {/* Every row has its second line, so a wait or Finishing… replaces the bytes without moving the name. */}
+        {/* Every row has its second line, so a wait or Finishing… replaces the status without moving the name. */}
         <Show
           when={(props.row.status === "failed" || props.row.status === "working") && note()}
           fallback={
             <span class="fp-up-meta" aria-hidden="true">
-              {props.row.status === "working"
-                ? u().transferred({ sent: bytes(props.row.sent), size: bytes(props.row.size) })
-                : bytes(props.row.size)}
+              {u().status(props.row.status)}
             </span>
           }
         >
@@ -296,17 +281,12 @@ function UploadRowView(props: {
               <Button variant="ghost" icon="refresh" label={u().retryFile(props.row.name)} title={u().retryHint} onClick={props.onRetry} />
             </span>
           </Match>
-          <Match when={props.row.status === "pending"}>
-            <span class="fp-up-waiting" aria-hidden="true">
-              {u().status("pending")}
-            </span>
-          </Match>
           <Match when={props.row.status}>
             {(status) => (
               <i
                 class={`ti ${
                   {
-                    pending: "",
+                    pending: "ti-clock",
                     success: "ti-check",
                     skipped: "ti-circle-dashed-check",
                     cancelled: "ti-circle-minus",

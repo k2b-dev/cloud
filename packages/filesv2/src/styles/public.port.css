@@ -94,6 +94,11 @@
 }
 /* The image is the paper itself. Its intrinsic ratio wins once its headers arrive; the approved poster ratio
    reserves its first paint before then. No surrounding well, background or forced crop. */
+.fp-preview-failed {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1 / 1.2;
+}
 .fp-preview > img {
   display: block;
   box-sizing: border-box;
@@ -284,30 +289,6 @@ button.fp-row-face:focus-visible {
   margin-top: 16px;
 }
 
-/* ── an upload inbox: one place to choose files, which also shows when files are dragged over the page ── */
-.fp-drop {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  margin-top: 20px;
-  padding: 24px 16px;
-  border: 1px dashed var(--k2-line-control);
-  border-radius: var(--k2-r-control);
-  text-align: center;
-}
-.fp-drop > .ti {
-  font-size: 24px;
-  color: var(--k2-subtle);
-}
-.fp-drop > span {
-  font: var(--k2-t-meta);
-  color: var(--k2-muted);
-}
-.fp-drop[data-dropping] {
-  border-color: var(--k2-blue);
-  background: var(--k2-blue-tint);
-}
 .fp-hint {
   margin-top: 8px;
 }

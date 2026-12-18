@@ -1,5 +1,4 @@
-import { text } from "@k2b/stdlib";
-import { Button, ButtonLink, FileTypeIcon, IconButton, toast, useLocale } from "@k2b/ui";
+import { Button, ButtonLink, FileTypeIcon, IconButton, toast } from "@k2b/ui";
 import {
   createEffect,
   createMemo,
@@ -18,6 +17,7 @@ import {
 import { doneFraction, failedFraction, percent, showsFolder, type UploadAnnouncement, type UploadRow } from "./upload-batch";
 import { useUploadMessages } from "./upload-messages";
 import type { UploadQueue } from "./upload-queue";
+import { useUploadStatus } from "./upload-status";
 
 const VISIBLE_ROWS = 5;
 /** Rows rendered beyond the visible ones, so scrolling never shows a gap. */
@@ -25,12 +25,6 @@ const OVERSCAN = 4;
 /** A finished upload with "View" stays like a toast with an action; a cancelled one like a plain toast. Failures stay. */
 const DONE_MS = 8000;
 const CANCELLED_MS = 6000;
-/**
- * The remaining time shows only for a long upload. The estimate exists after 3 s of transfer (upload-estimate.ts);
- * the time appears once it first says 10 s or more, and then stays until the batch stops running, also when it later
- * drops below 10 s, so it never flickers. A short upload never shows it.
- */
-const LONG_UPLOAD_SECONDS = 10;
 /** The usual double-click interval: the batch action ignores a second press that lands this soon after it changed meaning. */
 const ACTION_SETTLE_MS = 500;
 /** Failures that land this close together are announced as one message. */
@@ -70,30 +64,16 @@ export function UploadSurface<G>(props: { queue: UploadQueue<G> }) {
  */
 export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
   const u = useUploadMessages();
-  const locale = useLocale();
-  const bytes = (value: number) => text.pprintBytes(value, { locale: locale() });
   const batch = props.queue.batch;
   const titleId = `filesv2-upload-${createUniqueId()}`;
   const listId = `${titleId}-list`;
   const [expanded, setExpanded] = createSignal((batch.phase === "running" && !onPhone()) || batch.phase === "errors");
   const [live, setLive] = createSignal("");
   const value = () => percent(batch);
-  const [long, setLong] = createSignal(false);
-  createEffect(() => {
-    const seconds = props.queue.remainingSeconds();
-    if (batch.phase === "running" && seconds !== null && seconds >= LONG_UPLOAD_SECONDS) setLong(true);
-  });
-  const remaining = () => {
-    const seconds = props.queue.remainingSeconds();
-    const active = batch.active === null ? null : batch.rows[batch.active];
-    if (!long() || !seconds || batch.phase !== "running" || active?.wait || active?.phase) return null;
-    return u().remainingTime(seconds);
-  };
   const action = createMemo(() => (batch.phase === "running" ? "cancel" : batch.failed ? "retry" : null));
   const title = () => {
     switch (batch.phase) {
       case "running":
-        if (batch.active !== null && batch.rows[batch.active]?.wait === "network") return u().waitingForNetwork;
         return batch.target ? u().uploadingTo(batch.target.label) : u().uploading;
       case "done":
         // Every file already existed and was skipped: nothing was uploaded.
@@ -105,18 +85,7 @@ export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
         return u().cancelled;
     }
   };
-  const count = () => (batch.count || !batch.skipped ? u().count({ done: batch.done, count: batch.count }) : u().allExist(batch.skipped));
-  const sent = () => {
-    const active = batch.active === null ? null : batch.rows[batch.active];
-    return batch.doneBytes + (active ? Math.min(active.sent, active.size) : 0);
-  };
-  /** The line under the title: bytes while the list shows, the count as one line, and the remaining time of a long upload. */
-  const summary = () => {
-    if (batch.phase !== "running") return count();
-    const line = expanded() ? u().transferred({ sent: bytes(sent()), size: bytes(batch.totalBytes) }) : count();
-    const eta = remaining();
-    return eta ? `${line} · ${eta}` : line;
-  };
+  const summary = useUploadStatus(props.queue);
   const tone = () => ({ running: "info", done: "success", errors: "danger", cancelled: "info" })[batch.phase];
   const icon = () => ({ running: "ti-upload", done: "ti-check", errors: "ti-alert-circle", cancelled: "ti-circle-minus" })[batch.phase];
   const barTone = () => ({ running: undefined, done: "success", errors: "success", cancelled: "muted" })[batch.phase];
@@ -188,8 +157,6 @@ export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
     on(
       () => batch.phase,
       (phase) => {
-        // A new run measures its own remaining time.
-        setLong(false);
         if (phase === "done" || phase === "cancelled") setExpanded(false);
         if (phase === "running") setExpanded(!onPhone());
         if (phase !== "errors") return;
@@ -359,7 +326,6 @@ export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
         </ol>
       </div>
       <div class="filesv2-upload__foot" data-cloud-privacy="blur">
-        <p class="filesv2-upload__count">{count()}</p>
         <Show when={batch.failed && batch.phase !== "errors"}>
           <p class="filesv2-upload__errors">{u().errors(batch.failed)}</p>
         </Show>
@@ -395,8 +361,6 @@ export function UploadPanel<G>(props: { queue: UploadQueue<G> }): JSX.Element {
 
 function UploadRowView(props: { row: UploadRow; folder: boolean; total: number; onRetry: (event: MouseEvent) => void }) {
   const u = useUploadMessages();
-  const locale = useLocale();
-  const bytes = (value: number) => text.pprintBytes(value, { locale: locale() });
   // A wait for the network or a busy server says more than the publication in progress; a new try does not.
   const finishing = () =>
     props.row.status === "working" && props.row.phase === "finishing" && (!props.row.wait || props.row.wait === "retrying");
@@ -429,14 +393,12 @@ function UploadRowView(props: { row: UploadRow; folder: boolean; total: number; 
           <span class="filesv2-upload-row__base">{props.row.name}</span>
           <span class="k2b-sr-only">, {finishing() ? u().finishingStatus : u().status(props.row.status)}</span>
         </span>
-        {/* Every row has its second line, so a wait or Finishing… replaces the bytes without moving the name. */}
+        {/* Every row has its second line, so a wait or Finishing… replaces the status without moving the name. */}
         <Show
           when={(props.row.status === "failed" || props.row.status === "working") && note()}
           fallback={
             <span class="filesv2-upload-row__progress" aria-hidden="true">
-              {props.row.status === "working"
-                ? u().transferred({ sent: bytes(props.row.sent), size: bytes(props.row.size) })
-                : bytes(props.row.size)}
+              {u().status(props.row.status)}
             </span>
           }
         >
@@ -461,17 +423,12 @@ function UploadRowView(props: { row: UploadRow; folder: boolean; total: number; 
               <i class="ti ti-refresh" aria-hidden="true" />
             </IconButton>
           </Match>
-          <Match when={props.row.status === "pending"}>
-            <span class="filesv2-upload-row__waiting" aria-hidden="true">
-              {u().status("pending")}
-            </span>
-          </Match>
           <Match when={props.row.status}>
             {(status) => (
               <i
                 class={`ti ${
                   {
-                    pending: "",
+                    pending: "ti-clock",
                     success: "ti-check",
                     skipped: "ti-circle-dashed-check",
                     cancelled: "ti-circle-minus",

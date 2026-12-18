@@ -222,7 +222,8 @@ test("#1167: losing the network after file 8 holds row 9 and all 21 pending file
   dropAfter = 8;
   ui.add(...Array.from({ length: 30 }, (_, i) => file(`${i + 1}.txt`)));
   await until(() => ui.queue().batch.rows[8]?.wait === "network");
-  expect(ui.title()).toBe("Waiting for network");
+  expect(ui.title()).toBe("Uploading to “Home”");
+  expect(ui.panel().querySelector(".filesv2-upload__summary")?.textContent).toContain("Waiting for network");
   expect(ui.reason()).toBe("Waiting for network");
   expect(
     ui
@@ -247,7 +248,7 @@ test("#1167: losing the network after file 8 holds row 9 and all 21 pending file
   await until(() => ui.queue().batch.phase === "done");
   expect(starts[9]).toEqual({ path: "9.txt", key });
   expect(ui.title()).toBe("Uploaded to “Home”");
-  expect(ui.panel().querySelector(".filesv2-upload__count")?.textContent).toBe("30 of 30 files");
+  expect(ui.panel().querySelector(".filesv2-upload__summary")?.textContent).toBe("30 of 30 files");
   expect(aborts).toBe(0);
 });
 

@@ -2,7 +2,7 @@ import { downloadArchive } from "@k2b/filegate/utils";
 import { fileIcons, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, Failed, Icon, Loading, Notice, useLocale, useToast, VirtualList, type VirtualPaging } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { ErrorSchema, type PublicShare } from "../contracts";
 import { entryPictureKind } from "../entry-picture";
 import { useBrowserMessages } from "./browser-messages";
@@ -41,7 +41,7 @@ const markOf = (item: { name: string; directory: boolean }) => {
   return { icon, color: item.directory ? "#d97706" : CATEGORY_COLORS[fileIcons.getFileCategory(kind)] };
 };
 
-/** Tries of a preview that is still being drawn (the server answers 202), a few seconds apart, before the stage goes. */
+/** Tries of a preview that is still being drawn (the server answers 202), a few seconds apart, before offering manual retry. */
 const PREVIEW_TRIES = 4;
 
 /**
@@ -61,7 +61,6 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   const [folder, setFolder] = createSignal(props.share.path);
   const [revision, setRevision] = createSignal(0);
   const source = createMemo(() => ({ path: folder(), revision: revision() }));
-  const [history, setHistory] = createSignal<string[]>([]);
   const [resetNotice, setResetNotice] = createSignal(false);
   class CursorInvalid extends Error {}
   const pages = query.createInfinite({
@@ -90,21 +89,23 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   const current = () => pages.pages()[0]?.source === source();
   const loading = () => !current() && (pages.loading() || pages.refreshing() || pages.stale());
   const failedMessage = createMemo<string>((message) => pages.error()?.message ?? message, b().publicLinkUnavailableDescription);
-  let goingBack = false;
-  let committedPath = props.share.path;
-  createEffect(() => {
-    if (!current()) return;
-    const path = page().path;
-    if (path === committedPath) return;
-    const previous = committedPath;
-    committedPath = path;
-    setHistory((current) => (goingBack ? current.slice(0, -1) : [...current, previous]));
-    goingBack = false;
+  // Keep the visitor's paths out of the public link. Each history entry remembers just its folder.
+  onMount(() => {
+    const restore = () => {
+      const path: unknown = window.history.state?.filesFolder;
+      setFolder(typeof path === "string" ? path : props.share.path);
+    };
+    restore();
+    window.addEventListener("popstate", restore);
+    onCleanup(() => window.removeEventListener("popstate", restore));
   });
-  const browse = (path: string, back = false) => {
-    goingBack = back;
-    if (path === folder()) setRevision((value) => value + 1);
-    else setFolder(path);
+  const browse = (path: string) => {
+    window.history.pushState({ ...window.history.state, filesFolder: path }, "");
+    setFolder(path);
+  };
+  const back = () => {
+    if (folder() === props.share.path) setRevision((value) => value + 1);
+    else window.history.back();
   };
   // The rows load their next page near the end. A cursor the server no longer knows reads the folder again from its
   // start, with a notice; a folder that is still being read loads nothing more.
@@ -157,7 +158,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   const picture = (size: "small" | "large", path: string) =>
     `/share/filesv2/s/${encodeURIComponent(props.token)}/api/preview?size=${size}&path=${encodeURIComponent(path)}`;
   const file = singleFile(props.share);
-  // a preview still being drawn answers 202: the picture tries again a few times, then the stage goes
+  // The stage stays in place after the automatic retries so visitors can try again.
   const [previewTry, setPreviewTry] = createSignal(0);
   let retry: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(retry));
@@ -197,7 +198,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                 loading={false}
                 open
                 back={
-                  <Button variant="text" icon="arrow-left" onClick={() => browse(committedPath)}>
+                  <Button variant="text" icon="arrow-left" onClick={back}>
                     {p().back}
                   </Button>
                 }
@@ -216,9 +217,9 @@ export default function PublicShareList(props: { token: string; share: PublicSha
           >
             <PublicEntries
               loading={loading()}
-              open={history().length > 0}
+              open={page().path !== props.share.path}
               back={
-                <Button variant="text" icon="arrow-left" disabled={loading()} onClick={() => void browse(history().at(-1) ?? "", true)}>
+                <Button variant="text" icon="arrow-left" disabled={loading()} onClick={back}>
                   {p().back}
                 </Button>
               }
@@ -296,18 +297,27 @@ export default function PublicShareList(props: { token: string; share: PublicSha
         }
       >
         {(one) => (
-          <Show when={entryPictureKind(one().name) && previewTry() < PREVIEW_TRIES}>
-            <PublicPreview
-              label={p().preview}
-              picture={
-                <img
-                  src={`${picture("large", one().path)}${previewTry() ? `&try=${previewTry()}` : ""}`}
-                  alt=""
-                  decoding="async"
-                  onError={previewFailed}
-                />
+          <Show when={entryPictureKind(one().name)}>
+            <Show
+              when={previewTry() < PREVIEW_TRIES}
+              fallback={
+                <div class="fp-preview fp-preview-failed">
+                  <Failed text={b().previewFailed} onRetry={() => setPreviewTry(0)} />
+                </div>
               }
-            />
+            >
+              <PublicPreview
+                label={p().preview}
+                picture={
+                  <img
+                    src={`${picture("large", one().path)}${previewTry() ? `&try=${previewTry()}` : ""}`}
+                    alt=""
+                    decoding="async"
+                    onError={previewFailed}
+                  />
+                }
+              />
+            </Show>
           </Show>
         )}
       </Show>

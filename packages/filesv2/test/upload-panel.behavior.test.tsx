@@ -101,7 +101,7 @@ describe("upload panel", () => {
     toast.dismissAll();
   });
 
-  test("bar, bytes and count tell the same byte-weighted story", async () => {
+  test("bar, percentage and count tell the same byte-weighted story", async () => {
     const ui = await mount();
     await ui.add(file("a.pdf", 10), file("b.pdf", 10), file("video.mp4", 80));
     const panel = ui.panel()!;
@@ -110,19 +110,19 @@ describe("upload panel", () => {
     expect(panel.closest<HTMLElement>("[data-k2b-toast]")!.dataset.closable).toBe("false");
     expect(ui.button("Close: Upload")).toBeUndefined();
     expect(ui.text(".filesv2-upload__title")).toBe("Uploading to “Projects”");
-    expect(ui.text(".filesv2-upload__summary")).toBe("0 B of 100 B");
-    expect(ui.text(".filesv2-upload__count")).toBe("0 of 3 files");
+    expect(ui.text(".filesv2-upload__summary")).toBe("0% · 0 of 3 files");
+    expect(ui.text(".filesv2-upload__summary")).toContain("0 of 3 files");
     expect(ui.button("Cancel upload")?.textContent?.trim()).toBe("Cancel all");
     await ui.finish();
     await ui.finish();
     ui.current().progress(40);
     await wait();
     const bar = panel.querySelector<HTMLElement>('[role="progressbar"]')!;
-    expect(ui.text(".filesv2-upload__summary")).toBe("60 B of 100 B");
+    expect(ui.text(".filesv2-upload__summary")).toBe("60% · 2 of 3 files");
     expect(bar.getAttribute("aria-valuenow")).toBe("60");
     expect(bar.getAttribute("aria-valuetext")).toBe("60%, 2 of 3 files uploaded");
     expect(panel.querySelector<HTMLElement>(".filesv2-upload__bar-done")!.style.getPropertyValue("--k2b-toast-bar-value")).toBe("0.6");
-    expect(ui.text(".filesv2-upload__count")).toBe("2 of 3 files");
+    expect(ui.text(".filesv2-upload__summary")).toContain("2 of 3 files");
     expect(ui.rows()).toEqual([
       { name: "a.pdf", status: "success" },
       { name: "b.pdf", status: "success" },
@@ -149,7 +149,7 @@ describe("upload panel", () => {
     const value = () => ui.panel()!.querySelector('[role="progressbar"]')!.getAttribute("aria-valuenow");
     expect(value()).toBe("50");
     await ui.add(file("Scans/c.pdf", 100), file("Scans/d.pdf", 100));
-    expect(ui.text(".filesv2-upload__count")).toBe("1 of 4 files");
+    expect(ui.text(".filesv2-upload__summary")).toContain("1 of 4 files");
     expect(value()).toBe("16");
     expect(ui.rows().map((row) => row.name)).toEqual(["a.pdf", "b.pdf", "c.pdf", "d.pdf"]);
     await wait(80);
@@ -175,7 +175,7 @@ describe("upload panel", () => {
     ui.current().reject(new Error("Server did not answer"));
     await wait();
     expect(ui.text(".filesv2-upload__title")).toBe("2 files failed");
-    expect(ui.text(".filesv2-upload__count")).toBe("1 of 3 files");
+    expect(ui.text(".filesv2-upload__summary")).toContain("1 of 3 files");
     expect(ui.panel()!.querySelector(".filesv2-upload__errors")).toBeNull();
     expect(ui.button("Upload 2 files again")?.textContent?.trim()).toBe("Try again");
     expect(ui.button("Close: Upload")).toBeDefined();
@@ -192,7 +192,7 @@ describe("upload panel", () => {
     expect(ui.current().name).toBe("c.jpg");
     await ui.finish();
     expect(ui.text(".filesv2-upload__title")).toBe("Uploaded to “Projects”");
-    expect(ui.text(".filesv2-upload__count")).toBe("3 of 3 files");
+    expect(ui.text(".filesv2-upload__summary")).toContain("3 of 3 files");
   });
 
   test("cancel stops the batch: finished files stay, the rest is marked cancelled", async () => {
@@ -205,7 +205,7 @@ describe("upload panel", () => {
     expect(running.signal.aborted).toBeTrue();
     expect(ui.text(".filesv2-upload__title")).toBe("Upload cancelled");
     expect(ui.rows().map((row) => row.status)).toEqual(["success", "cancelled", "cancelled"]);
-    expect(ui.text(".filesv2-upload__count")).toBe("1 of 3 files");
+    expect(ui.text(".filesv2-upload__summary")).toContain("1 of 3 files");
     expect(ui.button("Cancel upload")).toBeUndefined();
     expect(transfers).toHaveLength(2);
   });
@@ -218,10 +218,10 @@ describe("upload panel", () => {
     await wait();
     await ui.add(file("d", 1));
     expect(ui.rows()).toEqual([{ name: "d", status: "working" }]);
-    expect(ui.text(".filesv2-upload__count")).toBe("0 of 1 file");
+    expect(ui.text(".filesv2-upload__summary")).toContain("0 of 1 file");
     await ui.finish();
     expect(ui.text(".filesv2-upload__title")).toBe("Uploaded to “Projects”");
-    expect(ui.text(".filesv2-upload__count")).toBe("1 of 1 file");
+    expect(ui.text(".filesv2-upload__summary")).toContain("1 of 1 file");
     expect(ui.dom.document.querySelectorAll(".filesv2-upload")).toHaveLength(1);
   });
 
@@ -252,7 +252,7 @@ describe("upload panel", () => {
     await wait();
     await ui.finish();
     expect(ui.text(".filesv2-upload__title")).toBe("Upload cancelled");
-    expect(ui.text(".filesv2-upload__count")).toBe("1 of 3 files");
+    expect(ui.text(".filesv2-upload__summary")).toContain("1 of 3 files");
     expect(ui.rows().map((row) => row.status)).toEqual(["success", "cancelled", "cancelled"]);
   });
 
@@ -298,7 +298,7 @@ describe("upload panel", () => {
     await ui.finish({ status: "skipped" });
     await ui.finish({ status: "skipped" });
     expect(ui.text(".filesv2-upload__title")).toBe("Nothing uploaded");
-    expect(ui.text(".filesv2-upload__count")).toBe("All 2 files already exist");
+    expect(ui.text(".filesv2-upload__summary")).toContain("All 2 files already exist");
     await wait(100);
     expect(ui.live.at(-1)).toBe("Nothing uploaded. All 2 files already exist.");
   });
@@ -350,10 +350,10 @@ describe("upload panel", () => {
     const started = "Upload started: 2 files.";
     await ui.until(() => says(started));
     // Every step of the first file reaches its row, which the panel updates once per frame, and none is announced.
-    const sent = () => ui.panel()?.querySelector('[data-status="working"] .filesv2-upload-row__progress')?.textContent;
+    const sent = () => ui.panel()?.querySelector('[data-status="working"] .filesv2-upload-row__percent')?.textContent;
     for (let bytes = 1; bytes <= 100; bytes++) {
       ui.current().progress(bytes);
-      await ui.until(() => sent() === `${bytes} B of 100 B`);
+      await ui.until(() => sent() === `${bytes}%`);
     }
     await ui.finish();
     ui.current().reject(new Error("Connection lost"));
@@ -377,7 +377,7 @@ describe("upload panel", () => {
     const rows = ui.panel()!.querySelectorAll<HTMLElement>(".filesv2-upload-row");
     expect(rows.length).toBeLessThan(20);
     expect(rows[0]!.getAttribute("aria-setsize")).toBe("2000");
-    expect(ui.text(".filesv2-upload__count")).toBe("0 of 2000 files");
+    expect(ui.text(".filesv2-upload__summary")).toContain("0 of 2000 files");
   });
 
   test("a finished upload leaves after eight seconds, like a toast with an action", async () => {
