@@ -1,7 +1,18 @@
-import { createEffect, createSignal, type JSX, onCleanup, children as resolveChildren, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  type JSX,
+  onCleanup,
+  children as resolveChildren,
+  Show,
+  untrack,
+} from "solid-js";
 import { usePopover } from "./behavior/overlays";
 import { useTip } from "./behavior/tip";
 import { OverPage } from "./columns-context";
+import { FieldContext, useField } from "./controls";
 import { alignTo, TriggerFace, type TriggerProps } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { PageLayer } from "./page-layer";
@@ -11,6 +22,8 @@ import { safeProps } from "./safe-props";
 export type PopoverPanelProps = TriggerProps & {
   /** The heading of the panel, which also names it for assistive technology. */
   title?: string;
+  /** A field value: full-width, clipped with an ellipsis. Children are the empty-value prompt; Field supplies label, hint and error. The caller owns the value. */
+  value?: string;
   /** What the panel shows: v2 primitives such as `Text`, `Facts`, `Check`, `Field`. */
   content: JSX.Element;
   /** Whether the panel is open, for a caller that closes it itself, such as after a pick; with `onOpenChange`. */
@@ -38,8 +51,13 @@ const Panel = (incoming: PopoverPanelProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const t = useOverlayMessages();
-  const words = resolveChildren(() => props.children);
-  const iconOnly = () => words() === undefined;
+  const field = useField();
+  const fieldValue = () => props.value !== undefined;
+  const disabled = () => props.disabled || (fieldValue() && field?.disabled);
+  const valueId = createUniqueId();
+  const triggerId = createMemo(() => (fieldValue() ? field?.control : undefined));
+  const words = resolveChildren(() => (fieldValue() ? props.value || props.children : props.children));
+  const iconOnly = () => !fieldValue() && words() === undefined;
   const name = () => props.label ?? props.title ?? t().moreActions;
   const phone = usePhone();
   let trigger: HTMLElement | undefined;
@@ -53,10 +71,16 @@ const Panel = (incoming: PopoverPanelProps) => {
     // only the turn to the phone closes it: a caller that opens it there itself (from its "…") keeps it open
     if (untrack(() => props.open)) props.onOpenChange?.(false);
   });
+  createEffect(() => {
+    if (!disabled() || (!opened() && !props.open)) return;
+    setOpened(false);
+    props.onOpenChange?.(false);
+  });
   const popover = usePopover(() => ({
     presentation: phone() ? "sheet" : "popover",
-    ...(props.open !== undefined ? { open: props.open } : props.wideOnly ? { open: opened() } : {}),
+    ...(fieldValue() || props.open !== undefined || props.wideOnly ? { open: disabled() ? false : (props.open ?? opened()) } : {}),
     onOpenChange: (open: boolean) => {
+      if (open && disabled()) return;
       setOpened(open);
       if (open) setAlign(alignTo(trigger));
       props.onOpenChange?.(open);
@@ -68,24 +92,45 @@ const Panel = (incoming: PopoverPanelProps) => {
         ref={(element: HTMLElement) => {
           trigger = element;
         }}
-        disabled={props.disabled}
+        id={triggerId()}
+        disabled={disabled()}
+        aria-labelledby={fieldValue() && field?.label ? `${field.label} ${valueId}` : undefined}
+        aria-describedby={fieldValue() ? field?.described : undefined}
+        aria-invalid={fieldValue() && field?.invalid ? "true" : undefined}
+        data-field-value={fieldValue() ? "" : undefined}
+        data-invalid={fieldValue() && field?.invalid ? "" : undefined}
         class="k2-btn"
         data-k2-part="Button"
-        data-variant={(props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary" ? undefined : (props.variant ?? "ghost")}
+        data-variant={
+          fieldValue()
+            ? undefined
+            : (props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary"
+              ? undefined
+              : (props.variant ?? "ghost")
+        }
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
         data-wide-only={props.wideOnly ? "" : undefined}
         data-flush={props.flush ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
-        title={iconOnly() ? name() : undefined}
+        title={fieldValue() ? props.value : iconOnly() ? name() : undefined}
       >
-        <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
+        <TriggerFace
+          icon={props.icon ?? (iconOnly() ? "dots" : undefined)}
+          label={fieldValue() ? <span id={valueId}>{words()}</span> : words()}
+          prefix={fieldValue() && !field?.label ? props.label : undefined}
+          reserve={fieldValue() ? [] : undefined}
+          iconOnly={iconOnly()}
+          chevron={!iconOnly()}
+        />
       </popover.Trigger>
       <popover.Popup class="k2-pop" data-k2-part="Popover" side="bottom" align={align()} sideOffset={4} collisionPadding={8}>
         <Show when={props.title}>{(title) => <popover.Title class="k2-pop-title">{title()}</popover.Title>}</Show>
         <div class="k2-pop-body">
-          <OverPage>{props.content}</OverPage>
+          <FieldContext.Provider value={fieldValue() ? undefined : field}>
+            <OverPage>{props.content}</OverPage>
+          </FieldContext.Provider>
         </div>
       </popover.Popup>
     </>

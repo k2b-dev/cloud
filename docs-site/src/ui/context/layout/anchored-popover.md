@@ -1,5 +1,14 @@
 # AnchoredPopover
 
+For interface v2, use `Popover` from `@k2b/ui/v2`. Its `value` form is a
+full-width picker trigger inside `Field`: `value` is the current text,
+children the empty prompt, and `content` the picker. Long values show an
+ellipsis; their full text remains in the accessible name and native title.
+The Field supplies label, hint and error, while controls inside the panel
+keep their own labels. The trigger respects `disabled` and the inherited
+field lock; locking closes the panel. Selection and form submission belong
+to the caller. Use `Select` for a plain option list.
+
 `AnchoredPopover` shows a card next to the control that opened it, such as a
 model card with a slider in a composer. It is a non-modal dialog. The parent
 owns whether it is open: it passes the anchor element, and `null` closes it.
