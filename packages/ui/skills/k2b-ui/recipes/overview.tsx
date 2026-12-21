@@ -1,8 +1,8 @@
 // Recipe: an overview of things that each have a face (the bases of Grids, the projects of a team). Each thing leads
 // with its mark in the sidebar, on its card and in its rows; people stand beside what they did.
-import { Bar, Chip, Digest, Empty, Input, List, Mark, Nav, Pane, Row, Section, StatusRow, Tabs, Text, Tiles, Workspace } from "@k2b/ui/v2";
+import { Bar, Chip, Digest, Empty, Input, List, Nav, Pane, Row, Section, StatusRow, Tabs, Text, Tiles, Workspace } from "@k2b/ui/v2";
 
-// The data colour and symbol of each base, the same in the sidebar, on the card and in a sentence.
+// The data colour and symbol of each base, the same in the sidebar and on the card.
 const base = {
   workshop: { icon: "tool", color: "#c2410c" },
   customers: { icon: "users", color: "#2563eb" },
@@ -16,7 +16,6 @@ const kind = {
   table: { icon: "table", color: "#008f4c" },
   board: { icon: "layout-kanban", color: "#0e7490" },
   form: { icon: "forms", color: "#c2410c" },
-  workflow: { icon: "bolt", color: "#7c3aed" },
 };
 const people = {
   felix: { name: "Felix Thal" },
@@ -93,11 +92,10 @@ export default function BasesOverview(props: Props) {
         status={
           props.empty ? undefined : (
             <StatusRow
-              // what asks for a deed today, named in the statement itself, so it says it also on the phone where the
-              // chips leave (CLEAR AND DENSE); the count of the bases stands once, at the section
+              // A status chip can wrap below the statement on the phone, leaving the full link readable.
               lead="3 Anträge warten auf dich"
               href="#antraege"
-              filters={<Chip status="bad">Nachbestellung fehlgeschlagen</Chip>}
+              marks={<Chip status="bad">Nachbestellung fehlgeschlagen</Chip>}
             />
           )
         }
@@ -232,75 +230,92 @@ export default function BasesOverview(props: Props) {
               ) : (
                 <Digest
                   label="Aktivität"
+                  timeline
                   activity={[
                     {
+                      id: "orders",
                       person: people.felix,
+                      actor: people.felix.name,
                       text: (
                         <>
-                          <Text href="/people/felix" weight="strong">
-                            Felix Thal
-                          </Text>{" "}
-                          hat 3 Einträge in <Mark {...kind.table} />
-                          <Text weight="strong">Aufträge</Text> geändert
+                          3 Einträge in <Text weight="strong">Aufträge</Text> geändert
                         </>
                       ),
                       place: "Werkstatt",
                       time: "09:42",
+                      detail: () => (
+                        <>
+                          Geändert von <Text href="/people/felix">Felix Thal</Text>
+                        </>
+                      ),
                     },
                     {
-                      person: { name: "Webformular", initials: "W", color: "#475569" },
+                      id: "intake",
+                      icon: "code",
+                      actor: null,
                       text: (
                         <>
-                          Neuer Eintrag über <Mark {...kind.form} />
-                          <Text href="/forms/intake" weight="strong">
-                            Auftrag annehmen
-                          </Text>
-                          : „Küche Lindqvist, Aufmaß“
+                          <Text weight="strong">Küche Lindqvist, Aufmaß</Text> angelegt
                         </>
                       ),
                       place: "Werkstatt",
                       time: "09:38",
+                      detail: () => (
+                        <>
+                          Über das Formular <Text href="/forms/intake">Auftrag annehmen</Text>
+                        </>
+                      ),
                     },
                     {
+                      id: "offers",
                       person: people.ada,
+                      actor: people.ada.name,
                       text: (
                         <>
-                          <Text href="/people/ada" weight="strong">
-                            Ada Renz
-                          </Text>{" "}
-                          hat 2 Angebote in <Mark {...kind.board} />
-                          <Text weight="strong">Pipeline</Text> gewonnen
+                          2 Angebote in <Text weight="strong">Pipeline</Text> gewonnen
                         </>
                       ),
                       place: "Kunden & Aufträge",
                       time: "09:28",
+                      detail: () => (
+                        <>
+                          Bearbeitet von <Text href="/people/ada">Ada Renz</Text>
+                        </>
+                      ),
                     },
                     {
-                      person: { name: "Nachbestellung", initials: "N", color: kind.workflow.color },
+                      id: "reorder",
+                      icon: "code",
+                      actor: null,
                       text: (
                         <>
-                          <Mark {...kind.workflow} />
-                          <Text href="/workflows/reorder" weight="strong">
-                            Nachbestellung
-                          </Text>{" "}
-                          ist fehlgeschlagen: Lieferant nicht erreichbar
+                          <Text weight="strong">Nachbestellung</Text> fehlgeschlagen
                         </>
                       ),
                       place: "Lager Nord",
                       time: "06:00",
+                      detail: () => (
+                        <>
+                          Lieferant nicht erreichbar. <Text href="/workflows/reorder">Nachbestellung öffnen</Text>
+                        </>
+                      ),
                     },
                     {
+                      id: "leave",
                       person: people.lena,
+                      actor: people.lena.name,
                       text: (
                         <>
-                          <Text href="/people/lena" weight="strong">
-                            Lena Hartwig
-                          </Text>{" "}
-                          hat 3 Urlaubsanträge genehmigt
+                          3 <Text weight="strong">Urlaubsanträge</Text> genehmigt
                         </>
                       ),
                       place: "Personal",
                       time: "gestern, 16:40",
+                      detail: () => (
+                        <>
+                          Genehmigt von <Text href="/people/lena">Lena Hartwig</Text>
+                        </>
+                      ),
                     },
                   ]}
                 />

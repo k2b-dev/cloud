@@ -4,17 +4,25 @@ thumbnail: filtered-table
 
 # Filter, sort, group
 
-A list that people narrow down, order or put into groups. Each active filter reads as a sentence, the sort and the grouping stand in words, and the address holds all of it, so reload, back and a shared link show the same list.
+Search, filters, order and grouping share one query. A link, reload or history step restores the same rows.
 
 ## A table people filter
 
-Orders with two active filters: "Status ist Offen oder In Arbeit" and "Betrag ab 500 €". The list is declared once with `defineListQuery`, in a module the server and the island both import. `FilterBar` shows the filters as statements above the `StatusRow`, and `ListOrder` shows the sort and the grouping in its `filters`. Switch the state: no order matches, the rows load, or the editor of the status filter is open.
+The two starting filters match three of 34 orders. Remove both to see the full list, search for “Winter”, or select several rows to calculate their sum. Switch to Three columns and hide the active sort column to see how to bring it back. Pending adds work above the table.
 
 <Example recipe="filtered-table" height="520" default="Filtered" />
 
+## Invoices in a period
+
+Choose a preset and watch the total when you press Apply. In Column, try
+opening the filter beside the date heading, then edit the same period in
+the filter bar. Report uses a custom button and limits the span to 92 days.
+
+<Example recipe="period-picker" height="680" default="Invoices" />
+
 ## A folder: two rows above list and detail
 
-A page head has at most two full-width rows above its list and its detail: the path with the deeds, then the filters with the count, the order and the display at the `FilterBar`'s `end`. Without a `StatusRow` under it, the bar is the status row of the list (52 px); while files are selected, a `StatusRow selection` takes its place at the same height. Switch the state: the grid of pictures, and three photos selected.
+In this file browser, search opens from a button in the header. The second row contains the filters, count and view choices. Selecting files replaces that row with `StatusRow selection` at the same height. Try the picture grid, then select three photos. For a list with a visible search field, use the layout in the orders example above.
 
 <Example recipe="files" height="720" default="List" />
 
@@ -30,16 +38,17 @@ A page head has at most two full-width rows above its list and its detail: the p
 ## What the person sees
 
 - **Statements.** Each filter is a sentence in the app's tint: "Status ist Eingegangen oder Geprüft", "und", "Preis ab 500 €". More than three values read "A, B oder 2 weitere". Pressing the words opens the field's editor; the small × removes the filter, and the focus moves to the next statement.
-- **"+ Filter"** lists the fields, the common ones first. A field without a value is a dashed statement that applies once it has one. **"Zurücksetzen"** returns to the current view's filters in one step and keeps the view itself (`view` in the address), as removing the last filter does. The order and the grouping are choices of how the list shows, no filters: another order or grouping alone brings no "Zurücksetzen" and keeps the bar quiet, and "Zurücksetzen" keeps them.
-- **No filter, no bar of its own.** While nothing is set, the bar stands in the head's row in one line that never wraps, as one quiet block at the row's end before the head's own end: "+ Filter", the quick filter, the count, then the order, the grouping and the display as their own controls, the order and the grouping in quiet words ("41 offen · Fällig ↑ · Nach Tag"). In the head it gives way first and takes only the room the head's start and end leave. First "+ Filter" becomes its symbol, then the end's parts leave from the last one on, and once the order, the grouping or the display has left, one menu "Ansicht" holds all three. Then the head's own buttons and people go into "…", then the other tabs into "Mehr", then the count. The quick filter leaves last: where it has no room, "Ansicht" goes into "…" first, and where even then it has none, the quick filter goes into "…" and "Ansicht" stays; the filter's symbol stays, a frequent deed. In a list pane of 480 to 560 px beside a detail the quick filter is an entry of "…" from the start, so the page the server sends shows the quick filter where the live page does. In "…" it keeps its state: a pressed chip is a ticked entry, a pressed link the entry of the open page. Only where the open tab or the primary action would have to give way otherwise are "Filter" and "Ansicht" the first entries of the head's "…". The open tab and the primary action never give way. On the phone the way into the filters is the funnel's symbol (named "Filter") at the end of its row, beside the head's own deeds. A head with tabs or a path has no room beside them: a bar that carries more than the filter (a count, a quick filter, the order or the display) takes the line under the head, "41 offen · Fällig ↑ … ⏷", the grouping waits in "Ansicht", and the order leaves into "Ansicht" where it has no room. A bar that is only the filter keeps its symbol in the head's row, before the head's own deeds, and adds no line. The first filter brings the bar under the head: the list moves down once, and nothing in the head moves.
+- **Filter** opens the fields with common ones first. A field without a value stays a draft until the person confirms it.
+- **Two rows when needed.** With `statements="below"`, the list starts directly below the search row until a condition is active. The filter button stays beside the input.
 - **A quick filter** (`quick`) is a pressable chip for a state that matters now, such as "● 2 fehlgeschlagen". It stands at the start of the bar's end, beside "+ Filter" while nothing is set, and stays on the phone.
 - **A note about the list** (`note`) is a quiet line that is no filter, such as where a document's numbers come from. It follows the filters: in the head's row while nothing is set, after the statements once one is, cut with "…" where the row is short and gone where fewer than ten signs have room. The phone leaves it out. It holds words only; a link that belongs to it, such as "Vorlage bearbeiten", stands whole at the bar's `end`.
 - **Nothing to filter.** While the list could not be loaded, or there is none to show (a folder the person may not read), `off` keeps the bar's place in the head without any control, so the head does not move when the list comes and the bar shows again.
 - **A scope instead of a filter.** A field with `required` and `quiet: true` is the list's scope at that value, such as a space's active cards: no statement, and the count names it ("41 offen"). Another value is a filter like any other; its × returns to the scope.
-- **Sort and group** stand in words in the status row: "⇅ Fällig ↑" and "Nach Status", each a menu with one choice. A grouping may bring its own head words (`head`, such as "Nach Tag" for "Termin"). A list that had a grouping of its own keeps its address: `groupParam` names the parameter (`groupBy`), and `groupDefault` is the grouping without one, with no grouping then written `groupBy=none`, so saved links, a reload and Back read the same.
-- **On the phone** the bar is one line that never scrolls: the statements with their ×, then "+ Filter", the order, and "Ansicht" with the grouping and how the list shows. A tap on a statement opens the filter sheet at its field; removing the last statement hands the focus to the funnel's symbol. The bar measures again when a statement's words change, such as a name that comes after its code. Where the line is tight, "+ Filter" becomes its symbol first; one statement that still has no room shortens in its place, with its ×; where several statements still have no room, the filter count with the funnel ("Filter 3") stands in their place and opens the sheet with every field, its value, the order and the grouping, and "Zurücksetzen" and "9 Aufträge zeigen" at the foot. The count and the statements never stand side by side.
-- **How the list shows** goes to `display` as menu sections, such as list or grid. On the desktop each section is a menu at the bar's end; on the phone the grouping and the display fold into one menu "Ansicht" at the end of the bar, beside the order, so no choice is lost.
-- **A period of its own.** A `dateRange` or `timeRange` editor lists its presets, then "Von …" and "Bis …" with their values. Each opens a `DatePicker` beside the editor, like a submenu (ArrowRight opens it, Escape closes only it; to the left where the right has no room). A picked day applies at once; a point in time adds hour and minute and applies with "Übernehmen". A day that does not fit ("Von" after "Bis", an hour the clocks skip) says why under the calendar, which stays open. On the phone the calendar is the sheet's next step.
+- **Sort and group.** A sortable heading shows the available action. The active heading shows its direction. Use `ListOrder` for grouping and for lists without sortable headings.
+- **On a narrow pane** the view sheet offers the same choices. Conditions and Reset stay visible below the search field.
+- **View choices** go in `display`. Each section declares its available options, current value and change handler.
+- **Calendar days.** A `dateRange` opens a period panel with presets, a calendar and two editable dates. Apply confirms the draft. The phone shows one month in a sheet.
+- **Points in time.** A `timeRange` keeps a separate `DatePicker` for each bound, with an hour and a minute. ArrowRight opens it, Escape closes it. A time that the clocks skip shows an error under the calendar.
 - **Values that load.** A `lookup` field opens `Lookup`: a search that waits 200 ms, aborts an older search, shows placeholder rows while it loads, and says "Erneut versuchen" when it fails. `Lookup` also works in a form.
 
 The field kinds: `choice` (a listbox with ticks, counts with `counts: true`), `lookup`, `numberRange` ("Preis ab 500 €"), `dateRange` and `timeRange` ("Eingang letzte 30 Tage", read in the `timeZone` you pass, "UTC" by default), `bool` and `text`.
@@ -53,7 +62,7 @@ A standalone filter bar directly above a table shares the line below its column 
 - People narrow a list by several fields: status, amount, a person.
 - The state belongs in the address, shared by a link.
 - Sort and grouping are choices people make.
-- The line's own deeds ("+ Filter", the order, the grouping, how the list shows) are quiet words without a frame or a chevron; only the statements are chips.
+- Keep the controls quiet and place a count on the tab for the current view.
 
 ### Search field
 
@@ -73,52 +82,165 @@ The one declaration of fields, search, sorts and groups, shared by the server (`
 
 ### FilterBar
 
-The active filters as statements, in `Pane status` above the `StatusRow`; it writes the address and calls `onChange`.
+The bar shows active filters as statements in `Pane status`. By default it
+replaces the current history entry and calls `onChange`. For remote results
+set `history="manual"` on both `FilterBar` and `ListOrder`. The island then
+owns the address, Back and Forward. Commit the new address when the rows
+arrive and offer a retry on failure. Use `history="push"` to keep distinct
+local edits in history.
 
-Inside an existing toolbar, use `variant="toolbar"`. The bar leaves the outer
+For a toolbar that already provides its own layout without a search field, use `variant="toolbar"`. The bar leaves the outer
 frame and edge padding to its host. `quick` stands before the filters, `results`
-uses the native shortening count, and `end` holds the host's view controls. On a
-phone, those controls precede the named filter icon in DOM and visual order;
-active filters mark the icon with a dot. The filter sheet and URL state are the
-same as in the full bar.
+shortens to fit, and `end` holds the host's view controls. On a phone the
+named filter icon follows those controls. A dot marks active filters.
 
-For a search-led list, pass an `Input` in `search`, and field keys in `fields`
-for buttons that stay present even before a value is chosen. A choice reads
-"Kind: Invoice" and opens the same field editor as a statement. Unlisted active
-fields remain statements. The editor of a changed required field offers Reset for
-that field alone. Missing lookup values keep their warning in worded buttons.
+In a narrow pane on a wide screen use `variant="toolbar" compact={split()}`.
+The toolbar keeps `quick` and `end` and uses the same filter icon as on a
+phone. The icon opens the filters in a dialog on desktop and a sheet on the
+phone. Changing the split keeps the chosen filters and their address.
 
-On desktop, search is up to 420 px wide and 36 px high. The add button sits
-beside it. A draft can stay there until it gets a value. Applied filters start
-a row below the search and wrap between whole statements, even in a narrow pane.
-Resetting these filters keeps the search text. The count stays at the end of
-the search row where there is room.
+Use `FilterBar search={…} statements="below"` in `Pane status`. Search and
+the funnel stay together below the tabs. Put the count on the active tab.
+The first condition opens a second row with removable statements and Reset.
+With many conditions only this row wraps. Clearing the last one removes
+the row. Set `results` to a localized label for the sheet, including zero.
+Use `resultsState` to suppress stale numbers during loading or failure.
 
-Below 1024 px the search fills its own 44 px row. The funnel below opens the
-filter sheet. `quick` stays available in either layout. Pass the current count
-as `results`, including zero. Set `resultsState` to `"loading"` or `"error"`
-while a count is unavailable. The sheet can still close in both cases.
-If the list already shows a count in its status row, use `sheetResults`
-instead of `results`. The count then labels the action in the sheet only.
-Omit that value during a new search until its result arrives.
+When a pane also needs a summary, put a `StatusRow` in the same status
+slot. The summary sits above the search line at every width, aligned
+with a neighbouring detail header. Use `sheetResults` if the summary
+already gives the count.
 
-Use either `search` or `variant="toolbar"`. Keep a compact toolbar's search in its host.
+The available bar width determines the layout from first paint. At 768 px
+and above, the end of the line holds order, grouping and view choices.
+Below 768 px, including a narrow pane on a wide screen, the funnel opens
+the view sheet. The sheet reads ordering and grouping from the query.
+Pass other choices such as layout and period in `display`. Content in
+`end` only appears on a wide line. Keep unrelated page actions in the head.
+
+Sort a table from the column titles. Create
+`const order = tableOrder({ query: orderQuery, state, onChange: change })`
+once. Use `sort: order.by("amount")` on the corresponding column.
+Use `sort="icon"` beside a tile switch for a view without column titles.
+Switching the view preserves the same sort, grouping, and filter state.
+
+For a table people often regroup, put `ListOrder sort={false}` in
+`FilterBar quick` with `statements="below"`. A single button shows the
+current group or invites the reader to group the list. Below 768 px,
+the button keeps its icon and accessible name next to the funnel.
+For a short result count, put the count and `ListOrder` in one `Inline`.
+If the tabs already show the count, keep it in the tabs.
 
 ```tsx
 <FilterBar
+  statements="below"
+  history="manual"
   query={orderQuery}
   state={state()}
   onChange={change}
-  fields={["kind", "status", "owner", "year", "place"]}
-  search={<Input type="search" icon="search" label="Search orders" value={state().search ?? ""} onInput={changeSearch} />}
+  search={
+    <Input
+      type="search" icon="search" label="Search orders" name="q"
+      value={state().search ?? ""} onInput={changeSearch}
+    />
+  }
+  quick={
+    <ListOrder
+      history="manual" query={orderQuery} state={state()} onChange={change}
+      sort={false}
+    />
+  }
+  end={<ColumnMenu layout={layout} />}
+  sheetResults={resultLabel()}
+  resultsState={error() ? "error" : loading() ? "loading" : undefined}
 />
 ```
 
-The app's `changeSearch` uses `orderQuery.set(state(), "q", text)` and, when valid,
-navigates with `orderQuery.serialize(next)` and loads the list. The bar owns the
-layout and filter editors; the application owns loading the search results.
+`changeSearch` calls `orderQuery.set(state(), "q", text)` and passes a
+valid result to the same `change` handler as a filter edit. The service
+applies the query. A screen with pinned filter buttons can instead supply
+`fields` alongside `search`. In that layout listed fields stay visible
+before a value is chosen. Use only one of `fields` and `statements="below"`.
+`variant="toolbar"` leaves search to the host.
 
 <Props of="FilterBar" />
+
+### PeriodPicker
+
+Use the filter pill on its own when a screen has one period and no list
+query. The caller holds a `PeriodValue` from `@k2b/ui/v2/list-query`. Supply
+`onRemove` to offer the ×. A single press on a preset changes the draft.
+Apply, Enter on a preset or a double click on a preset commits the choice.
+Escape discards the draft.
+
+Choose a month title to jump to another month. Use the arrow keys to move,
+Page Up or Page Down to change years, Enter to choose and Escape to return
+to the days. The calendar shows two months on a wide screen.
+
+<Props of="PeriodPicker" />
+
+### PeriodPanel
+
+Use `trigger={(Trigger) => <Trigger>{label()}</Trigger>}` for a report or
+another custom button. The supplied button anchors the panel and takes
+focus again when it closes. Use `open` together with `onOpenChange` to
+control the panel or the pill.
+
+Give each `PeriodPreset` a stable `value` and a localized `label`. Standard
+codes such as `this-month` already resolve to dates. For an application
+period, supply `resolve(today)` returning inclusive `from` and `to` dates
+in `YYYY-MM-DD` form. An address keeps the preset code. A code without
+calendar dates, such as `never`, cannot satisfy a day limit.
+
+- Set `max` to a calendar date or `"today"`. Give the server and island the
+  same `now` and `timeZone` (UTC by default). A preset ends at the last
+  allowed day if its calendar unit extends beyond that date.
+- With `openEnded`, clearing the end yields `2026-11-01..` and clearing
+  the start yields `..2026-11-30`. One date must remain. The standalone
+  components require both dates by default. A `field.dateRange` accepts
+  either open end by default to preserve existing links.
+- `maxDays` counts both dates and requires both. Combining it with
+  `openEnded: true` is an error. The query checks the same limits on
+  incoming links and changes.
+
+<Props of="PeriodPanel" />
+
+### A filter in a column heading
+
+Give the bar and the table the same query, state, and change handler.
+`filter` names a `dateRange` field. The column ID can be different. The
+heading keeps separate controls for filtering, sorting, and resizing.
+
+```tsx
+const filters = tableFilters({ query, state, onChange: change });
+const order = tableOrder({ query, state, onChange: change });
+const columns: Column<Invoice>[] = [
+  { id: "number", title: t.number, cell: row => row.number, rest: true },
+  { id: "date", title: t.issued, cell: row => row.date, filter: "issued", sort: order.by("date") },
+];
+
+<Pane
+  label={t.invoices}
+  status={<FilterBar query={query} state={state()} onChange={change} history="manual" />}
+>
+  <Table label={t.invoices} columns={columns} rows={rows()} filters={filters} />
+</Pane>
+```
+
+In this example `change` owns the address and the result. Restore both on
+Back and Forward. An active filter stays visible in the bar even if its
+column disappears.
+
+On the server, call `resolvePeriod(state.filters.issued, query.fields.issued)`
+from `@k2b/ui/v2/list-query` to get the same inclusive dates. For an absent
+filter or a code without calendar dates the result is `undefined`. Handle
+codes like `never` in the application. An invalid period throws a `RangeError`.
+
+For report arrows, call `stepPeriod(value, -1, query.fields.issued)` for the
+previous period and use `1` for the next. Whole months follow the calendar.
+Other ranges move by their day count. An exact match restores the preset
+code. Disable the arrow when the result is `undefined`, for example at the
+last allowed day or when one end is open.
 
 ### ListOrder
 
@@ -126,7 +248,7 @@ Use `icons` to keep the sort and grouping signs visible inside a quiet `FilterBa
 
 Use `grouping={false}` when the app offers the grouping in a control of its own, such as a board's columns. `ListOrder` then shows the sort alone.
 
-The sort and the grouping in words, in `StatusRow filters`.
+A list without clickable column titles can put the order and grouping in `FilterBar end` or `StatusRow filters`.
 
 <Props of="ListOrder" />
 
@@ -138,7 +260,7 @@ Values that load while the person types, in a filter (the bar opens it) or in a 
 
 ## Not in v2 yet
 
-Filters inside a column head and a free query builder (and, or, brackets). Until they ship, use the `FilterBar` with its fields and write `// k2b-ui gap: …` at that place.
+Other field types in column headings and a free query builder (and, or, brackets). Use the `FilterBar` with its fields for these.
 
 ## Do and don't
 
@@ -154,7 +276,7 @@ Filters inside a column head and a free query builder (and, or, brackets). Until
 - Parse search parameters yourself or keep filter state outside the address.
 - Build a row of filter `Chip`s or a filter `Popover` by hand.
 - Expect `@k2b/ui` to filter rows or to store views.
-- Put sort or grouping into a filter statement; they stand in `ListOrder`.
+- Turn sorting or grouping into a filter condition.
 
 ## Next
 

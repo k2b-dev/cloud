@@ -10,7 +10,7 @@ import { siteTheme } from "./site-config";
 import { html, config as ssrConfig } from "./ssr";
 import { linkedChartSnapshot, parseGroupRequest } from "./ui/chart-group-data";
 import RecipeScreen from "./ui/topics/RecipeScreen.island";
-import { isRecipeName, recipeLocale, resolveRecipeState } from "./ui/topics/recipes";
+import { isRecipeName, readRecipeTable, recipeLocale, resolveRecipeState } from "./ui/topics/recipes";
 import { DEMO_LOCALE, type V2ScreenName, V2ScreenPage, v2Screens } from "./ui/v2/V2DemoPage";
 import WorkspaceHostDemo from "./ui/WorkspaceHostDemo.island";
 import WorkspaceLevelsDemo from "./ui/WorkspaceLevelsDemo.island";
@@ -144,7 +144,8 @@ app.get("/en/ui/v2/recipe/:name", (c) => {
   const name = c.req.param("name");
   const state = c.req.query("state") || undefined;
   if (!isRecipeName(name) || !resolveRecipeState(name, state)) return c.notFound();
-  return html(() => <RecipeScreen name={name} state={state} />, {
+  const table = state ? undefined : readRecipeTable(name, c.req.raw);
+  return html(() => <RecipeScreen name={name} state={state} table={table} />, {
     title: `Recipe ${name}${state ? ` · ${state}` : ""} — UI v2`,
     description: `The recipe ${name} of the skill k2b-ui, built with @k2b/ui/v2.`,
     path: `/en/ui/v2/recipe/${name}`,

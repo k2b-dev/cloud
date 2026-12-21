@@ -4,11 +4,11 @@ thumbnail: overview
 
 # Things and people
 
-Every thing that has a face shows it, and every person stands beside what they did. A base, a storage, a file or a table leads with its `Mark` in the sidebar, in its rows and on its card; people show as `Avatar` or `Avatar.Stack`, and what they did as an activity in `Digest`.
+Use the same `Mark` for a base, a storage space, a file or a table in the sidebar, in its rows and on its card. Show people with `Avatar` or `Avatar.Stack` and their activity with `Digest`.
 
 ## An overview of things
 
-The bases of Grids: each base is a card with its mark, its figures, the people who work in it and its changes of the last seven days. The same mark leads the base in the sidebar and in a sentence of the activity beside it. The last card makes a new base, with templates as quick choices. Switch the state: a new installation without a base.
+Each Grids base has a card with its mark, figures, contributors and changes over the last seven days. The sidebar uses the same mark. Open an event in the activity panel to see who made the change or which workflow ran. The last card offers templates for a new base. The empty state shows a new installation.
 
 <Example recipe="overview" height="720" default="Bases" />
 
@@ -85,7 +85,40 @@ Things as cards: mark, name, figures, people and a short history; the last card 
 
 ### Digest activity
 
-Who did what: an avatar, one sentence with the thing's mark and name, then where and when.
+Use `Digest timeline` with `activity` for a history in a panel or on a full page. Write the action in `text` and emphasize the object with `<Text weight="strong">` or `<strong>`. The second line shows the actor, time and optional place. Omit `place` when the heading already names it. Give each event a stable `id` to keep its focus and expansion when a newer page arrives.
+
+Pass `person` for a face and `actor` for the name. An automatic event uses `icon="code"` and `actor: null` for a localized label. Omitting `actor` leaves the name out. Pass the localized `time` and the original ISO value as `at`. The timeline owns the 12 px side insets. Put it directly in the pane or section.
+
+```tsx
+import { Digest, Text } from "@k2b/ui/v2";
+
+<Digest label="Activity" timeline activity={[{
+  id: upload.id,
+  person: upload.author,
+  actor: upload.author.name,
+  text: <>Added <Text weight="strong">{upload.name}</Text></>,
+  time: upload.latestTime,
+  at: upload.at,
+  place: upload.folder,
+  detail: () => <Text href={upload.href}>Open file</Text>,
+}]} />
+```
+
+A `detail` function makes the row expandable and runs when it opens. Escape from the open timeline entry returns focus to its disclosure button. Hovering or focusing the main action emphasizes the object. Set `count` for grouped changes and `tag` for the source. Keep essential facts in the sentence or its visible `description`. Put a separate action such as a download in `end`. Set `href` on a linked event and use `onNavigate` for in-place navigation. Put other links outside that link.
+
+For a plain activity list, leave out `timeline`. Its actor precedes the sentence and its metadata can sit beside it on a wide screen.
+
+Give each action a distinct accessible name. When a refresh replaces a focused control, the event with the same `id` restores focus to the matching control in the same part of the row. A link must still point to the same address. If the match is ambiguous or the action disappears, focus returns to the disclosure button or the row itself.
+
+For long feeds the app supplies the day groups, filters and paging. Use `Digest.Event timeline` with one `entry` and set `connected` when the next event belongs to the same group. Keep `open` with the event ID and update it from `onOpenChange` to preserve an expanded row across unmounts.
+
+For fixed-height entries in `VirtualList`, set `lines={2}` on the list and pass `virtual` to `Digest.Event timeline`. The list owns the list item role. The two lines truncate independently. Use a variable-height list for expandable details.
+
+Use `<Loading lines={2} lead="timeline" />` while the first page loads. Pass `loadingShape={{ lead: "timeline" }}` to `VirtualList` to keep the same text and marker positions when loading more events.
+
+Use `current` to mark the version in use. The disclosure button then exposes `aria-current`. Its `toggleRef` receives the actual button if the application needs to restore focus after replacing the file. Put independent actions in `end` or inside `detail`. They remain reachable without toggling the event.
+
+**Migration from the former activity list and card.** Import `Digest` and `ActivityEntry` from `@k2b/ui/v2`. Replace the old visible `detail` with `description` and the expandable `details` with `detail`. Use `Dialog` to show the full list and `Section` for each day. The application groups repeats on the same local date, formats the time and supplies any permitted actions. A short preview and the full history use the same entries.
 
 <Props of="Digest ActivityEntry" />
 
@@ -102,7 +135,7 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 - Give each thing its mark wherever it appears, with the same colour and symbol.
 - Give a kind of thing (table, form, workflow) one colour across the app.
-- Write an activity as one sentence: who, the deed, the thing with its mark.
+- Write the action once in the timeline. Put the actor and place in their own fields.
 - Show a state on a card or row as a chip or a figure with its tone and its word.
 
 ### Don't

@@ -41,6 +41,43 @@ describe("recipes", () => {
     expect(Object.keys(recipeStates("list-detail"))).toEqual(["closed", "loading"]);
     expect(Object.keys(recipeStates("list-keys"))).toEqual(["none", "deep"]);
     expect(Object.keys(recipeStates("table-expand"))).toEqual(["closed", "end"]);
+    expect(Object.keys(recipeStates("article-table"))).toEqual([
+      "grouped",
+      "returns",
+      "selected",
+      "tiles",
+      "readOnly",
+      "paging",
+      "pageError",
+      "sortError",
+      "initialError",
+      "empty",
+    ]);
+    expect(Object.keys(recipeStates("receipt-table"))).toEqual(["sticky", "paging", "pageError", "sortError"]);
+    expect(Object.keys(recipeStates("period-picker"))).toEqual(["open", "from", "until", "months", "report", "column"]);
+    expect(Object.keys(recipeStates("editable-table"))).toEqual([
+      "amount",
+      "customer",
+      "longText",
+      "scrollText",
+      "choice",
+      "date",
+      "locked",
+      "computed",
+      "conflict",
+      "revoked",
+      "retry",
+      "grouped",
+    ]);
+    expect(Object.keys(recipeStates("filtered-table"))).toEqual([
+      "threeColumns",
+      "unfiltered",
+      "grouped",
+      "pending",
+      "empty",
+      "loading",
+      "editor",
+    ]);
   });
 });
 
@@ -76,6 +113,7 @@ describe("topic pages", () => {
       "VirtualTableBody",
       "Row",
       "NowLine",
+      "Pending",
       "Table",
       "Trees",
       "StatusRow",

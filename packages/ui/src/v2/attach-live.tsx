@@ -3,10 +3,13 @@ import { render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { useDialog, useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
+import { measureColumnGrip } from "./behavior/table-grip";
 import { custom } from "./marks";
 import { ConfirmDialog, type ConfirmOptions, usePhone } from "./overlays";
 import { resolveRailWords } from "./rail-messages";
 import { pairable, seamPane } from "./seam-pane";
+import { attachedPair } from "./table-attach";
+import { pairOptions } from "./table-columns";
 import { type ToastOptions, Toasts } from "./toast";
 import { writeWidthCookie } from "./width-cookie";
 
@@ -297,7 +300,7 @@ const pairPlace = (left: HTMLElement, right: HTMLElement, observe: () => Element
 };
 
 const placeOf = (grip: HTMLElement): GripPlace | undefined => {
-  // The same edge as ColumnGrip. The matching <col> holds the width and its persistence index.
+  // The same edge as ColumnGrip. A basic table keeps ephemeral widths in its <col> elements.
   if (grip.classList.contains("k2-cgrip")) {
     const cell = grip.parentElement;
     const start = grip.hasAttribute("data-start");
@@ -308,16 +311,11 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
     if (!(col instanceof HTMLElement) || !head || !scroller) return undefined;
     return {
       value: () => pixels(col.style.width),
-      retained: col,
       write: (px) => {
         col.style.width = `${px}px`;
       },
       direction: start ? -1 : 1,
-      // at most the table's visible width; the table scrolls sideways when its columns need more
-      measure: () => {
-        const now = head.getBoundingClientRect().width;
-        return now ? { now, max: scroller.clientWidth } : undefined;
-      },
+      measure: () => measureColumnGrip(head, scroller),
       observe: () => [scroller, ...(cell?.parentElement?.children ?? [])],
     };
   }
@@ -379,87 +377,10 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
 
 /** A grip of the server's markup with the behaviour of an island's (`useGrip`): its values follow on the element. */
 const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
-  const place = placeOf(grip);
-  if (!place) return undefined;
+  const source = grip.hasAttribute("data-pair") ? attachedPair(grip) : placeOf(grip);
+  if (!source) return undefined;
   return createRoot((dispose) => {
-    const [value, setValue] = createSignal(place.value());
-    const workspace = place.collapses;
-    const words = resolveRailWords();
-    // whether the sidebar is shut now, following every change (the seam, Mod+Alt+S)
-    const [shut, setShut] = createSignal(workspace?.hasAttribute("data-collapsed") ?? false);
-    if (workspace) {
-      const follow = new MutationObserver(() => setShut(workspace.hasAttribute("data-collapsed")));
-      follow.observe(workspace, { attributes: true, attributeFilter: ["data-collapsed"] });
-      onCleanup(() => follow.disconnect());
-    }
-    const named = grip.getAttribute("aria-label") ?? "";
-    const handle = useGrip({
-      label: () => (workspace ? (shut() ? words.sidebarSeamCollapsed : words.sidebarSeam) : named),
-      // the width as it stands at each use: the grip beside it may have moved the same pane (a pair, #5387)
-      value: () => {
-        value();
-        return place.value();
-      },
-      onChange: (px) => {
-        const retained = place.retained;
-        const key = retained?.dataset.k2WidthKey;
-        const max = Number(retained?.dataset.k2WidthMax);
-        const next = key && Number.isFinite(max) ? Math.max(pixels(grip.getAttribute("aria-valuemin")), Math.min(max, px)) : px;
-        const got = place.write(next) ?? next;
-        setValue(got);
-        if (key) writeWidthCookie(key, Number(retained?.dataset.k2WidthIndex), got);
-      },
-      // where the width is kept: back to the default, and the kept width is forgotten; elsewhere Enter puts the default
-      // back within the room there is
-      onReset: place.reset
-        ? () => {
-            const px = place.reset?.() ?? 0;
-            setValue(px);
-            const key = place.retained?.dataset.k2WidthKey;
-            if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
-          }
-        : place.retained?.dataset.k2WidthKey
-          ? () => {
-              const px = pixels(grip.dataset.reset);
-              setValue(px);
-              place.write(px);
-              const key = place.retained?.dataset.k2WidthKey;
-              if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
-            }
-          : undefined,
-      // a seam that narrows its column to a rail says the rail as its minimum and keeps the column's own in data-min
-      min: place.min ?? (() => pixels(grip.dataset.min ?? grip.getAttribute("aria-valuemin"))),
-      reset: () => pixels(grip.dataset.reset),
-      rest: place.rest && {
-        on: place.rest.on,
-        back: () => {
-          place.rest?.back();
-          setValue(place.value());
-          const key = place.retained?.dataset.k2WidthKey;
-          if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
-        },
-      },
-      direction: () => place.direction,
-      measure: (element) => {
-        const measured = place.measure(element);
-        const max = Number(place.retained?.dataset.k2WidthMax);
-        return measured && place.retained?.dataset.k2WidthKey && Number.isFinite(max)
-          ? { ...measured, max: Math.min(measured.max, max) }
-          : measured;
-      },
-      observe: place.observe,
-      collapse: workspace
-        ? {
-            collapsed: shut,
-            onCollapse: (next) => {
-              // `attachWorkspace` shuts and opens it, keeps the focus and tells the page
-              const set: unknown = Reflect.get(workspace, collapseKey);
-              if (typeof set === "function") set(next);
-            },
-            text: () => words.sidebarCollapsed,
-          }
-        : undefined,
-    });
+    const handle = useGrip("left" in source ? pairOptions(() => source) : placeOptions(grip, source));
     handle.ref(grip);
     const attribute = (name: string, read: () => string | number | undefined) =>
       createRenderEffect(() => {
@@ -483,6 +404,87 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
     });
     return { press: handle.onPointerDown, key: handle.onKeyDown, stop: dispose };
   });
+};
+
+const placeOptions = (grip: HTMLElement, place: GripPlace): GripOptions => {
+  const [value, setValue] = createSignal(place.value());
+  const workspace = place.collapses;
+  const words = resolveRailWords();
+  // whether the sidebar is shut now, following every change (the seam, Mod+Alt+S)
+  const [shut, setShut] = createSignal(workspace?.hasAttribute("data-collapsed") ?? false);
+  if (workspace) {
+    const follow = new MutationObserver(() => setShut(workspace.hasAttribute("data-collapsed")));
+    follow.observe(workspace, { attributes: true, attributeFilter: ["data-collapsed"] });
+    onCleanup(() => follow.disconnect());
+  }
+  const named = grip.getAttribute("aria-label") ?? "";
+  return {
+    label: () => (workspace ? (shut() ? words.sidebarSeamCollapsed : words.sidebarSeam) : named),
+    // the width as it stands at each use: the grip beside it may have moved the same pane (a pair, #5387)
+    value: () => {
+      value();
+      return place.value();
+    },
+    onChange: (px) => {
+      const retained = place.retained;
+      const key = retained?.dataset.k2WidthKey;
+      const max = Number(retained?.dataset.k2WidthMax);
+      const next = key && Number.isFinite(max) ? Math.max(pixels(grip.getAttribute("aria-valuemin")), Math.min(max, px)) : px;
+      const got = place.write(next) ?? next;
+      setValue(got);
+      if (key) writeWidthCookie(key, Number(retained?.dataset.k2WidthIndex), got);
+    },
+    // where the width is kept: back to the default, and the kept width is forgotten; elsewhere Enter puts the default
+    // back within the room there is
+    onReset: place.reset
+      ? () => {
+          const px = place.reset?.() ?? 0;
+          setValue(px);
+          const key = place.retained?.dataset.k2WidthKey;
+          if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
+        }
+      : place.retained?.dataset.k2WidthKey
+        ? () => {
+            const px = pixels(grip.dataset.reset);
+            setValue(px);
+            place.write(px);
+            const key = place.retained?.dataset.k2WidthKey;
+            if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
+          }
+        : undefined,
+    // a seam that narrows its column to a rail says the rail as its minimum and keeps the column's own in data-min
+    min: place.min ?? (() => pixels(grip.dataset.min ?? grip.getAttribute("aria-valuemin"))),
+    reset: () => pixels(grip.dataset.reset),
+    rest: place.rest && {
+      on: place.rest.on,
+      back: () => {
+        place.rest?.back();
+        setValue(place.value());
+        const key = place.retained?.dataset.k2WidthKey;
+        if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
+      },
+    },
+    direction: () => place.direction,
+    measure: (element) => {
+      const measured = place.measure(element);
+      const max = Number(place.retained?.dataset.k2WidthMax);
+      return measured && place.retained?.dataset.k2WidthKey && Number.isFinite(max)
+        ? { ...measured, max: Math.min(measured.max, max) }
+        : measured;
+    },
+    observe: place.observe,
+    collapse: workspace
+      ? {
+          collapsed: shut,
+          onCollapse: (next) => {
+            // `attachWorkspace` shuts and opens it, keeps the focus and tells the page
+            const set: unknown = Reflect.get(workspace, collapseKey);
+            if (typeof set === "function") set(next);
+          },
+          text: () => words.sidebarCollapsed,
+        }
+      : undefined,
+  };
 };
 
 /** Renders the live parts of one workspace into `host`, at the workspace's end (internal; see `attachWorkspace`). */

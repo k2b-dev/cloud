@@ -510,10 +510,21 @@ test("a key on a grip before the live parts are there moves the column once they
     },
     async (page) => {
       await page.setViewportSize({ width: 1440, height: 800 });
-      await page.locator(".k2-ws-side + .k2-seam > .k2-grip").focus();
+      const grip = page.locator(SEAM);
+      await grip.focus();
+      const ignored = await grip.evaluate((element) => {
+        const key = (init: KeyboardEventInit, prevent = false) => {
+          const event = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true, ...init });
+          if (prevent) event.preventDefault();
+          return element.dispatchEvent(event);
+        };
+        return [key({ isComposing: true }), key({ keyCode: 229 }), key({ ctrlKey: true }), key({}, true)];
+      });
       await page.keyboard.press("ArrowRight");
-      expect(await widthOf(page, ".k2-ws-side")).toBe(248);
+      const before = await widthOf(page, ".k2-ws-side");
       release();
+      expect(ignored).toEqual([true, true, true, false]);
+      expect(before).toBe(248);
       await becomes(page, ".k2-ws-side", 256);
       // once, not again a frame later
       await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));

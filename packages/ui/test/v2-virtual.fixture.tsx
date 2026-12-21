@@ -1,7 +1,21 @@
 import { query } from "@k2b/stdlib/solid";
 import { batch, createMemo, createSignal, DEV, onMount, Show } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
-import { Dialog, Menu, Pane, Row, type RowsHandle, Section, Table, VirtualList, type VirtualListRender, Workspace } from "../src/v2";
+import {
+  Avatar,
+  Dialog,
+  Inline,
+  Menu,
+  Pane,
+  Row,
+  type RowsHandle,
+  Section,
+  Table,
+  Text,
+  VirtualList,
+  type VirtualListRender,
+  Workspace,
+} from "../src/v2";
 
 export type VirtualScene = {
   mode: "list" | "group" | "table" | "tree";
@@ -9,6 +23,8 @@ export type VirtualScene = {
   total: number;
   paging?: boolean;
   backwards?: boolean;
+  /** Another view already requested the next page when this view opens at the given key. */
+  initialDuringLoad?: string;
   lines?: 1 | 2;
   grouped?: boolean;
   groupAction?: boolean;
@@ -21,8 +37,10 @@ export type VirtualScene = {
   cachedRetry?: boolean;
   pastTree?: boolean;
   nonVirtual?: boolean;
-  /** Each row of a list has a menu "…" ("Entry N actions"). */
+  /** Each row has a menu "…". */
   menus?: boolean;
+  /** The table's first column starts with an icon. */
+  marks?: boolean;
   /** Each row of a list has a context menu (`Menu.Context`), at the page's end. */
   contextMenus?: boolean;
   /** A list makes its rows with `row` (by key, reactive) instead of `children` (by object and place). */
@@ -310,10 +328,12 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   });
   // a group's action can change while the list stands, such as when what it leads to changes
   const [actionWord, setActionWord] = createSignal("Show group");
+  const initialKey = props.initialDuringLoad ?? (props.backwards ? "row-60" : undefined);
   onMount(() => {
     window.__virtual = state;
     window.__virtualDev = Boolean(DEV);
     Reflect.set(window, "__virtualActionWord", setActionWord);
+    if (props.initialDuringLoad) void q.loadMore();
   });
   /** One list row from its row and its place, read as they change (`row`) or as they were made (`children`). */
   const listRow = (row: () => Entry, index: () => number) => {
@@ -386,7 +406,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             lines={props.lines}
             fullDividers={props.fullDividers}
             marked={props.selectable}
-            initialKey={props.backwards ? "row-60" : undefined}
+            initialKey={initialKey}
             paging={paging()}
             group={
               props.mode === "group"
@@ -423,12 +443,21 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           }}
           rows={rows()}
           rowKey={rowKey()}
+          menu={props.menus ? () => [{ label: "Rename", onClick: () => undefined }] : undefined}
           columns={[
             {
               title: "Name",
+              mark: props.marks ? (row) => ({ icon: "file", label: row.name }) : undefined,
               width: { fixed: 300 },
               cell: (row) => {
                 state.renderedCells++;
+                if (props.people)
+                  return (
+                    <Inline>
+                      <Avatar name={row.name} decorative />
+                      <Text weight="strong">{row.name}</Text>
+                    </Inline>
+                  );
                 return props.lines === 2 ? { lines: [row.name, "Second line"] } : row.name;
               },
             },
@@ -436,12 +465,9 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           empty={{ icon: "list", text: "No entries" }}
           label="Entries"
           sticky={props.grid}
-          virtual={
-            props.nonVirtual
-              ? undefined
-              : { initialKey: props.backwards ? "row-60" : undefined, restoreKey: props.noKey ? undefined : placeKey(), lines: props.lines }
-          }
+          virtual={props.nonVirtual ? undefined : { initialKey, restoreKey: props.noKey ? undefined : placeKey(), lines: props.lines }}
           paging={props.pastTree ? undefined : paging()}
+          loadingShape={props.marks ? { lead: "mark" } : props.people ? { lead: "avatar" } : undefined}
           group={
             props.grouped
               ? (row) => ({
@@ -459,7 +485,11 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           }
           phone={(row) => {
             state.renderedCells++;
-            return { lines: [row.name, "Second line"] };
+            return {
+              lines: [row.name, "Second line"],
+              mark: props.marks ? { icon: "file" } : undefined,
+              avatar: props.people ? { name: row.name } : undefined,
+            };
           }}
           tree={
             props.mode === "tree"

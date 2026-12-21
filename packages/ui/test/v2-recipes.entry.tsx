@@ -1,6 +1,7 @@
 import { createComponent, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import * as actions from "../skills/k2b-ui/recipes/actions";
+import * as articleTable from "../skills/k2b-ui/recipes/article-table";
 import * as calendar from "../skills/k2b-ui/recipes/calendar";
 import * as codeField from "../skills/k2b-ui/recipes/code-field";
 import * as content from "../skills/k2b-ui/recipes/content";
@@ -8,6 +9,7 @@ import * as conversations from "../skills/k2b-ui/recipes/conversations";
 import * as detailSheet from "../skills/k2b-ui/recipes/detail-sheet";
 import * as dialogForm from "../skills/k2b-ui/recipes/dialog-form";
 import * as dialogs from "../skills/k2b-ui/recipes/dialogs";
+import * as editableTable from "../skills/k2b-ui/recipes/editable-table";
 import * as factsTotalSign from "../skills/k2b-ui/recipes/facts-total-sign";
 import * as files from "../skills/k2b-ui/recipes/files";
 import * as filteredTable from "../skills/k2b-ui/recipes/filtered-table";
@@ -22,7 +24,9 @@ import * as listKeys from "../skills/k2b-ui/recipes/list-keys";
 import * as loadingParts from "../skills/k2b-ui/recipes/loading-parts";
 import * as mail from "../skills/k2b-ui/recipes/mail";
 import * as overview from "../skills/k2b-ui/recipes/overview";
+import * as periodPicker from "../skills/k2b-ui/recipes/period-picker";
 import * as publicPage from "../skills/k2b-ui/recipes/public-page";
+import * as receiptTable from "../skills/k2b-ui/recipes/receipt-table";
 import * as record from "../skills/k2b-ui/recipes/record";
 import * as recordGroups from "../skills/k2b-ui/recipes/record-groups";
 import * as recordScroll from "../skills/k2b-ui/recipes/record-scroll";
@@ -34,6 +38,7 @@ import * as states from "../skills/k2b-ui/recipes/states";
 import * as table from "../skills/k2b-ui/recipes/table";
 import * as tableExpand from "../skills/k2b-ui/recipes/table-expand";
 import * as tableWithoutHead from "../skills/k2b-ui/recipes/table-without-head";
+import * as tileButtons from "../skills/k2b-ui/recipes/tile-buttons";
 import * as tree from "../skills/k2b-ui/recipes/tree";
 
 // The recipes of the k2b-ui skill in the browser, as Fibel's Example shows them: the page names a recipe and one of its
@@ -44,6 +49,7 @@ type Recipe = { default: (props: Record<string, never>) => JSX.Element; states?:
 
 const recipes: Record<string, Recipe> = {
   "actions.tsx": actions,
+  "article-table.tsx": articleTable,
   "calendar.tsx": calendar,
   "code-field.tsx": codeField,
   "content.tsx": content,
@@ -51,6 +57,7 @@ const recipes: Record<string, Recipe> = {
   "detail-sheet.tsx": detailSheet,
   "dialog-form.tsx": dialogForm,
   "dialogs.tsx": dialogs,
+  "editable-table.tsx": editableTable,
   "files.tsx": files,
   "filtered-table.tsx": filteredTable,
   "form-detail.tsx": formDetail,
@@ -65,6 +72,8 @@ const recipes: Record<string, Recipe> = {
   "mail.tsx": mail,
   "public-page.tsx": publicPage,
   "overview.tsx": overview,
+  "period-picker.tsx": periodPicker,
+  "receipt-table.tsx": receiptTable,
   "record-groups.tsx": recordGroups,
   "record-scroll.tsx": recordScroll,
   "row-box.tsx": rowBox,
@@ -77,6 +86,7 @@ const recipes: Record<string, Recipe> = {
   "table.tsx": table,
   "table-expand.tsx": tableExpand,
   "table-without-head.tsx": tableWithoutHead,
+  "tile-buttons.tsx": tileButtons,
   "tree.tsx": tree,
 };
 

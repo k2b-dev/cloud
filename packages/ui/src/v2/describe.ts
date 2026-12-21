@@ -135,7 +135,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     const parent = parentOf(element);
     if (!parent) return false;
     // the places of a column; the FilterBar's statements and end are named for tests, inside the bar
-    const place = parent.hasAttribute("data-slot") && !parent.matches(".k2-fbar > [data-slot]");
+    const place = parent.hasAttribute("data-slot") && !parent.matches(":is(.k2-fbar, .k2-fbar-line) > [data-slot]");
     if (parent.classList.contains("k2-scroll") || parent.classList.contains("k2-ws-main") || place) return true;
     // the content of an open folded group, and of an open disclosure, stands in their flow
     if (parent.classList.contains("k2-group-body") || parent.classList.contains("k2-disc-body")) return true;
@@ -551,8 +551,13 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       }
       case "Digest.Entry": {
         const text = (selector: string) => clip(element.querySelector(selector)?.textContent ?? "", 50);
-        if (element.hasAttribute("data-activity"))
-          return `Entry @${kid(kid(element, ".k2-row-lead"), ".k2-av")?.getAttribute("aria-label") ?? ""} ${quote(text(".k2-row-l1"))} · ${text(".k2-row-l2")}`;
+        const activity = kid(element, "[data-activity]");
+        if (activity) {
+          const face = kid(kid(activity, ".k2-row-lead"), '.k2-av:not([aria-hidden="true"])');
+          const title = mainText(kid(activity, ".k2-row-l1"), ".k2-event-description");
+          const description = text(".k2-event-description");
+          return `Entry${face ? ` ${word(face)}` : ""} ${quote(title, 50)}${description ? ` — ${quote(description)}` : ""} · ${text(".k2-event-time")}`;
+        }
         return `Entry ${text(".k2-digest-date")} ${quote(text(".k2-row-l1"))} (${text(".k2-digest-state")}): ${quote(text(".k2-digest-text"))}${element.tagName === "A" ? " opens link" : ""}`;
       }
       default:

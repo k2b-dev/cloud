@@ -8,7 +8,7 @@ import { launchBrowser, launchHookMs, settled } from "../../test/browser";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 
 registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
-const { List, Loading, Row } = await import("./index");
+const { Digest, List, Loading, Row, VirtualList } = await import("./index");
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
 let browser: Browser;
@@ -18,6 +18,70 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
 });
+
+for (const width of [1440, 390])
+  test(`${width}: the first and next page of a timeline reserve the same marker and both text lines as a virtual event`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width === 390 });
+    try {
+      const lead = "timeline";
+      const markup = renderToString(() => [
+        createComponent(VirtualList<string>, {
+          items: ["Plan"],
+          rowKey: (name) => name,
+          label: "Activity",
+          lines: 2,
+          loadingShape: { lead },
+          paging: { hasMore: () => true, loadingMore: () => true, error: () => null, loadMore: async () => {} },
+          children: (name) =>
+            createComponent(Digest.Event, {
+              entry: { person: { name: "Alex Turner" }, actor: "Alex Turner", text: name, time: "09:52" },
+              virtual: true,
+              timeline: true,
+            }),
+        }),
+        createComponent(Loading, { rows: 2, lines: 2, lead }),
+        createComponent(Loading, { groups: [1, { rows: 2, head: "section" }], lines: 2, lead }),
+      ]);
+      await page.setContent(`<!doctype html><html lang="en"><style>${css}</style><body class="k2-ui">${markup}</body></html>`);
+      await settled(page);
+      const [event, ...loading] = await page.locator(".k2-event").evaluateAll((events) =>
+        events.map((event) => {
+          const row = event.querySelector(".k2-row")!;
+          const box = row.getBoundingClientRect();
+          const list = row.closest(".k2-list")!.getBoundingClientRect();
+          const rect = (selector: string) => {
+            const node = row.querySelector(selector)!;
+            const target = node.querySelector(".k2-skel") ?? node;
+            const r = target.getBoundingClientRect();
+            return [r.left - list.left, r.top - box.top, r.height, r.width];
+          };
+          const bars = [...row.querySelectorAll(".k2-skel")];
+          return {
+            geometry: {
+              height: box.height,
+              marker: rect(".k2-row-lead > .k2-av"),
+              title: rect(".k2-row-l1").slice(0, 3),
+              meta: rect(".k2-row-l2").slice(0, 3),
+            },
+            connected: getComputedStyle(event, "::before").content !== "none",
+            hidden: event.getAttribute("aria-hidden") === "true" && !event.querySelector("a, button, [tabindex]"),
+            bars: bars.length === 3 && bars.every((bar) => bar.getBoundingClientRect().width > 0),
+          };
+        }),
+      );
+      if (!event) throw new Error("Missing reference event");
+      const { geometry } = event;
+      expect(geometry.height).toBe(53);
+      expect(geometry.marker).toEqual([12, 8.5, 17, 17]);
+      expect(geometry.title[0]).toBe(38);
+      // Three at the tail, two on a first page, then two groups of one and two. The rail stops at each boundary.
+      const rails = [true, true, false, true, false, false, true, false];
+      expect(loading).toEqual(rails.map((connected) => ({ geometry, connected, hidden: true, bars: true })));
+      expect(await page.locator(".k2-loading").getByRole("status").allTextContents()).toEqual(Array(3).fill("Loading..."));
+    } finally {
+      await page.close();
+    }
+  });
 
 for (const width of [1440, 390])
   for (const lines of [1, 2, 3] as const)

@@ -33,7 +33,12 @@ export type PeriodClock = {
 
 const keyDate = (key: string): Date => new Date(`${key}T00:00:00Z`);
 const dateKeyOf = (date: Date): string => date.toISOString().slice(0, 10);
-const day = (year: number, month: number, date: number): string => dateKeyOf(new Date(Date.UTC(year, month, date)));
+const day = (year: number, month: number, date: number): string => {
+  // Date.UTC would silently move the first hundred years of a calendar to 1900–1999.
+  const result = new Date(0);
+  result.setUTCFullYear(year, month, date);
+  return dateKeyOf(result);
+};
 const parts = (key: string) => ({ year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) - 1, date: Number(key.slice(8, 10)) });
 
 /** Adds whole days to a date key; calendar days, so a DST change never moves it. */
@@ -58,7 +63,7 @@ const quarter = (key: string, offset: number): PeriodRange => {
 };
 const year = (key: string, offset: number): PeriodRange => {
   const value = parts(key).year + offset;
-  return { start: `${value}-01-01`, end: `${value}-12-31` };
+  return { start: day(value, 0, 1), end: day(value, 11, 31) };
 };
 const week = (context: PeriodContext, offset: number): PeriodRange => {
   const weekday = keyDate(context.today).getUTCDay();

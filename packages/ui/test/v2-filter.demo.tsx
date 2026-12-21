@@ -306,6 +306,12 @@ export function Demo(props: { search?: string; stores?: boolean }) {
   const results = () => `${rows().length} Artikel`;
   // `_late` in the address: the state follows a change only once the app has loaded it, as Spaces' board does
   const late = !isServer && new URLSearchParams(location.search).has("_late");
+  const historyMode =
+    !isServer && new URLSearchParams(location.search).has("_push")
+      ? "push"
+      : !isServer && new URLSearchParams(location.search).has("_manual")
+        ? "manual"
+        : undefined;
   const change = (next: State) => {
     if (!isServer) window.__changes = [...(window.__changes ?? []), articleQuery.serialize(next).toString()];
     if (late) setTimeout(() => setState(next), 300);
@@ -342,6 +348,7 @@ export function Demo(props: { search?: string; stores?: boolean }) {
         status={
           <>
             <FilterBar
+              history={historyMode}
               query={articleQuery}
               state={state()}
               onChange={change}
@@ -361,7 +368,7 @@ export function Demo(props: { search?: string; stores?: boolean }) {
             <StatusRow
               lead={`${rows().length} von ${articles.length} Artikeln`}
               facts={[{ before: "Wert", value: `${value().toLocaleString("de-DE")} €` }]}
-              filters={<ListOrder query={articleQuery} state={state()} onChange={change} />}
+              filters={<ListOrder history={historyMode} query={articleQuery} state={state()} onChange={change} />}
             />
           </>
         }

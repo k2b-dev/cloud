@@ -44,7 +44,7 @@ export type SelectionBarProps = {
 
 /** What Escape belongs to before the selection: an open dialog, menu or list, or a control that holds something open. */
 const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]';
-/** The views and filters of a list, which rest while entries are chosen: another view would change what is chosen. */
+/** The views and filters of a list, which rest only during the action itself. */
 const resting = '.k2-tabs, .k2-fbar, .k2-order, [data-k2-part="StatusRow"]:not([data-selecting]) > .k2-bar-end';
 
 /**
@@ -77,7 +77,7 @@ const wake = (part: HTMLElement) => {
  *
  * - The bar measures its pane: below 600 px the actions keep their symbols; what still has no room goes whole into
  *   "…" from the end, before the rare deeds (`more`). The count and the way out never go.
- * - While entries are chosen the views and filters of the list rest: in place, at their height, quiet and out of reach.
+ * - Views and filters stay available until an action starts. Its owner resets selection when the result changes.
  * - One floating bar at a time: while the pane's `UnsavedBar` shows, what is chosen stands in the pane's `StatusRow`.
  * - A toolbar with one Tab stop: the arrows, Home and End move in it. The count is said politely. Escape belongs to an
  *   open menu or question first, then it clears; the focus goes back to where it came from, such as a row's box.
@@ -148,9 +148,9 @@ export const SelectionBar = (props: SelectionBarProps) => {
     const own = bar;
     const pane = own.closest<HTMLElement>(".k2-pane") ?? own.parentElement ?? own;
 
-    // the views and filters of the list rest while entries are chosen
+    // keep an in-flight action on its original result
     createEffect(() => {
-      if (!on()) return;
+      if (!on() || !busy()) return;
       // The list's own pane, and outward the panes it stands in (a split in a column with its filters, as Files) up to
       // the workspace's head, as long as the column is no detail: a detail's views do not change what is chosen.
       const scopes: (Element | null)[] = [];

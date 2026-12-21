@@ -54,6 +54,22 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="filtered-table" height="520" default="Filtered" />
 
+## Invoices in a period
+
+<Example recipe="period-picker" height="680" default="Invoices" />
+
+## Articles and returns in rows or tiles
+
+<Example recipe="article-table" height="680" default="Articles" />
+
+## Receipts grouped by due date
+
+<Example recipe="receipt-table" height="640" default="Due date" />
+
+## Edit one cell
+
+<Example recipe="editable-table" height="640" default="Orders" />
+
 ## Folders as a tree
 
 <Example recipe="tree" height="560" />
@@ -109,6 +125,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 ## Settings with more than text
 
 <Example recipe="settings" height="760" />
+
+## Tile buttons
+
+<Example recipe="tile-buttons" height="542" />
 
 ## Deeds and menus
 

@@ -28,6 +28,7 @@ import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { BarFold } from "./bar-fold-context";
 import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
+import { useVirtualPaging, VIRTUAL_PREFETCH_PX, type VirtualPaging } from "./behavior/virtual";
 import { ActionButton, ButtonPart, CopyButton } from "./button";
 import {
   type Column,
@@ -39,8 +40,9 @@ import {
   RailContext,
   type RailLook,
 } from "./columns-context";
-import { RowOpen } from "./content";
+import { type RowAction, RowOpen } from "./content";
 import { MarkCheck } from "./controls";
+import { Failed } from "./failed";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
@@ -49,9 +51,11 @@ import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
-import { Empty, HeldValue } from "./states";
+import { Empty, HeldValue, LoadingRows } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
+import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
 import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
+import { useVirtualMessages } from "./virtual-messages";
 import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
 import { resolveWorkspaceMessages } from "./workspace-messages";
 
@@ -698,6 +702,8 @@ export type PaneProps = {
    * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
    * joins the head's row. A `FilterBar` joins it only while nothing is set ("+ Filter"); with a filter set its
    * statements take a row of their own under the head on every width, and the head's start and end stay where they were.
+   * With `FilterBar statements="below"`, the search line always sits below the head. If the status also contains
+   * a `StatusRow`, the summary comes first and the search line follows, even in a wide pane.
    * Any other status (a `Bar`) keeps its own row under the head and draws no line under it; only a bar of tabs keeps
    * the line under its tabs.
    */
@@ -854,6 +860,8 @@ export type PaneProps = {
    * saves needs no `UnsavedBar`; where a pane has both, the bar stands 8 px above the fixed foot on the phone.
    * Without `footFixed`, a quiet `Text` note wraps in its own area after the content; a preceding Canvas is separated
    * by the pane's line. With `Canvas height="fill"`, the drawing scrolls above the foot.
+   * A single `Bar` with both `start` and `end` and no `footFixed` spans the pane. It sits at the bottom of a short
+   * pane and follows the last row of a long table as you scroll.
    */
   foot?: JSX.Element;
   /**
@@ -988,7 +996,7 @@ const PaneColumn = (incoming: PaneProps) => {
         setBlock();
       });
       return {
-        toolbar: () => (toolbars().length > 0 ? status() : undefined),
+        toolbar: () => (toolbars().length > 0 && !toolbars().some((toolbar) => toolbar.ownRow?.()) ? status() : undefined),
         quiet: () => toolbars().length > 0 && toolbars().every((toolbar) => toolbar.quiet()),
         pair,
         tell: setBlock,
@@ -1404,7 +1412,10 @@ const SplitBody = (props: {
     `${split} > .k2-pane > .k2-scroll { flex: none; overflow: visible; container-type: normal; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
     `${split} > .k2-seam { flex: 0 0 100%; width: auto; height: 1px; } ${split} > .k2-seam > .k2-grip { display: none; } ` +
     (props.contextual
-      ? `${split} .k2-btn[data-opens-side]{display:inline-flex}${split}:has(.k2-btn[data-opens-side])>:is(.k2-seam,.k2-pane[data-side]){display:none}`
+      ? `${split} .k2-btn[data-opens-side]{display:inline-flex}${split}:has(.k2-btn[data-opens-side])>:is(.k2-seam,.k2-pane[data-side]){display:none}` +
+        // The only remaining column fills a short page. Long content still scrolls in the split.
+        `${split} > .k2-pane:has(.k2-btn[data-opens-side]){min-height:100%}` +
+        `${split} > .k2-pane:has(.k2-btn[data-opens-side]) > .k2-scroll{flex:1 0 auto}`
       : "") +
     // the line across under the main column is the one line there: the last line inside the main column gives way
     `${split} > .k2-pane:first-child > .k2-scroll > :is(.k2-sec, .k2-row):last-child, ` +
@@ -1797,6 +1808,8 @@ export type Tile = {
   video?: string;
   /** Media only: the type on the picture's corner, such as `PDF`, or a video's length. */
   kind?: string;
+  /** Media only: a separate shortcut on the picture, with the same icon, label and target as a Table rowAction. */
+  action?: RowAction;
   /** Media only: a quiet symbol at the end of the second line with its name, such as the sharing state. */
   sign?: { icon: string; label: string };
   /** The stable key of the tile, which a selection names; its `href` or title when not set. */
@@ -1902,6 +1915,10 @@ export type TilesProps = {
   titleLines?: 1 | 2;
   /** The tiles, in order. */
   items: readonly Tile[];
+  /** A shared heading for each run of adjacent tiles, as in Table. */
+  group?: (tile: Tile) => TableGroup;
+  /** Continue the same server result when changing between table and tiles. */
+  paging?: VirtualPaging;
   /**
    * `card`: each thing a card in a grid (at least 240 px a card), with its mark, figures, people and a short history,
    * such as the bases of Grids or the projects of a team. Without it: small tiles in one wrapping line (attachments).
@@ -1914,7 +1931,11 @@ export type TilesProps = {
    * picture, named by its title; it shows under the pointer, with the focus, on touch, and on every tile while one is
    * selected. A selected tile is tinted blue with a line inside its edge.
    */
-  select?: { selected: readonly string[]; onChange: (key: string, selected: boolean) => void };
+  select?: {
+    selected: readonly string[];
+    onChange: (key: string, selected: boolean) => void;
+    unavailable?: (tile: Tile) => string | undefined;
+  };
   /**
    * Media only: flat pictures, 72 px high across the tile instead of 4:3, for media among other sections, such as a
    * task's attachments beside its checklist and comments. A library of photos keeps 4:3.
@@ -2084,10 +2105,16 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
         <Show when={props.select}>
           {(select) => (
             <span class="k2-tile-check">
-              <MarkCheck labelledBy={title} checked={selected()} onChange={(on) => select().onChange(keyOf(props.tile), on)} />
+              <MarkCheck
+                labelledBy={title}
+                unavailable={select().unavailable?.(props.tile)}
+                checked={selected()}
+                onChange={(on) => select().onChange(keyOf(props.tile), on)}
+              />
             </span>
           )}
         </Show>
+        <Show when={props.tile.action}>{(action) => <ButtonPart {...action()} />}</Show>
       </span>
       <span class="k2-tile-title" id={title} title={props.tile.title}>
         <RowOpen href={props.tile.href} onNavigate={props.tile.onNavigate} onOpen={props.tile.onOpen}>
@@ -2114,7 +2141,109 @@ const perRowStyle = (perRow: number) => {
   return custom({ "--k2-per-row": String(count), "--k2-per-row-half": String(Math.ceil(count / 2)) });
 };
 
+/** Cards can vary in height. Observe the actual end instead of estimating grid rows. */
+const TileEnd = (props: Pick<TilesProps, "items" | "paging"> & { visible: readonly Tile[] }) => {
+  const words = useVirtualMessages();
+  const positions = createMemo(() => new Map(props.visible.map((tile, index) => [keyOf(tile), index])));
+  let end: HTMLDivElement | undefined;
+  let container: HTMLElement | null = null;
+  const [near, setNear] = createSignal(false);
+  const paging = useVirtualPaging({
+    rows: () => props.items,
+    key: keyOf,
+    paging: () => props.paging,
+    restoring: () => false,
+    loaded: (count) => words().loaded({ count }),
+    folded: (tile) => !positions().has(keyOf(tile)),
+    focus: (key, scroll) => {
+      const index = positions().get(key);
+      if (index === undefined) {
+        if (!props.items.some((tile) => keyOf(tile) === key)) return;
+        const heads = container?.querySelectorAll<HTMLButtonElement>(":scope > .k2-tile-group .k2-group-toggle");
+        heads?.[heads.length - 1]?.focus({ preventScroll: true });
+        return;
+      }
+      const tile = container?.querySelectorAll<HTMLElement>(":scope > .k2-tile")[index];
+      tile?.querySelector<HTMLElement>(".k2-row-open")?.focus({ preventScroll: !scroll });
+    },
+  });
+  const watch = (el: HTMLDivElement) => {
+    end = el;
+    onMount(() => {
+      container = el.parentElement;
+      const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)?.isIntersecting ?? false), {
+        root: el.closest(".k2-scroll"),
+        rootMargin: `${VIRTUAL_PREFETCH_PX}px 0px`,
+      });
+      observer.observe(el);
+      onCleanup(() => {
+        observer.disconnect();
+        setNear(false);
+      });
+    });
+  };
+  createEffect(() => {
+    if (near() && props.paging?.hasMore() && !paging.failed() && !paging.waiting() && !props.paging.loadingMore()) {
+      const frame = requestAnimationFrame(() => {
+        // An intersection from before the last append may still be queued.
+        if (!end?.isConnected || !near() || !props.paging?.hasMore()) return;
+        const bottom = end.closest(".k2-scroll")?.getBoundingClientRect().bottom ?? innerHeight;
+        if (end.getBoundingClientRect().top <= bottom + VIRTUAL_PREFETCH_PX) void paging.load();
+      });
+      onCleanup(() => cancelAnimationFrame(frame));
+    }
+  });
+  return (
+    <Show when={props.paging?.hasMore()}>
+      <div class="k2-tile-end-page" role="listitem" ref={watch}>
+        <Show when={paging.failed()} fallback={<LoadingRows rows={3} />}>
+          <Failed text={words().failed} onRetry={() => void paging.retry(end)} />
+        </Show>
+      </div>
+    </Show>
+  );
+};
+
 export const Tiles = (props: TilesProps) => {
+  const folds = createGroupFolds();
+  type Head = { group: TableGroup };
+  // An unchanged run keeps its toggle (and keyboard focus) after appending a page or folding.
+  const groups = createMemo(() => {
+    const group = props.group;
+    if (!group) return;
+    const sections = new Map<string, TableGroup>();
+    const rows = props.items.map((tile) => {
+      const section = group(tile);
+      if (!sections.has(section.key)) sections.set(section.key, section);
+      return { tile, section };
+    });
+    return { sections, rows };
+  });
+  let previous = new Map<string, Head[]>();
+  const entries = createMemo((): readonly (Tile | Head)[] => {
+    const grouped = groups();
+    const earlier = previous;
+    previous = new Map();
+    if (!grouped) return props.items;
+    const out: (Tile | Head)[] = [];
+    let last: string | undefined;
+    for (const { tile, section } of grouped.rows) {
+      if (last !== section.key) {
+        const heads = previous.get(section.key) ?? [];
+        const head = earlier.get(section.key)?.[heads.length] ?? {
+          get group() {
+            return groups()?.sections.get(section.key) ?? section;
+          },
+        };
+        heads.push(head);
+        previous.set(section.key, heads);
+        out.push(head);
+      }
+      last = section.key;
+      if (!folds.collapsed(section)) out.push(tile);
+    }
+    return out;
+  });
   const t = useOverlayMessages();
   // with the tile that makes a new one: fewer than a row stand together (`data-short`)
   const tiles = () => props.items.length + (props.create ? 1 : 0);
@@ -2124,6 +2253,7 @@ export const Tiles = (props: TilesProps) => {
     <div
       class="k2-tiles"
       data-k2-part="Tiles"
+      ref={(element) => watchGroupHeads(element, () => Boolean(props.group), entries)}
       data-variant={props.variant}
       data-title-lines={props.titleLines}
       data-selecting={props.select && props.select.selected.length > 0 ? "" : undefined}
@@ -2135,33 +2265,53 @@ export const Tiles = (props: TilesProps) => {
       role="list"
       aria-label={props.label}
     >
-      <Show when={props.variant === "media"}>
-        <For each={props.items}>{(tile) => <TileMedia tile={tile} select={props.select} />}</For>
-        <Show when={props.create}>{(create) => <TileMakeMedia create={create()} />}</Show>
-      </Show>
-      <Show
-        when={props.variant === "card"}
-        fallback={
-          <For each={props.variant === undefined ? props.items : []}>
-            {(tile) => (
-              <div class="k2-tile" role="listitem" data-open={tile.href !== undefined || tile.onOpen ? "" : undefined}>
-                <Show when={tile.color} fallback={<Icon name={tile.icon} />}>
-                  {(color) => <Mark icon={tile.icon} color={color()} />}
-                </Show>
-                <TileName tile={tile} />
-                <Show when={tile.copy || tile.menu}>
-                  <span class="k2-tile-end">
-                    <Show when={tile.copy}>{(copy) => <CopyButton label={copy().label} value={copy().value} />}</Show>
-                    <Show when={tile.menu}>{(items) => <Menu label={`${t().moreActions}: ${tile.title}`} items={items()} />}</Show>
-                  </span>
-                </Show>
-              </div>
-            )}
-          </For>
+      <For each={entries()}>
+        {(tile) =>
+          "group" in tile ? (
+            <div class="k2-tile-group" role="listitem">
+              <TableGroupRow group={tile.group} folds={folds} />
+            </div>
+          ) : (
+            <Switch
+              fallback={
+                <div class="k2-tile" role="listitem" data-open={tile.href !== undefined || tile.onOpen ? "" : undefined}>
+                  <Show when={tile.color} fallback={<Icon name={tile.icon} />}>
+                    {(color) => <Mark icon={tile.icon} color={color()} />}
+                  </Show>
+                  <TileName tile={tile} />
+                  <Show when={tile.copy || tile.menu}>
+                    <span class="k2-tile-end">
+                      <Show when={tile.copy}>{(copy) => <CopyButton label={copy().label} value={copy().value} />}</Show>
+                      <Show when={tile.menu}>{(items) => <Menu label={`${t().moreActions}: ${tile.title}`} items={items()} />}</Show>
+                    </span>
+                  </Show>
+                </div>
+              }
+            >
+              <Match when={props.variant === "media"}>
+                <TileMedia tile={tile} select={props.select} />
+              </Match>
+              <Match when={props.variant === "card"}>
+                <TileCard tile={tile} signed={signs()} />
+              </Match>
+            </Switch>
+          )
         }
-      >
-        <For each={props.items}>{(tile) => <TileCard tile={tile} signed={signs()} />}</For>
-        <Show when={props.create}>{(create) => <TileMake create={create()} />}</Show>
+      </For>
+      <Show when={props.create}>
+        {(create) => (
+          <Switch>
+            <Match when={props.variant === "media"}>
+              <TileMakeMedia create={create()} />
+            </Match>
+            <Match when={props.variant === "card"}>
+              <TileMake create={create()} />
+            </Match>
+          </Switch>
+        )}
+      </Show>
+      <Show when={props.paging}>
+        <TileEnd items={props.items} paging={props.paging} visible={entries().filter((item): item is Tile => !("group" in item))} />
       </Show>
       <Show when={props.more}>{(more) => <ActionButton action={more()} variant="text" />}</Show>
     </div>

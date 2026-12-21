@@ -309,6 +309,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   room under the column on a wide screen. Recipes: `form.tsx`,
   `form-detail.tsx`.
   A quiet note can be a `Text` in `foot` without `footFixed`: it wraps in its own area below a `Canvas height="fill"`, whose drawing scrolls above it; the pane supplies the separating line.
+  For a status on the left and a limit on the right, give `foot` one `Bar` with both `start` and `end`. Omit `footFixed`. The bar spans the pane and sits at the bottom when the content fits. It scrolls with the last row of a long table. A bar with one side keeps the form width.
 - `footFixed`: marks the one foot that stands fixed on the phone, the one
   with the page's main action; while it shows, `Workspace primary` does
   not float. At most one marked foot shows at a time; in development the
@@ -485,6 +486,9 @@ selected, onChange(key, on) }` puts a box on each picture; it shows under
 the pointer, with the focus, on touch, and on all tiles while one is
 selected; a selected tile is blue with a line inside its edge. `flat`: pictures
 72 px high instead of 4:3, for media among other sections (a task's attachments).
+For a separate quick view, set a media tile's `action` to a `RowAction` with
+an icon, an accessible label and an `href` or `onClick`. The shortcut sits
+opposite the checkbox. Pressing the picture still opens the main link.
 `perRow={n}`: at most n tiles share a row and grow with its width; a tile
 never gets narrower than 240 px for it. Where n do not fit, a row holds
 half of them (four as 2 × 2, never 3 + 1), and below that one under the
@@ -830,7 +834,81 @@ A row with an amount, a state and a deed in a narrow column (an invoice in
 a 400 px panel): two lines `[customer, "1.280,00 € · fällig 12. Nov."]`,
 the number as `meta`, the state chip in `end`, the deed as `action`.
 
+### Pending
+
+Use `Pending` above a list in the same scrolling pane. Supply a title and
+one item per kind of work. Each item takes `label`, optional `mark`,
+`count`, `detail`, `amount`, `due`, `end` and a row destination. A hint
+without a count starts directly beside the mark. With three or more items,
+two columns start at 760 px of section width. An empty array removes the
+section. See `filtered-table.tsx`.
+
 ### Table
+
+For personal columns use one `createTableLayout({ columns, key, initial })` with
+`<ColumnMenu layout={layout} />` in the bar and `<Table columns={layout} … />`.
+Only declare permitted columns. Give each a unique, stable `id`. Set
+`hideable: false` on required columns and `rest: true` on a flexible one.
+Columns without a width share spare room and keep at least 44 px each.
+A grip changes just its two neighbors. Both widths keep priority over
+automatic sizes until the user resets the pair with Enter or a double click.
+Explicit choices override `from`. A hidden sort field has a shortcut to show it.
+Use `sort: tableOrder({ query, state, href, onChange }).by("amount")` to bind
+a sortable column to the list query. With `phone`, a personal layout switches
+to rows below 660 px of pane width.
+
+To filter a date column from its heading, set `filter` to a `dateRange`
+field name and bind `Table filters={tableFilters({ query, state, onChange })}`.
+Keep the field in the bar for phone rows. See [periods](list-queries.md#periods).
+
+Read `initial = readTableLayout(request.headers.get("cookie"), key)` on the
+server. Pass only this initial value to the island. The shared
+`k2_table_layouts` cookie stores deviations by ID (widths, hidden, shown),
+up to 64 changed IDs per table and 2,048 encoded bytes overall. App-prefixed
+keys and column IDs use 1–64 ASCII letters, digits, underscores or hyphens.
+Use `layout.unsaved()` and `layout.retry()` for a failed write with custom
+controls. Omit the key for a temporary layout, or use `value` and `onChange`
+instead of `key` and `initial` for an app-owned preference.
+
+The table fills its container. Automatic widths yield before saved ones.
+A grip trades width only with the next visible resizable neighbor, stopping
+at either minimum. Release to commit, Escape to cancel, Enter or double
+click to reset both. `layout.reset()` restores the whole layout.
+
+For one editable value at a time, use `Table rowKey` with a stable column
+`id` and `editor={{ input, value, save }}`. See `editable-table.tsx` for text,
+localized numbers, option values, calendar days and optional
+`validate(value, row)`. The phone pencil opens the same draft. Keep a row
+link separate. Enter saves, Escape discards, and Tab moves after success.
+The popup of a choice or date takes Enter and Escape first.
+
+For amounts in cents, use `input: "number", scale: 2` and keep `value`,
+`validate`, and `save` in whole cents. The editor handles the decimal mark.
+Use safe integers and an integer scale from 0 to 100. Without a scale,
+the editor passes ordinary numbers. Add `nullable: true` to accept `null`
+for a blank number. A date with `clearable: true` uses `""` for no date.
+
+Pass cloneable rows with revisions. Check the snapshot's revision and
+permissions on the server. Publish the confirmed row before
+`save(row, value, { signal })` resolves. A `TableSaveResult` is void on
+success or `{ kind, message }` on failure. Use `invalid` for correction,
+`retry` for a safe retry, `conflict` with the latest row or `blocked` for
+lost write access. If the promise rejects or a pending request is aborted,
+read the row again and replace the old object. The server may already have
+saved the value.
+Use `readOnlyReason(row)` on the table or editor. Return `undefined` to
+allow edits. Even an empty string locks the row or field. A computed column takes
+`readOnlyReason` as text and has no editor. Remove unreadable columns and
+rows from the data sent to the browser.
+
+`columns[].sort` makes each sortable heading a button or link with a
+sort icon. Use `tableOrder({ query, state, onChange }).by("amount")`
+to supply the target and current direction together. For manual sorting,
+`Table sort` takes the active column and direction for `aria-sort`. Use
+`columns[].sort.pending` for the requested direction during a
+[server sort](list-queries.md). Column titles stay in view when the pane
+scrolls. The `sticky` option pins the first column horizontally. A preceding
+`Pending` scrolls out of view above the pinned titles and group.
 
 Give supplementary columns a minimum pane width with `from: 900` (CSS pixels).
 Keep the opening column and the column that takes the rest visible. A hidden
@@ -839,7 +917,8 @@ preview separately from the row link, use
 `rowAction={row => ({ icon: "info-circle", label: row.title, pressed: current() === row.id, onClick: () => preview(row) })}`.
 The button keeps the primary ink and gains a background while pressed.
 An `href` instead of `onClick` gives a separate link. The shortcut takes 36 px
-ahead of the row menu. The phone form uses the actions of its own `Row`.
+ahead of the row menu. The phone form keeps this shortcut and the
+picture beside the selection box. Pass the same action to a media tile.
 A changed `Workspace sidebarCollapsed` updates the mounted rail without
 writing the preference. Keep the list pane mounted when adding a detail.
 
@@ -923,9 +1002,15 @@ and atomic invalidation. The UI calls `loadMore()` 600 px ahead, rechecks after 
 rows (plain text lines by default; `loadingShape` gives them the lead, time, action, end and marks of the rows, `loadingRow`
 on a `VirtualList` draws them in the app's own markup), and shows `Failed` with retry while `error()` is set. No automatic retry or load-more button. Empty pages yield one frame; ten consecutive empty pages stop automatic loading with retry. A new query or replaced row range resets that stop. Retry calls the query’s `loadMore()`; it may do nothing during a canonical refresh, and `error()` can also describe a failed refresh. The app owns refresh recovery. Page announcements count appended rows in the inherited locale and stay silent during restoration.
 
+After a successful retry, a grouped table or tile grid skips rows in closed groups and focuses the first new
+item it can show. When the whole page is folded, the last group’s toggle takes focus. Keep the same group keys
+and folded state across pages and views.
+
 SSR sends the first page; hydration keeps its visible elements. Four overscan rows each side, one focused row and
 one sticky head bound the mounted range. `VirtualList` takes fixed row slots only: no wrapping
 or expanding content, and virtual `Row` titles stay on one line with “…” (their full text still names the row).
+In a three-line virtual `Row`, use one `Chip` or `Text` in `marks` alongside icons and an avatar.
+Its label shortens with an ellipsis. Put more words in the preview or details.
 `Table virtual` and `VirtualTableBody` measure their drawn rows: a cell may wrap, and a `Table` row may `expand`.
 `headRows` of `VirtualTableBody` counts the table's head rows. Row indices and
 list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
@@ -938,13 +1023,13 @@ A failed page ends restoration at the loaded range with retry in view. Restore t
 search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in
 [Lists and tables](/en/ui/v2/lists-and-tables#virtuallist).
 
-`columns: Column<T>[]`, `rows: T[]`, `label`, `color` (as on `List`: the
+`columns: Column<T>[] | TableLayout<T>`, `rows: T[]`, `label`, `color` (as on `List`: the
 open row in the tint of the app it belongs to, a chosen row blue; rows part
 with the quiet line, the column head with the clear one). A column: `title`, `cell(row)`
 returning one value or `{ lines: [line, quietLine] }` (52 px data rows, also
 with `select`; text top-aligned, the checkbox centred), `align: "end"` for
 numbers and amounts (their figures tabular; every other column keeps proportional figures), `width={{ min, default }}` (exactly that wide, cut text
-never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (a text column
+never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays visible with a 42 × 46 px target; `{ fixed }`: one width, no grip), `wrap` (a text column
 breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone with its width; the other columns keep theirs), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
@@ -1024,7 +1109,11 @@ follows the new rows only while it waited on that row. `expanded` left out: the 
 with the way to `current`. On the phone only the top level shows.
 
 `loading` (`true` or `{ rows?, lines? }`): the head stays and placeholder
-rows hold the place of the rows. Existing phone rows supply their avatar or mark, time and marks to the loading shape, with or without groups. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape; without data, two text lines remain.
+rows hold the place of the rows. Existing phone rows supply their avatar
+or picture, time, and marks to the loading shape, with or without groups.
+With `select`, the box replaces an avatar and sits beside a product picture.
+Extra loading rows repeat the last row's shape. Before the first page
+arrives, the table reserves two text lines and any selection box.
 `empty` (`{ icon, text, action? }`): with
 no rows and nothing loading, the empty state stands in place of the table.
 
@@ -1589,6 +1678,9 @@ screens. Compact buttons keep 28 px.
   `onInput` as "YYYY-MM-DDTHH:MM" ("" while a part is missing; the other
   part stays), `timeZone` (which day is "heute"), `name`, `label`. The
   field's label names the pair; "Tag" and "Uhrzeit" name its parts.
+- `PeriodPicker` shows a period as a filter pill. `PeriodPanel` anchors the
+  same editor to a custom trigger. The draft stays local until Apply. See
+  [periods](list-queries.md#periods) and the [invoice recipe](../recipes/period-picker.tsx).
 - `DatePicker`: one month of days to pick from (a calendar grid: arrows,
   PageUp/PageDown, Home/End, Enter; the locale's month names and first day of
   the week; six weeks, so its height never changes). `value`, `onPick`,
@@ -1923,22 +2015,44 @@ screens. Compact buttons keep 28 px.
   its first line; phone deeds below the text keep their place.
 - `Digest`: the newest few without lines: `items: { icon, color?, date,
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
-  who did what, `{ person, text, time, place?, href?, onNavigate? }[]`
-  (`onNavigate` opens the thing in place, as on rows). The sentence
-  names the person in `<Text weight="strong">` and the thing with its
-  `Mark` and name; time and place stand quiet under it ("vor 8 Min. ·
-  Planung"). `timeline` (with `activity`) makes it a course of events,
-  such as the activity in a side column: 28 px faces joined by a line from
-  one to the next. A form or a workflow that did something is a person
-  with its name ("Webformular").
-- `FilterBar`: the filters of a list as statements, in `Pane status` above
+  `{ id, person?, actor?, text, time, at?, place?, href?, onNavigate? }[]`.
+  Use `<Digest timeline activity={events} />` for a history. A 1 px line
+  joins the 17 px markers. The component owns the 12 px side insets.
+  Put the action in `text`, emphasizing the object with
+  `<Text weight="strong">`. The line below shows `actor`, localized
+  `time` and `place` ("Kim · vor 8 Min. · Planung"). Give `at` the ISO
+  timestamp. Omit the place if the heading names it. Use `person` with
+  the actor's name for a face or `icon: "code", actor: null` for a
+  localized automatic event. A plain activity puts the actor first.
+  Keep the same `id` across refreshes. Use `href` to open the object
+  and `onNavigate` for in-place navigation.
+  Put extra content in `detail: () => …` and an independent action in
+  `end`. Give each action a distinct accessible name so focus can follow
+  it when the event updates. If the action disappears or its link changes,
+  focus returns to the disclosure button or the row. For a window of
+  two-line events use `<Digest.Event timeline entry={event} virtual
+  connected={hasNextInGroup} />` in `VirtualList` with `lines={2}`.
+  Use `<Loading lines={2} lead="timeline" />` for the first page and
+  `loadingShape={{ lead: "timeline" }}` on the list for later pages.
+  Expandable events need variable heights. Escape returns focus to
+  the disclosure button in a timeline. Store `open`
+  by event ID and update it in `onOpenChange` when rows can unmount.
+- The standard list with search uses `FilterBar search={…} statements="below"`
+  in `Pane status`. The funnel stays beside search, statements and Reset
+  occupy a row below, and the count belongs on the active tab. The
+  bar uses its own width. Below 768 px the view sheet offers the query's
+  order, grouping and `display` choices. Keep unrelated page commands
+  out of `end`, which is only visible on wide screens.
+- Other `FilterBar` layouts show the filters of a list as statements, in `Pane status` above
   its `StatusRow`: `query` (from `defineListQuery`), `state`, `onChange`;
   optional `base` (the view's state, whose filters "Zurücksetzen" returns to; the
   order and the grouping are no filters and stay),
   `icons`, `counts`, `names` (per field: lookup names the server resolved),
   `timeZone` (of points in time, "UTC" by default), `views` (`{ stores,
   current?: { key, label, query, scope? }, onSaved?, onRemoved? }`), `results` ("9 Artikel"
-  for the phone sheet). It writes the address itself. See
+  for the phone sheet). The default replaces the current entry.
+  For server-backed filters use `history="manual"` on the bar and on
+  `ListOrder`, then update the URL after the query succeeds. See
   [list queries](list-queries.md). `end` (the `ListOrder` and a choice of
   display such as list or grid) makes the bar the one status row of its
   list (52 px) with `results` in quiet words before it: the page head then
@@ -1984,8 +2098,10 @@ screens. Compact buttons keep 28 px.
   statement and its open editor stay until `state` holds the value. Tests
   find the statements at `[data-slot="statements"]` and the end at
   `[data-slot="end"]` inside `[data-k2-part="FilterBar"]`.
-- `ListOrder`: `query`, `state`, `onChange`; the sort and the grouping in
-  words, for `StatusRow filters`.
+- `ListOrder` takes the same `query`, `state`, `history` and `onChange`
+  as the bar. Use `sort={false}` for grouping next to a table with
+  sortable headings. Use `sort="icon"` beside the tile switch. Both
+  presentations share one state. See `list-queries.md`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,
   `limit?`, `minChars?`, `placeholder?` (words in the empty search field;
   its name stays `label`); values that load while the person types, in a
@@ -2280,7 +2396,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   moves when it comes. Below 600 px of the pane the actions keep their
   symbols; what has no room goes into "…" from the end, before `more`. A
   deed that destroys stands only in `more`, `danger`, and asks first. While
-  entries are chosen the views and filters of the list rest in place. While
+  an action is busy the views and filters rest in place. Keep the same
+  `createCollectionSelection` across views. Its optional `scope` returns the
+  confirmed result key and eligible total. Change the key on a filter or
+  permission change. Use `all()` for loaded rows, `selectAllResults()` for
+  the server result and `clear()` to drop all IDs and exceptions. While
   the pane's `UnsavedBar` shows, what is chosen stands in its `StatusRow`:
   one floating bar at a time. Offer `all` only where the server knows the
   number and runs the deed on the whole list. Use it in place of
@@ -2407,8 +2527,8 @@ status row above it never move.
   `Done` after the last one: never a screen between ("Erledigt – Nächster
   Fall"). A list empty for another reason, or behind a filter, is `Empty`.
 - `Loading`: `rows` (3 when not set; give as many as usually come),
-  `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
-  `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
+  `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark`,
+  `avatar`, or `timeline` for a two-line virtual event), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
   slots, including the action's own line on the phone), `end` (`text` for
   words after the action, `button` for one icon button, such as "…"; words
   share the title's baseline, so leaving them out moves that line). Use
@@ -2479,4 +2599,4 @@ lane and joins the set. Recipe: `illustrated-states.tsx`.
 
 ### Retain pane and table widths
 
-Give `Pane.Split` and `Table` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. Table columns use their array index, so keep their order stable. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Enter or a double click on a grip puts its width back to the default and forgets the kept one, so the next page starts from the default too. Fixed and rest columns keep their own widths.
+Give `Pane.Split` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Enter or a double click on a grip puts its width back to the default and forgets the kept one, so the next page starts from the default too. Fixed panes keep their own widths.

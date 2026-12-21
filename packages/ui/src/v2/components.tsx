@@ -41,6 +41,7 @@ import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
 import { type RecordPager, RecordPagerControls } from "./record-pager";
+import { keepEventFocus } from "./row-focus";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
 import { useStepsMessages } from "./steps-messages";
@@ -1469,17 +1470,40 @@ export type DigestEntry = {
 
 /** One thing a person (or a form, a workflow) did: who, a sentence, where and when. */
 export type ActivityEntry = {
-  /** Who did it: a person, or a form or workflow shown as one (`{ name: "Webformular" }`). */
-  person: Person;
-  /**
-   * What they did, as one sentence: `<Text weight="strong">` for names, and the thing itself as
-   * `<Mark icon color />` followed by its name, so it looks the same as in its list.
-   */
+  /** A stable identity holds disclosure state and focus when refreshing or prepending a page. */
+  id?: string;
+  /** A dot by default. Choose a symbol for different kinds of events, or a face for a person. */
+  icon?: string;
+  person?: Person;
+  /** Name beside the time in a timeline, otherwise before the sentence. Use null for an automatic event and omit to show no actor. */
+  actor?: string | null;
+  /** A spoken label for a meaningful symbol, for example a failed operation. */
+  iconLabel?: string;
+  tone?: Status;
+  /** A sentence that can include emphasis and links. Keep important information in this line. */
   text: JSX.Element;
-  /** When, such as "vor 8 Min." or "Gestern, 16:20": it leads the quiet line. */
+  /** The time in the reader's locale. Pass the original ISO value as `at` when available. */
   time: string;
-  /** Where, quiet after the time, such as the base "Werkstatt". */
+  at?: string;
   place?: string;
+  /** Extra visible information, such as a file size. */
+  description?: JSX.Element;
+  /** Source badge and an optional number of grouped events. */
+  tag?: JSX.Element;
+  count?: number;
+  /** Supply only when there is more to show. The body mounts on expansion. */
+  detail?: () => JSX.Element;
+  /** Control expansion for rows that leave the viewport in a virtual list. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** A current version, for example. Its disclosure button announces this state. */
+  current?: boolean;
+  /** For restoring focus after an update replaces the active event. */
+  toggleRef?: (button: HTMLButtonElement) => void;
+  selected?: boolean;
+  /** An independent action such as a download, outside the disclosure button. */
+  end?: JSX.Element;
+  onOpen?: () => void;
   /** The page of the thing that changed: the sentence becomes the link … */
   href?: string;
   /** … which opens in place on a plain click, while it still opens in a new tab (see `OnNavigate`). */
@@ -1498,12 +1522,9 @@ export type DigestProps =
     }
   | {
       items?: never;
-      /** What people did, newest first: an avatar, a sentence that may wrap, then time and place. */
+      /** What happened, newest first. Wide lists put the metadata at the end of the row. */
       activity: readonly ActivityEntry[];
-      /**
-       * A timeline, such as the activity in a side column: 28 px faces joined by a line from one to the next, so the
-       * entries read as one course of events.
-       */
+      /** Connect compact markers and put the actor, time and optional place below the action. Emphasize the object in `text`. */
       timeline?: boolean;
       children?: never;
       /** The name of the list, for assistive technology. */
@@ -1520,10 +1541,10 @@ export type DigestProps =
     };
 
 /**
- * The newest few on a first page, without lines (decided 22.11.): dated entries in a grid of date, number with state
- * and sentence, or plain rows whose second line is a sentence.
+ * A short list of dated records, plain rows or a history. A full history can use one Digest per day.
+ * A virtual feed renders Digest.Event for each visible event.
  */
-export const Digest = (props: DigestProps) => {
+const DigestList = (props: DigestProps) => {
   // the entries hold JSX (their sentence): made once, here
   const items = createMemo(() => props.items);
   const activity = createMemo(() => props.activity);
@@ -1537,27 +1558,8 @@ export const Digest = (props: DigestProps) => {
     >
       <Show when={activity()}>
         {(list) => (
-          <For each={list()}>
-            {(entry) => (
-              <div
-                class="k2-row"
-                data-k2-part="Digest.Entry"
-                data-activity=""
-                data-lines="2"
-                data-open={entry.href !== undefined ? "" : undefined}
-                role="listitem"
-              >
-                <span class="k2-row-lead">
-                  <Avatar {...entry.person} />
-                </span>
-                <span class="k2-row-l1">
-                  <RowOpen href={entry.href} onNavigate={entry.onNavigate}>
-                    {entry.text}
-                  </RowOpen>
-                </span>
-                <span class="k2-row-l2">{entry.place ? `${entry.time} · ${entry.place}` : entry.time}</span>
-              </div>
-            )}
+          <For each={list().map((entry) => entry.id ?? entry)}>
+            {(_, index) => <DigestEvent entry={list()[index()]!} timeline={props.timeline} connected={index() < list().length - 1} />}
           </For>
         )}
       </Show>
@@ -1568,6 +1570,7 @@ export const Digest = (props: DigestProps) => {
               <div
                 class="k2-row"
                 data-k2-part="Digest.Entry"
+                data-lead=""
                 data-digest=""
                 data-open={entry.href !== undefined ? "" : undefined}
                 role="listitem"
@@ -1596,6 +1599,130 @@ export const Digest = (props: DigestProps) => {
     </div>
   );
 };
+
+/** A single activity. `timeline` uses the same layout as a Digest timeline. Use `connected` when the next
+ * row belongs to this group. `virtual` lets VirtualList own the list semantics and its two-line slot. */
+const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timeline?: boolean; virtual?: boolean }) => {
+  // The object can contain JSX. Read it once under the component owner, including for later button clicks.
+  let node: HTMLDivElement | undefined;
+  const event = createMemo((before?: ActivityEntry) => {
+    const next = props.entry;
+    if (node && next.id !== undefined && before?.id === next.id) keepEventFocus(node);
+    return next;
+  });
+  const t = useUiMessages();
+  const [expanded, setExpanded] = createSignal(false);
+  const titleId = createUniqueId();
+  const bodyId = createUniqueId();
+  const timeId = () => (props.timeline || props.virtual ? bodyId + "-time" : undefined);
+  const joined = () => props.timeline ?? !event().person;
+  const open = () => !!event().detail && (event().open ?? expanded());
+  const toggle = () => {
+    const next = !open();
+    setExpanded(next);
+    event().onOpenChange?.(next);
+  };
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape from a control inside the detail returns focus to its disclosure button.
+    <div
+      class="k2-event"
+      ref={node}
+      data-virtual-event={props.virtual ? "" : undefined}
+      role={props.virtual ? undefined : "listitem"}
+      data-k2-part="Digest.Entry"
+      data-face={event().person ? "" : undefined}
+      data-timeline={props.timeline ? "" : undefined}
+      data-connected={joined() && props.connected ? "" : undefined}
+      data-link-next={joined() && props.connected === undefined ? "" : undefined}
+      data-current={event().current ? "" : undefined}
+      data-selected={event().selected ? "" : undefined}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !props.timeline || !open()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.querySelector<HTMLButtonElement>(":scope > .k2-row > .k2-event-toggle")?.focus({ preventScroll: true });
+        toggle();
+      }}
+    >
+      <div
+        class="k2-row"
+        data-lead=""
+        data-activity=""
+        data-selected={event().selected ? "" : undefined}
+        data-expandable={event().detail ? "" : undefined}
+        data-time-only={!props.timeline && !event().tag && !event().end && event().count === undefined && !event().person ? "" : undefined}
+        data-open={event().href !== undefined || event().onOpen ? "" : undefined}
+      >
+        <span class="k2-row-lead">
+          <Show
+            when={event().person}
+            fallback={
+              <Show when={event().icon} fallback={<span class="k2-event-dot" aria-hidden="true" />}>
+                {(icon) => <Icon name={icon()} tone={event().tone} label={event().iconLabel} />}
+              </Show>
+            }
+          >
+            {(person) => <Avatar {...person()} decorative={event().actor !== undefined} />}
+          </Show>
+        </span>
+        <div class="k2-row-l1" id={titleId}>
+          <Show when={!props.timeline && event().actor !== undefined}>{event().actor ?? t().automatic} · </Show>
+          <RowOpen
+            href={event().href}
+            current={event().current}
+            describedBy={timeId()}
+            onNavigate={event().onNavigate}
+            onOpen={event().onOpen}
+          >
+            {event().text}
+          </RowOpen>
+          <Show when={event().description}>{(description) => <div class="k2-event-description">{description()}</div>}</Show>
+        </div>
+        <Show when={event().detail}>
+          <button
+            type="button"
+            class="k2-event-toggle"
+            ref={(button) => event().toggleRef?.(button)}
+            aria-current={event().current ? "true" : undefined}
+            aria-labelledby={titleId}
+            aria-describedby={timeId()}
+            aria-expanded={open()}
+            aria-controls={open() ? bodyId : undefined}
+            onClick={toggle}
+          />
+        </Show>
+        <div class="k2-row-l2">
+          <Show when={event().detail && (!props.timeline || event().count !== undefined)}>
+            <span class="k2-event-cue" aria-hidden="true">
+              {event().count}
+              <Icon name={open() ? "chevron-up" : "chevron-down"} />
+            </span>
+          </Show>
+          {event().tag}
+          <span class="k2-event-time" id={timeId()}>
+            <Show when={props.timeline && event().actor !== undefined}>{event().actor ?? t().automatic} · </Show>
+            <Show when={event().at} fallback={event().place ? event().time + " · " + event().place : event().time}>
+              {(at) => (
+                <>
+                  <time datetime={at()}>{event().time}</time>
+                  {event().place ? " · " + event().place : ""}
+                </>
+              )}
+            </Show>
+          </span>
+          <Show when={event().end}>{(end) => <span class="k2-event-end">{end()}</span>}</Show>
+        </div>
+      </div>
+      <Show when={open()}>
+        <div class="k2-event-detail" id={bodyId}>
+          {event().detail?.()}
+        </div>
+      </Show>
+    </div>
+  );
+};
+
+export const Digest = /* @__PURE__ */ Object.assign(DigestList, { Event: DigestEvent });
 
 // ── Steps ────────────────────────────────────────────────────────────────────────────────────────────────────────
 

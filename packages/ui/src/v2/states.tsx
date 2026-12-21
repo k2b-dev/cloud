@@ -131,8 +131,8 @@ export type LoadingProps = {
     | { wide: readonly [number]; narrow: readonly [number] }
     | { wide: readonly [number, number]; narrow: readonly [number, number] }
     | { wide: readonly [number, number, number]; narrow: readonly [number, number, number] };
-  /** Reserve the same lead icon, mark or avatar as the rows that will arrive. Its place sets its size. */
-  lead?: "icon" | "mark" | "avatar";
+  /** Match the row's icon, mark or avatar. Use "timeline" for the two lines and connected markers of a virtual Digest.Event. */
+  lead?: "icon" | "mark" | "avatar" | "timeline";
   /**
    * Reserve `Row.action`, including its own line on the phone: `"icon"` for a button with a symbol, `true` for words
    * alone. The symbol takes part in the line its button shares with the title.
@@ -163,18 +163,47 @@ export type LoadingProps = {
  * "Wird geladen…" (in the language of the page) from a status line; the placeholders themselves are hidden from it.
  */
 /** `Loading` without its parts, for the primitives that draw it themselves: their islands keep no parts they never use. */
-export const LoadingRows = (props: LoadingProps) => {
-  const rows = (count: number) => (
-    <PlaceholderRows
-      rows={count}
-      lines={props.lines ?? 1}
-      lead={props.lead}
-      action={props.action}
-      end={props.end}
-      time={props.time}
-      marks={props.marks}
-    />
-  );
+export const LoadingRows = (props: LoadingProps & { selection?: boolean }) => {
+  // Use the event's own grid and rail. Neither its interactive controls nor its list semantics belong to a placeholder.
+  const rows = (count: number) =>
+    props.lead === "timeline" ? (
+      <Index each={Array.from({ length: count })}>
+        {(_, index) => (
+          <div
+            class="k2-event"
+            data-timeline=""
+            data-virtual-event=""
+            data-connected={index + 1 < count ? "" : undefined}
+            aria-hidden="true"
+          >
+            <div class="k2-row" data-activity="" data-lead="">
+              <span class="k2-row-lead">
+                <span class="k2-av">
+                  <span class="k2-skel" />
+                </span>
+              </span>
+              <span class="k2-row-l1">
+                <span class="k2-skel" />
+              </span>
+              <span class="k2-row-l2">
+                <span class="k2-skel" />
+              </span>
+            </div>
+          </div>
+        )}
+      </Index>
+    ) : (
+      <PlaceholderRows
+        rows={count}
+        lines={props.lines ?? 1}
+        lead={props.lead}
+        selection={props.selection}
+        action={props.action}
+        end={props.end}
+        time={props.time}
+        marks={props.marks}
+      />
+    );
   return (
     <div class="k2-list k2-loading" data-k2-part="Loading">
       <LoadingStatus />
@@ -265,10 +294,13 @@ export const PlaceholderRows = (
   props: Pick<LoadingProps, "lead" | "action" | "end" | "time"> & {
     rows: number;
     lines: NonNullable<LoadingProps["lines"]>;
+    /** The phone table always shows its selection box, even before a row is selected. */
+    selection?: boolean;
     /** A table's single-row call already knows its marks: keep their layout unseen beneath the bar. */
     marks?: LoadingProps["marks"] | (() => JSX.Element);
   },
 ) => {
+  const lead = () => (props.selection && props.lead !== "mark" ? undefined : props.lead);
   const wide = () => (typeof props.lines === "number" ? Array.from({ length: props.lines }, () => 1) : props.lines.wide);
   const narrow = () => (typeof props.lines === "number" ? wide() : props.lines.narrow);
   const bar = (line: number) => (
@@ -287,19 +319,28 @@ export const PlaceholderRows = (
           data-lines={String(wide().length)}
           data-action={props.action ? "" : undefined}
           data-end={props.action || props.end ? "" : undefined}
+          data-marks={props.marks ? "" : undefined}
           data-time={props.time ? "" : undefined}
-          data-mark={props.lead === "mark" ? "" : undefined}
-          data-avatar={props.lead === "avatar" ? "" : undefined}
+          data-lead={lead() || props.selection ? "" : undefined}
+          data-select={props.selection ? "" : undefined}
+          data-selecting={props.selection ? "" : undefined}
+          data-mark={lead() === "mark" ? "" : undefined}
+          data-avatar={lead() === "avatar" ? "" : undefined}
           aria-hidden="true"
         >
           <span class="k2-row-lead">
-            <Show when={props.lead === "icon"}>
+            <Show when={lead() === "icon"}>
               <span class="k2-icon">
                 <span class="k2-skel">{"\u00a0"}</span>
               </span>
             </Show>
-            <Show when={props.lead === "mark" || props.lead === "avatar"}>
-              <span class={props.lead === "mark" ? "k2-mk" : "k2-av"}>
+            <Show when={lead() === "mark" || lead() === "avatar"}>
+              <span class={lead() === "mark" ? "k2-mk" : "k2-av"}>
+                <span class="k2-skel" />
+              </span>
+            </Show>
+            <Show when={props.selection}>
+              <span class="k2-mark">
                 <span class="k2-skel" />
               </span>
             </Show>

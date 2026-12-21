@@ -61,6 +61,8 @@ export const useVirtualPaging = <T>(options: {
   paging: () => VirtualPaging | undefined;
   restoring: () => boolean;
   loaded: (count: number) => string;
+  /** Skip a collapsed group's continuation. If the entire page is folded, focus its last group's toggle. */
+  folded?: (row: T, index: number) => boolean;
   /**
    * Focuses the first row a retry brought, in the frame after its page came: into view (the list's `reveal`) when the
    * end row stood in view as the page came (`scroll`) and the row still `shows`, else only a drawn row, without
@@ -76,6 +78,7 @@ export const useVirtualPaging = <T>(options: {
   let silent = false;
   let empty = 0;
   let frame = 0;
+  let focusFrame = 0;
   let previousPaging: VirtualPaging | undefined;
   let previousRows: readonly T[] | undefined;
   let first: string | undefined;
@@ -92,7 +95,28 @@ export const useVirtualPaging = <T>(options: {
   const cancelFrame = () => {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
+    if (focusFrame) cancelAnimationFrame(focusFrame);
+    focusFrame = 0;
     setWaiting(false);
+  };
+  // Capture the successful retry before prefetch can start another page in this update. Waiting for
+  // an idle render would make a later request decide when (and whether) the new row receives focus.
+  const focusPage = (all: readonly T[]) => {
+    if (!held || all.length <= held.rows) return;
+    const { end, rows, view } = held;
+    letGo();
+    const first = options.key(all[rows]!, rows);
+    // The window draws the new rows now and keeps its offset in a microtask after this update.
+    focusFrame = requestAnimationFrame(() => {
+      focusFrame = 0;
+      const now = document.activeElement;
+      if (now && now !== end && now !== document.body) return;
+      const current = options.rows();
+      if (current.length <= rows || options.key(current[rows]!, rows) !== first) return;
+      let index = rows;
+      while (index + 1 < Math.min(all.length, current.length) && options.folded?.(current[index]!, index)) index++;
+      options.focus?.(options.key(current[index]!, index), view);
+    });
   };
   createComputed(() => {
     const paging = options.paging();
@@ -122,6 +146,7 @@ export const useVirtualPaging = <T>(options: {
       let added = 0;
       while (added < rows.length && options.key(rows[rows.length - 1 - added]!, rows.length - 1 - added) !== anchor) added++;
       if (anchor !== undefined && added === rows.length) added = 0;
+      if (added && !replaced) focusPage(rows);
       if (added && !silent && !untrack(options.restoring)) announce(options.loaded(added));
       if (!replaced && rows.length <= count) {
         empty++;
@@ -138,35 +163,17 @@ export const useVirtualPaging = <T>(options: {
   });
   onCleanup(() => {
     if (frame) cancelAnimationFrame(frame);
+    if (focusFrame) cancelAnimationFrame(focusFrame);
     held?.seen.disconnect();
   });
   const failed = () => stopped() || Boolean(options.paging()?.error());
-  // When the retried page fails again, the focus goes back to Retry; when it comes, to its first row, as Failed promises
-  // (what comes takes it).
-  createEffect(
-    on(
-      () => options.paging()?.loadingMore() ?? false,
-      (loading, was) => {
-        if (loading || !was || !held) return;
-        const { end, rows, view } = held;
-        if (failed()) {
-          if (document.activeElement === end) end.querySelector<HTMLElement>("button")?.focus();
-          letGo();
-          return;
-        }
-        const all = options.rows();
-        if (all.length <= rows) return;
-        letGo();
-        const first = options.key(all[rows]!, rows);
-        // in the next frame: the window draws the new rows in this update and keeps its offset in a microtask after it
-        requestAnimationFrame(() => {
-          const now = document.activeElement;
-          if (now === end || now === document.body || !now) options.focus?.(first, view);
-        });
-      },
-      { defer: true },
-    ),
-  );
+  // On failure wait for the Retry button to be mounted again.
+  createEffect(() => {
+    if (!failed() || options.paging()?.loadingMore() || !held) return;
+    const { end } = held;
+    if (document.activeElement === end) end.querySelector<HTMLElement>("button")?.focus();
+    letGo();
+  });
   const load = () => {
     const paging = options.paging();
     if (!paging || paging.loadingMore() || waiting() || failed()) return;
@@ -215,7 +222,7 @@ export const VIRTUAL_FIRST_VIEW_PX = 1_600;
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
 
 export type VirtualOptions = {
-  /** Start at this loaded row key, unless a saved place takes precedence. */
+  /** Show this loaded row below any sticky headings, unless a saved place takes precedence. */
   initialKey?: string;
   /**
    * Names what the list shows, and the list keeps its place (offset and loaded count, never domain data) under it for
@@ -296,6 +303,8 @@ export const useVirtualRows = (options: {
   /** Observe the viewport for endless trees that keep all their loaded rows mounted. */
   observe?: () => boolean;
   sticky?: (index: number) => boolean;
+  /** While a table edits one row, keep that row in the same slot as the focused row, including during popup transitions. */
+  editing?: () => string | undefined;
   restoreKey?: () => string | undefined;
   initialKey?: () => string | undefined;
   paging?: () => VirtualPaging | undefined;
@@ -313,7 +322,7 @@ export const useVirtualRows = (options: {
    * its rows and spacers, so it shows again as it was in the very frame it shows, without drawing anything new there.
    */
   const drawn = createMemo<boolean>((before) => before || visible(), false);
-  const [view, setView] = createSignal({ top: 0, height: 0 });
+  const [view, setView] = createSignal({ offset: 0, top: 0, height: 0 });
   const [focus, setFocus] = createSignal<{ index: number; key: unknown }>();
   const positions = createMemo(() => {
     const keys = new Map<unknown, number>();
@@ -321,6 +330,8 @@ export const useVirtualRows = (options: {
     return keys;
   });
   const focusIndex = createMemo(() => {
+    const editing = options.editing?.();
+    if (editing !== undefined) return positions().get(editing);
     const active = focus();
     return active ? (options.key ? positions().get(active.key) : active.index) : undefined;
   });
@@ -337,13 +348,15 @@ export const useVirtualRows = (options: {
     }
     return out;
   });
-  // Only group positions, not row nodes or cell JSX, are retained outside ui-sdk's window.
+  // Keep the head of the first row in the overscan, even when the next group is already stuck.
+  // Scrolling back can expose those rows before the next frame. Every later head is in the window.
   const groups = createMemo(() => {
-    const heads: { index: number; start: number }[] = [];
+    const heads: { index: number; keepFrom: number }[] = [];
     const head = options.sticky;
     if (!enabled() || !head) return heads;
-    starts().forEach((start, index) => {
-      if (head(index)) heads.push({ index, start });
+    starts().forEach((_, index, offsets) => {
+      const keepFrom = offsets[index + VIRTUAL_OVERSCAN];
+      if (keepFrom !== undefined && head(index)) heads.push({ index, keepFrom });
     });
     return heads;
   });
@@ -353,11 +366,12 @@ export const useVirtualRows = (options: {
     let high = heads.length;
     while (low < high) {
       const mid = (low + high) >>> 1;
-      if (heads[mid]!.start <= view().top) low = mid + 1;
+      if (heads[mid]!.keepFrom <= view().top) low = mid + 1;
       else high = mid;
     }
     return heads[low - 1]?.index;
   });
+  let measureWindow: (() => void) | undefined;
   let origin = 0;
   let scroller: HTMLElement | undefined;
   let core: ReturnType<typeof createVirtualizer> | undefined;
@@ -381,7 +395,8 @@ export const useVirtualRows = (options: {
   const initialPlace = (): Place | undefined => {
     const row = options.initialKey?.();
     if (row === undefined || !positions().has(row)) return undefined;
-    return { offset: 0, count: 0, row, at: 0 };
+    // A named starting row has no saved pixel offset. Honour the same insets as a keyboard reveal.
+    return { offset: 0, count: 0, row };
   };
   createComputed(
     on(
@@ -428,8 +443,9 @@ export const useVirtualRows = (options: {
       retainedFocus = undefined;
       if (target && root?.contains(target) && document.activeElement === document.body) target.focus({ preventScroll: true });
       // Browsers can clamp scrollTop while in-flow spacers and keyed table rows move in separate DOM writes.
-      // The completed window has the same height; restore its offset before the next paint.
-      if (scroller && retainedOffset !== undefined && scroller.scrollTop !== retainedOffset) scroller.scrollTop = retainedOffset;
+      // Zero cannot be clamped downward. Replaying it would erase a scroll restored by navigation after mount.
+      if (scroller && retainedOffset !== undefined && retainedOffset > 0 && scroller.scrollTop !== retainedOffset)
+        scroller.scrollTop = retainedOffset;
       retainedOffset = undefined;
     });
   };
@@ -535,7 +551,7 @@ export const useVirtualRows = (options: {
     });
   /**
    * After rows came or went: the offset that leaves the held row where it was, by how far it moved in the list (so a
-   * scroll since it was held stays), or nothing when it stands where it stood.
+   * scroll since it was held stays). Even a row that stayed put can lose its offset while spacers move.
    */
   const keep = () =>
     untrack(() => {
@@ -545,7 +561,7 @@ export const useVirtualRows = (options: {
         const index = positions().get(place.key);
         if (index === undefined) continue;
         const moved = starts()[index]! - place.start;
-        return moved ? (before ?? scroller.scrollTop) + moved : undefined;
+        return (before ?? scroller.scrollTop) + moved;
       }
     });
   const read = () => {
@@ -553,7 +569,8 @@ export const useVirtualRows = (options: {
     // out of sight the scroller shows other content: its offset is not the list's place
     const root = options.root();
     if (!scroller || !root || root.getClientRects().length === 0) return;
-    setView({ top: Math.max(0, scroller.scrollTop - origin), height: scroller.clientHeight });
+    const offset = scroller.scrollTop;
+    setView({ offset, top: Math.max(0, offset - origin), height: scroller.clientHeight });
     hold();
     const top = held[0];
     saved =
@@ -665,8 +682,10 @@ export const useVirtualRows = (options: {
         target.addEventListener("touchmove", abandon, { passive: true });
         target.addEventListener("pointerdown", grabbed);
       };
-      const place = () => {
+      const measure = () => {
+        // A hidden pane can lose its overflow. It has no new scroll owner until it shows again.
         const shown = root.getClientRects().length > 0;
+        if (shown) connect(chooseScroller());
         setVisible(shown);
         if (!shown) held = [];
         if (!shown || !scroller) return;
@@ -678,10 +697,7 @@ export const useVirtualRows = (options: {
         core?.refresh();
         read();
       };
-      const measure = () => {
-        connect(chooseScroller());
-        place();
-      };
+      measureWindow = measure;
       const key = untrack(() => options.restoreKey?.());
       shownKey = key;
       if (key) {
@@ -750,6 +766,7 @@ export const useVirtualRows = (options: {
       document.addEventListener("focusout", focusOut);
       document.addEventListener("keydown", keyed, true);
       onCleanup(() => {
+        measureWindow = undefined;
         recycleVersion++;
         retainedFocus = undefined;
         retainedOffset = undefined;
@@ -782,24 +799,48 @@ export const useVirtualRows = (options: {
     if (!mounted() || !enabled()) return;
     starts();
     options.endHeight?.();
-    before = untrack(() => (scroller && inSight() ? scroller.scrollTop : undefined));
+    // A second measurement can run before the first window has finished moving its spacers.
+    // Keep its pending offset across that update. WebKit may already have clamped scrollTop.
+    before = untrack(() => {
+      if (!held.length || !scroller || !inSight()) return;
+      return recycling && retainedOffset ? retainedOffset : scroller.scrollTop;
+    });
   });
-  createEffect(() => {
+  createEffect((previous: { at: number[]; last: number; end: number } | undefined) => {
     if (!mounted() || !enabled()) return;
-    // Data/row shape changes invalidate the core geometry; scroll/focus changes do not.
-    starts();
-    options.endHeight?.();
+    const at = starts();
+    const last = at.length ? options.height(at.length - 1) : 0;
+    const end = options.endHeight?.() ?? 0;
     untrack(() => {
+      // Filtering at the top has no offset or focused row to preserve. The SDK reads the new count in items()
+      // and the observers already track the viewport. A refresh here would force layout after each keystroke.
+      // With the same count a moved group or resized row can change the estimates, which do need a refresh.
+      if (
+        previous &&
+        core &&
+        visible() &&
+        !held.length &&
+        !focus() &&
+        !restore() &&
+        !view().offset &&
+        !options.paging?.()?.loadPrevious &&
+        previous.end === end &&
+        (previous.at.length !== at.length || (previous.last === last && at.every((start, index) => start === previous.at[index])))
+      ) {
+        setSnapshot(core.items());
+        return;
+      }
       const offset = keep();
       before = undefined;
       // the spacers grow only with the next window, so the browser may clamp the offset until then; sync's restore
       // sets it again once the window stands
-      if (scroller && offset !== undefined) scroller.scrollTop = offset;
+      if (scroller && offset !== undefined && scroller.scrollTop !== offset) scroller.scrollTop = offset;
       core?.refresh();
       sync();
       if (offset !== undefined) retainedOffset = offset;
       hold(offset);
     });
+    return { at, last, end };
   });
   createEffect(() => {
     focusIndex();
@@ -812,7 +853,9 @@ export const useVirtualRows = (options: {
   createEffect(() => {
     if (!mounted() || !enabled() || visible() || !drawn()) return;
     const count = options.count();
-    const top = untrack(() => Math.max(0, (restore()?.offset ?? origin + view().top) - origin));
+    // As in the visible window, a header above the list takes up part of the viewport. Keep its negative
+    // start until we have the bottom edge, or hiding the list mounts extra rows just to drop them on return.
+    const top = untrack(() => (restore()?.offset ?? view().offset) - origin);
     const bottom = top + untrack(view).height;
     const starts: number[] = [];
     let from = -1;
@@ -848,6 +891,16 @@ export const useVirtualRows = (options: {
    */
   let settling: Place | undefined;
   let settleFrame = 0;
+  const initialInset = (index: number) => {
+    // Measure another data row until the requested one enters the window. Its scroll margin
+    // accounts for columns and groups, and the scroller's padding for the record header.
+    const root = options.root();
+    if (!root || !scroller) return 0;
+    const slot = (selector: string) => root.querySelector(`:scope > ${selector}, :scope > .k2-list > ${selector}`);
+    const item = slot(`[data-virtual-index="${index}"]`) ?? slot("[data-virtual-index]:not([data-group])");
+    const margin = item && Number.parseFloat(getComputedStyle(item).scrollMarginTop);
+    return (margin || 0) + (Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0);
+  };
   const settle = (place: Place, end?: number, calm = 0, left = untrack(options.count)) => {
     settleFrame = 0;
     if (restore() !== place) return;
@@ -865,7 +918,7 @@ export const useVirtualRows = (options: {
     // the row the place stood at, where it stands by the heights known now; else the stored offset
     const { row, at } = place;
     const index = row === undefined ? undefined : positions().get(row);
-    const target = index === undefined || at === undefined ? place.offset : origin + starts()[index]! + at;
+    const target = index === undefined ? place.offset : origin + starts()[index]! + (at ?? -initialInset(index));
     const offset = further ? Math.max(0, Math.min(target, now - view().height)) : Math.max(0, Math.min(target, now));
     if (!further) {
       settling = undefined;
@@ -914,8 +967,10 @@ export const useVirtualRows = (options: {
     if (!mounted() || !visible()) return;
     const failed = options.failed?.();
     const loading = options.loading?.();
-    if (loading || previousBusy()) return;
     const restoring = restore();
+    // A view change can inherit a pending next page. The named starting row is already loaded.
+    const starting = restoring?.row !== undefined && restoring.at === undefined;
+    if (previousBusy() || (loading && !starting)) return;
     if (restoring) {
       // Replay at the loaded edge so tree tails are requested only while actually in the viewport.
       if (scroller && options.count() < restoring.count && !failed) {
@@ -952,6 +1007,13 @@ export const useVirtualRows = (options: {
     tail,
     sticky,
     ready: () => mounted() && visible(),
+    // A detail can close in the same update as reveal(). A list that started hidden has no window yet.
+    // Once the DOM has switched, draw it before paint. If still hidden, the resize observer takes over.
+    prepareReveal: () => {
+      queueMicrotask(() => {
+        if (!visible()) measureWindow?.();
+      });
+    },
     startsAt: () => view().top,
     approaching: () => view().top + view().height + VIRTUAL_PREFETCH_PX,
     gap: (index: number) => gaps().get(index) ?? 0,

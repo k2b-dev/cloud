@@ -214,8 +214,8 @@ const textOf = (value: unknown): string => (Array.isArray(value) ? value.map(tex
  */
 const hasWord = (text: string, word: string) => new RegExp(`(?<![\\p{L}\\p{N}])${word}\\p{L}{0,3}(?![\\p{L}\\p{N}])`, "iu").test(text);
 
-/** `Button` with the look of the phone's floating main action (`fab`), for `Workspace` only. */
-export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
+/** The button and link behavior shared by Button, the floating action and TileButton. */
+export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { descriptionId?: string; current?: boolean } }) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
   const label = resolveChildren(() => props.children);
   // A row's closing × (a `closes` button without words) sets the row's own "…" right before itself, so the row reads
@@ -317,18 +317,20 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       href={noMemo(() => (off() ? undefined : href()))}
       onNavigate={navigation()}
       download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
-      type={noMemo(() => (props.href ? undefined : standIn() ? "button" : (props.type ?? "button")))}
-      form={props.href ? undefined : props.form}
-      name={props.href ? undefined : props.name}
-      value={noMemo(() => (props.href ? undefined : props.value))}
-      disabled={noMemo(() => (href() || reason() !== undefined ? undefined : disabled()))}
-      aria-disabled={(props.href && props.disabled) || busy() || elsewhere() || reason() !== undefined ? "true" : undefined}
+      type={noMemo(() => (props.href !== undefined ? undefined : standIn() ? "button" : (props.type ?? "button")))}
+      form={props.href !== undefined ? undefined : props.form}
+      name={props.href !== undefined ? undefined : props.name}
+      value={noMemo(() => (props.href !== undefined ? undefined : props.value))}
+      disabled={noMemo(() => (href() !== undefined || reason() !== undefined ? undefined : disabled()))}
+      aria-disabled={(props.href !== undefined && props.disabled) || busy() || elsewhere() || reason() !== undefined ? "true" : undefined}
       aria-description={description()}
       // a disabled link with its reason is an anchor without an address, which takes no focus by itself
-      role={props.href !== undefined && reason() !== undefined ? "link" : undefined}
+      role={props.href !== undefined && (reason() !== undefined || (props.tile && off())) ? "link" : undefined}
       tabindex={props.href !== undefined && reason() !== undefined ? 0 : undefined}
       aria-busy={busy() ? "true" : undefined}
       aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
+      aria-current={props.href !== undefined && props.tile?.current ? "page" : undefined}
+      aria-describedby={props.tile?.descriptionId}
       aria-label={props.label}
       id={props.about ? self : undefined}
       aria-labelledby={props.about ? `${self} ${props.about}` : undefined}
@@ -357,8 +359,8 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
         element = button;
         setBox(button);
       }}
-      class={props.fab ? "k2-btn k2-fab" : "k2-btn"}
-      data-k2-part="Button"
+      class={props.tile ? "k2-tile-button" : props.fab ? "k2-btn k2-fab" : "k2-btn"}
+      data-k2-part={props.tile ? "TileButton" : "Button"}
       data-busy={busy() ? "" : undefined}
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
       data-icon-only={iconOnly() ? "" : undefined}
@@ -376,7 +378,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
           {avatar()}
         </Show>
         <Show when={!iconOnly()}>
-          <span class="k2-btn-label">{label()}</span>
+          <span class={props.tile ? "k2-tile-button-body" : "k2-btn-label"}>{label()}</span>
         </Show>
         <Show when={props.menu}>
           <Icon name="chevron-down" />
