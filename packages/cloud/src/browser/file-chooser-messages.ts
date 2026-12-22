@@ -40,7 +40,6 @@ export const fileChooserMessages = i18n.define({
       folderAnnounced: ({ folder, count, more }: { folder: string; count: number; more: boolean }) =>
         `${folder}, ${i18n.plural(count, "en", { one: `${count} entry`, other: `${count} entries` })}${more ? ", more available" : ""}`,
       tooLarge: ({ limit }: { limit: string }) => `Too large, up to ${limit}`,
-      tooLargeTogether: ({ limit }: { limit: string }) => `Too large together, up to ${limit}`,
       wrongType: "Not supported here",
       selected: ({ count }: { count: number }) => i18n.plural(count, "en", { one: "1 file selected", other: `${count} files selected` }),
       selectHint: ({ multiple }: { multiple: boolean }): string => (multiple ? "Select one or more files" : "Select a file"),
@@ -53,9 +52,7 @@ export const fileChooserMessages = i18n.define({
       limitPerFile: ({ limit }: { limit: string }) => `Up to ${limit} per file`,
       limitTotal: ({ limit }: { limit: string }) => `up to ${limit} together`,
       limitFiles: ({ count }: { count: number }) => i18n.plural(count, "en", { one: "at most 1 file", other: `at most ${count} files` }),
-      tooMany: ({ count }: { count: number }) => i18n.plural(count, "en", { one: "At most 1 file", other: `At most ${count} files` }),
       tooLargeShort: ({ limit }: { limit: string }) => `Over ${limit}`,
-      fileTooLarge: ({ name, limit }: { name: string; limit: string }) => `“${name}” is too large, up to ${limit}`,
       wrongTypeShort: "Not allowed",
       folder: "Folder",
       sourceGone: ({ app }: { app: string }) => `${app} is no longer available`,
@@ -68,12 +65,6 @@ export const fileChooserMessages = i18n.define({
       waiting: "Waiting",
       ready: "Ready",
       readFailed: "Could not be downloaded",
-      saveTo: ({ app }: { app: string }) => `Save to ${app}`,
-      saveToAny: "Save to…",
-      saveNamedTo: ({ name, app }: { name: string; app: string }) => `Save ${name} to ${app}`,
-      saveNamedToAny: ({ name }: { name: string }) => `Save ${name} to…`,
-      saveAllTo: ({ app }: { app: string }) => `Save all to ${app}`,
-      saveAllToAny: "Save all to…",
       saveTitle: ({ name, count }: { name: string; count: number }) =>
         count === 1 ? `Save “${name}”` : i18n.plural(count, "en", { one: "Save 1 file", other: `Save ${count} files` }),
       saveSourceList: "Where to save",
@@ -96,10 +87,6 @@ export const fileChooserMessages = i18n.define({
       saveForbidden: "No permission to save here",
       sourceFailed: "Could not be read",
       offlineShort: "You are offline",
-      savedOne: ({ name, app }: { name: string; app: string }) => `Saved ${name} to ${app}`,
-      savedMany: ({ count, total, app }: { count: number; total: number; app: string }) =>
-        count === total ? `Saved ${count} files to ${app}` : `Saved ${count} of ${total} files to ${app}`,
-      showIn: ({ app }: { app: string }) => `Show in ${app}`,
     },
     de: {
       title: ({ multiple }) => (multiple ? "Dateien hinzufügen" : "Datei hinzufügen"),
@@ -138,7 +125,6 @@ export const fileChooserMessages = i18n.define({
       folderAnnounced: ({ folder, count, more }) =>
         `${folder}, ${i18n.plural(count, "de", { one: `${count} Eintrag`, other: `${count} Einträge` })}${more ? ", weitere verfügbar" : ""}`,
       tooLarge: ({ limit }) => `Zu groß, höchstens ${limit}`,
-      tooLargeTogether: ({ limit }) => `Zusammen zu groß, höchstens ${limit}`,
       wrongType: "Hier nicht unterstützt",
       selected: ({ count }) => i18n.plural(count, "de", { one: "1 Datei ausgewählt", other: `${count} Dateien ausgewählt` }),
       selectHint: ({ multiple }) => (multiple ? "Eine oder mehrere Dateien auswählen" : "Eine Datei auswählen"),
@@ -151,9 +137,7 @@ export const fileChooserMessages = i18n.define({
       limitPerFile: ({ limit }) => `Bis ${limit} pro Datei`,
       limitTotal: ({ limit }) => `zusammen bis ${limit}`,
       limitFiles: ({ count }) => i18n.plural(count, "de", { one: "höchstens 1 Datei", other: `höchstens ${count} Dateien` }),
-      tooMany: ({ count }) => i18n.plural(count, "de", { one: "Höchstens 1 Datei", other: `Höchstens ${count} Dateien` }),
       tooLargeShort: ({ limit }) => `Über ${limit}`,
-      fileTooLarge: ({ name, limit }) => `„${name}“ ist zu groß, höchstens ${limit}`,
       wrongTypeShort: "Nicht erlaubt",
       folder: "Ordner",
       sourceGone: ({ app }) => `${app} ist nicht mehr verfügbar`,
@@ -165,12 +149,6 @@ export const fileChooserMessages = i18n.define({
       waiting: "Wartet",
       ready: "Bereit",
       readFailed: "Konnte nicht heruntergeladen werden",
-      saveTo: ({ app }) => `In ${app} speichern`,
-      saveToAny: "Speichern in …",
-      saveNamedTo: ({ name, app }) => `${name} in ${app} speichern`,
-      saveNamedToAny: ({ name }) => `${name} speichern in …`,
-      saveAllTo: ({ app }) => `Alle in ${app} speichern`,
-      saveAllToAny: "Alle speichern in …",
       saveTitle: ({ name, count }) =>
         count === 1 ? `„${name}“ speichern` : i18n.plural(count, "de", { one: "1 Datei speichern", other: `${count} Dateien speichern` }),
       saveSourceList: "Wo gespeichert wird",
@@ -193,10 +171,6 @@ export const fileChooserMessages = i18n.define({
       saveForbidden: "Keine Berechtigung, hier zu speichern",
       sourceFailed: "Konnte nicht gelesen werden",
       offlineShort: "Keine Internetverbindung",
-      savedOne: ({ name, app }) => `${name} in ${app} gespeichert`,
-      savedMany: ({ count, total, app }) =>
-        count === total ? `${count} Dateien in ${app} gespeichert` : `${count} von ${total} Dateien in ${app} gespeichert`,
-      showIn: ({ app }) => `In ${app} zeigen`,
     },
   },
 });

@@ -2,7 +2,7 @@ import { dialogCore, IconButton, type IconButtonProps, panelDialogWorkspaceOptio
 import { createSignal, type JSX, splitProps } from "solid-js";
 import type { FileProviderList } from "./FileChooser";
 import type { SavedFile } from "./FileSaver";
-import { fileChooserMessages } from "./file-chooser-messages";
+import { fileActionMessages } from "./file-action-messages";
 import type { FileProviderCaller, FileProviderSource, SaveFileSource } from "./file-providers";
 import type { ProviderList } from "./provider-list";
 import { importOnDemand } from "./reload";
@@ -93,7 +93,7 @@ export const createFileSaving = (
     await Promise.all(running);
     const first = saved[0];
     if (first) {
-      const t = fileChooserMessages.resolve([caller().locale]).t;
+      const t = fileActionMessages.resolve([caller().locale]).t;
       toast.success(
         saved.length === 1 && files.length === 1
           ? t.savedOne({ name: first.name, app: first.app })
@@ -109,7 +109,7 @@ export const createFileSaving = (
    * With `name` it names one file; with `all` it saves every file of a list.
    */
   const label = (locale: string, options: { name?: string; all?: boolean } = {}): string => {
-    const t = fileChooserMessages.resolve([locale]).t;
+    const t = fileActionMessages.resolve([locale]).t;
     const savers = list.known()?.filter((provider) => provider.save) ?? [];
     const app = savers.length === 1 ? savers[0]!.name : undefined;
     if (options.all) return app ? t.saveAllTo({ app }) : t.saveAllToAny;
