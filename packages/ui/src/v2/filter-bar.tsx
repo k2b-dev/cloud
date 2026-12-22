@@ -756,7 +756,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     tail() !== undefined ||
     quick() !== undefined ||
     Boolean(props.display?.length) ||
-    ((quiet() || search() !== undefined) && count() !== undefined);
+    ((props.variant === "toolbar" || quiet() || search() !== undefined) && count() !== undefined);
   // In a head's row the quiet end hides by layout alone what has no room (v2.css). What lies out of sight there, and
   // the menu its last piece covers, are marked `data-k2-wrapped`: hidden, out of the tab order and the accessibility
   // tree. Nothing here moves a part.

@@ -11,7 +11,7 @@ import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 const root = mkdtempSync(resolve(tmpdir(), "k2-v2-identity-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { Avatar, Mark, Spark } = await import("./marks");
+const { Avatar, Mark, RecordMark, Spark } = await import("./marks");
 const { Cells, Tiles } = await import("./layout");
 const { Digest } = await import("./components");
 const { Row } = await import("./content");
@@ -31,7 +31,9 @@ test("a mark is decoration beside its name, names itself with a label, and sends
   expect(picture.slice(0, picture.indexOf(">"))).not.toContain("aria-hidden");
   // the symbol stays under the picture, so a picture that fails leaves it; the picture adds no name
   expect(picture).toContain("ti-photo");
-  expect(picture).toMatch(/<img src="\/thumbs\/eiche.jpg" alt(="")? /);
+  expect(picture).toContain('loading="lazy"');
+  expect(html(RecordMark, { icon: "photo", image: "/thumbs/cover.jpg" })).not.toContain('loading="lazy"');
+  expect(picture).toMatch(/<img [^>]*src="\/thumbs\/eiche.jpg" alt(="")? /);
   expect(picture).toContain('data-image=""');
   expect(picture).toMatch(/class="k2-mk-kind" data-k2-glyph(="")?>JPG</);
 });

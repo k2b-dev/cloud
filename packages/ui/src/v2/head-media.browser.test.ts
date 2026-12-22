@@ -62,9 +62,8 @@ const withPage = async (which: Case, run: (page: Page) => Promise<void>, width =
     await page.goto("http://head-media.test/dateien");
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
-    await page.waitForFunction(() =>
-      [...document.querySelectorAll(".k2-mk[data-image]")].every((mark) => mark.getAttribute("data-image") !== ""),
-    );
+    // The hidden alternative (table or phone rows) defers its pictures until it has a layout.
+    await page.locator('.k2-mk[data-image=""]:visible').first().waitFor({ state: "hidden" });
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
@@ -574,6 +573,7 @@ for (const width of [1024, 390])
           await settled(page);
         }
         const file = page.locator(".k2-table-phone .k2-row", { hasText: "Ansicht Front Eiche.jpg" });
+        await file.locator('.k2-row-lead > .k2-mk[data-image="shown"]').waitFor();
         const lead = await file.evaluate((row) => {
           const box = row.querySelector(".k2-mark-input")!.getBoundingClientRect();
           const picture = row.querySelector(".k2-row-lead > .k2-mk")!;

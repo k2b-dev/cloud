@@ -448,3 +448,25 @@ for (const width of [1440, 1024, 390])
       expect(layout.problems).toEqual([]);
     }, width);
   });
+
+test("mounting a distant mark does not request its picture until scrolling near it", async () => {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 700 } });
+  let requests = 0;
+  try {
+    await page.route("https://mark.test/below.svg", (route) => {
+      requests++;
+      return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>' });
+    });
+    await page.setContent(`<!doctype html><style>${css}</style><body class="k2-ui"><div id="root" data-distant></div></body>`);
+    await page.addScriptTag({ content: client });
+    const mark = page.locator('[data-k2-part="Mark"]');
+    await mark.waitFor({ state: "attached" });
+    await settled(page);
+    expect(requests).toBe(0);
+    await mark.scrollIntoViewIfNeeded();
+    await page.locator('[data-k2-part="Mark"][data-image="shown"]').waitFor({ timeout: 5000 });
+    expect(requests).toBe(1);
+  } finally {
+    await page.close();
+  }
+});
