@@ -189,7 +189,8 @@ beforeAll(async () => {
           ) ?? "markdown"
         ];
       // Only the page itself names the note; other requests, such as the icon, fall through to the default one.
-      if (url.pathname === "/") {
+      const inShell = url.pathname === "/app/notebooks/book01/notes/note01";
+      if (url.pathname === "/" || inShell) {
         servedSnapshot = served;
         openedId = "note01";
       }
@@ -248,7 +249,7 @@ beforeAll(async () => {
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0"><div id="layout"><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main">
+        </head><body class="k2b-ui" style="margin:0"><div id="layout"${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root>
         <div class="notebook-document-surface flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
         </main></div><script type="module" src="/editor.js"></script></body></html>`,
         {
@@ -325,6 +326,49 @@ const collectErrors = (page: Page) => {
   });
   return errors;
 };
+
+test("declining Back keeps the editor, the draft and the next Forward entry", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+  const errors = collectErrors(page);
+  try {
+    const current = server.url.origin + "/app/notebooks/book01/notes/note01";
+    const next = current + "#heading-next";
+    await page.goto(current);
+    const editable = page.locator('.cm-content[contenteditable="true"]');
+    await editable.waitFor();
+    // The test server acknowledges the initial read but never confirms the user's first edit.
+    const length = await page.evaluate(
+      ({ current, next }) => {
+        history.replaceState(null, "", "/app/notebooks/book01/notes/note02");
+        history.pushState({ note: "first" }, "", current);
+        history.pushState({ note: "heading" }, "", next);
+        return history.length;
+      },
+      { current, next },
+    );
+    await page.goBack();
+    await page.waitForURL(current);
+    await editable.focus();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("keep this draft");
+    await page.goBack();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor({ timeout: 15_000 });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForURL(current);
+    expect(await editable.textContent()).toContain("keep this draft");
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    expect(await page.evaluate(() => history.state?.note)).toBe("first");
+    await page.goForward();
+    await page.waitForURL(next);
+    expect(await page.evaluate(() => history.state?.note)).toBe("heading");
+    expect(await editable.textContent()).toContain("keep this draft");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 for (const width of [390, 1280]) {
   test(`the slash menu accepts a choice on the last line of a short note (${width}px)`, async () => {
