@@ -68,8 +68,8 @@ const PSEUDO_ELEMENTS = new Set([":before", ":after", ":first-line", ":first-let
 /** `internal`: the comment before the rule begins `one primitive:`, so its `+` relates two parts of one primitive. */
 type Context = { inHas: boolean; placeholder: boolean; internal: boolean; rule: string; parts: ReadonlySet<string> };
 /** `part`: the compound names an inner part of a primitive (`parts`), which no wrapper ever holds. */
-type Compound = { body: string; pseudoElement: string; hasHas: boolean; part: boolean };
-type Relation = ">" | "+" | "~";
+type Compound = { body: string; hasSubjects: string[]; pseudoElement: string; hasHas: boolean; part: boolean };
+type Relation = " " | ">" | "+" | "~";
 type Variant = "direct" | "wrapped" | "left" | "both";
 /** How one relation crosses wrappers; `gap`: the empty wrappers a `+` steps over. */
 type Step = { variant: Variant; gap: number };
@@ -91,6 +91,15 @@ const namesSomething = (selector: Selector): boolean => {
     return node.type === "pseudo" && /^:(is|where|matches|-webkit-any)$/i.test(node.value) && node.nodes.every(namesSomething);
   });
 };
+
+// A plain list of classes has the same specificity as each member. Do not split mixed lists or :where().
+const classChoices = (node: Node | undefined) =>
+  node?.type === "pseudo" &&
+  node.value === ":is" &&
+  node.nodes.length > 1 &&
+  node.nodes.every((option) => option.nodes.length === 1 && option.first.type === "class")
+    ? node.nodes.map((option) => option.first)
+    : undefined;
 
 const compound = (nodes: Node[], context: Context, argument = false): Compound => {
   let body = "";
@@ -160,7 +169,7 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
         // Not past the anchor's own wrapper: `W:has(+ …)` or `W:has(~ …)` would restyle the whole island on every
         // change inside it, on every page (cloud's shell-restyle test). A rule that must see past the wrapper says
         // "the last but popovers" with `:nth-last-child(1 of S)` instead of `:not(:has(~ :not(S)))`.
-        for (const argument of node.nodes) alternatives.push(...relativeAlternatives(argument, inner).alternatives);
+        for (const argument of node.nodes) alternatives.push(...relativeAlternatives(argument, inner));
         body += `:has(${alternatives.join(",")})`;
         continue;
       }
@@ -173,12 +182,16 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
   }
   // The subject of an argument (`:not(:hover)`) is the element of the compound around it, which decides.
   if (!positive && !argument) body += NOT_WRAPPER;
-  return { body, pseudoElement, hasHas: body.includes(":has("), part };
+  // For a sibling in a wrapper WebKit indexes each argument of :has() by its subject. Keep a single :has()
+  // even when both siblings have alternatives. A suffix such as :hover must stay attached to the whole list.
+  const choices = nodes.length === 1 ? classChoices(nodes[0]) : undefined;
+  const hasSubjects = choices?.map((choice) => String(choice).trim()) ?? [body];
+  return { body, hasSubjects, pseudoElement, hasHas: body.includes(":has("), part };
 };
 
-type Parsed = { lead?: Relation | " "; compounds: Node[][]; combinators: string[] };
+type Parsed = { lead?: Relation; compounds: Node[][]; combinators: Relation[] };
 
-const parse = (selector: Selector): Parsed => {
+const parse = (selector: Selector, context: Context): Parsed => {
   const parsed: Parsed = { compounds: [], combinators: [] };
   let current: Node[] = [];
   for (const node of selector.nodes) {
@@ -187,8 +200,9 @@ const parse = (selector: Selector): Parsed => {
       continue;
     }
     const value = node.value.trim() || " ";
+    if (value !== " " && value !== ">" && value !== "+" && value !== "~") return fail(context, `the combinator ${value}`);
     if (!current.length && !parsed.compounds.length) {
-      parsed.lead = value as Relation | " ";
+      parsed.lead = value;
       continue;
     }
     parsed.compounds.push(current);
@@ -199,16 +213,16 @@ const parse = (selector: Selector): Parsed => {
   return parsed;
 };
 
-/** The chains of one run of compounds joined by `>`, `+` or `~`, each crossing at most one wrapper. */
+/** The chains of one run of compounds, each crossing at most one wrapper along a path. */
 const run = (compounds: Compound[], relations: Relation[], context: Context, lead?: Relation): string[] => {
   // Relation i stands before compounds[i + offset] (with a lead, relation 0 starts at the anchor of `:has()`).
   const all: Relation[] = lead ? [lead, ...relations] : relations;
   const offset = lead ? 0 : 1;
   // Two sibling relations in a row would need the middle compound in or out of a wrapper on both sides at once.
-  if (relations.filter((relation) => relation !== ">").length > 1) fail(context, "two sibling relations in a row");
+  if (relations.filter((relation) => relation === "+" || relation === "~").length > 1) fail(context, "two sibling relations in a row");
   const choices = all.map((relation, index): Step[] => {
-    // an inner part of a primitive stands where its primitive put it, never in a wrapper
-    if (relation === ">" && compounds[index + offset]?.part) return [{ variant: "direct", gap: 0 }];
+    // A descendant relation already spans wrappers. An inner part stands where its primitive put it.
+    if (relation === " " || (relation === ">" && compounds[index + offset]?.part)) return [{ variant: "direct", gap: 0 }];
     if (relation === ">")
       return [
         { variant: "direct", gap: 0 },
@@ -272,7 +286,9 @@ const run = (compounds: Compound[], relations: Relation[], context: Context, lea
       }
       const first = before === "+" && entered ? ":where(:first-child)" : "";
       const last = after === "+" && leaves ? ":where(:last-child)" : "";
-      chain += leaves ? `${WRAPPER}:has(>${part.body}${first}${last})` : `${part.body}${first}`;
+      chain += leaves
+        ? `${WRAPPER}:has(${part.hasSubjects.map((subject) => `>${subject}${first}${last}`).join(",")})`
+        : `${part.body}${first}`;
     });
     return chain.trim();
   });
@@ -286,10 +302,9 @@ const segments = (parsed: Parsed, context: Context, argument = false) => {
     const part = compounds[index + 1]!;
     if (combinator === " ") groups.push({ compounds: [part], relations: [] });
     else {
-      if (combinator !== ">" && combinator !== "+" && combinator !== "~") fail(context, `the combinator ${combinator}`);
       const group = groups.at(-1)!;
       group.compounds.push(part);
-      group.relations.push(combinator as Relation);
+      group.relations.push(combinator);
     }
   });
   return groups;
@@ -299,7 +314,7 @@ const join = (chains: string[], pseudoElement: string) =>
   chains.length === 1 ? `${chains[0]}${pseudoElement}` : `:is(${chains.join(",")})${pseudoElement}`;
 
 const complex = (selector: Selector, context: Context, argument = false): string => {
-  const parsed = parse(selector);
+  const parsed = parse(selector, context);
   if (parsed.lead) fail(context, "a relative selector outside :has()");
   return segments(parsed, context, argument)
     .map((group) => join(run(group.compounds, group.relations, context), group.compounds.at(-1)!.pseudoElement))
@@ -307,15 +322,11 @@ const complex = (selector: Selector, context: Context, argument = false): string
 };
 
 const relativeAlternatives = (selector: Selector, context: Context) => {
-  const parsed = parse(selector);
-  const lead = parsed.lead ?? " ";
-  const groups = segments(parsed, context);
-  const [head, ...rest] = groups;
-  const tail = rest.map((group) => join(run(group.compounds, group.relations, context), group.compounds.at(-1)!.pseudoElement));
-  // A relative chain starts with its lead; `run` writes it in front of the first compound.
-  const chains =
-    lead === " " ? [join(run(head!.compounds, head!.relations, context), "")] : run(head!.compounds, head!.relations, context, lead);
-  return { lead, alternatives: chains.map((chain) => [chain, ...tail].join(" ")) };
+  const parsed = parse(selector, context);
+  // Keep the entire relative path in each argument. In :has(:is(.a > .b, …)) only .b must be below
+  // the anchor: .a can be the anchor itself. Separate paths also let WebKit index each argument by .b.
+  const compounds = parsed.compounds.map((nodes) => compound(nodes, context));
+  return run(compounds, parsed.combinators, context, parsed.lead);
 };
 
 /**
@@ -323,8 +334,20 @@ const relativeAlternatives = (selector: Selector, context: Context) => {
  * wrapper. The parts before it keep their alternatives in `:is()`.
  */
 const ruleSelectors = (selector: Selector, context: Context): string[] => {
-  const parsed = parse(selector);
+  const parsed = parse(selector, context);
   if (parsed.lead) fail(context, "a relative selector outside :has()");
+  // Expose the subject to the browser's class index. Keep authored :has() checks shared across the list.
+  const subject = parsed.compounds.at(-1)!;
+  const choices = classChoices(subject[0]);
+  if (choices && !context.rule.includes(":has(")) {
+    return choices.flatMap((choice) =>
+      paths({ ...parsed, compounds: [...parsed.compounds.slice(0, -1), [choice, ...subject.slice(1)]] }, context),
+    );
+  }
+  return paths(parsed, context);
+};
+
+const paths = (parsed: Parsed, context: Context): string[] => {
   const groups = segments(parsed, context);
   const subject = groups.at(-1)!;
   const before = groups

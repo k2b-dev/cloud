@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { shippedV2Css } from "../../scripts/v2-island-css";
+import { shippedV2Css, transparentIslands } from "../../scripts/v2-island-css";
 import { browserName, launchBrowser, launchHookMs, settled } from "../../test/browser";
 
 // Guards for v2.css as it ships, with every relation also through an island wrapper (scripts/v2-island-css.ts).
@@ -127,6 +127,29 @@ test.skipIf(browserName !== "chromium")(
   },
   60_000,
 );
+
+test("a descendant in :has() stays below its anchor through an island", async () => {
+  const tab = await browser.newPage();
+  try {
+    const css = transparentIslands(".root:has(.group > .child){--match:yes}");
+    await tab.setContent(
+      page(
+        css,
+        '<div class="root group"><div class="child"></div></div>' +
+          '<div class="root"><div class="group"><div class="child"></div></div></div>' +
+          '<div class="root"><div class="group"><solid-island><div class="child"></div></solid-island></div></div>' +
+          '<div class="root"><div class="group"><solid-client><div class="child"></div></solid-client></div></div>',
+      ),
+    );
+    await settled(tab);
+    const matched = await tab
+      .locator(".root")
+      .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).getPropertyValue("--match")));
+    expect(matched).toEqual(["", "yes", "yes", "yes"]);
+  } finally {
+    await tab.close();
+  }
+});
 
 /** Milliseconds to style and lay out 20 redraws of the graph's 300 nodes, the best of three batches after a warm-up. */
 const styleTime = async (css: string): Promise<number> => {
