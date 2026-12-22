@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
-import { launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 
 const ui = resolve(import.meta.dir, "../../../ui");
 let browser: Browser;
@@ -45,6 +45,45 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
 });
+
+test("one tap after filtering the open phone menu opens the note and Back returns to the filtered list", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const errors = pageErrors(page);
+    await page.route("http://localhost/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path !== "/app/notes/one") return route.fulfill({ path: resolve(ui, "dist", `.${path}`) });
+      return route.fulfill({
+        contentType: "text/html",
+        body:
+          `<!doctype html><html lang="en" data-filters><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head>` +
+          '<body class="k2b-ui" data-nav-shell="notes" data-nav-scope="/app/notes"><main id="workspace" data-nav-root></main></body></html>',
+      });
+    });
+    const first = "http://localhost/app/notes/one";
+    await page.goto(first);
+    await page.addScriptTag({ content: harness });
+    await page.getByRole("button", { name: "Open menu" }).tap();
+    await page.getByRole("button", { name: "Favorites" }).tap();
+    expect(page.url()).toBe(`${first}?view=favorites`);
+    await page.getByRole("link", { name: "Second note" }).tap();
+    await page.waitForURL("http://localhost/app/notes/two?view=favorites");
+    await page.goBack();
+    expect(page.url()).toBe(`${first}?view=favorites`);
+    await page.getByRole("button", { name: "Open menu" }).tap();
+    await page.getByRole("button", { name: "Favorites" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#workspace[data-closed]").waitFor();
+    expect(page.url()).toBe(`${first}?view=favorites`);
+    await page.goBack();
+    expect(page.url()).toBe(first);
+    expect(await page.locator("#workspace").getAttribute("data-followed")).toBe("1");
+    expect(await page.locator("dialog[open]").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
 
 test("390 px: v2 hints wrap in the real phone menu and describe the entry and closed fold", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

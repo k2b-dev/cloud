@@ -37,3 +37,9 @@ test("Grids cannot reintroduce a machine-recipient exclusion", () => {
     ),
   ).toHaveLength(1);
 });
+
+test("the template picker and its admin page cannot exclude service accounts", () => {
+  for (const page of ["Templates", "admin-v2/Templates"]) {
+    expect(checkSource(`packages/filesv2/src/frontend/${page}.tsx`, "<PermissionEditor allowServiceAccounts={false} />")).toHaveLength(1);
+  }
+});

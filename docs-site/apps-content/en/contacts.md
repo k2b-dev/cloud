@@ -5,7 +5,7 @@ section: Work
 order: 105
 description: Keep people and organizations in address books and choose who can see or change their details.
 tags: [contacts, address-books, tags, notes]
-updated: 2026-12-13
+updated: 2026-12-22
 ---
 
 # Contacts
@@ -38,8 +38,10 @@ conversation participants. In Chat, you can
 [discuss a book or contact](/en/apps/contacts/guide#discuss-an-address-book-or-contact).
 Contacts no longer shows the former read-only IPA system book.
 
-Cloud administrators need a grant to open a book in Contacts. They can list
-all books and manage grants under **Administration → Contacts**.
+Cloud administrators need a grant to open a book in Contacts. Under
+**Administration → Contacts**, they can search all books by name or
+description. The totals cover all matching books. Use the shield on a row
+to review its permissions. Choose **Save** to apply changes.
 
 ## Related developer documentation
 

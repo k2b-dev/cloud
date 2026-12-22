@@ -54,10 +54,10 @@ const entries = [
   ["Notebooks admin", "notebooks/src/frontend/_components/admin-notebook-actions.ts", "notebooks.notebook", { notebookId: "Targ01" }],
   ["Grids", "grids/src/frontend/v2/bases/base-access.ts", "grids.base", {}],
   ["Contacts", "contacts/src/frontend/_components/BookSettingsForm.tsx", "contacts.book", {}],
-  ["Contacts admin", "contacts/src/frontend/_components/AdminBookActions.island.tsx", "contacts.book", { bookId: "Targ01" }],
+  ["Contacts admin", "contacts/src/frontend/_components/AdminBooks.island.tsx", "contacts.book", { id: "Targ01" }],
   ["Pulse", "pulse/src/frontend/screens/SettingsScreen.tsx", "pulse.base", { base: { id: "Targ01" } }],
   ["Venue", "venue/src/frontend/screens/VenueSettingsScreen.tsx", "venue.venue", {}],
-  ["Files", "filesv2/src/frontend/Templates.tsx", "filesv2.template", {}],
+  ["Files", "filesv2/src/frontend/admin-v2/Templates.tsx", "filesv2.template", {}],
   ["AI skill", "core/src/pages/admin/ai/content-access.tsx", "core.ai.skill", { skill: { shortId: "Targ01" } }],
   ["AI project", "core/src/pages/admin/ai/content-access.tsx", "core.ai.project", { project: { shortId: "Targ01" } }],
   ["Assistant skill", "assistant/src/frontend/v2/assistant-skill-editor.port.tsx", "core.ai.skill", {}],
@@ -115,12 +115,25 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
   const expression = ts.transpileModule(`return (${target.getText(tree)});`, {
     compilerOptions: { target: ts.ScriptTarget.ESNext },
   }).outputText;
-  return new Function("props", "options", "currentVenue", "bookId", "item", "skill", "project", "s", "id", "mailboxId", expression)(
+  return new Function(
+    "props",
+    "options",
+    "currentVenue",
+    "bookId",
+    "template",
+    "skill",
+    "project",
+    "s",
+    "id",
+    "mailboxId",
+    "book",
+    expression,
+  )(
     props,
     { base: { id: "Targ01" }, artifactId: "Targ01" },
     () => ({ id: "Targ01" }),
     () => "Targ01",
-    { id: file.startsWith("filesv2/") ? "10000000-0000-4000-8000-000000000001" : "Targ01" },
+    { id: "10000000-0000-4000-8000-000000000001" },
     // a share entry that takes the skill or project as its argument gets the one of the table's row
     "skill" in props ? props.skill : { id: "Targ01" },
     "project" in props ? props.project : { id: "Targ01" },
@@ -130,6 +143,8 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
     "Targ01",
     // The mailbox ID bound to both the editor and its write callbacks.
     "Targ01",
+    // The address book from the admin table row.
+    props,
   );
 };
 
