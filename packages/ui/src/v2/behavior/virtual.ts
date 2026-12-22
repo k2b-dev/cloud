@@ -1082,6 +1082,13 @@ export const useVirtualRows = (options: {
     size: (index: number) =>
       snapshot().find((item) => item.index === index)?.size ??
       (index === options.count() ? (options.endHeight?.() ?? 0) : options.height(index)),
+    revealRow: (row: HTMLElement) => {
+      setRestore(undefined);
+      row.scrollIntoView({ block: "nearest" });
+      // A focused row can stay drawn far outside the viewport. A new first page can arrive
+      // before the scroll event. Its continuation must see the revealed row, not the old tail.
+      read();
+    },
     scrollToIndex: (index: number) => {
       setRestore(undefined);
       core?.scrollToIndex(index);

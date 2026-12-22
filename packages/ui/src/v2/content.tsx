@@ -2846,7 +2846,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         // its window item, which keeps it below a sticky group head (its scroll margin); the focus then does not scroll:
         // WebKit brings a focused element into view only at its next rendering update, and would pull a scroll made
         // before it back to the row (#6053)
-        (row.closest<HTMLElement>("[data-virtual-index]") ?? row).scrollIntoView({ block: "nearest" });
+        (phone ? phoneWindow : windowed).revealRow(row.closest<HTMLElement>("[data-virtual-index]") ?? row);
         return focusRowNow(rowKey, phone, false);
       });
       return true;

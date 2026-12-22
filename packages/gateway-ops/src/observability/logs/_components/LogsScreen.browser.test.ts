@@ -517,41 +517,48 @@ describe("the log list on v2", () => {
   }, 60_000);
 
   for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
-    test(`log history loads older matches and links to their page at ${view.width}px`, async () => {
-      const { tab, context, calls, errors } = await open(view, "/admin/observability/logs?source=sync");
-      try {
-        const table = tab.locator(view.touch ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").first();
-        expect(calls).toEqual([]);
-        await table.evaluate((element) => {
-          element.scrollIntoView({ block: "end" });
-          element.scrollTop = element.scrollHeight;
-        });
-        await settled(tab);
-        await tab.getByText("110 of 110 entries", { exact: true }).first().waitFor({ state: "attached", timeout: 5000 });
-        await table.evaluate((element) => {
-          element.scrollIntoView({ block: "end" });
-          element.scrollTop = element.scrollHeight;
-        });
-        const link = table.locator('a[href*="entry=8109"]').first();
-        await link.waitFor({ state: "visible" });
-        const href = new URL((await link.getAttribute("href"))!, origin);
-        expect(Object.fromEntries(href.searchParams)).toMatchObject({ source: "sync", entry: "8109", page: "2" });
-        expect(calls.map((call) => Object.fromEntries(new URLSearchParams(call)))).toMatchObject([
-          { source: "sync", page: "2", per_page: "100" },
-        ]);
-        await tab.clock.install();
-        await tab.clock.fastForward(6000);
-        expect(calls).toHaveLength(1);
-        await tab.getByRole("button", { name: "Newest entries" }).click();
-        await tab.getByText("100 of 110 entries", { exact: true }).first().waitFor({ state: "attached", timeout: 5000 });
-        await settled(tab);
-        expect(new URLSearchParams(calls.at(-1)).has("page")).toBe(false);
-        expect(await table.locator('a[href*="entry=8000"]').count()).toBeGreaterThan(0);
-        expect(errors).toEqual([]);
-      } finally {
-        await context.close();
-      }
-    }, 60_000);
+    for (const focused of [false, true]) {
+      test(`log history${focused ? " with a focused first row" : ""} loads older matches and links to their page at ${view.width}px`, async () => {
+        const { tab, context, calls, errors } = await open(view, "/admin/observability/logs?source=sync");
+        try {
+          const table = tab.locator(view.touch ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").first();
+          expect(calls).toEqual([]);
+          if (focused) await table.locator('a[href*="entry=8000"]').first().focus();
+          await table.evaluate((element) => {
+            element.scrollIntoView({ block: "end" });
+            element.scrollTop = element.scrollHeight;
+          });
+          await settled(tab);
+          await tab.getByText("110 of 110 entries", { exact: true }).first().waitFor({ state: "attached", timeout: 5000 });
+          await table.evaluate((element) => {
+            element.scrollIntoView({ block: "end" });
+            element.scrollTop = element.scrollHeight;
+          });
+          const link = table.locator('a[href*="entry=8109"]').first();
+          await link.waitFor({ state: "visible" });
+          const href = new URL((await link.getAttribute("href"))!, origin);
+          expect(Object.fromEntries(href.searchParams)).toMatchObject({ source: "sync", entry: "8109", page: "2" });
+          expect(calls.map((call) => Object.fromEntries(new URLSearchParams(call)))).toMatchObject([
+            { source: "sync", page: "2", per_page: "100" },
+          ]);
+          await tab.clock.install();
+          await tab.clock.fastForward(6000);
+          expect(calls).toHaveLength(1);
+          const newest = tab.getByRole("button", { name: "Newest entries" });
+          // A click without a preceding pointer down leaves the first row focused outside the window.
+          if (focused) await newest.dispatchEvent("click");
+          else await newest.click();
+          await tab.getByText("100 of 110 entries", { exact: true }).first().waitFor({ state: "attached", timeout: 5000 });
+          await settled(tab);
+          expect(calls).toHaveLength(2);
+          expect(new URLSearchParams(calls.at(-1)).has("page")).toBe(false);
+          expect(await table.locator('a[href*="entry=8000"]').count()).toBeGreaterThan(0);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+    }
   }
 
   test("log history clears the list and the open entry on loss of access", async () => {

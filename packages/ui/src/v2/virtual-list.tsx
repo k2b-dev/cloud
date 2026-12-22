@@ -354,7 +354,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           if (index !== undefined) windowed.scrollToIndex(index);
           return false;
         }
-        row.scrollIntoView({ block: "nearest" });
+        windowed.revealRow(row);
         focusRow(row);
         return row.contains(document.activeElement);
       });
