@@ -6,6 +6,7 @@ import { pwaSection } from "../showcase/collections";
 import { UiArticle, uiHome } from "../showcase/UiArticle";
 import { pwaSource } from "../topics/build-results";
 import PwaPreview from "./PwaPreview.island";
+import { sceneName } from "./scene";
 
 const { catalog, chapters, flows } = directory;
 export const pwaHref = `${uiHome}/pwa`;
@@ -84,12 +85,13 @@ const flowCode = code(Object.fromEntries(flows.map(([key]) => [key, key === "ord
 
 function PwaPage(props: { url: string; examples?: boolean }) {
   const params = new URL(props.url).searchParams;
-  const requested = params.get("component");
+  const requested = sceneName(params.get("component") ?? "");
   const component =
     requested && (requested === "implementation" || /^detail-(row|person)-[0-9]+$/.test(requested))
       ? requested
       : (catalog.find((item) => item.slug === requested)?.slug ?? "list");
-  const flow = flows.find(([name]) => name === params.get("flow"))?.[0] ?? "returns";
+  const requestedFlow = sceneName(params.get("flow") ?? "");
+  const flow = flows.find(([name]) => name === requestedFlow)?.[0] ?? "returns";
   const src = props.examples ? `/assets/pwa/flows.html#${flow}` : `/assets/pwa/showcase.html#${component}`;
   const switchHref = props.examples ? pwaHref : `${pwaHref}/examples`;
   const title = props.examples ? "iPad examples" : "iPad showcase";

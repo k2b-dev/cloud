@@ -1,6 +1,6 @@
 import { DocCode, SegmentedControl, SelectChip } from "@k2b/ui";
 import { Button, Tabs } from "@k2b/ui/v2";
-import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, type JSX, Show } from "solid-js";
 
 const browser = { value: "browser", label: "Browser", title: "Browser", icon: "ti ti-browser" } as const;
 const tablet = { value: "tablet", label: "Tablet", title: "Tablet", icon: "ti ti-device-tablet" } as const;
@@ -40,7 +40,6 @@ type PreviewProps = {
   initialDevice?: PreviewDevice;
   /** A complete screen runs in its own viewport at a fixed width. Inline samples resize in place. */
   onViewport?: (device: PreviewDevice) => void;
-  codeAnchor?: string;
 };
 
 /** One set of controls for live examples. Keep the live subtree mounted while reading or copying its source. */
@@ -52,32 +51,17 @@ export function Preview(props: PreviewProps) {
     setDevice(next);
     props.onViewport?.(next);
   };
-  // The chart article has an existing outline link and shared links to its code.
-  onMount(() => {
-    if (!props.codeAnchor) return;
-    const restore = () => setTab(location.hash === `#${props.codeAnchor}` ? "code" : "preview");
-    restore();
-    window.addEventListener("hashchange", restore);
-    onCleanup(() => window.removeEventListener("hashchange", restore));
-  });
-  const switchTab = (next: "preview" | "code" | "json") => {
-    setTab(next);
-    if (!props.codeAnchor) return;
-    const url = new URL(location.href);
-    url.hash = next === "code" ? props.codeAnchor : "live";
-    history.replaceState(history.state, "", url);
-  };
   return (
-    <div class="ui-preview" role="group" aria-label={props.title} id={props.codeAnchor} data-device={device()} data-tab={tab()}>
+    <div class="ui-preview" role="group" aria-label={props.title} data-device={device()} data-tab={tab()}>
       <div class="ui-preview__bar">
         <Show when={props.source || props.json} fallback={<span class="ui-preview__label">Preview</span>}>
           <div class="k2-ui ui-preview__tabs">
             <Tabs
               label={`${props.title}: preview or code`}
               items={[
-                { label: "Preview", icon: "eye", current: preview(), onClick: () => switchTab("preview") },
-                ...(props.source ? [{ label: "Code", icon: "code", current: tab() === "code", onClick: () => switchTab("code") }] : []),
-                ...(props.json ? [{ label: "JSON", icon: "braces", current: tab() === "json", onClick: () => switchTab("json") }] : []),
+                { label: "Preview", icon: "eye", current: preview(), onClick: () => setTab("preview") },
+                ...(props.source ? [{ label: "Code", icon: "code", current: tab() === "code", onClick: () => setTab("code") }] : []),
+                ...(props.json ? [{ label: "JSON", icon: "braces", current: tab() === "json", onClick: () => setTab("json") }] : []),
               ]}
             />
           </div>

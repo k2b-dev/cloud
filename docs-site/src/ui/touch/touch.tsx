@@ -1,3 +1,4 @@
+import { listenPopState } from "@k2b/ssr/nav";
 import { Empty, List, Row, Section } from "@k2b/ui/v2";
 import { type Component, createEffect, createMemo, ErrorBoundary, For, lazy, Match, onCleanup, Show, Suspense, Switch } from "solid-js";
 import { Dynamic, render } from "solid-js/web";
@@ -59,11 +60,8 @@ function App() {
     onCleanup(() => observer.disconnect());
   }
   window.addEventListener("hashchange", syncScene);
-  window.addEventListener("popstate", syncScene);
-  onCleanup(() => {
-    window.removeEventListener("hashchange", syncScene);
-    window.removeEventListener("popstate", syncScene);
-  });
+  onCleanup(() => window.removeEventListener("hashchange", syncScene));
+  onCleanup(listenPopState(syncScene));
   const flow = () => {
     const key = scene();
     if (key === "cafe") return "order";

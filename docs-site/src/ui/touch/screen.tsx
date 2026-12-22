@@ -1,3 +1,4 @@
+import { navigate as navigateUrl } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   type Action,
@@ -19,27 +20,25 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import directory from "../../../assets/pwa/catalog.json" with { type: "json" };
+import { sceneName } from "../pwa/scene";
 
 export const { catalog, chapters, flows } = directory;
 export const workflow = location.pathname.endsWith("flows.html");
 const [scene, setScene] = createSignal(read());
 function read() {
-  const target = location.hash.slice(1);
+  const target = sceneName(location.hash.slice(1));
   return target || (workflow ? "returns" : "list");
 }
 
 export { scene };
 export function navigate(target: string) {
   if (scene() === target) return;
-  history.pushState({ from: scene() }, "", "#" + target);
+  navigateUrl("#" + target, { state: { from: scene() }, scroll: "manual", viewTransition: false });
   setScene(target);
 }
 export function back(target: string) {
   if (history.state?.from === target) history.back();
-  else {
-    history.replaceState(null, "", "#" + target);
-    setScene(target);
-  }
+  else replaceScene(target);
 }
 let endVisit: (() => void) | undefined;
 /** While a visitor has the device, history navigation can only end the visit. */
@@ -63,13 +62,13 @@ export function onPreviewHidden(stop: () => void) {
   if (stage.hidden) stop();
 }
 export function replaceScene(target: string) {
-  history.replaceState(null, "", "#" + target);
+  navigateUrl("#" + target, { replace: true, state: null, scroll: "manual", viewTransition: false });
   setScene(target);
 }
 export function syncScene() {
   if (endVisit) {
     endVisit();
-    history.replaceState(null, "", "#" + scene());
+    replaceScene(scene());
   } else setScene(read());
 }
 const [open, menu] = createSignal(false);

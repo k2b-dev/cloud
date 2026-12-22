@@ -1,3 +1,4 @@
+import { replaceUrl } from "@k2b/ssr/nav";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Preview } from "../showcase/Preview";
 
@@ -29,7 +30,7 @@ export default function PwaPreview(props: {
       const key = props.workflows ? "flow" : "component";
       if (value === "list" || value === "returns") url.searchParams.delete(key);
       else url.searchParams.set(key, value);
-      if (url.href !== location.href) history.replaceState(history.state, "", url);
+      replaceUrl(url);
     };
     const observer = new MutationObserver(reflect);
     observer.observe(frame, { attributes: true, attributeFilter: ["data-scene"] });

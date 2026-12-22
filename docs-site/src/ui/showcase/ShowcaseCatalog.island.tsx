@@ -1,3 +1,4 @@
+import { listenPopState, replaceUrl } from "@k2b/ssr/nav";
 import { Chart } from "@k2b/ui";
 import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Icon } from "./icons";
@@ -139,18 +140,15 @@ export default function ShowcaseCatalog(props: {
   const showPwa = () => "ipad pwa touch stylus tablet".includes(needle()) || results().some((page) => page.topic === "PWA");
 
   onMount(() => {
-    const restore = () => setQuery(new URLSearchParams(location.search).get("q") ?? "");
-    window.addEventListener("popstate", restore);
-    onCleanup(() => window.removeEventListener("popstate", restore));
+    onCleanup(listenPopState(({ url }) => setQuery(url.searchParams.get("q") ?? "")));
   });
 
   const search = (value: string) => {
     setQuery(value);
-    const params = new URLSearchParams(location.search);
-    if (value.trim()) params.set("q", value);
-    else params.delete("q");
-    const next = params.toString();
-    history.replaceState(history.state, "", `${location.pathname}${next ? `?${next}` : ""}${location.hash}`);
+    const url = new URL(location.href);
+    if (value.trim()) url.searchParams.set("q", value);
+    else url.searchParams.delete("q");
+    replaceUrl(url);
   };
 
   return (

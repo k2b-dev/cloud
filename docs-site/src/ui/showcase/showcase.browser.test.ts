@@ -463,6 +463,60 @@ describe("navigation", () => {
 });
 
 describe("iPad showcase", () => {
+  test("saved iPad links open the same workflow in the article and in a standalone window", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1180, height: 820 }, reducedMotion: "reduce" });
+    const errors = pageErrors(page);
+    try {
+      for (const [old, current] of [
+        ["retouren", "returns"],
+        ["empfang", "reception"],
+        ["einlass", "admission"],
+        ["rundgang", "inspection"],
+        ["bon", "order"],
+      ]) {
+        const response = await app.fetch(new Request(`${origin}/en/ui/pwa/examples?flow=${old}`));
+        expect(await response.text()).toContain(`/assets/pwa/flows.html#${current}`);
+      }
+      await page.goto(origin + "/en/ui/pwa/examples?flow=empfang");
+      const frame = page.frameLocator(".ui-pwa iframe");
+      await frame.locator("#pageTitle").waitFor();
+      expect(await page.locator(".ui-pwa iframe").getAttribute("data-scene")).toBe("reception");
+      expect(new URL(page.url()).search).toBe("?flow=reception");
+      await page.goto(origin + "/assets/pwa/flows.html#einlass");
+      await page.getByRole("heading", { name: "Admission", level: 1 }).waitFor();
+      await page.goto(origin + "/assets/pwa/showcase.html#bauplan");
+      await page.getByRole("heading", { name: "Implementation notes", level: 1 }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Back and Forward restore a person and the selection in the standalone list", async () => {
+    const page = await browser!.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+    const errors = pageErrors(page);
+    try {
+      await page.goto(origin + "/assets/pwa/showcase.html#list");
+      const selected = page.getByRole("checkbox", { name: "Lina Vogt", exact: true });
+      await selected.tap();
+      await page.getByRole("button", { name: "Details for Lina Vogt" }).tap();
+      const detail = page.getByRole("heading", { level: 1, name: "Detail" });
+      await detail.waitFor();
+      const address = page.url();
+      expect(new URL(address).hash).toMatch(/^#detail-person-\d+$/);
+      await page.goBack();
+      await selected.waitFor();
+      expect(await selected.isChecked()).toBe(true);
+      expect(new URL(page.url()).hash).toBe("#list");
+      await page.goForward();
+      await detail.waitFor();
+      expect(page.url()).toBe(address);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("signature strokes added after a device switch stay visible on return", async () => {
     const wide = { width: 1180, height: 820 };
     const narrow = { width: 390, height: 844 };
