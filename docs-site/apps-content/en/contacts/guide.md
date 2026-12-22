@@ -42,6 +42,10 @@ Choose a person or group, select a level, and save.
 - **Manage** lets you change access. Under **Import & export**, you can
   preview a vCard file, select entries, or download the book.
 
+In **Administration → Contacts**, expand a book to read its full description.
+On a phone, the row shows the name, contact count, and access status. The
+shield opens the permissions for that book.
+
 Before choosing **Move to another book**, check who can read the destination.
 Moving requires **Edit** in both books. The contact loses its tags and links to
 parents and members. Moving it back does not restore them.

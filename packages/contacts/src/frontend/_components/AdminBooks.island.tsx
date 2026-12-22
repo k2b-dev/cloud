@@ -148,10 +148,17 @@ export default function AdminBooks(props: Props) {
           ]}
           phone={(book) => ({
             mark,
-            lines: [book.name, book.description || t().noDescription],
-            time: results().contactCount({ total: book.contactCount }),
-            marks: access(book),
+            lines: [
+              book.name,
+              <>
+                {results().contactCount({ total: book.contactCount })} · {access(book)}
+              </>,
+            ],
           })}
+          expand={{
+            when: (book) => !!book.description,
+            content: (book) => <Text>{book.description}</Text>,
+          }}
           rowAction={(book) => ({
             label: actions().managePermissionsFor({ name: book.name }),
             icon: opening() === book.id ? "loader-2" : "shield",

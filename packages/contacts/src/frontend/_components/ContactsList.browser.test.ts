@@ -10,6 +10,7 @@ import type { Contact, ContactTreeNode } from "../../service";
 import "./ssr-test-plugin";
 
 const { default: ContactsList } = await import("./ContactsList");
+const { default: AdminBooks } = await import("./AdminBooks.island");
 const { default: ContactOrgTreeView } = await import("./ContactOrgTreeView");
 const now = "2026-10-17T12:00:00.000Z";
 const contact: Contact = {
@@ -85,6 +86,42 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
 });
+
+test("a full length description leaves the next address book and the access actions visible on a phone", async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 640 }, hasTouch: true });
+  try {
+    const description = "Address book notes. ".repeat(100);
+    const html = renderToString(() =>
+      createComponent(AdminBooks, {
+        nav: { title: "Administration", icon: "settings", groups: [] },
+        rows: [
+          { id: "suppliers", name: "Suppliers", description, contactCount: 17, permissionCount: 2 },
+          { id: "customers", name: "Customers", description: null, contactCount: 3, permissionCount: 0 },
+        ],
+        summary: { total: 2, orphaned: 1, totalContacts: 20, totalPermissions: 2 },
+        search: "",
+        page: 1,
+        totalPages: 1,
+      }),
+    );
+    await page.setContent(`<!doctype html><html lang="en"><head><style>${css}</style></head>
+      <body class="k2b-ui"><main class="k2-ui" style="position:fixed;inset:0;display:flex">${html}</main></body></html>`);
+    await settled(page);
+    const rows = page.locator('.k2-table-phone [data-k2-part="Row"]');
+    expect(await rows.count()).toBe(2);
+    expect(await rows.last().evaluate((row) => row.getBoundingClientRect().bottom)).toBeLessThanOrEqual(640);
+    expect(await rows.last().isVisible()).toBe(true);
+    expect(await rows.first().innerText()).toContain("17 contacts");
+    expect(await rows.first().innerText()).toContain("2 access entries");
+    expect(await rows.first().getByRole("button", { name: "Manage permissions for Suppliers" }).isVisible()).toBe(true);
+    expect(await rows.first().locator('[aria-expanded="false"]').count()).toBe(1);
+    expect(await rows.last().locator("[aria-expanded]").count()).toBe(0);
+    expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBe(320);
+  } finally {
+    await page.close();
+  }
+});
+
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16)).join(", ")})`;
 const luminance = (rgb: number[]) => {
   const channels = rgb.map((channel) => {
