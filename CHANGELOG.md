@@ -3,6 +3,70 @@
 release-please maintains this file from the next release on. Do not edit it by
 hand; entries come from squash-commit titles on `main`.
 
+## [0.95.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.94.0...cloud-v0.95.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cloud:** bind resource operations to permission contexts ([#6482](https://github.com/k2b-dev/cloud/issues/6482))
+
+### Features
+
+* **apps:** search filtered activity, operations and feedback lists in place ([#6486](https://github.com/k2b-dev/cloud/issues/6486)) ([db482e0](https://github.com/k2b-dev/cloud/commit/db482e0d0084805d84cc6738085683e70d46b6db))
+* **apps:** search filtered spaces, accounts and notes from the list ([#6481](https://github.com/k2b-dev/cloud/issues/6481)) ([bb3a2d4](https://github.com/k2b-dev/cloud/commit/bb3a2d4e6ae277877fa4b9c1823e2b5e0bb7d378))
+* **assistant:** keep Skills, their count and editor in sync across settings ([#6479](https://github.com/k2b-dev/cloud/issues/6479)) ([6863fb2](https://github.com/k2b-dev/cloud/commit/6863fb24caba1009c1f5b754d94f3caa30e6677c))
+* **cloud:** bind resource operations to permission contexts ([#6482](https://github.com/k2b-dev/cloud/issues/6482)) ([a425bed](https://github.com/k2b-dev/cloud/commit/a425bed0c0ff1adf58dfbc68d5e043b48ee25a95))
+* **cloud:** keep opening a search result and its actions in the footer ([#6478](https://github.com/k2b-dev/cloud/issues/6478)) ([4f6561b](https://github.com/k2b-dev/cloud/commit/4f6561bea02b399ad0d437bd320f6ea76f23e395))
+* **cloud:** keep work in context across apps and preserve Mail and Grids data ([#6500](https://github.com/k2b-dev/cloud/issues/6500)) ([2454358](https://github.com/k2b-dev/cloud/commit/245435829a3e1b2087ce0eee3f2ec10fba763a02))
+* **code:** open interactive pages inside Grids bases ([#6483](https://github.com/k2b-dev/cloud/issues/6483)) ([1d4c7c2](https://github.com/k2b-dev/cloud/commit/1d4c7c29722c8108b4b3bd750ab1a1711222a0eb))
+* **mail:** keep mailbox navigation and search stable while reading and refreshing ([#6485](https://github.com/k2b-dev/cloud/issues/6485)) ([8860cef](https://github.com/k2b-dev/cloud/commit/8860cefb35330cf7a0738fbee1402e18513ee9f7))
+* **notebooks:** write in sections and preview linked notes in Edit and Book ([#6493](https://github.com/k2b-dev/cloud/issues/6493)) ([5b088e2](https://github.com/k2b-dev/cloud/commit/5b088e240ba1f8a414b750573ec5450ba8fbdebc))
+* **settings:** save resource settings and access together ([#6484](https://github.com/k2b-dev/cloud/issues/6484)) ([b5c6082](https://github.com/k2b-dev/cloud/commit/b5c6082991e12929c328ffcb59f8d5fcf716266e))
+* **ssr:** ask before Back or Forward drops unsaved input and keep the history intact ([#6505](https://github.com/k2b-dev/cloud/issues/6505)) ([1aa6e8a](https://github.com/k2b-dev/cloud/commit/1aa6e8a7f55f3432909dd06eea54026e18b1d82f))
+* **ssr:** respect native link and form targets across navigation ([#6515](https://github.com/k2b-dev/cloud/issues/6515)) ([45df212](https://github.com/k2b-dev/cloud/commit/45df21224868b7dfd5dfa7db80a89050f0579d71))
+* **ui:** keep applied filters visible below search and use a phone sheet ([#6244](https://github.com/k2b-dev/cloud/issues/6244)) ([f04f907](https://github.com/k2b-dev/cloud/commit/f04f907cb198a1137ed5735051b0e431fe0b69de))
+* **ui:** keep filtered lists in place while previewing a row ([#6492](https://github.com/k2b-dev/cloud/issues/6492)) ([44fde4f](https://github.com/k2b-dev/cloud/commit/44fde4f37a731739557ba368652c40680e648a98))
+* **ui:** keep key record values and chart labels readable in split panes ([#6491](https://github.com/k2b-dev/cloud/issues/6491)) ([51884a6](https://github.com/k2b-dev/cloud/commit/51884a64a50870a9d2a4a213b084a709bae6bea1))
+* **ui:** keep suggested input values subtle until hover or focus ([#6496](https://github.com/k2b-dev/cloud/issues/6496)) ([0c7ccc0](https://github.com/k2b-dev/cloud/commit/0c7ccc020abb4740d6108c9bc3b0ca0b362d1ce7))
+* **ui:** keep tables, tiles and activity in sync across collection views ([#6499](https://github.com/k2b-dev/cloud/issues/6499)) ([2c7c074](https://github.com/k2b-dev/cloud/commit/2c7c0747b8b1554e9ee73ce28d69c062ef906561))
+* **ui:** link record identifiers and keep headings, actions and list edges legible ([#6476](https://github.com/k2b-dev/cloud/issues/6476)) ([216814d](https://github.com/k2b-dev/cloud/commit/216814d02d3caf36377e5e57167f129715879a50))
+
+
+### Bug Fixes
+
+* **assistant:** keep open previews in place during chat updates ([#6504](https://github.com/k2b-dev/cloud/issues/6504)) ([60143c4](https://github.com/k2b-dev/cloud/commit/60143c44a229dbb9ce3302aee248450bd0224d3e))
+* **cloud:** keep a phone menu filter when opening a result ([#6509](https://github.com/k2b-dev/cloud/issues/6509)) ([544b727](https://github.com/k2b-dev/cloud/commit/544b7278f14188f44ef1139f6c91556da335f3ee))
+* **cloud:** retire outage notices when the app returns or its shell closes ([#6475](https://github.com/k2b-dev/cloud/issues/6475)) ([e04cd44](https://github.com/k2b-dev/cloud/commit/e04cd44d3ec3a5670b0636260862e25d8e9bbfd4))
+* **contacts:** manage address book access from the shared admin table ([#6511](https://github.com/k2b-dev/cloud/issues/6511)) ([638fdc7](https://github.com/k2b-dev/cloud/commit/638fdc73adb92368fc4071ffc07ebf5b792e6d64))
+* **files:** align template icons with the dialog search ([#6518](https://github.com/k2b-dev/cloud/issues/6518)) ([f04b391](https://github.com/k2b-dev/cloud/commit/f04b391ecf34a5abf2d1133f0accc9551fcf14a0))
+* **files:** keep personal shares available when storage is missing ([#6514](https://github.com/k2b-dev/cloud/issues/6514)) ([6c00afa](https://github.com/k2b-dev/cloud/commit/6c00afaf50ba0e89911ff0fb17e484a8f7e6adfb))
+* **files:** offer templates only from the current search ([#6510](https://github.com/k2b-dev/cloud/issues/6510)) ([c5dd8d8](https://github.com/k2b-dev/cloud/commit/c5dd8d83f3367f8190e782dfd585ca3304fa078e))
+* **grids:** run browser certification alongside database tests ([#6488](https://github.com/k2b-dev/cloud/issues/6488)) ([729baf8](https://github.com/k2b-dev/cloud/commit/729baf810dcfb375e7f171dd333b35656eae4a04))
+* **mail:** keep mailbox views linkable in the More menu ([#6512](https://github.com/k2b-dev/cloud/issues/6512)) ([8add88e](https://github.com/k2b-dev/cloud/commit/8add88e5295bd10d2901cec338012874cd08692b))
+* **mail:** show recent mailbox work in the shared activity timeline ([#6508](https://github.com/k2b-dev/cloud/issues/6508)) ([8902e66](https://github.com/k2b-dev/cloud/commit/8902e66098e772faff463421d017e97b214494ce))
+* **notebooks:** keep note details in place and recover editor suggestions ([#6490](https://github.com/k2b-dev/cloud/issues/6490)) ([ae0f797](https://github.com/k2b-dev/cloud/commit/ae0f79715330658f5e3827ecf5ce3a224c1d90d8))
+* **notebooks:** open the graph with isolated notes and compact the sidebar filters ([#6477](https://github.com/k2b-dev/cloud/issues/6477)) ([bdf5dc1](https://github.com/k2b-dev/cloud/commit/bdf5dc19ab93bbe0b50ff980c4847ff440eb700d))
+* **settings:** keep mailbox tabs and access roles in view ([#6489](https://github.com/k2b-dev/cloud/issues/6489)) ([4523521](https://github.com/k2b-dev/cloud/commit/4523521ed263da6f913f7242077de859d8507a7b))
+* **ui:** align the required SSR version with each release ([#6507](https://github.com/k2b-dev/cloud/issues/6507)) ([55db260](https://github.com/k2b-dev/cloud/commit/55db260481f13bff8b2696baed8cb6fb7fcc0b15))
+* **ui:** fit two filters in a narrow desktop toolbar ([#6494](https://github.com/k2b-dev/cloud/issues/6494)) ([0aee044](https://github.com/k2b-dev/cloud/commit/0aee044ec6a810e84f2f55ff02b2374dfe6d84d8))
+* **ui:** keep the first navigation and filter count visible as lists load ([#6501](https://github.com/k2b-dev/cloud/issues/6501)) ([0b062a4](https://github.com/k2b-dev/cloud/commit/0b062a49be5872deb38310049c7364da3418a9cb))
+* **ui:** recognise intentional ellipses on pane back links ([#6503](https://github.com/k2b-dev/cloud/issues/6503)) ([838b4b8](https://github.com/k2b-dev/cloud/commit/838b4b8918498343f9ebf71306d78a704062526d))
+* **ui:** separate calendar weeks and agenda days without a closing rule ([#6487](https://github.com/k2b-dev/cloud/issues/6487)) ([7f4c93e](https://github.com/k2b-dev/cloud/commit/7f4c93eee3bfb85d7989a637fd5c77b90abf09a0))
+* **ui:** show full choice labels in flush menus and phone filters ([#6495](https://github.com/k2b-dev/cloud/issues/6495)) ([b159435](https://github.com/k2b-dev/cloud/commit/b15943574fb04939acde02c800eda3f0a7dcedf4))
+
+
+### Performance Improvements
+
+* **cloud:** open Spaces lists and Chat with less work ([#6502](https://github.com/k2b-dev/cloud/issues/6502)) ([ce8c4a3](https://github.com/k2b-dev/cloud/commit/ce8c4a325ac3995f407a281bf8e106518d53efb2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/stdlib bumped to 0.42.0
+    * @k2b/ui bumped to 0.75.0
+
 ## [0.94.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.93.1...cloud-v0.94.0) (2026-12-16)
 
 

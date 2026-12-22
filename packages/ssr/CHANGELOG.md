@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.26.0](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.25.0...npm-ssr-v0.26.0) (2026-12-22)
+
+
+### Features
+
+* **cloud:** keep work in context across apps and preserve Mail and Grids data ([#6500](https://github.com/k2b-dev/cloud/issues/6500)) ([2454358](https://github.com/k2b-dev/cloud/commit/245435829a3e1b2087ce0eee3f2ec10fba763a02))
+* **ssr:** ask before Back or Forward drops unsaved input and keep the history intact ([#6505](https://github.com/k2b-dev/cloud/issues/6505)) ([1aa6e8a](https://github.com/k2b-dev/cloud/commit/1aa6e8a7f55f3432909dd06eea54026e18b1d82f))
+* **ssr:** respect native link and form targets across navigation ([#6515](https://github.com/k2b-dev/cloud/issues/6515)) ([45df212](https://github.com/k2b-dev/cloud/commit/45df21224868b7dfd5dfa7db80a89050f0579d71))
+
 ## [0.25.0](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.24.1...npm-ssr-v0.25.0) (2026-12-16)
 
 

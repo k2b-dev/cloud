@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.41.2...npm-stdlib-v0.42.0) (2026-12-22)
+
+
+### Features
+
+* **cloud:** keep work in context across apps and preserve Mail and Grids data ([#6500](https://github.com/k2b-dev/cloud/issues/6500)) ([2454358](https://github.com/k2b-dev/cloud/commit/245435829a3e1b2087ce0eee3f2ec10fba763a02))
+
 ## [0.41.2](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.41.1...npm-stdlib-v0.41.2) (2026-12-13)
 
 
