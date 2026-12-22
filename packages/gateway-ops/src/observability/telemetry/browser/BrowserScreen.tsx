@@ -1,16 +1,21 @@
+import { api } from "@k2b/cloud/browser";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Facts, Failed, FilterBar, type NavProps, Pane, Section, StatusRow, Table, Tabs, Text } from "@k2b/ui/v2";
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import { gatewayOpsMessages } from "../../../messages";
 import { type KeyCell, KeyCells } from "../../_components/KeyCells";
 import { OpsChartSection } from "../../_components/OpsChartSection";
 import type { OpsChart } from "../../_components/ops-chart";
-import { type BrowserState, browserHref, browserQuery } from "../query";
+import { createTablePages } from "../../_components/table-pages";
+import type telemetryApi from "../api";
+import { type BrowserQuery, type BrowserState, browserHref, browserQuery } from "../query";
 import CollectionSwitch from "./CollectionSwitch";
 import { browserMessages } from "./messages";
+import { type BrowserRoutePage, browserRoutePage } from "./routes";
 
-export type BrowserRouteView = { key: string; app: string; route: string; lcp: string; inp: string; cls: string; href: string };
+const client = api.create<typeof telemetryApi>({ baseUrl: "/api/gateway/telemetry" });
 
 export type BrowserScreenProps = {
   nav: NavProps;
@@ -23,10 +28,8 @@ export type BrowserScreenProps = {
   data: {
     cells: KeyCell[];
     charts: OpsChart[];
-    routes: BrowserRouteView[];
+    initial: BrowserRoutePage;
     total: string;
-    previousHref: string | null;
-    nextHref: string | null;
   } | null;
 };
 
@@ -37,7 +40,8 @@ export default function BrowserScreen(props: BrowserScreenProps) {
   const query = createMemo(() => browserQuery(locale(), props.apps, props.state.filters.app));
   const change = (next: Pick<BrowserState, "filters">) =>
     void swapPage(browserHref(query(), { ...props.state, filters: next.filters }), { replace: true });
-  return (
+  const [denied, setDenied] = createSignal(false);
+  const content = () => (
     <AdminWorkspace
       nav={props.nav}
       head={
@@ -95,40 +99,73 @@ export default function BrowserScreen(props: BrowserScreenProps) {
               </Text>
               <For each={data().charts}>{(chart) => <OpsChartSection chart={chart} icon="chart-line" empty={t().empty} />}</For>
               <Section icon="route" title={t().routes} count={data().total}>
-                <Table
-                  label={t().routes}
-                  rows={data().routes}
-                  rowKey={(row) => row.key}
-                  open={(row) => ({ href: row.href })}
-                  empty={{ icon: "route-off", text: t().empty }}
-                  phone={(row) => ({ lines: [row.route, `${row.app} · LCP ${row.lcp} · INP ${row.inp} · CLS ${row.cls}`] })}
-                  columns={[
-                    { title: t().app, width: { min: 90, default: 110 }, cell: (row) => row.app, drop: true },
-                    { title: t().route, width: { min: 180, default: 240 }, cell: (row) => row.route },
-                    { title: "LCP · p75 / n", width: { min: 120, default: 140 }, align: "end", cell: (row) => row.lcp },
-                    { title: "INP · p75 / n", width: { min: 120, default: 140 }, align: "end", cell: (row) => row.inp, drop: true },
-                    { title: "CLS · p75 / n", align: "end", cell: (row) => row.cls, drop: true },
-                  ]}
-                />
+                <BrowserRoutes query={query()} state={props.state} initial={data().initial} onDenied={() => setDenied(true)} />
               </Section>
-              <Show when={data().previousHref || data().nextHref}>
-                <Bar
-                  end={
-                    <>
-                      <Button icon="chevron-left" href={data().previousHref ?? undefined} disabled={!data().previousHref}>
-                        {t().previous}
-                      </Button>
-                      <Button href={data().nextHref ?? undefined} disabled={!data().nextHref} forward>
-                        {t().next}
-                      </Button>
-                    </>
-                  }
-                />
-              </Show>
             </>
           )}
         </Show>
       </Pane>
     </AdminWorkspace>
+  );
+
+  return (
+    <Show
+      when={!denied()}
+      fallback={
+        <AdminWorkspace nav={props.nav}>
+          <Pane label={t().title}>
+            <Failed text={gatewayOpsMessages.resolve([locale()]).t.apiAccessDenied} onRetry={() => void refreshCurrentPath()} />
+          </Pane>
+        </AdminWorkspace>
+      }
+    >
+      {content()}
+    </Show>
+  );
+}
+
+function BrowserRoutes(props: { query: BrowserQuery; state: BrowserState; initial: BrowserRoutePage; onDenied: () => void }) {
+  const locale = useLocale();
+  const t = () => browserMessages.resolve([locale()]).t;
+  const { range, app, route } = props.state.filters;
+  const { pages, paging } = createTablePages(props.initial, async (page, signal) => {
+    const response = await client.browser.$get(
+      { query: { page: String(page), app, route, range: range.kind === "preset" ? range.preset : "24h" } },
+      { init: { signal } },
+    );
+    if (!signal.aborted && [401, 403].includes(response.status)) props.onDenied();
+    if (!response.ok) throw new Error(t().error);
+    const data = await response.json();
+    if (data.page !== page) throw new Error(t().error);
+    return browserRoutePage(data, props.query, props.state, locale());
+  });
+  const rows = createMemo(() => {
+    const seen = new Set<string>();
+    return pages().flatMap((page) =>
+      page.items.filter((row) => {
+        if (seen.has(row.key)) return false;
+        seen.add(row.key);
+        return true;
+      }),
+    );
+  });
+  return (
+    <Table
+      virtual={{ lines: 1 }}
+      label={t().routes}
+      rows={rows()}
+      paging={paging}
+      rowKey={(row) => row.key}
+      open={(row) => ({ href: row.href })}
+      empty={{ icon: "route-off", text: t().empty }}
+      phone={(row) => ({ lines: [row.route, `${row.app} · LCP ${row.lcp} · INP ${row.inp} · CLS ${row.cls}`] })}
+      columns={[
+        { title: t().app, width: { min: 90, default: 110 }, cell: (row) => row.app, drop: true },
+        { title: t().route, width: { min: 180, default: 240 }, cell: (row) => row.route },
+        { title: "LCP · p75 / n", width: { min: 120, default: 140 }, align: "end", cell: (row) => row.lcp },
+        { title: "INP · p75 / n", width: { min: 120, default: 140 }, align: "end", cell: (row) => row.inp, drop: true },
+        { title: "CLS · p75 / n", align: "end", cell: (row) => row.cls, drop: true },
+      ]}
+    />
   );
 }

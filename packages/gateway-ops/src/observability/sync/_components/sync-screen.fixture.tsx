@@ -1,7 +1,8 @@
 import { LocaleProvider } from "@k2b/ui";
 import { fixtureNav, LONG } from "../../_components/services-fixture-area";
 import { syncQuery } from "../../_components/sync-nats-query";
-import SyncScreen, { type SyncDeadLetterView, type SyncScreenProps } from "./SyncScreen.island";
+import type { SyncDeadLetterView } from "../dead-letter-row";
+import SyncScreen, { type SyncScreenProps } from "./SyncScreen.island";
 
 const facets = { apps: ["mail", "spaces", "notebooks"] };
 const base = "/admin/observability/nats/sync";
@@ -18,7 +19,6 @@ const letter = (messageId: string, extra: Partial<SyncDeadLetterView> = {}): Syn
   failedAt: "25.11.2026, 09:12",
   reason: "handler_failed — SMTP 451: greylisted",
   preview: '{"to":"ada@example.org","subject":"Rechnung 2026-114"}',
-  storeHref: `${base}?storeApp=mail&store=outbox&kind=queue`,
   href: `${base}?storeApp=mail&store=outbox&kind=queue&message=${messageId}`,
   ...extra,
 });
@@ -33,6 +33,8 @@ export const SyncScreenFixture = (props: { search?: string; worst?: boolean; ent
         letter("m-2", { kind: "topic", consumer: undefined, replayAvailable: false }),
       ]
     : [letter("m-1"), letter("m-2", { kind: "topic", consumer: "mail-audit", replayAvailable: true, store: "events" })];
+  const many = new URLSearchParams(props.search).has("many");
+  const firstHref = `${base}?storeApp=mail&store=outbox&kind=queue&app=mail`;
   const screen: SyncScreenProps = {
     nav: fixtureNav,
     facets,
@@ -74,8 +76,19 @@ export const SyncScreenFixture = (props: { search?: string; worst?: boolean; ent
         dropped: "—",
       },
     ],
-    deadLetters,
-    store: null,
+    deadLetters: many ? Array.from({ length: 20 }, (_, i) => letter(`m-${i + 1}`)) : deadLetters,
+    store: many
+      ? {
+          label: "mail / outbox",
+          clearHref: base,
+          firstHref,
+          selector: { appId: "mail", store: "outbox", kind: "queue" },
+          timeZone: "Europe/Berlin",
+          cursor: null,
+          nextCursor: "47",
+          error: null,
+        }
+      : null,
     resources: [
       {
         key: "mail/queue/outbox",

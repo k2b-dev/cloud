@@ -1,5 +1,6 @@
+import { formatNumber } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { swapPage } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { Chart, useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -9,6 +10,7 @@ import {
   type Column,
   Empty,
   Facts,
+  Failed,
   FilterBar,
   Inline,
   List,
@@ -22,49 +24,17 @@ import {
   Table,
   Tabs,
   Text,
+  type VirtualPaging,
 } from "@k2b/ui/v2";
-import { createMemo, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { type KeyCell, KeyCells } from "../../_components/KeyCells";
-import type { WorkflowView } from "../filters";
-import { type FindingsState, findingsQuery, type RunsState, runsQuery, workflowsHref } from "../query";
+import { createTablePages } from "../../_components/table-pages";
+import { apiClient } from "../api-client";
+import { type FindingsState, findingsQuery, type RunsState, runsQuery, workflowRunsHref, workflowsHref } from "../query";
+import type { EffectView, EventView, FamilyView, Worded, WorkflowQueue } from "../queue";
 import RunActions, { type RunActionsProps } from "./RunActions";
 
-export type Worded = { label: string; status: "ok" | "warn" | "bad" | null };
-export type FamilyView = {
-  key: string;
-  name: string;
-  meta: string;
-  latest: Worded;
-  runs: string;
-  failed: string;
-  failedBad: boolean;
-  runtime: string;
-  backlog: string;
-  backlogWarn: boolean;
-  activity: string;
-  href: string;
-};
-export type EffectView = {
-  key: string;
-  workflow: string;
-  app: string;
-  step: string;
-  action: string;
-  state: Worded;
-  age: string;
-  href: string;
-};
-export type EventView = {
-  key: string;
-  type: string;
-  app: string;
-  scope: string;
-  state: Worded;
-  attempts: string;
-  occurred: string;
-  error: string;
-};
 export type StepView = {
   key: string;
   step: string;
@@ -103,7 +73,7 @@ export type RunDetailView = {
 export type WorkflowsScreenProps = {
   nav: NavProps;
   apps: string[];
-  view: WorkflowView;
+  initial: WorkflowQueue;
   runsState: RunsState;
   findingsState: FindingsState;
   /** The address's own parameters, for links that keep it. */
@@ -113,29 +83,11 @@ export type WorkflowsScreenProps = {
   cells: KeyCell[];
   findings: { tone: "warn"; title: string; text: string; action: { label: string; href: string } }[];
   timeline: TimelineView | null;
-  list: {
-    title: string;
-    count: string;
-    summary: string;
-    actions: { label: string; href: string }[];
-    empty: string;
-    filtered: boolean;
-    families?: FamilyView[];
-    effects?: EffectView[];
-    events?: EventView[];
-  } | null;
   /** A run or workflow the address names that does not exist. */
   missing: { title: string; action: { label: string; href: string } } | null;
-  previousHref: string | null;
-  nextHref: string | null;
   detail: RunDetailView | null;
 };
 
-/** A section shows at most two actions in its head. */
-const twoActions = (actions: { label: string; href: string }[]) => {
-  const [first, second] = actions;
-  return first ? (second ? ([first, second] as const) : ([first] as const)) : undefined;
-};
 const worded = (value: Worded) => (value.status ? <Chip status={value.status}>{value.label}</Chip> : <Chip>{value.label}</Chip>);
 const toned = (text: string, tone: "warn" | "bad" | false): JSX.Element => (tone ? <Text tone={tone}>{text}</Text> : text);
 
@@ -154,7 +106,57 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
     void swapPage(workflowsHref(runs().serialize({ ...props.runsState, filters: next.filters }), keep()), { replace: true });
   const goFindings = (next: Pick<FindingsState, "filters">) =>
     void swapPage(workflowsHref(findings().serialize({ ...props.findingsState, filters: next.filters })), { replace: true });
-  const list = () => props.list;
+  // Filters replace the island. Only the rows change as the operator crosses a page boundary.
+  const view = props.initial.view;
+  const { window: range, state, mode } = props.runsState.filters;
+  const window = range.kind === "preset" ? range.preset : "24h";
+  const app = view === "runs" ? props.runsState.filters.app : props.findingsState.filters.app;
+  const [denied, setDenied] = createSignal(false);
+  const read = async (page: number, signal: AbortSignal): Promise<WorkflowQueue> => {
+    const response = await apiClient.queue.$get(
+      {
+        query: {
+          view,
+          app,
+          page: String(page),
+          ...(view === "runs" ? { window, state, mode } : {}),
+        },
+      },
+      { init: { signal } },
+    );
+    if (!signal.aborted && [401, 403].includes(response.status)) setDenied(true);
+    if (!response.ok) throw new Error(t().apiOperationFailed);
+    const result = await response.json();
+    if (result.page !== page || result.view !== view) throw new Error(t().apiOperationFailed);
+    return result;
+  };
+  const { pages, paging } = createTablePages(props.initial, read);
+  const rows = createMemo(() => {
+    const seen = new Set<string>();
+    const families: FamilyView[] = [];
+    const effects: EffectView[] = [];
+    const events: EventView[] = [];
+    const unique = (row: { key: string }) => {
+      if (seen.has(row.key)) return false;
+      seen.add(row.key);
+      return true;
+    };
+    for (const page of pages()) {
+      if (page.view === "runs") families.push(...page.items.filter(unique));
+      else if (page.view === "effects") effects.push(...page.items.filter(unique));
+      else events.push(...page.items.filter(unique));
+    }
+    return { families, effects, events, count: seen.size };
+  });
+  const count = () => formatNumber(rows().count, { locale: locale() }) + (paging.hasMore() || paging.hasPrevious() ? "+" : "");
+  const title = () =>
+    view === "runs" ? t().workflowFamilies : view === "effects" ? t().effectsRequiringEvidence : t().eventsWithoutRunTitle;
+  const summary = () =>
+    view === "runs"
+      ? t().matchingDefinitions({ count: count(), window })
+      : view === "effects"
+        ? t().unsettledEffectsCount({ count: count() })
+        : t().undispatchedEventsCount({ count: count() });
   /** Times on the timeline's axis: days only when the window is longer than one. */
   const timelineFormat = (value: number) => {
     const domain = props.timeline?.domain ?? [0, 0];
@@ -164,7 +166,7 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
       minute: "2-digit",
     }).format(value);
   };
-  return (
+  const content = () => (
     <AdminWorkspace
       nav={props.nav}
       detail={props.detail ? 480 : undefined}
@@ -174,20 +176,20 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
             <Tabs
               label={t().workflowView}
               items={[
-                { label: t().workflows, icon: "binary-tree", href: props.tabs.runs, current: props.view === "runs" },
+                { label: t().workflows, icon: "binary-tree", href: props.tabs.runs, current: view === "runs" },
                 {
                   label: t().effects,
                   icon: "bolt",
                   count: props.tabs.effectsCount,
                   href: props.tabs.effects,
-                  current: props.view === "effects",
+                  current: view === "effects",
                 },
                 {
                   label: t().workflowEvents,
                   icon: "mail-forward",
                   count: props.tabs.eventsCount,
                   href: props.tabs.events,
-                  current: props.view === "events",
+                  current: view === "events",
                 },
               ]}
             />
@@ -211,7 +213,7 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
           status={
             <>
               <Show
-                when={props.view === "runs"}
+                when={view === "runs"}
                 fallback={
                   <FilterBar
                     history="manual"
@@ -230,7 +232,7 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
                   icons={{ window: "clock", app: "apps", state: "activity", mode: "arrows-shuffle" }}
                 />
               </Show>
-              <StatusRow lead={list() ? `${list()?.count} · ${list()?.title}` : t().workflows} />
+              <StatusRow lead={`${count()} · ${title()}`} />
             </>
           }
         >
@@ -277,51 +279,53 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
               </Notice>
             )}
           </Show>
-          <Show when={list()}>
-            {(current) => (
-              <Section
-                icon="list"
-                title={current().title}
-                count={current().count}
-                summary={current().summary}
-                actions={twoActions(current().actions)}
-              >
-                <Show when={current().families}>
-                  {(rows) => <FamiliesTable rows={rows()} empty={current().empty} compact={Boolean(props.detail)} />}
-                </Show>
-                <Show when={current().effects}>{(rows) => <EffectsTable rows={rows()} empty={current().empty} />}</Show>
-                <Show when={current().events}>{(rows) => <EventsTable rows={rows()} empty={current().empty} />}</Show>
-              </Section>
-            )}
-          </Show>
-          <Show when={props.previousHref || props.nextHref}>
-            <Bar
-              end={
-                <>
-                  <Button icon="chevron-left" href={props.previousHref ?? undefined} disabled={!props.previousHref}>
-                    {t().previous}
-                  </Button>
-                  <Button href={props.nextHref ?? undefined} disabled={!props.nextHref} forward>
-                    {t().next}
-                  </Button>
-                </>
-              }
-            />
-          </Show>
+          <Section
+            icon="list"
+            title={title()}
+            count={count()}
+            summary={summary()}
+            actions={view === "runs" ? [{ label: t().allWorkflowRuns, href: workflowRunsHref({ app, state, window }) }] : undefined}
+          >
+            <Show when={view === "runs"}>
+              <FamiliesTable rows={rows().families} paging={paging} empty={t().noWorkflowsWindow} compact={Boolean(props.detail)} />
+            </Show>
+            <Show when={view === "effects"}>
+              <EffectsTable rows={rows().effects} paging={paging} empty={app ? t().noEffectsForApp : t().noEffectsDecision} />
+            </Show>
+            <Show when={view === "events"}>
+              <EventsTable rows={rows().events} paging={paging} empty={app ? t().noEventsForApp : t().allEventsDispatched} />
+            </Show>
+          </Section>
         </Pane>
         <Show when={props.detail}>{(detail) => <RunPane detail={detail()} />}</Show>
       </Pane.Split>
     </AdminWorkspace>
   );
+  return (
+    <Show
+      when={!denied()}
+      fallback={
+        <AdminWorkspace nav={props.nav}>
+          <Pane label={t().workflows}>
+            <Failed text={t().apiAccessDenied} onRetry={() => void refreshCurrentPath()} />
+          </Pane>
+        </AdminWorkspace>
+      }
+    >
+      {content()}
+    </Show>
+  );
 }
 
-function FamiliesTable(props: { rows: FamilyView[]; empty: string; compact?: boolean }) {
+function FamiliesTable(props: { paging: VirtualPaging; rows: FamilyView[]; empty: string; compact?: boolean }) {
   const locale = useLocale();
   const t = () => gatewayOpsMessages.resolve([locale()]).t;
   return (
     <Table
+      virtual={{ lines: 2 }}
       label={t().workflowFamilies}
       rows={props.rows}
+      paging={props.paging}
       rowKey={(row) => row.key}
       open={(row) => ({ href: row.href })}
       empty={{ icon: "binary-tree", text: props.empty }}
@@ -349,13 +353,15 @@ function FamiliesTable(props: { rows: FamilyView[]; empty: string; compact?: boo
   );
 }
 
-function EffectsTable(props: { rows: EffectView[]; empty: string }) {
+function EffectsTable(props: { paging: VirtualPaging; rows: EffectView[]; empty: string }) {
   const locale = useLocale();
   const t = () => gatewayOpsMessages.resolve([locale()]).t;
   return (
     <Table
+      virtual={{ lines: 2 }}
       label={t().effectsRequiringEvidence}
       rows={props.rows}
+      paging={props.paging}
       rowKey={(row) => row.key}
       open={(row) => ({ href: row.href })}
       empty={{ icon: "bolt", text: props.empty }}
@@ -370,13 +376,15 @@ function EffectsTable(props: { rows: EffectView[]; empty: string }) {
   );
 }
 
-function EventsTable(props: { rows: EventView[]; empty: string }) {
+function EventsTable(props: { paging: VirtualPaging; rows: EventView[]; empty: string }) {
   const locale = useLocale();
   const t = () => gatewayOpsMessages.resolve([locale()]).t;
   return (
     <Table
+      virtual={{ lines: 2 }}
       label={t().eventsWithoutRunTitle}
       rows={props.rows}
+      paging={props.paging}
       rowKey={(row) => row.key}
       empty={{ icon: "mail-check", text: props.empty }}
       phone={(row) => ({ lines: [row.type, row.error || `${row.app} · ${row.occurred}`], marks: worded(row.state) })}

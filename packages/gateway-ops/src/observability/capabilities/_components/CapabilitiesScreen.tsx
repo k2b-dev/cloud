@@ -1,5 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { swapPage } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -7,6 +8,7 @@ import {
   Chip,
   Empty,
   Facts,
+  Failed,
   FilterBar,
   Icon,
   Illustration,
@@ -20,8 +22,10 @@ import {
   Text,
 } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import { gatewayOpsMessages } from "../../../messages";
 import { type KeyCell, KeyCells } from "../../_components/KeyCells";
+import { apiClient } from "../api-client";
 import type { ExecutionDetailModel } from "../detail";
 import { capabilityOpsMessages } from "../ops-messages";
 import { type CapabilitiesState, type CapabilityTab, capabilitiesHref, capabilitiesQuery } from "../query";
@@ -64,6 +68,7 @@ export type CapabilitiesScreenProps = {
   cursor: string | null;
   nextCursor: string | null;
   request: string | null;
+  execution: string | null;
   detail: ExecutionDetailModel | null;
   /** The person the address filters by, with a way to their AI usage. */
   user: { label: string; aiUsageHref: string } | null;
@@ -88,8 +93,51 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
   const query = createMemo(() =>
     capabilitiesQuery(locale(), props.scope, { app: props.state.filters.app, capability: props.state.filters.capability }),
   );
-  const href = (state: CapabilitiesState, extra: { tab?: CapabilityTab; request?: string | null; cursor?: string | null } = {}) =>
-    capabilitiesHref(query(), state, { tab: extra.tab ?? props.tab, ...extra });
+  const href = (
+    state: CapabilitiesState,
+    extra: { tab?: CapabilityTab; request?: string | null; execution?: string; cursor?: string | null } = {},
+  ) => capabilitiesHref(query(), state, { tab: extra.tab ?? props.tab, ...extra });
+  const [denied, setDenied] = createSignal(false);
+  const pageOf = (items: ExecutionRow[], cursor: string | null, nextCursor: string | null) => ({
+    items: items.map((row) => ({ ...row, cursor })),
+    nextCursor,
+  });
+  const initial = pageOf(props.rows, props.cursor, props.nextCursor);
+  const source = href(props.state, { cursor: props.cursor });
+  const pages = queries.createInfinite<string, typeof initial, string>({
+    source: () => source,
+    initial: { source, pages: [initial] },
+    getNextCursor: (last) => last.nextCursor,
+    loadPage: async (_source, { cursor, abortSignal }) => {
+      const { window, app, capability, origin, status, user, destructive } = props.state.filters;
+      const start = cursor ?? props.cursor;
+      const response = await apiClient.rows.$get(
+        {
+          query: {
+            app,
+            capability,
+            origin,
+            status,
+            user,
+            destructive,
+            window: window.kind === "preset" ? window.preset : "24h",
+            cursor: start ?? undefined,
+          },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if (!abortSignal.aborted && [401, 403].includes(response.status)) setDenied(true);
+      if (!response.ok) throw new Error(t().loadFailed);
+      const result = await response.json();
+      if (!("items" in result) || (start && start === result.nextCursor)) throw new Error(t().loadFailed);
+      return pageOf(result.items, start, result.nextCursor);
+    },
+  });
+  const rows = createMemo(() => pages.pages().flatMap((page) => page.items));
+  const current = () =>
+    props.request
+      ? rows().find((row) => row.requestId === props.request && (!props.execution || props.execution === row.id))?.id
+      : undefined;
   const only = (key: "app" | "capability" | "user", value: string) =>
     href({ ...props.state, filters: { ...props.state.filters, [key]: value } });
   const statusChip = (status: ExecutionRow["status"], label: string) => {
@@ -98,6 +146,7 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
   };
   const groupTable = (rows: GroupRow[], key: "app" | "capability", title: string) => (
     <Table
+      virtual={{ lines: 1 }}
       label={title}
       rows={rows}
       rowKey={(row) => row.id}
@@ -200,12 +249,14 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
       <KeyCells cells={props.cells} />
       <Show when={props.tab === "executions"}>
         <Table
+          virtual={{ lines: 2 }}
           label={t().executions}
-          rows={props.rows}
+          rows={rows()}
+          paging={pages}
           rowKey={(row) => row.id}
           sticky
-          current={props.request ?? undefined}
-          open={(row) => ({ href: href(props.state, { request: row.requestId, cursor: props.cursor }) })}
+          current={current()}
+          open={(row) => ({ href: href(props.state, { request: row.requestId, execution: row.id, cursor: row.cursor }) })}
           empty={{ icon: "plug", text: t().noExecutions }}
           phone={(row) => ({
             lines: [row.capability, `${row.app.label} · ${row.origin.label}`],
@@ -247,21 +298,12 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
             { title: t().user, width: { min: 120, default: 160 }, cell: (row) => row.user?.label ?? "—", drop: true },
           ]}
         />
-        <Show when={props.cursor || props.nextCursor}>
+        <Show when={props.cursor}>
           <Bar
-            end={
-              <>
-                <Button icon="chevrons-left" href={href(props.state)} disabled={!props.cursor}>
-                  {t().first}
-                </Button>
-                <Button
-                  href={props.nextCursor ? href(props.state, { cursor: props.nextCursor }) : undefined}
-                  disabled={!props.nextCursor}
-                  forward
-                >
-                  {t().next}
-                </Button>
-              </>
+            start={
+              <Button variant="ghost" icon="chevrons-left" href={href(props.state)}>
+                {t().first}
+              </Button>
             }
           />
         </Show>
@@ -316,7 +358,7 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
     </Pane>
   );
 
-  return (
+  const content = () => (
     <AdminWorkspace
       nav={props.nav}
       detail={props.request && props.tab === "executions" ? 440 : undefined}
@@ -374,5 +416,20 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
         </Show>
       </Pane.Split>
     </AdminWorkspace>
+  );
+
+  return (
+    <Show
+      when={!denied()}
+      fallback={
+        <AdminWorkspace nav={props.nav}>
+          <Pane label={t().title}>
+            <Failed text={gatewayOpsMessages.resolve([locale()]).t.apiAccessDenied} onRetry={() => void refreshCurrentPath()} />
+          </Pane>
+        </AdminWorkspace>
+      }
+    >
+      {content()}
+    </Show>
   );
 }

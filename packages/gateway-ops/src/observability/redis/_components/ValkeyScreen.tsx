@@ -92,6 +92,7 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
         </For>
         <OpsChartSection chart={props.chart} icon="chart-bar" height={320} empty={t().noMatchingRedisPrefixes} />
         <Table
+          virtual={{ lines: 1 }}
           label={t().prefixes}
           rows={props.prefixes}
           rowKey={(row) => row.key}

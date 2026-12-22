@@ -130,6 +130,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         </For>
         <Section icon="table" title={t().tables} count={props.tables.length}>
           <Table
+            virtual={{ lines: 2 }}
             label={t().tables}
             rows={props.tables}
             rowKey={(row) => row.key}
@@ -179,6 +180,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             }
           >
             <Table
+              virtual={{ lines: 2 }}
               label={t().sessions}
               rows={props.sessions.rows}
               rowKey={(row) => row.pid}
@@ -217,6 +219,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             }
           >
             <Table
+              virtual={{ lines: 2 }}
               label={t().indexes}
               rows={props.indexes.rows}
               rowKey={(row) => row.key}
@@ -238,6 +241,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         </Section>
         <Section icon="plug" title={t().extensions} count={props.extensions.rows.length} summary={props.extensions.summary}>
           <Table
+            virtual={{ lines: 1 }}
             label={t().extensions}
             rows={props.extensions.rows}
             rowKey={(row) => row.name}

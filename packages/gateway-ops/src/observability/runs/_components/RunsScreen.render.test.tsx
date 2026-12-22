@@ -42,7 +42,9 @@ describe("the runs list on the server", () => {
     expect(body.querySelector('[data-name="player-play"]')).not.toBeNull();
     expect(text).toContain("Notizbücher");
     // workflow runs and dead letters open their own records
-    const links = [...body.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+    const links = ["kind=workflow", "kind=deadLetter"].flatMap((search) =>
+      [...render(search).body.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+    );
     expect(links).toContain("/admin/observability/workflows?run=00000000-0000-4000-8000-000000000000");
     expect(links).toContain("/admin/observability/nats/sync?storeApp=mail&kind=queue&store=send&message=m-1");
     expect(text).not.toContain("Wird geladen");
@@ -54,7 +56,9 @@ describe("the runs list on the server", () => {
     expect(one.text).not.toContain("Alle 48 Jobs zeigen");
     const failed = render("kind=job&status=failed");
     expect(failed.text).toContain("7 von 7 Läufen");
-    const statuses = [...failed.body.querySelectorAll(".gw-rn-tbl tbody tr:not(.gw-rn-grp)")].map((row) => row.textContent ?? "");
+    const statuses = [...failed.body.querySelectorAll('[data-k2-part="Table"] tbody tr[data-virtual-index]')].map(
+      (row) => row.textContent ?? "",
+    );
     expect(statuses.length).toBe(7);
     expect(statuses.every((row) => row.includes("Fehlgeschlagen"))).toBe(true);
   });
@@ -120,8 +124,12 @@ describe("the runs list on the server", () => {
     expect(text).toContain("Kurze erfolgreiche Läufe werden nur je Minute gezählt");
     expect(text).toMatch(/[\d.]+ erfolgreiche Läufe/);
     expect(text).toContain("Postfach abgleichen");
-    expect(body.querySelectorAll('[data-k2-part="Table"] tbody tr').length).toBe(100);
-    expect(text).toContain("Seite 1 von 3");
+    const table = body.querySelector('[data-k2-part="Table"] table')!;
+    expect(table.getAttribute("aria-rowcount")).toBe("-1");
+    const rendered = table.querySelectorAll("tbody tr[data-virtual-index]").length;
+    expect(rendered).toBeGreaterThan(0);
+    expect(rendered).toBeLessThan(100);
+    expect(render("tab=minutes&page=2").text).toContain("Erste Seite");
     const tab = [...body.querySelectorAll("a")].find((link) => link.textContent?.includes("Je Minute"));
     expect(tab?.getAttribute("aria-current")).toBe("page");
   });

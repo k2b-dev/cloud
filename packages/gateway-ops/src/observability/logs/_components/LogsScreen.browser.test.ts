@@ -147,7 +147,8 @@ const open = async (view: View, address: string, options: { locale?: string; sta
 };
 
 const listRequest = (request: { url(): string }) => new URL(request.url()).pathname.replace(/\/$/, "") === "/api/logging";
-const rowTexts = (tab: Page) => tab.locator('[data-k2-part="Table"] tbody tr, [data-k2-part="Table"] [role="row"]').allInnerTexts();
+const rowTexts = (tab: Page) =>
+  tab.locator('[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap), [data-k2-part="Table"] [role="row"]').allInnerTexts();
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
@@ -178,7 +179,7 @@ describe("the log list on v2", () => {
       });
       try {
         expect(calls).toEqual([]);
-        const row = view === desktop ? '[data-k2-part="Table"] tbody tr' : '.k2-table-phone [data-k2-part="Row"]';
+        const row = view === desktop ? '[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap)' : '.k2-table-phone [data-k2-part="Row"]';
         const count = await tab.locator(row).count();
         const rowBox = (await tab.locator(row).first().boundingBox())!;
         const top = rowBox.y;
@@ -198,8 +199,7 @@ describe("the log list on v2", () => {
         await search.press("Enter");
         await requested;
         await settled(tab);
-        const placeholder =
-          view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
+        const placeholder = view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : ".k2-table-phone.k2-loading .k2-row";
         expect(await tab.locator(placeholder).count()).toBe(count);
         expect(await tab.locator(row).count()).toBe(view === desktop ? count : 0);
         // settled: the deliberately held later read is the subject; its replacement starts at the same place.
@@ -244,8 +244,8 @@ describe("the log list on v2", () => {
         try {
           const visible =
             view === desktop
-              ? '[data-k2-part="Table"] tbody tr'
-              : '.k2-table-phone [data-k2-part="List"] > [data-k2-part="Row"], .k2-table-phone [data-k2-part="List"] > .k2-bar[role="presentation"]';
+              ? '[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap)'
+              : '.k2-table-phone [data-k2-part="List"] [data-k2-part="Row"], .k2-table-phone [data-k2-part="List"] > .k2-bar[role="presentation"]';
           const count = await visibleCount(tab.locator(visible));
           const heads = tab.locator(
             view === desktop ? '[data-k2-part="Table"] tr[data-group]' : '.k2-table-phone .k2-bar[role="presentation"]',
@@ -275,7 +275,7 @@ describe("the log list on v2", () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
       const { context, tab } = await open(view, "/admin/observability/logs?time=last-15m&live=off", { answer: () => ({ delay: 500 }) });
       try {
-        const row = view === desktop ? '[data-k2-part="Table"] tbody tr' : '.k2-table-phone [data-k2-part="Row"]';
+        const row = view === desktop ? '[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap)' : '.k2-table-phone [data-k2-part="Row"]';
         const heights = (rows: Element[]) =>
           rows.map((row) => {
             const title = row.querySelector(".k2-row-l1") ?? row;
@@ -289,8 +289,7 @@ describe("the log list on v2", () => {
         const requested = tab.waitForRequest(listRequest);
         await search.press("Enter");
         await requested;
-        const placeholder =
-          view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
+        const placeholder = view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : ".k2-table-phone.k2-loading .k2-row";
         // settled: the deliberately held later read is the state whose geometry must match.
         const pending = await tab.locator(placeholder).evaluateAll(heights);
         expect(pending).toHaveLength(loaded.length);
@@ -360,7 +359,7 @@ describe("the log list on v2", () => {
   }, 60_000);
 
   test("a confirmed cleanup stays successful when its quiet confirming read fails", async () => {
-    const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?time=last-15m&live=off", {
+    const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?live=off", {
       answer: (call) => (call === 1 ? { status: 503 } : { delay: 1_000 }),
     });
     try {
@@ -384,7 +383,7 @@ describe("the log list on v2", () => {
       // settled: the deliberately held retry must preserve the strip height before its response.
       expect((await failure.boundingBox())!.height).toBe(height);
       expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
-      expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
+      expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]:not([data-more] *, .k2-virtual-end *)').count()).toBe(0);
       await failure.waitFor({ state: "detached" });
       expect(calls).toHaveLength(2);
       expect(errors).toEqual([]);
@@ -401,7 +400,7 @@ describe("the log list on v2", () => {
         answer: (call) => (call === 1 ? { status: 503, until: held.promise } : { until: retryHeld.promise }),
       });
       try {
-        const row = tab.locator('[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]');
+        const row = tab.locator('[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap), .k2-table-phone [data-k2-part="Row"]');
         const count = await visibleCount(row);
         const summary = () =>
           tab.locator('[data-k2-part="StatusRow"], .k2-fbar-results').evaluateAll((parts) =>
@@ -436,8 +435,7 @@ describe("the log list on v2", () => {
         // Hold the answer until every assertion on that loading state has finished.
         await settled(tab);
         expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
-        const placeholder =
-          view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
+        const placeholder = view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : ".k2-table-phone.k2-loading .k2-row";
         expect(await visibleCount(tab.locator(placeholder))).toBe(count);
         expect(await tab.locator(".k2-fbar-results, .k2-status-facts").count()).toBe(0);
         expect(await tab.locator(".k2-status-lead").innerText()).toBe("Entries unavailable");
@@ -518,18 +516,101 @@ describe("the log list on v2", () => {
     }
   }, 60_000);
 
+  for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
+    test(`log history loads older matches and links to their page at ${view.width}px`, async () => {
+      const { tab, context, calls, errors } = await open(view, "/admin/observability/logs?source=sync");
+      try {
+        const table = tab.locator(view.touch ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").first();
+        expect(calls).toEqual([]);
+        await table.evaluate((element) => {
+          element.scrollIntoView({ block: "end" });
+          element.scrollTop = element.scrollHeight;
+        });
+        await settled(tab);
+        await tab.getByText("110 of 110 entries", { exact: true }).first().waitFor({ state: "attached", timeout: 5000 });
+        await table.evaluate((element) => {
+          element.scrollIntoView({ block: "end" });
+          element.scrollTop = element.scrollHeight;
+        });
+        const link = table.locator('a[href*="entry=8109"]').first();
+        await link.waitFor({ state: "visible" });
+        const href = new URL((await link.getAttribute("href"))!, origin);
+        expect(Object.fromEntries(href.searchParams)).toMatchObject({ source: "sync", entry: "8109", page: "2" });
+        expect(calls.map((call) => Object.fromEntries(new URLSearchParams(call)))).toMatchObject([
+          { source: "sync", page: "2", per_page: "100" },
+        ]);
+        await tab.clock.install();
+        await tab.clock.fastForward(6000);
+        expect(calls).toHaveLength(1);
+        await tab.getByRole("button", { name: "Newest entries" }).click();
+        await tab.getByText("100 of 110 entries", { exact: true }).first().waitFor({ state: "attached", timeout: 5000 });
+        await settled(tab);
+        expect(new URLSearchParams(calls.at(-1)).has("page")).toBe(false);
+        expect(await table.locator('a[href*="entry=8000"]').count()).toBeGreaterThan(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+
+  test("log history clears the list and the open entry on loss of access", async () => {
+    const { tab, context, errors } = await open(desktop, "/admin/observability/logs?entry=9001&live=off", {
+      answer: () => ({ status: 403 }),
+    });
+    try {
+      expect(await tab.getByText(/smtp.example.org/).count()).toBeGreaterThan(0);
+      await tab
+        .locator(".k2-table-scroll:visible")
+        .first()
+        .evaluate((element) => {
+          element.scrollTop = element.scrollHeight;
+        });
+      await tab
+        .locator('[data-k2-part="Failed"]')
+        .getByText(/permission/)
+        .first()
+        .waitFor({ timeout: 5000 });
+      expect(await tab.getByText(/smtp.example.org/).count()).toBe(0);
+      expect(await tab.locator(".k2-table-scroll:visible").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a pure group change on page 2 keeps the page and its rows", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?page=2&live=off");
     try {
-      expect(await tab.getByText("Page 2 of 2").isVisible()).toBe(true);
-      const before = await rowTexts(tab);
+      expect(await tab.getByRole("link", { name: "Newest entries" }).isVisible()).toBe(true);
+      // Group heads change how many rows fit. Compare the entire page across its windows.
+      const allRounds = async () => {
+        const grid = tab.locator('[data-k2-part="Table"]');
+        const rounds = new Set<string>();
+        const dimensions = await grid.evaluate((node) => ({ height: node.clientHeight, total: node.scrollHeight }));
+        expect(dimensions.height).toBeGreaterThan(0);
+        for (let top = 0; top < dimensions.total; top += dimensions.height) {
+          await grid.evaluate((node, offset) => {
+            node.scrollTop = offset;
+          }, top);
+          await settled(tab);
+          for (const row of await rowTexts(tab)) if (row.includes("Abgleich")) rounds.add(row);
+        }
+        await grid.evaluate((node) => {
+          node.scrollTop = 0;
+        });
+        await settled(tab);
+        return [...rounds];
+      };
+      const before = await allRounds();
+      expect(before.length).toBeGreaterThan(0);
       await tab.getByRole("button", { name: "No groups" }).click();
       await tab.getByRole("menuitemradio", { name: "minute" }).click();
       await tab.waitForURL(/group=minute/);
       await settled(tab);
       expect(new URL(tab.url()).searchParams.get("page")).toBe("2");
-      expect(await tab.getByText("Page 2 of 2").isVisible()).toBe(true);
-      expect((await rowTexts(tab)).filter((text) => text.includes("Abgleich"))).toEqual(before.filter((text) => text.includes("Abgleich")));
+      expect(await tab.getByRole("link", { name: "Newest entries" }).isVisible()).toBe(true);
+      expect(await allRounds()).toEqual(before);
       expect(calls).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
@@ -560,7 +641,7 @@ describe("the log list on v2", () => {
       await tab.waitForFunction(() => window.document.body.innerText.includes("26 of 126 entries"));
       expect(new URL(tab.url()).searchParams.get("page")).toBe("2");
       expect(new URLSearchParams(calls.at(-1)).get("page")).toBe("2");
-      expect(await tab.getByText("Page 2 of 2").isVisible()).toBe(true);
+      expect(await tab.getByRole("link", { name: "Newest entries" }).isVisible()).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

@@ -5,7 +5,7 @@
  * any workflow broken" without scraping HTML. The two writes mirror the
  * kernel's safe controls: cancellation and an explicit effect decision.
  */
-import { type AuthContext, auth, middleware, rateLimit, respond, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, middleware, rateLimit, respond, v } from "@k2b/cloud/server";
 import {
   getWorkflowRun,
   listStrandedWorkflowEffects,
@@ -19,6 +19,8 @@ import {
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { z } from "zod";
+import { windowStart } from "./filters";
+import { readWorkflowQueue } from "./queue";
 
 const WindowSchema = z.enum(["1h", "24h", "7d", "30d"]).default("24h");
 const StateSchema = z.enum(["all", "queued", "running", "waiting", "succeeded", "failed", "canceled", "needs_attention"]).default("all");
@@ -60,6 +62,36 @@ const app = new Hono<AuthContext>()
     const { window } = c.req.valid("query");
     return respond(c, ok({ items: await workflowHealth({ since: new Date(Date.now() - WINDOW_MS[window]) }) }));
   })
+
+  .get(
+    "/queue",
+    auth.requireOAuthScope("read", "admin"),
+    v(
+      "query",
+      RunsQuerySchema.pick({ app: true, state: true, mode: true, window: true, page: true }).extend({
+        view: z.enum(["runs", "effects", "events"]),
+      }),
+    ),
+    async (c) => {
+      const { view, window, app, page, state, mode } = c.req.valid("query");
+      c.header("Cache-Control", "private, no-store");
+      return respond(
+        c,
+        ok(
+          await readWorkflowQueue({
+            view,
+            app,
+            page,
+            window,
+            locale: getLocale(c),
+            since: windowStart(window),
+            state: state === "all" ? undefined : state,
+            mode: mode === "all" ? undefined : mode,
+          }),
+        ),
+      );
+    },
+  )
 
   .get("/runs", v("query", RunsQuerySchema), async (c) => {
     const query = c.req.valid("query");

@@ -5,7 +5,6 @@
  * operator answers "what did an agent do, on whose behalf, and did it work" in one place. The page is read only: the
  * dispatcher owns every row.
  */
-import { listApps } from "@k2b/cloud";
 import {
   type CapabilityExecution,
   type CapabilityExecutionGroup,
@@ -13,8 +12,8 @@ import {
   listCapabilityExecutions,
   summarizeCapabilityExecutions,
 } from "@k2b/cloud/capabilities/store";
-import { type AuthContext, getDateConfig, getLocale, resolveDisplayNames } from "@k2b/cloud/server";
-import { aiUsageHref, formatDateTime, formatDurationMs, principalLabel } from "@k2b/cloud/shared";
+import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { aiUsageHref, formatDurationMs } from "@k2b/cloud/shared";
 import { AdminLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import { observabilityAdminNav } from "../_components/admin-nav";
@@ -22,10 +21,10 @@ import type { KeyCell } from "../_components/KeyCells";
 import { areaText, readAttention } from "../_components/ObservabilityArea";
 import CapabilitiesScreen from "./_components/CapabilitiesScreen.island";
 import { executionDetail } from "./detail";
-import { statusLabel } from "./labels";
 import { capabilityOpsMessages } from "./ops-messages";
-import { ORIGIN_ICON, SLOW_DURATION_MS } from "./presentation";
+import { SLOW_DURATION_MS } from "./presentation";
 import { capabilitiesQuery, EXECUTIONS_PER_PAGE, executionFilter, parseCapabilitiesAddress, windowStart } from "./query";
+import { executionApps, executionRows } from "./rows";
 
 const EMPTY_SUMMARY: CapabilityExecutionSummary = {
   executions: 0,
@@ -55,11 +54,10 @@ export default ssr<AuthContext>(async (c) => {
   let failure: string | null = null;
   let scope = EMPTY_SUMMARY;
   let summary = EMPTY_SUMMARY;
-  let executions: CapabilityExecution[] = [];
+  let rows: Awaited<ReturnType<typeof executionRows>> = { items: [], filterLabel: null };
   let nextCursor: string | null = null;
   let detail: CapabilityExecution[] = [];
-  const userNames = new Map<string, string | undefined>();
-  const [registered, attention] = await Promise.all([listApps().catch(() => []), readAttention()]);
+  const [appOf, attention] = await Promise.all([executionApps(), readAttention()]);
   try {
     const [scopeResult, summaryResult, page, detailPage] = await Promise.all([
       summarizeCapabilityExecutions({ since: windowStart(bare.state, now) }),
@@ -73,28 +71,13 @@ export default ssr<AuthContext>(async (c) => {
     ]);
     scope = scopeResult;
     summary = summaryResult;
-    executions = page.items;
+    rows = await executionRows(page.items, appOf, locale, dateConfig, bare.state.filters.user);
     nextCursor = page.nextCursor ?? null;
     detail = detailPage.items;
-    // An execution's userId is the person or the delegating user; a service account is the actor.
-    const userIds = [
-      ...new Set([
-        ...executions.flatMap((row) => (row.userId ? [row.userId] : [])),
-        ...(bare.state.filters.user ? [bare.state.filters.user] : []),
-      ]),
-    ];
-    const users = await resolveDisplayNames(userIds.map((userId) => ({ principal: { type: "user" as const, userId } })));
-    for (const entry of users) userNames.set(entry.principal.userId, entry.displayName);
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
   }
 
-  const userLabel = (userId: string) => principalLabel({ principal: { type: "user", userId }, displayName: userNames.get(userId) }, locale);
-  const appOf = (id: string) => {
-    const app = registered.find((candidate) => candidate.id === id);
-    return { id, label: app?.name || id, icon: app?.icon?.replace(/^ti\s+(ti-)?/, "") || "apps" };
-  };
-  const originLabel = { assistant: t.originAssistant, mcp: t.originMcp, http: t.originHttp, app: t.originApp, choice: t.originChoice };
   const group = (row: CapabilityExecutionGroup, kind: "app" | "capability") => ({
     id: row.id,
     label: kind === "app" ? appOf(row.id).label : row.id,
@@ -138,26 +121,13 @@ export default ssr<AuthContext>(async (c) => {
         state={bare.state}
         tab={bare.tab}
         scope={{ apps: scope.apps.map((row) => row.id), capabilities: scope.capabilities.map((row) => row.id) }}
-        names={user ? { user: [{ value: user, label: userLabel(user) }] } : undefined}
+        names={user ? { user: [{ value: user, label: rows.filterLabel ?? user }] } : undefined}
         lead={t.callCount({ count: summary.executions })}
         ignored={bare.issues.length > 0 ? bare.issues.map((issue) => `${issue.param}=${issue.value}`).join(", ") : null}
         failure={failure}
         cells={cells}
-        rows={executions.map((row) => ({
-          id: row.id,
-          requestId: row.requestId,
-          app: appOf(row.appId),
-          capability: row.capability,
-          origin: { label: originLabel[row.origin], icon: ORIGIN_ICON[row.origin].replace(/^ti\s+(ti-)?/, "") },
-          status: row.status,
-          statusLabel: statusLabel(row.status, t),
-          destructive: row.destructive,
-          kind: row.kind === "action" ? t.kindAction : t.kindQuery,
-          duration: formatDurationMs(row.durationMs, { locale }),
-          slow: row.durationMs > SLOW_DURATION_MS,
-          started: formatDateTime(row.startedAt, dateConfig),
-          user: row.userId ? { id: row.userId, label: userLabel(row.userId) } : null,
-        }))}
+        rows={rows.items}
+        execution={bare.execution}
         groups={{
           apps: summary.apps.map((row) => group(row, "app")),
           capabilities: summary.capabilities.map((row) => group(row, "capability")),
@@ -166,7 +136,7 @@ export default ssr<AuthContext>(async (c) => {
         nextCursor={nextCursor}
         request={bare.request}
         detail={bare.request && detail.length > 0 ? executionDetail(detail, locale, dateConfig) : null}
-        user={user ? { label: userLabel(user), aiUsageHref: aiUsageHref({ view: "runs", userId: user }) } : null}
+        user={user ? { label: rows.filterLabel ?? user, aiUsageHref: aiUsageHref({ view: "runs", userId: user }) } : null}
       />
     </AdminLayout>
   );

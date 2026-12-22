@@ -1,17 +1,17 @@
 import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
-import { formatBytes, formatDateTime, formatNumber } from "@k2b/cloud/shared";
+import { formatDateTime } from "@k2b/cloud/shared";
 import { AdminLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import { observabilityAdminNav } from "../_components/admin-nav";
 import { readAttention } from "../_components/ObservabilityArea";
 import { legacySyncNatsHref, natsQuery, selectedFacets } from "../_components/sync-nats-query";
-import NatsScreen, { type NatsNotice, type NatsStreamRow, type Worded } from "./_components/NatsScreen.island";
+import NatsScreen from "./_components/NatsScreen.island";
 import { NatsQuerySchema, readNatsDiagnostics } from "./diagnostics";
 import { natsMessages } from "./messages";
-import { nodeReplicaStatus, replicaStatus, replicaTone } from "./replica-status";
+import { nodeReplicaStatus, replicaTone } from "./replica-status";
+import { type NatsNotice, natsRows, toneStatus } from "./rows";
 
 const PATH = "/admin/observability/infrastructure/nats";
-const toneStatus = { ok: "ok", warning: "warn", error: "bad", neutral: null } as const;
 
 /** NATS diagnostics on v2. The address holds the filters, the stream page and the open stream. */
 export default ssr<AuthContext>(async (c) => {
@@ -40,20 +40,7 @@ export default ssr<AuthContext>(async (c) => {
   const query = natsQuery(locale, inventory.facets, raw);
   const address = query.parse(url.searchParams);
 
-  const bytes = (value: number | null) => (value === null ? t.unknown : formatBytes(value, { locale }));
-  const count = (value: number | null) => (value === null ? t.unknown : formatNumber(value, { locale }));
-  const storage = (used: number | null, limit: number | null) => {
-    const capacity = limit === null ? t.unknown : limit <= 0 ? t.unlimited : bytes(limit);
-    if (used === null || limit === null || limit <= 0) return `${bytes(used)} / ${capacity}`;
-    const percent = (used / limit) * 100;
-    const percentLabel =
-      percent > 0 && percent < 0.01 ? `< ${formatNumber(0.01, { locale, decimals: 2 })}` : formatNumber(percent, { locale, decimals: 2 });
-    return `${bytes(used)} / ${capacity} (${percentLabel} %)`;
-  };
-  const replica = (value: Parameters<typeof replicaStatus>[0], expected: number | null): Worded | null => {
-    const status = replicaStatus(value, expected);
-    return status === null ? null : { label: t[status], status: toneStatus[replicaTone(status)] };
-  };
+  const { bytes, count, storage, stream: streamRow, consumer } = natsRows(locale);
   // Pages and the open stream keep the filters; a new filter drops them (see `listHref`).
   const href = (changes: Record<string, string | number | null>) => {
     const params = new URLSearchParams(url.searchParams);
@@ -65,27 +52,7 @@ export default ssr<AuthContext>(async (c) => {
   };
   const known = (value: number | null) => (inventory.accountTotal === null ? null : value);
 
-  const streams: NatsStreamRow[] = inventory.streams.map((row) => ({
-    name: row.name,
-    kind: row.kind,
-    owner: row.sync
-      ? {
-          label: `${row.sync.namespace} / ${row.sync.owner} / ${row.sync.id}`,
-          href: `/admin/observability/nats/sync?q=${encodeURIComponent(row.sync.id)}`,
-        }
-      : null,
-    messages: count(row.messages),
-    deadLetters: row.deadLetter
-      ? { label: `${count(row.messages)} ${t.deadLetters}`, status: row.messages > 0 ? ("warn" as const) : null }
-      : null,
-    storage: storage(row.bytes, row.maxBytes),
-    retention: row.maxAgeMs === null ? t.unknown : row.maxAgeMs === 0 ? t.unlimited : `${count(row.maxAgeMs / 1_000)} s`,
-    replicas: String(row.replicas),
-    replicaState: replica(row.cluster, row.replicas),
-    consumers: count(row.consumers),
-    problem: row.deadLetter && row.messages > 0,
-    href: href({ stream: row.name, consumerOffset: null }),
-  }));
+  const streams = inventory.streams.map((row) => streamRow(row, href({ stream: row.name, consumerOffset: null })));
 
   const clusterNotice: NatsNotice | null =
     cluster.status === "not_configured"
@@ -138,25 +105,18 @@ export default ssr<AuthContext>(async (c) => {
           replication: count(known(inventory.summary.replicationProblems)),
           partial: inventory.matchedTotal === null,
         }}
-        previousHref={inventory.offset > 0 ? href({ offset: Math.max(0, inventory.offset - inventory.limit) || null }) : null}
-        nextHref={inventory.nextOffset !== null ? href({ offset: inventory.nextOffset }) : null}
+        offset={inventory.offset}
+        nextOffset={inventory.nextOffset}
+        firstHref={inventory.offset > 0 ? href({ offset: null, stream: null, consumerOffset: null }) : null}
         stream={
           stream
             ? {
                 name: stream,
                 row: streams.find((row) => row.name === stream) ?? null,
-                consumers: inventory.consumers.map((row) => ({
-                  name: row.name,
-                  numbers: t.consumerNumbers({
-                    pending: count(row.pending),
-                    ack: count(row.ackPending),
-                    redelivered: count(row.redelivered),
-                  }),
-                  leader: row.cluster?.leader ?? "",
-                  replicas: replica(row.cluster, null),
-                })),
+                consumers: inventory.consumers.map(consumer),
                 firstHref: inventory.consumerOffset > 0 ? href({ consumerOffset: null }) : null,
-                nextHref: inventory.consumerNextOffset !== null ? href({ consumerOffset: inventory.consumerNextOffset }) : null,
+                offset: inventory.consumerOffset,
+                nextOffset: inventory.consumerNextOffset,
                 closeHref: href({ stream: null, consumerOffset: null }),
               }
             : null

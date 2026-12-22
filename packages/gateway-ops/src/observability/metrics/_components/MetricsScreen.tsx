@@ -143,6 +143,7 @@ export default function MetricsScreen(props: MetricsScreenProps) {
           </Show>
         </Section>
         <Table
+          virtual={{ lines: 1 }}
           label={t().metrics}
           rows={props.metrics}
           rowKey={(row) => row.name}

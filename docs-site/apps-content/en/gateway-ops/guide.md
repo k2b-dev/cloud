@@ -5,7 +5,7 @@ section: Operations
 order: 401
 description: Trace a failing request from the route table to an app, a job or a storage warning.
 tags: [gateway, operations, observability, admin]
-updated: 2026-12-13
+updated: 2026-12-22
 ---
 
 # Find the app behind a route
@@ -40,6 +40,26 @@ decimal place.
 **Clear** resets the filters. Telemetry keeps the time range, Jobs keeps
 the source and Notifications keeps the current view. Changing filters
 returns you to the first page.
+
+## Read older entries
+
+Scroll down to load the next batch. Bookmark a detail to keep the filters
+and open the batch that contains the entry.
+
+- In **Logs**, live updates pause while you read older entries. Choose
+  **Newest entries** to return to the top and resume updates if they were on.
+- In **Runs**, select a kind of work to see its complete history. The overview
+  groups only the latest entries of each kind. **Per minute** shows counts.
+- In **Workflows**, a plus sign after a count means more rows are available.
+  If a bookmarked page no longer has entries, the first page opens.
+- In **Capabilities**, selecting a call highlights it even when several calls
+  belong to the same request.
+- In **Notifications**, opening a message loads the body. Closing it returns
+  you to the matching rows.
+- In **Sync**, the oldest failed messages come first. Removing an earlier
+  message keeps your place in the stream.
+- In **NATS**, streams and consumers load separately. A partial inventory
+  can omit either one.
 
 ## Read storage warnings
 

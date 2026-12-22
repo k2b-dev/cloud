@@ -2,7 +2,21 @@ import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Empty, Failed, Figures, FilterBar, Icon, Illustration, Input, type NavProps, Notice, Pane } from "@k2b/ui/v2";
+import {
+  Button,
+  Canvas,
+  Empty,
+  Failed,
+  Figures,
+  FilterBar,
+  Icon,
+  Illustration,
+  Input,
+  type NavProps,
+  Notice,
+  Pane,
+  Table,
+} from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { type RoutesState, routesHref, routesQuery } from "../query";
@@ -61,7 +75,7 @@ const barRects = (bars: { requests: number; errors: number }[]) => {
  * Gateway routes, ported from the approved mockup (cloud-dev/v2-gwops-rest v7, 06-routes): the requests of the window
  * free as the hero with their history and the router's figures beside them, the router's notices and the failing
  * prefixes as one exceptions line, the router's table with each prefix's traffic, and beside it the requests by app.
- * A prefix opens its app in Administration › Apps. Everything comes with the first HTML; a filter is a new address.
+ * A prefix opens its app in Administration › Apps. The first page carries the router snapshot. A filter is a new address.
  */
 export default function RoutesScreen(props: RoutesScreenProps) {
   const locale = useLocale();
@@ -71,6 +85,7 @@ export default function RoutesScreen(props: RoutesScreenProps) {
   const go = (next: RoutesState) => void swapPage(routesHref(query(), next), { replace: true });
   const filtered = () => props.rows.length !== props.total;
   const failing = () => props.rows.filter((row) => row.failing);
+  const mark = (row: RouteRow) => ({ icon: row.app.icon, color: row.app.color });
   const byAppMax = () => props.byApp[0]?.requests ?? 0;
   return (
     <AdminWorkspace nav={props.nav}>
@@ -221,64 +236,37 @@ export default function RoutesScreen(props: RoutesScreenProps) {
                     )
                   }
                 >
-                  <table class="gw-ro-tbl gw-ro-hide-p" aria-label={t().gatewayRoutesTitle}>
-                    <thead>
-                      <tr>
-                        <th>{t().prefix}</th>
-                        <th class="gw-ro-col-app">{t().app}</th>
-                        <th class="gw-ro-num gw-ro-col-num">{t().requests}</th>
-                        <th class="gw-ro-num gw-ro-col-num">{t().errors}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <For each={props.rows}>
-                        {(row) => (
-                          <tr>
-                            <td>
-                              <a class="gw-ro-prefix gw-mono" href={`/admin/apps?app=${encodeURIComponent(row.app.id)}`} title={row.prefix}>
-                                {row.prefix}
-                              </a>
-                            </td>
-                            <td>
-                              <span class="gw-ro-cellnm">
-                                <span class="gw-mark" style={{ "--gw-c": row.app.color }} aria-hidden="true">
-                                  <Icon name={row.app.icon} />
-                                </span>
-                                <span>{row.app.label}</span>
-                              </span>
-                            </td>
-                            <td class="gw-ro-num">{row.requests}</td>
-                            <td class="gw-ro-num">
-                              {row.failing ? <span class="gw-ro-bad">{row.errors}</span> : <span class="gw-ro-none">—</span>}
-                            </td>
-                          </tr>
-                        )}
-                      </For>
-                    </tbody>
-                  </table>
-                  <ul class="gw-ro-rows" aria-label={t().gatewayRoutesTitle}>
-                    <For each={props.rows}>
-                      {(row) => (
-                        <li>
-                          <a class="gw-ro-r" href={`/admin/apps?app=${encodeURIComponent(row.app.id)}`}>
-                            <span class="gw-mark" data-size="28" style={{ "--gw-c": row.app.color }} aria-hidden="true">
-                              <Icon name={row.app.icon} />
-                            </span>
-                            <span class="gw-ro-r-main">
-                              <span class="gw-mono">{row.prefix}</span>
-                              <span class="gw-ro-r-meta">{[row.app.label, row.requests].join(" · ")}</span>
-                            </span>
-                            <Show when={row.failing}>
-                              <span class="gw-ro-state">
-                                <span class="gw-dot" data-tone="bad" />
-                                {row.errors}
-                              </span>
-                            </Show>
-                          </a>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
+                  <Table
+                    label={t().gatewayRoutesTitle}
+                    rows={props.rows}
+                    virtual={{ lines: 1 }}
+                    rowKey={(row) => `${row.app.id}:${row.prefix}`}
+                    open={(row) => ({ href: `/admin/apps?app=${encodeURIComponent(row.app.id)}` })}
+                    phone={(row) => ({
+                      mark: mark(row),
+                      lines: [<span class="gw-mono">{row.prefix}</span>, [row.app.label, row.requests].join(" · ")],
+                      marks: row.failing ? <span class="gw-ro-bad">{row.errors}</span> : undefined,
+                    })}
+                    columns={[
+                      {
+                        title: t().prefix,
+                        rest: true,
+                        cell: (row) => (
+                          <span class="gw-mono" title={row.prefix}>
+                            {row.prefix}
+                          </span>
+                        ),
+                      },
+                      { title: t().app, width: { fixed: 172 }, mark, cell: (row) => row.app.label },
+                      { title: t().requests, width: { fixed: 130 }, align: "end", cell: (row) => row.requests },
+                      {
+                        title: t().errors,
+                        width: { fixed: 92 },
+                        align: "end",
+                        cell: (row) => (row.failing ? <span class="gw-ro-bad">{row.errors}</span> : <span class="gw-ro-none">—</span>),
+                      },
+                    ]}
+                  />
                 </Show>
                 <p class="gw-ro-source">{t().routesSource}</p>
               </div>

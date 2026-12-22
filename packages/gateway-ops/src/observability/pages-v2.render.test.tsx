@@ -303,7 +303,9 @@ test("capabilities: the calls of the window with their figures, the open request
     expect(text).toContain("Ada Admin");
     // the store is asked for the address's status and window, and the open request on its own
     expect(list.mock.calls.map(([filter]) => filter?.status ?? filter?.requestId)).toEqual(["failed", "request-2"]);
-    expect(html).toContain("cursor=cursor-2");
+    expect(html).toContain("cursor-2");
+    expect(html).not.toContain("cursor=cursor-2");
+    expect(html).toContain("execution=2");
 
     const apps = read(
       await (await app().request("/admin/observability/capabilities?tab=apps", { headers: { "Accept-Language": "de" } })).text(),

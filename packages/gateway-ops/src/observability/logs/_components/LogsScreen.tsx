@@ -1,5 +1,5 @@
 import type { AdminAreaGroup } from "@k2b/cloud/ssr";
-import { createNavigation } from "@k2b/ssr/nav";
+import { createNavigation, refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation, query as readQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -19,6 +19,7 @@ import {
   Nav,
   Notice,
   Pane,
+  type RowsHandle,
   StatusRow,
   Table,
   Tabs,
@@ -27,6 +28,7 @@ import {
   Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { gatewayOpsMessages } from "../../../messages";
 import { ListSearch } from "../../_components/ListSearch";
 import { apiClient } from "../api-client";
 import type { LogEntry, LogLevel } from "../contracts";
@@ -107,8 +109,8 @@ export default function LogsScreen(props: LogsScreenProps) {
   const [page, setPage] = createSignal(props.page);
   const format = createMemo(() => logRowFormatter(locale(), props.timeZone));
   const total = () => data()?.total ?? 0;
-  const pages = () => Math.min(LOG_PAGE_MAX, Math.max(1, Math.ceil(total() / LOGS_PER_PAGE)));
-  const live = () => !liveOff() && endsNow(state()) && page() === 1;
+  const older = () => page() > 1 || snapshot.pages().length > 1 || (readMode() === "more" && Boolean(snapshot.error()));
+  const live = () => !liveOff() && endsNow(state()) && !older() && !denied();
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
 
   // The grouping arranges the rows of the page; it asks for no other rows, so it is no part of the source.
@@ -116,55 +118,89 @@ export default function LogsScreen(props: LogsScreenProps) {
     const params = query().serialize({ ...next, group: undefined });
     params.set("per_page", String(LOGS_PER_PAGE));
     if (nextPage > 1) params.set("page", String(nextPage));
-    return params.toString();
+    return params;
   };
   const [source, setSource] = createSignal(sourceFor(props.state, props.page));
   // A mode describes why we read, not whether a request is running. The query owns that lifecycle.
-  const [readMode, setReadMode] = createSignal<"replace" | "quiet">("replace");
+  const [readMode, setReadMode] = createSignal<"replace" | "quiet" | "more">("replace");
+  const [denied, setDenied] = createSignal(false);
+  type LogPage = { source: URLSearchParams; page: number; value: LogsData | null; error: string | null };
   const navigation = createNavigation({
     source: () => ({ state: state(), page: page(), liveOff: liveOff() }),
     setSource: (next) => {
-      setReadMode("replace");
       setState(next.state);
       setPage(next.page);
       setLiveOff(next.liveOff);
-      setSource(sourceFor(next.state, next.page));
+      const requested = sourceFor(next.state, next.page);
+      if (requested.toString() !== source().toString()) {
+        setReadMode("replace");
+        setSource(requested);
+      }
     },
     href: (next) => logsHref(query(), next.state, { page: next.page, entry: props.entry, liveOff: next.liveOff }),
-    ready: (): boolean => snapshot.data()?.source === source(),
+    ready: (): boolean => snapshot.pages()[0]?.source === source(),
     error: (): Error | null => snapshot.error(),
   });
   navigation.follow((url) => parseLogsAddress(query(), url.searchParams));
-  const snapshot = readQuery.create({
+  const snapshot = readQuery.createInfinite<URLSearchParams, LogPage, number>({
     source,
-    // A failed navigation restores the address and filters. Keep the last rows for the retry
-    // without starting another read for the restored source behind the error.
     enabled: () => !navigation.failed(),
-    initial: { source: source(), data: { source: source(), value: props.data, error: props.error } },
-    load: async (source, { abortSignal }) => {
-      const response = await apiClient.index.$get(
-        { query: Object.fromEntries(new URLSearchParams(source)) },
-        { init: { signal: abortSignal } },
-      );
+    initial: { source: source(), pages: [{ source: source(), page: props.page, value: props.data, error: props.error }] },
+    getNextCursor: (last) =>
+      last.value && last.page < LOG_PAGE_MAX && last.page * LOGS_PER_PAGE < last.value.total ? last.page + 1 : null,
+    loadPage: async (source, { cursor, abortSignal, cause }) => {
+      if (cause.type === "load-more") setReadMode("more");
+      const params = new URLSearchParams(source);
+      if (cursor) params.set("page", String(cursor));
+      const response = await apiClient.index.$get({ query: Object.fromEntries(params) }, { init: { signal: abortSignal } });
+      if (!abortSignal.aborted && [401, 403].includes(response.status)) setDenied(true);
       if (!response.ok) throw new Error(t().storeUnavailable);
       const body = await response.json();
-      return { source, value: { entries: body.entries, total: body.pagination.total, levels: body.levels }, error: null };
+      const page = cursor ?? Number(source.get("page") ?? 1);
+      if (body.pagination.page !== page) throw new Error(t().storeUnavailable);
+      return { source, page, value: { entries: body.entries, total: body.pagination.total, levels: body.levels }, error: null };
     },
   });
-  const data = () => snapshot.data()?.value;
-  const sameSource = () => !navigation.failed() && snapshot.data()?.source === source();
-  // A row that a read brings back unchanged keeps its object, so its cells stay mounted and a focused control in them too.
-  const rows = createMemo<LogRow[]>((before) => {
+  // Only a failed continuation needs a retry at the bottom of the table.
+  const paging = { ...snapshot, error: () => (readMode() === "more" ? snapshot.error() : null) };
+  const first = () => snapshot.pages()[0];
+  const data = () => snapshot.pages().at(-1)?.value;
+  const sameSource = () => !navigation.failed() && first()?.source === source();
+  let table: RowsHandle | undefined;
+  const newest = () => {
+    const row = rows()[0];
+    if (row) table?.reveal(row.id);
+    // A fresh source starts at the head without polling every page of the history.
+    setReadMode("replace");
+    setSource(sourceFor(state(), 1));
+  };
+  type Row = LogRow & { page: number };
+  const formatted = new WeakMap<LogEntry, Row>();
+  // Keep the focus on an unchanged row through live reads. An append formats only the new entries.
+  const rows = createMemo<Row[]>((before) => {
     const known = new Map(before.map((row) => [row.id, row]));
-    return (data()?.entries ?? []).map((entry) => {
-      const row = format().row(entry, props.today);
-      const old = known.get(row.id);
-      return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
-    });
+    const seen = new Set<string>();
+    const result: Row[] = [];
+    for (const part of snapshot.pages()) {
+      for (const entry of part.value?.entries ?? []) {
+        if (seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        const old = known.get(entry.id);
+        if (old && formatted.get(entry) === old && old.page === part.page) result.push(old);
+        else {
+          const row = { ...format().row(entry, props.today), page: part.page };
+          const stable = old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
+          formatted.set(entry, stable);
+          result.push(stable);
+        }
+      }
+    }
+    return result;
   }, []);
   const active = () => snapshot.loading() || snapshot.refreshing();
   const readFailed = createMemo<boolean>(
-    (failed) => !!navigation.failed() || !!snapshot.error() || (failed && (!sameSource() || snapshot.refreshing())),
+    (failed) =>
+      !!navigation.failed() || (readMode() !== "more" && !!snapshot.error()) || (failed && (!sameSource() || snapshot.refreshing())),
     false,
   );
   // The failure stays true through its retry, so old summaries return only with the new result.
@@ -175,14 +211,14 @@ export default function LogsScreen(props: LogsScreenProps) {
     (!readFailed() || !sameSource()) &&
     (active() || (!snapshot.error() && !sameSource()));
   const error = () =>
-    !!navigation.failed() || (!data() && (snapshot.data()?.error || readFailed())) || (!sameSource() && readFailed() && !active());
+    !!navigation.failed() || (!data() && (first()?.error || readFailed())) || (!sameSource() && readFailed() && !active());
   const liveFailed = () => sameSource() && Boolean(data()) && readMode() === "quiet" && readFailed();
   const load = async (next: LogsState, quiet = false): Promise<boolean> => {
     // A timer never interrupts a person's read, and a failed SSR read waits for their retry.
-    if (quiet && (active() || !data() || snapshot.data()?.source !== source())) return true;
+    if (quiet && (active() || snapshot.loadingMore() || !data() || !sameSource())) return true;
     setReadMode(quiet ? "quiet" : "replace");
     const nextSource = sourceFor(next, page());
-    if (nextSource !== source()) setSource(nextSource);
+    if (nextSource.toString() !== source().toString()) setSource(nextSource);
     else await snapshot.refresh();
     return snapshot.error() === null;
   };
@@ -204,7 +240,7 @@ export default function LogsScreen(props: LogsScreenProps) {
     );
   const search = (text: string) => {
     const next = { ...state(), search: text.trim() || undefined };
-    if (!navigation.failed() && sourceFor(next, 1) === source()) {
+    if (!navigation.failed() && sourceFor(next, 1).toString() === source().toString()) {
       void load(next);
       return;
     }
@@ -261,26 +297,30 @@ export default function LogsScreen(props: LogsScreenProps) {
     const status = levelStatus[level as keyof typeof levelStatus];
     return status ? <Chip status={status}>{levelWord(level)}</Chip> : <Chip>{levelWord(level)}</Chip>;
   };
+  const groupKey = (row: LogRow) => (state().group === "source" ? `source:${row.source}` : `minute:${row.minute}`);
+  const totals = createMemo(() => {
+    const groups = new Map<string, { count: number; errors: number; warnings: number }>();
+    if (state().group)
+      for (const row of rows()) {
+        const key = groupKey(row);
+        const counts = groups.get(key) ?? { count: 0, errors: 0, warnings: 0 };
+        counts.count++;
+        if (row.level === "error") counts.errors++;
+        if (row.level === "warn") counts.warnings++;
+        groups.set(key, counts);
+      }
+    return groups;
+  });
   const groupOf = (row: LogRow) => {
-    const all = rows();
-    if (state().group === "source") {
-      const members = all.filter((other) => other.source === row.source);
-      return { key: `source:${row.source}`, head: () => <Text weight="strong">{row.source}</Text>, ...groupFacts(members) };
-    }
-    const members = all.filter((other) => other.minute === row.minute);
+    const key = groupKey(row);
+    const counts = totals().get(key)!;
     return {
-      key: `minute:${row.minute}`,
-      head: () => <Text weight="strong">{t().minuteHead({ time: row.minuteLabel })}</Text>,
-      ...groupFacts(members),
+      key,
+      head: () => <Text weight="strong">{state().group === "source" ? row.source : t().minuteHead({ time: row.minuteLabel })}</Text>,
+      count: String(counts.count),
+      meta: t().groupCounts(counts),
     };
   };
-  const groupFacts = (members: LogRow[]) => ({
-    count: String(members.length),
-    meta: t().groupCounts({
-      errors: members.filter((member) => member.level === "error").length,
-      warnings: members.filter((member) => member.level === "warn").length,
-    }),
-  });
 
   const liveLabel = () => (
     <>
@@ -289,12 +329,6 @@ export default function LogsScreen(props: LogsScreenProps) {
         {" "}
         <Text type="meta" muted>
           – {t().liveOnlyUntilNow}
-        </Text>
-      </Show>
-      <Show when={endsNow(state()) && page() > 1}>
-        {" "}
-        <Text type="meta" muted>
-          – {t().liveOnlyFirstPage}
         </Text>
       </Show>
     </>
@@ -317,7 +351,7 @@ export default function LogsScreen(props: LogsScreenProps) {
     />
   );
 
-  return (
+  const content = () => (
     <Workspace
       sidebar={nav()}
       detail={props.entry ? 420 : undefined}
@@ -372,12 +406,31 @@ export default function LogsScreen(props: LogsScreenProps) {
                         { value: number(data()?.levels.error ?? 0), after: t().errors },
                         { value: number(data()?.levels.warn ?? 0), after: t().warnings },
                       ]),
+                  ...(older() && endsNow(state()) && !liveOff() ? [{ after: `${t().live} – ${t().livePaused}` }] : []),
                   // The switch says live is on; a sentence only when live cannot refresh (it retries on its own).
                   ...(live() && !online() ? [{ after: t().liveOffline }] : live() && liveFailed() ? [{ after: t().liveRetrying }] : []),
                 ]}
                 filters={
                   <>
-                    <Check switch label={liveLabel()} checked={live()} disabled={!endsNow(state()) || page() > 1} onChange={setLive} />
+                    <Show
+                      when={older() && !error()}
+                      fallback={
+                        <Check switch label={liveLabel()} checked={live()} disabled={!endsNow(state()) || older()} onChange={setLive} />
+                      }
+                    >
+                      <Show
+                        when={page() > 1}
+                        fallback={
+                          <Button icon="chevrons-up" variant="ghost" disabled={refreshing()} onClick={newest}>
+                            {t().newest}
+                          </Button>
+                        }
+                      >
+                        <Button icon="chevrons-up" variant="ghost" href={href({ page: 1 })} disabled={refreshing()}>
+                          {t().newest}
+                        </Button>
+                      </Show>
+                    </Show>
                     <ListOrder history="manual" query={query()} state={state()} onChange={change} />
                   </>
                 }
@@ -409,14 +462,19 @@ export default function LogsScreen(props: LogsScreenProps) {
           >
             <Show when={!(readFailed() && !sameSource() && active() && rows().length === 0)} fallback={<Loading />}>
               <Table
+                virtual={{ lines: 1 }}
                 label={t().logs}
+                ref={(handle) => {
+                  table = handle;
+                }}
                 rows={rows()}
+                paging={paging}
                 loading={refreshing() && rows().length > 0 ? { rows: rows().length, lines: 1 } : false}
                 rowKey={(row) => row.id}
                 sticky
                 current={props.entry ?? undefined}
                 group={state().group ? groupOf : undefined}
-                open={(row) => ({ href: href({ entry: row.id }) })}
+                open={(row) => ({ href: href({ page: row.page, entry: row.id }) })}
                 empty={
                   changed()
                     ? {
@@ -459,21 +517,6 @@ export default function LogsScreen(props: LogsScreenProps) {
                   { title: t().duration, width: { min: 80, default: 100 }, align: "end", cell: (row) => row.duration ?? "—", drop: true },
                 ]}
               />
-              <Show when={pages() > 1}>
-                <Bar
-                  start={<Text type="meta">{t().pageOf({ page: page(), pages: pages() })}</Text>}
-                  end={
-                    <>
-                      <Button icon="chevron-left" href={href({ page: page() - 1 })} disabled={refreshing() || page() <= 1}>
-                        {t().previous}
-                      </Button>
-                      <Button href={href({ page: page() + 1 })} disabled={refreshing() || page() >= pages()} forward>
-                        {t().next}
-                      </Button>
-                    </>
-                  }
-                />
-              </Show>
             </Show>
           </Show>
         </Pane>
@@ -498,6 +541,20 @@ export default function LogsScreen(props: LogsScreenProps) {
         }}
       />
     </Workspace>
+  );
+  return (
+    <Show
+      when={!denied()}
+      fallback={
+        <Workspace sidebar={nav()}>
+          <Pane label={t().logs}>
+            <Failed text={gatewayOpsMessages.resolve([locale()]).t.apiAccessDenied} onRetry={() => void refreshCurrentPath()} />
+          </Pane>
+        </Workspace>
+      }
+    >
+      {content()}
+    </Show>
   );
 }
 

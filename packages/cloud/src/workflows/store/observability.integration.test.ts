@@ -158,6 +158,18 @@ suiteFor("database")("workflow observability", () => {
     expect(stranded).toHaveLength(1);
     expect(stranded[0]).toMatchObject({ runId, stepKey: "send", effectState: "executing", action: "probe.send" });
     expect(stranded[0]?.ageMs).toBeGreaterThanOrEqual(0);
+
+    // Two effects in one run can share a timestamp across a page boundary.
+    const other = step(runId, claim!.executionGeneration, "archive");
+    await journal.startStep(other);
+    await beginWorkflowEffect(other, `workflow:${runId}:step:archive`);
+    await sql`UPDATE workflows.step_outcome SET effect_started_at = ${NOW} WHERE run_id = ${runId}`;
+    const keys = [];
+    for (const offset of [0, 1]) {
+      const [effect] = await listStrandedWorkflowEffects({ appId, limit: 1, offset });
+      keys.push(effect?.stepKey);
+    }
+    expect(keys).toEqual(["archive", "send"]);
   });
 
   test("health answers 'is anything broken' per app in one pass", async () => {

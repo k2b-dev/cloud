@@ -153,7 +153,7 @@ const listRequest = (request: { url(): string }) => {
   return path === "/api/gateway/runs" || path === "/api/gateway/runs/minutes";
 };
 const rowTexts = (tab: Page) =>
-  tab.locator('.gw-rn-tbl tbody tr:not(.gw-rn-grp), [data-k2-part="Table"] tbody tr, [data-k2-part="Table"] [role="row"]').allInnerTexts();
+  tab.locator('[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap), [data-k2-part="Table"] [role="row"]').allInnerTexts();
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
@@ -169,7 +169,7 @@ describe("the runs list on v2", () => {
         await failure.waitFor({ state: "visible" });
         const strip = await failure.elementHandle();
         const height = (await failure.boundingBox())!.height;
-        const row = minutes ? null : await tab.locator(".gw-rn-tbl tbody tr:not(.gw-rn-grp)").first().elementHandle();
+        const row = minutes ? null : await tab.locator('[data-k2-part="Table"] tbody tr[data-virtual-index] a').first().elementHandle();
         const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
         await tab.getByRole("button", { name: "Retry" }).click();
         await requested;
@@ -187,26 +187,86 @@ describe("the runs list on v2", () => {
     }
   }, 60_000);
 
-  test("run and minute pagers stay mounted and disabled during a later read", async () => {
+  for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
+    for (const filter of ["kind=job", "tab=minutes"])
+      test(`scroll history loads another batch for ${filter} at ${view.width}px`, async () => {
+        const { tab, context, calls, errors } = await open(view, "/admin/observability/runs?" + filter, { state: "huge" });
+        try {
+          expect(calls).toEqual([]);
+          const table = tab.locator(view.touch ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").last();
+          await table.evaluate(
+            (element) => {
+              element.scrollIntoView({ block: "end" });
+              element.scrollTop = element.scrollHeight;
+            },
+            undefined,
+            { timeout: 3500 },
+          );
+          await table.locator('[data-virtual-index="101"]').first().waitFor({ state: "attached", timeout: 5000 });
+          expect(calls.map((call) => new URLSearchParams(call).get("page"))).toEqual(["2"]);
+          if (filter === "kind=job") {
+            expect(new URLSearchParams(calls[0]).get("kind")).toBe("job");
+            const link = table.locator('a[href*="page=2"][href*="run="]').first();
+            await link.waitFor({ state: "attached" });
+            expect((await link.getAttribute("href"))!).toContain("kind=job");
+          }
+          // all-forms: bound every mounted row in the active table, including its offscreen buffer.
+          expect(await table.locator("tr[data-virtual-index],.k2-row").count()).toBeLessThan(100);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+  }
+
+  test("scroll history retries the failed batch and clears open details if access is lost", async () => {
+    const { tab, context, calls, errors } = await open(
+      desktop,
+      "/admin/observability/runs?kind=job&run=job:00000000000000000000000000000000:1111111111111111",
+      { state: "huge", answer: (call) => ({ status: call === 1 ? 503 : 403 }) },
+    );
+    try {
+      await tab.getByText("index.timeout").waitFor();
+      const table = tab.locator(".k2-table-scroll:visible").first();
+      await table.evaluate(
+        (element) => {
+          element.scrollIntoView({ block: "end" });
+          element.scrollTop = element.scrollHeight;
+        },
+        undefined,
+        { timeout: 3500 },
+      );
+      await tab.getByRole("button", { name: /Retry|Try again/ }).click();
+      await tab.getByText(/do not have permission/).waitFor();
+      expect(calls.map((call) => new URLSearchParams(call).get("page"))).toEqual(["2", "2"]);
+      expect(await tab.locator('[data-k2-part="Table"]').count()).toBe(0);
+      expect(await tab.getByText("index.timeout").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the run and minute tables keep their place and cannot load old pages during a new search", async () => {
     for (const address of ["/admin/observability/runs?kind=job", "/admin/observability/runs?tab=minutes"]) {
       const held = Promise.withResolvers<void>();
-      const { context, tab } = await open(desktop, address, { state: "huge", answer: () => ({ until: held.promise }) });
+      const { context, tab, calls } = await open(desktop, address, { state: "huge", answer: () => ({ until: held.promise }) });
       try {
-        const pager = tab.getByText(address.includes("tab=minutes") ? "Page 1 of 3" : "Page 1 of 10", { exact: true });
-        const original = await pager.elementHandle();
+        const table = tab.locator(".k2-table-scroll:visible").first();
+        const original = await table.elementHandle();
         const search = tab.getByRole("searchbox", { name: "Search runs" });
         await search.fill("Postfach");
         const requested = tab.waitForRequest(listRequest);
         await search.press("Enter");
         await requested;
         expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
-        await pager.waitFor({ state: "visible" });
-        const next = tab.getByText("Next", { exact: true });
-        const disabled = () => next.evaluate((element) => element.closest("a, button")?.getAttribute("aria-disabled"));
-        expect(await disabled()).toBe("true");
-        held.resolve();
-        await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
-        expect(await disabled()).toBeNull();
+        await table.evaluate((element) => {
+          element.scrollIntoView({ block: "end" });
+          element.scrollTop = element.scrollHeight;
+        });
+        await settled(tab);
+        expect(calls).toHaveLength(1);
+        expect(new URLSearchParams(calls[0]).get("page")).toBeNull();
       } finally {
         held.resolve();
         await context.close();
@@ -261,38 +321,45 @@ describe("the runs list on v2", () => {
         try {
           expect(calls).toEqual([]);
           const minutes = address.includes("tab=minutes");
-          const row = minutes
-            ? '[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]'
-            : ".gw-rn-tbl tbody tr, .gw-rn-rows > li";
+          const row =
+            '[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap, [data-group], [data-more]), .k2-table-phone [data-k2-part="Row"]:not(.k2-virtual-end *)';
           const count = await visibleCount(tab.locator(row));
           const geometry = () =>
             tab.evaluate(
-              ({ minutes, phone }) => {
-                const table = window.document.querySelector(minutes ? '[data-k2-part="Table"]' : ".gw-rn-tbl")!;
+              ({ phone }) => {
+                const table = window.document.querySelector('[data-k2-part="Table"]')!;
                 const boxes = (elements: Element[]) =>
                   elements.map((element) => {
                     const { x, width, height } = element.getBoundingClientRect();
                     return { x, width, height };
                   });
-                const phoneRows = [...window.document.querySelectorAll(minutes ? ".k2-table-phone .k2-row" : ".gw-rn-rows > li")];
-                const first = phoneRows.find((row) => row.querySelector(minutes ? ".k2-row-l1" : ".gw-mark"));
-                const lead = first?.querySelector(minutes ? ".k2-row-l1" : ".gw-mark");
+                const phoneRows = [...window.document.querySelectorAll(".k2-table-phone .k2-row:not(.k2-virtual-end *)")];
+                // On retry the failed search has no summary figures, leaving room for another row.
+                // Compare all rendered row heights and the whole scroll extent independently of overscan.
+                const heights = (rows: Element[]) => {
+                  const sizes = rows.map((row) => row.getBoundingClientRect().height);
+                  return [...new Set(sizes)].sort();
+                };
+                const first = phoneRows.find((row) => row.querySelector(".k2-row-l1"));
+                const lead = first?.querySelector(".k2-row-l1");
                 const leadBox = lead?.getBoundingClientRect();
                 return phone
                   ? {
-                      heights: phoneRows.map((element) => element.getBoundingClientRect().height),
-                      // Minutes lead with text: its starting edge stays; time gives way to a blank line of variable length.
-                      lead: minutes ? (leadBox ? [{ x: leadBox.x, height: leadBox.height }] : []) : lead ? boxes([lead]) : [],
-                      statusRight: minutes ? undefined : first?.querySelector(".gw-state")?.getBoundingClientRect().right,
+                      heights: heights(phoneRows),
+                      extent: window.document.querySelector(".k2-table-phone")?.scrollHeight,
+                      // Time gives way to a placeholder of variable length. The leading edge stays fixed.
+                      lead: leadBox ? [{ x: leadBox.x, height: leadBox.height }] : [],
+                      statusRight: first?.querySelector(".k2-row-marks")?.getBoundingClientRect().right,
                     }
                   : {
                       heads: boxes([...table.querySelectorAll("thead th")]),
                       align: [...table.querySelectorAll("thead th")].map((element) => getComputedStyle(element).textAlign),
                       tint: getComputedStyle(table.querySelector("thead th")!).backgroundColor,
-                      heights: [...table.querySelectorAll("tbody tr")].map((element) => element.getBoundingClientRect().height),
+                      heights: heights([...table.querySelectorAll("tbody tr:not(.k2-virtual-gap)")]),
+                      extent: table.scrollHeight,
                     };
               },
-              { minutes, phone: view !== desktop },
+              { phone: view !== desktop },
             );
           const shape = await geometry();
           const summary = () =>
@@ -315,15 +382,12 @@ describe("the runs list on v2", () => {
           const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
           await search.press("Enter");
           await requested;
-          const placeholder = minutes
-            ? view === desktop
-              ? '[data-k2-part="Table"] tr[data-loading]'
-              : '.k2-table-phone [data-k2-part="Loading"] .k2-row'
-            : ".gw-rn-tbl tr[data-loading], .gw-rn-rows > li[data-loading]";
-          expect(await visibleCount(tab.locator(placeholder))).toBe(count);
+          const placeholder =
+            view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : ".k2-table-phone.k2-loading .k2-row:not(.k2-virtual-end *)";
+          expect(await visibleCount(tab.locator(placeholder)), `${address} at ${view.width}`).toBe(count);
           await settled(tab);
           expect(await summary()).toEqual(before);
-          expect(await geometry()).toEqual(shape);
+          expect(await geometry(), `${address} at ${view.width}`).toEqual(shape);
           if (!minutes) await shoot(tab, `later-load-light-${view.width}`);
           held.resolve();
           const failure = tab.locator('[data-k2-part="Failed"]');
@@ -341,8 +405,10 @@ describe("the runs list on v2", () => {
           await retried;
           await settled(tab);
           expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
-          expect(await visibleCount(tab.locator(placeholder))).toBe(count);
-          expect(await geometry()).toEqual(shape);
+          const retryRows = await visibleCount(tab.locator(placeholder));
+          expect(retryRows).toBeGreaterThanOrEqual(count);
+          expect(retryRows).toBeLessThan(100);
+          expect(await geometry(), `${address} at ${view.width}`).toEqual(shape);
           expect(await tab.locator(".gw-rn-band, .gw-rn-cs, .k2-fbar-results, .k2-status-facts").count()).toBe(0);
           expect(await tab.locator("body").innerText()).not.toContain("Suchindex nachziehen");
           retryHeld.resolve();
@@ -368,9 +434,7 @@ describe("the runs list on v2", () => {
         try {
           const row = tab
             .locator(
-              address.includes("tab=minutes")
-                ? '[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]'
-                : ".gw-rn-tbl tbody tr:not(.gw-rn-grp), .gw-rn-rows > li:not(.gw-rn-rgrp)",
+              '[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap, [data-group], [data-more]), .k2-table-phone [data-k2-part="Row"]:not(.k2-virtual-end *)',
             )
             .filter({ visible: true })
             .first();
@@ -390,7 +454,7 @@ describe("the runs list on v2", () => {
           // settled: the deliberately held retry must preserve the strip height before its response.
           expect((await failure.boundingBox())!.height).toBe(height);
           expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
-          expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
+          expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]:not([data-more] *, .k2-virtual-end *)').count()).toBe(0);
           await failure.waitFor({ state: "detached" });
           expect(calls).toHaveLength(2);
           expect(calls[0]).toBe(calls[1]);
@@ -413,7 +477,9 @@ describe("the runs list on v2", () => {
       await tab.keyboard.press("Escape");
       await tab.waitForFunction(() => window.document.body.innerText.includes("48 of 48 runs"));
       expect(new URLSearchParams(calls.at(-1)).get("kind")).toBe("job");
+      await settled(tab);
       const shown = await rowTexts(tab);
+      expect(shown.length).toBeGreaterThan(0);
       await tab.reload();
       await tab.waitForSelector('body[data-ready="true"]');
       await settled(tab);
@@ -436,7 +502,7 @@ describe("the runs list on v2", () => {
       const jobs = await open(desktop, "/admin/observability/runs?kind=job");
       try {
         await jobs.tab
-          .locator(".gw-rn-tbl")
+          .locator('[data-k2-part="Table"]')
           .getByRole("link", { name: /Postfach abgleichen/ })
           .first()
           .click();
@@ -494,20 +560,23 @@ describe("the runs list on v2", () => {
   test("per minute: a filter loads the counts in place and keeps the view; a reload shows the same counts", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/runs?tab=minutes", { locale: "de" });
     try {
-      await tab.getByText("Seite 1 von 3").waitFor({ state: "visible" });
-      await tab.getByRole("link", { name: "Weiter" }).click();
-      await tab.waitForURL(/page=2/);
+      const pageOne = await rowTexts(tab);
+      // A direct link still opens page two, even though scrolling no longer adds a history entry.
+      await tab.goto(`${origin}/admin/observability/runs?tab=minutes&page=2`);
       await tab.waitForSelector('body[data-ready="true"]');
-      await tab.getByText("Seite 2 von 3").waitFor({ state: "visible" });
+      const first = tab.getByRole("link", { name: "Erste Seite" });
+      await first.waitFor();
+      const original = await rowTexts(tab);
+      expect(original.length).toBeGreaterThan(0);
       expect(new URL(tab.url()).searchParams.get("tab")).toBe("minutes");
       const visits = await tab.evaluate(() => history.length);
       const searchbox = tab.getByRole("searchbox", { name: "Läufe durchsuchen" });
       await searchbox.fill("Postfach");
       await searchbox.press("Enter");
       await tab.waitForURL(/q=Postfach/);
-      await tab.waitForFunction(
-        () => window.document.body.innerText.includes("Seite 1 von 3") || !window.document.body.innerText.includes("Seite 2"),
-      );
+      await first.waitFor({ state: "detached" });
+      await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
+      expect(await rowTexts(tab)).not.toEqual(original);
       const url = new URL(tab.url());
       expect([url.searchParams.get("tab"), url.searchParams.get("page")]).toEqual(["minutes", null]);
       expect(calls.some((call) => new URLSearchParams(call).get("q") === "Postfach")).toBe(true);
@@ -516,7 +585,9 @@ describe("the runs list on v2", () => {
       expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.waitForURL((address) => !address.search.includes("q="));
-      await tab.getByText("Seite 1 von 3").waitFor();
+      await tab.waitForSelector('body[data-ready="true"]');
+      await first.waitFor({ state: "detached" });
+      expect(await rowTexts(tab)).toEqual(pageOne);
       expect(new URL(tab.url()).searchParams.has("page")).toBe(false);
       await tab.goForward();
       await tab.waitForURL(/q=Postfach/);
@@ -563,18 +634,35 @@ describe("the runs list on v2", () => {
     }
   }, 120_000);
 
-  test("1,000 job runs: the page holds one page of 100 rows, pages through all, and is ready fast", async () => {
+  test("1,000 job runs: the first batch renders a window and stays within the startup budget", async () => {
     const started = performance.now();
-    const { context, tab, errors } = await open(desktop, "/admin/observability/runs?kind=job", { locale: "de", state: "huge" });
+    const { context, tab, calls, errors } = await open(desktop, "/admin/observability/runs?kind=job", { locale: "de", state: "huge" });
     try {
       const ready = performance.now() - started;
       await tab.getByText("100 von 1.000 Läufen").waitFor({ state: "visible" });
-      await tab.getByText("Seite 1 von 10").waitFor({ state: "visible" });
-      expect(await tab.locator('[data-k2-part="Table"] tbody tr').count()).toBeLessThanOrEqual(101);
+      expect(await tab.locator('[data-k2-part="Table"] table').getAttribute("aria-rowcount")).toBe("-1");
+      expect(await tab.locator('[data-k2-part="Table"] tbody tr[data-virtual-index]').count()).toBeLessThan(100);
       expect(await tab.locator("#root *").count()).toBeLessThan(6000);
       // from a fresh browser context to a settled page, including the harness's own setup
       expect(ready).toBeLessThan(4500);
       await shoot(tab, "runs-huge-1440");
+      const table = tab.locator(".k2-table-scroll:visible").first();
+      for (let page = 2; page <= 10; page++) {
+        await table.evaluate((element) => {
+          element.scrollIntoView({ block: "end" });
+          element.scrollTop = element.scrollHeight;
+        });
+        await table.locator(`[data-virtual-index="${(page - 1) * 100 + 1}"]`).waitFor({ state: "attached" });
+      }
+      await table.evaluate((element) => {
+        element.scrollIntoView({ block: "end" });
+        element.scrollTop = element.scrollHeight;
+      });
+      const last = table.getByText("Postfach abgleichen #1", { exact: true });
+      await last.waitFor();
+      expect(await last.evaluate((element) => element.closest("a")?.getAttribute("href"))).toContain("page=10");
+      expect(await table.locator("tr[data-virtual-index]").count()).toBeLessThan(100);
+      expect(calls.map((call) => Number(new URLSearchParams(call).get("page")))).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

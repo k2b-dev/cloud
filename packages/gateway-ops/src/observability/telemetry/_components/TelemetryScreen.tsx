@@ -143,6 +143,7 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
           </Show>
           <Section icon="route" title={t().gatewayRoutesTitle} count={props.routes.length}>
             <Table
+              virtual={{ lines: 2 }}
               label={t().gatewayRoutesTitle}
               rows={props.routes}
               rowKey={(row) => row.key}

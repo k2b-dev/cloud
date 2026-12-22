@@ -52,6 +52,7 @@ export function OpsChartSection(props: {
         }
       >
         <Table
+          virtual={{ lines: 1 }}
           label={props.chart.title}
           rows={rows()}
           rowKey={(row) => row.key}

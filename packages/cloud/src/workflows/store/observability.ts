@@ -511,7 +511,7 @@ export const listStrandedWorkflowEffects = async (
     WHERE s.effect_state IN ('executing', 'ambiguous')
       AND s.effect_started_at < now() - ${`${options.olderThanMs ?? 0} milliseconds`}::interval
       AND (${options.appId ?? null}::text IS NULL OR r.app_id = ${options.appId ?? null})
-    ORDER BY s.effect_started_at, s.run_id
+    ORDER BY s.effect_started_at, s.run_id, s.step_key
     LIMIT ${options.limit ?? 100} OFFSET ${options.offset ?? 0}
   `;
   const now = Date.now();
