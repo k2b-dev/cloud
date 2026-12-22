@@ -43,6 +43,7 @@ import { useRevealMessages } from "./reveal-messages";
 import { safeProps } from "./safe-props";
 import { SelectEntries, selectedWords, selectValues } from "./select-values";
 import { useSettingMessages } from "./setting-messages";
+import { ChoiceMark, TileOption } from "./tile-button";
 import { textEdge } from "./tokens";
 import type { Action, Person } from "./types";
 
@@ -2417,9 +2418,8 @@ export type ChoiceProps = {
   | {
       multiple?: false;
       /**
-       * The options as cards, two to a row: each leads with its `mark`, its words and its `meta` line, the point at its
-       * end, and the chosen card has the accent's edge. For a choice whose options need a line each to tell them apart,
-       * such as the template of a new base. On the phone one row each, as a list with the chosen row tinted.
+       * Presents the options as radio tiles in a two-column group, one per row on a phone.
+       * Use individual TileButtons for other arrangements.
        */
       cards?: boolean;
       /** The chosen value. */
@@ -2524,7 +2524,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
       <For each={options()}>
         {(option, index) => {
           const on = () => chosen().includes(option.value);
-          const box = () => (
+          const box = (description?: string) => (
             <input
               class="k2-mark-input"
               type={props.multiple ? "checkbox" : "radio"}
@@ -2532,7 +2532,10 @@ const ChoiceGroup = (props: ChoiceProps) => {
               value={option.value}
               checked={on()}
               aria-invalid={field?.invalid ? "true" : undefined}
-              aria-describedby={field?.described}
+              aria-label={cards() ? option.label : undefined}
+              aria-describedby={
+                ["meta" in option && option.meta ? description : undefined, field?.described].filter(Boolean).join(" ") || undefined
+              }
               // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
               // so the form asks for one, and no box sounds mandatory on its own
               required={(field?.required && !props.multiple) || undefined}
@@ -2550,18 +2553,16 @@ const ChoiceGroup = (props: ChoiceProps) => {
           );
           if (cards())
             return (
-              // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
-              <label class="k2-choice-card" data-checked={on() ? "" : undefined} data-disabled={props.disabled ? "" : undefined}>
-                <Show when={"mark" in option && option.mark}>{(mark) => <Mark {...mark()} />}</Show>
-                <span class="k2-choice-card-text">
-                  <span class="k2-choice-card-label">{option.label}</span>
-                  <Show when={"meta" in option && option.meta}>{(meta) => <span class="k2-choice-card-meta">{meta()}</span>}</Show>
-                </span>
-                <span class="k2-mark">
-                  {box()}
-                  <span class="k2-radio" data-checked={on() ? "" : undefined} data-k2-mark="" />
-                </span>
-              </label>
+              <TileOption
+                checked={on()}
+                content={{
+                  label: option.label,
+                  description: "meta" in option ? option.meta : undefined,
+                  disabled: props.disabled,
+                  visual: <Show when={"mark" in option && option.mark}>{(mark) => <Mark {...mark()} />}</Show>,
+                }}
+                input={box}
+              />
             );
           return (
             <Show
@@ -2569,16 +2570,9 @@ const ChoiceGroup = (props: ChoiceProps) => {
               fallback={
                 // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
                 <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
-                  <span class="k2-mark">
+                  <ChoiceMark checked={on()} checkbox={props.multiple}>
                     {box()}
-                    <Show when={props.multiple} fallback={<span class="k2-radio" data-checked={on() ? "" : undefined} data-k2-mark="" />}>
-                      <span class="k2-check" data-checked={on() ? "" : undefined} data-k2-mark="">
-                        <Show when={on()}>
-                          <Icon name="check" />
-                        </Show>
-                      </span>
-                    </Show>
-                  </span>
+                  </ChoiceMark>
                   <Show when={"person" in option && option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
                   <span class="k2-choice-text">{option.label}</span>
                 </label>

@@ -149,6 +149,29 @@ describe("describeV2", () => {
     expect(text).not.toContain("Problems");
   });
 
+  test("outlines activity with the actor once, including automatic and virtual events", async () => {
+    const { Digest } = await import("./index");
+    const text = outline(
+      renderToString(() => [
+        createComponent(Digest, {
+          timeline: true,
+          activity: [
+            { person: { name: "Ada Renz" }, actor: "Ada Renz", text: "Zugang verlängert", time: "09:42", place: "Werkstatt" },
+            { icon: "code", actor: null, text: "Nachbestellt", time: "08:17" },
+          ],
+        }),
+        createComponent(Digest.Event, {
+          virtual: true,
+          entry: { person: { name: "Ben Ott" }, text: "Termin verschoben", description: "Raum 2", time: "gestern" },
+        }),
+      ]),
+    );
+    expect(text).toContain('Entry "Zugang verlängert" · Ada Renz · 09:42 · Werkstatt');
+    expect(text).toContain('Entry "Nachbestellt" · Automatic · 08:17');
+    expect(text).toContain('Entry @Ben Ott "Termin verschoben" — "Raum 2" · gestern');
+    expect(text).not.toContain("():");
+  });
+
   test("outlines sections, groups, a folded group, a table and facts", () => {
     const text = fixture("structure");
     expect(text).toContain('head: Tabs "Bereiche": Überblick ✓, Geld (12)');
@@ -205,6 +228,17 @@ describe("describeV2", () => {
         `<div class="k2-fbar-tail" data-slot="end"><button class="k2-btn" data-k2-part="Button">Nach Tag</button></div></div>` +
         `</div></section>`,
     );
+    expect(text).not.toContain("stands alone");
+  });
+
+  test("a column menu in the search line belongs to its filter bar", () => {
+    const text = outline(
+      `<section class="k2-pane" data-k2-part="Pane" aria-label="Liste"><div data-slot="status">` +
+        `<div class="k2-fbar" data-k2-part="FilterBar" data-statements="below"><div class="k2-fbar-line">` +
+        `<div class="k2-fbar-tail" data-slot="end"><button class="k2-btn" data-k2-part="Button" aria-label="Spalten"></button></div>` +
+        `</div></div></div></section>`,
+    );
+    expect(text).toContain("status: FilterBar");
     expect(text).not.toContain("stands alone");
   });
 

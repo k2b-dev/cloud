@@ -71,7 +71,8 @@ export type VirtualListProps<T> = VirtualOptions &
     /**
      * What the `Row`s hold besides their `lines`, as `Loading` takes it (`lead`, `time`, `action`, `end`, `marks`), so
      * the generic loading rows at the end have the shape of the rows to come: `{ lead: "avatar", time: true }` for rows
-     * of a person with a time. Leave it out with `loadingRow`.
+     * of a person with a time, or `{ lead: "timeline" }` with `lines={2}` for a virtual `Digest.Event timeline`.
+     * Leave it out with `loadingRow`.
      */
     loadingShape?: Pick<LoadingProps, "lead" | "time" | "action" | "end" | "marks">;
     /**
@@ -199,6 +200,11 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       }),
     );
   });
+  const measure = () => {
+    const sample = root?.querySelector<HTMLElement>(".k2-virtual-item:not([data-group])");
+    const measured = sample?.getBoundingClientRect().height;
+    if (measured) setMeasuredHeight(measured);
+  };
   const windowed = useVirtualRows({
     count: () => entries().length,
     key: (index) => {
@@ -216,10 +222,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     failed: () => paging.failed(),
     loading: () => paging.waiting() || (continuation()?.loadingMore() ?? false),
     load: () => void paging.load(),
-    measure: () => {
-      const sample = root?.querySelector<HTMLElement>(".k2-virtual-item:not([data-group])");
-      if (sample) setMeasuredHeight(sample.getBoundingClientRect().height);
-    },
+    measure,
   });
   /** The entries in the window, by identity; a gap in the data (not loaded yet) by its place. */
   const shown = createMemo(
@@ -309,7 +312,12 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     reveal: (rowKey) => {
       if (!places().index.has(`row:${rowKey}`) || !root) return false;
       whenShown = windowed.ready() ? undefined : rowKey;
-      if (whenShown) return true;
+      if (whenShown) {
+        windowed.prepareReveal();
+        return true;
+      }
+      // A three-line list can become tabular when a reader closes, before the next resize observation.
+      if (props.lines === 3) measure();
       // A drawn row only comes into view, below a sticky group head (its scroll margin); a row not drawn yet is
       // scrolled to and focused in the next frame. Rows that came in the same update may have moved the view.
       focusSoon(() => {

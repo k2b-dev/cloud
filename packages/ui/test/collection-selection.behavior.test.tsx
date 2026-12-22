@@ -257,3 +257,77 @@ test("a double-click whose first click replaced the rows does not act on the row
   press(1);
   expect(opened).toEqual(["docs", "drafts"]);
 });
+
+test("the header changes only loaded rows, while a confirmed server selection includes later pages and remembers exceptions", () => {
+  const dom = createDomTestHarness();
+  const [ids, setIds] = createSignal(["a", "b", "locked"]);
+  const [scope, setScope] = createSignal({ key: "q=piano", total: 156 });
+  let s!: ReturnType<typeof createCollectionSelection>;
+  const dispose = render(() => {
+    s = createCollectionSelection({ ids, scope, isDisabled: (id) => id === "locked" });
+    return null;
+  }, dom.root);
+  cleanup = () => {
+    dispose();
+    dom.cleanup();
+  };
+  s.all();
+  expect(s.count()).toBe(2);
+  expect(s.value()).toEqual({ kind: "ids", ids: ["a", "b"] });
+  setIds(["c", "d", "locked"]);
+  expect([...s.selected()]).toEqual([]);
+  s.replace(["d", "locked"]);
+  expect(s.count()).toBe(3);
+  setIds(["d", "a", "b"]);
+  expect([...s.selected()]).toEqual(["d", "a", "b"]);
+  s.selectAllResults();
+  expect(s.count()).toBe(156);
+  expect(s.allResultsSelected()).toBeTrue();
+  s.toggle("a");
+  expect(s.count()).toBe(155);
+  expect(s.allResultsSelected()).toBeFalse();
+  expect(s.value()).toEqual({ kind: "all", scope: "q=piano", except: ["a"] });
+  setIds(["c", "d", "locked"]);
+  expect([...s.selected()]).toEqual(["c", "d"]);
+  s.replace([]);
+  expect(s.count()).toBe(153);
+  s.all();
+  expect(s.value()).toEqual({ kind: "all", scope: "q=piano", except: ["a"] });
+  setIds(["a", "b", "locked"]);
+  expect([...s.selected()]).toEqual(["b"]);
+  setScope({ key: "q=piano", total: 156 });
+  expect(s.count()).toBe(155);
+  setScope({ key: "q=desk", total: 156 });
+  expect(s.value()).toEqual({ kind: "ids", ids: [] });
+  expect(s.count()).toBe(0);
+  setScope({ key: "q=piano", total: 156 });
+  expect(s.count()).toBe(0);
+  s.selectAllResults();
+  setIds([]);
+  expect(s.keyDown(new KeyboardEvent("keydown", { key: "Escape" }), "a")).toBeTrue();
+  expect(s.value()).toEqual({ kind: "ids", ids: [] });
+  s.selectAllResults();
+  s.clear();
+  expect(s.count()).toBe(0);
+});
+
+test("a missing scope, empty results and single choice do not opt into selecting unseen items", () => {
+  const dom = createDomTestHarness();
+  const dispose = render(() => {
+    for (const config of [
+      {},
+      { multiple: false, scope: () => ({ key: "all", total: 12 }) },
+      { scope: () => ({ key: "empty", total: 0 }) },
+    ]) {
+      const s = createCollectionSelection({ ids: () => ["a"], ...config });
+      s.selectAllResults();
+      expect(s.value()).toEqual({ kind: "ids", ids: [] });
+      expect(s.count()).toBe(0);
+    }
+    return null;
+  }, dom.root);
+  cleanup = () => {
+    dispose();
+    dom.cleanup();
+  };
+});

@@ -552,11 +552,16 @@ describe("Grids v2 trash", () => {
         calls = await serve(tab, trashFixture());
       });
       try {
-        await opened.tab
-          .getByText(state === "empty" ? "Der Papierkorb ist leer." : "Der Papierkorb konnte nicht geladen werden. Versuche es erneut.", {
-            exact: true,
-          })
-          .waitFor();
+        if (state === "empty") {
+          await opened.tab.getByText("Der Papierkorb ist leer.", { exact: true }).waitFor();
+        } else {
+          const message = opened.tab.getByRole("alert").filter({ hasText: "Der Papierkorb konnte nicht geladen werden." });
+          await message.waitFor();
+          expect((await message.innerText()).replace(/\s+/g, " ").trim()).toBe(
+            "Der Papierkorb konnte nicht geladen werden. Erneut versuchen",
+          );
+          expect(await message.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+        }
         expect(calls).toEqual([]);
         await shoot(opened.tab, `trash-${state}-light-1440`);
         if (state === "failed") {

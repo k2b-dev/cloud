@@ -58,18 +58,14 @@ const closureInputs = async (source: string): Promise<string[]> => {
 test("the island error fallback brings no v1 module of @k2b/ui and of v2 only its own modules", async () => {
   const fallback = resolve(import.meta.dir, "IslandError.tsx");
   const inputs = await closureInputs(`import F from ${JSON.stringify(fallback)};\nconsole.log(F);\n`);
-  // v2 and the shared intl modules; anything else of @k2b/ui is a v1 component or its code
-  const v1 = inputs.filter(
-    (path) => /packages\/ui\/(?:dist\/browser|src)\//.test(path) && !/\/(?:v2|intl)\/|\/surfaces\/person-color\./.test(path),
-  );
-  expect(v1).toEqual([]);
+  // The text-only retry sentence is shared between the two UI entries. It brings no links or other controls.
+  const modules = inputs.flatMap((path) => {
+    const file = path.match(/packages\/ui\/(?:dist\/browser|src)\/(.+)\.\w+$/)?.[1];
+    return file && !file.startsWith("intl/") && file !== "surfaces/person-color" ? [file] : [];
+  });
   // An app bundles a module that every island loads into its common chunk with all that any island uses of it (#4292),
   // so the fallback's v2 modules are its own: never the button, the marks or the other states.
-  const v2 = inputs
-    .filter((path) => /packages\/ui\/(?:dist\/browser|src)\/v2\//.test(path))
-    .map((path) => basename(path).replace(/\.\w+$/, ""));
-  // `colors` is the check of an icon's data colour (a few regular expressions, no component)
-  expect(v2.sort()).toEqual(["colors", "failed", "icon"]);
+  expect(modules.sort()).toEqual(["internal/state-sentence", "v2/colors", "v2/failed", "v2/icon"]);
 }, 60_000);
 
 test("one module of @k2b/cloud/shared brings neither the barrel nor its libraries", async () => {

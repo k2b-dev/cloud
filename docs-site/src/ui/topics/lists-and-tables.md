@@ -18,6 +18,35 @@ Open invoices with a status row: the lead says how many, the figures follow, the
 
 <Example recipe="table" height="440" default="Rows" />
 
+## Articles and returns
+
+Select the loaded articles and choose all 156 results. Clear one checkbox, switch to tiles and change the location of the other 155. The selection keeps the exception even when another page arrives. Search for a different set of articles to clear the selection.
+
+Open [Articles](/en/ui/v2/recipe/article-table), [Receipts](/en/ui/v2/recipe/receipt-table) or [Orders](/en/ui/v2/recipe/filtered-table) in a separate tab. Hide a column, drag a divider and run a search. Reload to see the same layout and results from the first render. The address holds the confirmed list choices. The browser keeps column preferences separately for each table. Named example states always start from their own settings.
+
+Try [a slow article sort](/en/ui/v2/recipe/article-table?state=sortError) or
+[a slow receipt sort](/en/ui/v2/recipe/receipt-table?state=sortError).
+Press a column heading. The first request fails, leaving the current rows,
+totals and order visible. Retry to see the new order.
+
+In Returns, Anton Keller has 19 articles. The first page contains 18 of them. The arrow folds the group. The name opens his returns. Back restores the list, including collapsed groups. The picture opens the article and the information button opens a separate preview. In Read only, both still work without selection controls.
+
+<Example recipe="article-table" height="680" default="Articles" />
+
+## Receipts by due date
+
+The list has no tabs. Search for “Falk” to see the count and totals change across the whole ledger. In Sticky, scroll past a due date to see the next heading take its place. In Page error, retry the interrupted page while the existing receipts remain available.
+
+<Example recipe="receipt-table" height="640" default="Due date" />
+
+## Edit one cell
+
+Open [an amount](/en/ui/v2/recipe/editable-table?state=amount) and confirm 1450. Check the net amount in the same row. Try [a choice](/en/ui/v2/recipe/editable-table?state=choice) or [a date](/en/ui/v2/recipe/editable-table?state=date). The first confirmation changes the draft. The check mark saves it.
+
+In [Conflict](/en/ui/v2/recipe/editable-table?state=conflict), compare your draft with the amount another person saved. In [Retry](/en/ui/v2/recipe/editable-table?state=retry), save the same draft again. In [Revoked](/en/ui/v2/recipe/editable-table?state=revoked), you can still copy the draft while the row remains readable.
+
+<Example recipe="editable-table" height="640" default="Orders" />
+
 ## A list beside the open entry
 
 Sources of Pulse: two-line rows, the open one tinted, its detail beside the list. The open entry is in the address, so reload and back show the same. On the phone the detail leaves and an entry opens as its own page.
@@ -46,7 +75,7 @@ Articles with their stock: a row unfolds in place and shows its stock per wareho
 
 ## A table without its head
 
-The positions of an order: the cells say what they are, so the table leaves out its column heads (`head={false}`). The first row starts the section with no line over it; the column names stay for assistive technology. Switch the state: while the rows load, placeholders stand where they will come, and nothing moves when they do.
+The four items in a quote show quantities with their units and a calculated total. `head={false}` keeps the column names for assistive technology and starts the section with its first item. The loading state reserves the same rows.
 
 <Example recipe="table-without-head" height="440" default="Positions" />
 
@@ -65,6 +94,8 @@ Give a table `rowKey={(row) => row.id}` for quiet refreshes. Matching keys keep 
 Cell and `phone` callbacks receive the app's current row object, preserving object identity for `===`, `Set` and `indexOf`. Replacing a row object rerenders that row's callback contents; retaining the same object skips that refresh work. The row-opening control keeps focus, but focus and open menus inside app-owned callback contents can be lost when those contents rebuild. Keep a context menu outside the callbacks when it must survive a refresh.
 
 Use unique row keys. If a response repeats a key, the first row wins; development builds warn once per table. Group headings also keep their mounted action and its focus across refreshes with matching group keys, while their content updates.
+
+Use `rowAction` for a shortcut such as an article preview. Give each button a label that identifies the row. Screen readers also announce the localized column heading “Actions”. The same action works in the phone row and as `action` on a media tile. Keep the main destination in `open`. A phone row keeps its picture beside the selection box, so a press on the picture still opens the article.
 
 - People compare values down a column: amounts, dates, states.
 - They sort by a column, select many rows or group them.
@@ -108,6 +139,8 @@ A long list in parts of one kind, such as an activity by day or the members of a
 <Props of="ListGroup" />
 
 ### VirtualList
+
+In a three-line `Row`, keep `marks` to one `Chip` or `Text` alongside icons and an avatar. Long labels end with an ellipsis so the title and preview keep their space. The full label stays in the markup. Put additional wording in the preview or details.
 
 For an unbounded list, replace `List` and its `For` with `VirtualList`. Pass the app's flattened rows, including the authorized server page, as `items`, a stable `rowKey`, the row's `lines` (and `marked` for a one-line mark or avatar), and a `restoreKey` that names what the list shows. A row is made in one of two ways, and the type allows one of them. `row={(item, index) => …}` is the recommended way for lists with focus, menus or live data: the row is made once for its `rowKey`, as Solid's `Index` does, and reads `item()` and `index()` as they change, so it keeps its focus and an open menu while rows come or go before it or a fresh response brings new objects with the same keys. `children` with `(item, index)` is the simple way: the row is made from its object and its current place, and made again for a new object or another place. Either makes one `Row`. A repeated `rowKey` shows its first row only and warns while developing. `group(row)` supplies consecutive groups with `{ key, label, count? }`; their heads stick while their rows scroll. Rows that come, go or move above the place someone works on leave it where it was: the focused row in view, else the first row whose top is in view, keeps its distance to the top of the view; when it goes itself, the row after it takes its place. At the list's top nothing is held, so a new row shows up there. A table uses `virtual={{ restoreKey, lines? }}` instead, alongside its existing `group` or `tree`. Rows of two or three lines with a lead part by a subtle line from their text on, as a conversation list does in a pane; inside a `Section` they part by spacing alone, as the rows of a `List` do there. Set `fullDividers` on `VirtualList` to keep the full-width lines and text positions of a `List cut` outside sections.
 
@@ -173,7 +206,7 @@ A list uses the same query inside the same `Show`:
 
 `paging` is `Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">` from `@k2b/stdlib/solid`. The app flattens `q.pages()` into `rows` or `items`, owns deduplication and can update any loaded row. The UI neither stores pages nor owns a cursor. Use `query.createInfinite` for SSR `initial.pages`, cancellation, source changes, coalesced requests and atomic rebuilding on invalidation.
 
-Loading starts 600 px before the end and is checked again after every page, including empty permission-filtered pages. Empty pages yield one animation frame before continuing; after ten in a row, automatic loading stops at the retry row. Retry continues from the query’s current cursor. A new paging query or a replaced row range resets the empty-page stop. The UI keeps three placeholders of the real row shape at the end: `Row`s that hold more than their `lines` name it as `loadingShape`, the shape `Loading` takes, such as `{ lead: "avatar", time: true }` for a person with a time. It shows `Failed` with retry while `error()` is set, and never retries automatically. The failure keeps the status height where its words fit one line beside Retry; in a narrow pane its words wrap, the row grows with them, and below a pane width of 360 px Retry stands under the words, so the whole message stays in view at the end. Retry calls `loadMore()`. A Retry pressed on that row keeps the focus on the row while the page loads; when the page comes, its first row takes the focus, and when it fails again, Retry does. The first row comes into view with the focus only while the end row still stood in view when the page came and the row still shows a frame later; after a scroll away from the end, also one in the moment the page comes, it takes the focus where it is drawn, without scrolling. Rows replaced while the page loads move no focus. A `VirtualList` whose rows the app draws in its own markup, at a fixed height of their own (a screen ported from its mockup), passes that height with its line as `rowHeight` in px and one loading row in the same markup, in skeleton form, as `loadingRow`. `rowHeight` is the fixed height of every slot, not an estimate: the window, a restored place and the end of the list use it, so the list keeps its height when the first row is measured. It is the slot's least height, and the row fills it: where the row's own styles make the rows taller at a width (a port's container query on a narrow screen), the slots take that height in the server's markup already, and nothing moves after hydration. The end draws three loading rows on the rows' edge instead of the generic ones; they are inert, so links or buttons in them take no focus. Leave both out for `Row`s, which take the height of their `lines`. A `Table` with `virtual` and `paging` draws its loading rows as plain text lines. When its rows start with a person (an `Avatar` before the name in the first cell, `avatar` in its `phone` form), `loadingShape={{ lead: "avatar" }}` gives them the face, at its place and size in the cell and in the phone form. Since `error()` belongs to the whole query, a failed refresh can also show this row. Retry may do nothing while the canonical query load is running; the app owns that query and its refresh recovery. Successful pages announce the number of appended rows politely in the inherited locale, except during scroll restoration. The query owns cursor progress validation and aborts its requests when its owner unmounts.
+Loading starts 600 px before the end and is checked again after every page, including empty permission-filtered pages. Empty pages yield one animation frame before continuing; after ten in a row, automatic loading stops at the retry row. Retry continues from the query’s current cursor. A new paging query or a replaced row range resets the empty-page stop. The UI keeps three placeholders of the real row shape at the end: `Row`s that hold more than their `lines` name it as `loadingShape`, the shape `Loading` takes, such as `{ lead: "avatar", time: true }` for a person with a time. It shows `Failed` with retry while `error()` is set, and never retries automatically. The failure keeps the status height where its words fit one line beside Retry; in a narrow pane its words wrap, the row grows with them, and below a pane width of 360 px Retry stands under the words, so the whole message stays in view at the end. Retry calls `loadMore()`. After you press Retry, the row keeps focus while the page loads. The first new row outside a closed group takes focus on success. If the page fails again, Retry regains focus. The first row comes into view with the focus only while the end row still stood in view when the page came and the row still shows a frame later; after a scroll away from the end, also one in the moment the page comes, it takes the focus where it is drawn, without scrolling. Rows replaced while the page loads move no focus. A `VirtualList` whose rows the app draws in its own markup, at a fixed height of their own (a screen ported from its mockup), passes that height with its line as `rowHeight` in px and one loading row in the same markup, in skeleton form, as `loadingRow`. `rowHeight` is the fixed height of every slot, not an estimate: the window, a restored place and the end of the list use it, so the list keeps its height when the first row is measured. It is the slot's least height, and the row fills it: where the row's own styles make the rows taller at a width (a port's container query on a narrow screen), the slots take that height in the server's markup already, and nothing moves after hydration. The end draws three loading rows on the rows' edge instead of the generic ones; they are inert, so links or buttons in them take no focus. Leave both out for `Row`s, which take the height of their `lines`. A `Table` with `virtual` and `paging` draws its loading rows as plain text lines. When its rows start with a person (an `Avatar` before the name in the first cell, `avatar` in its `phone` form), `loadingShape={{ lead: "avatar" }}` gives them the face, at its place and size in the cell and in the phone form. Since `error()` belongs to the whole query, a failed refresh can also show this row. Retry may do nothing while the canonical query load is running; the app owns that query and its refresh recovery. Successful pages announce the number of appended rows politely in the inherited locale, except during scroll restoration. The query owns cursor progress validation and aborts its requests when its owner unmounts.
 
 Before it knows its view, the list draws the rows of a first view: those that start within 1,600 px by their heights, taller than the visible area of almost every screen, and one spacer for the rest of the loaded rows, so the scroll height is whole. The server and the first client render draw the same, and the same placeholders. Hydration retains the existing visible row elements. After mounting, only the visible rows, four overscan rows on either side, one focused row and one current group head stay mounted. Native table/treegrid roles and row indices, or list positions and total size, describe the full loaded sequence; unknown totals are `-1`. Arrow keys, Home and End reach recycled rows, and scrolling keeps the focused row mounted.
 
@@ -198,7 +231,10 @@ The `virtual-list` jobs in the Nightly workflow run the same scroll over 2,000 r
 
 To open at a row such as today, give its loaded row key as `initialKey` on
 `VirtualList` or `VirtualTableBody`, or in the `virtual` options of `Table`.
-A saved place takes precedence. Give the same paging object two more functions
+The row opens below sticky column and group headings, even while the next
+page loads. A saved place takes precedence and keeps the original offset,
+even for a partly visible row.
+Give the same paging object two more functions
 for earlier pages. `hasPrevious()` says whether one is available. The list
 calls `loadPrevious()` near the top and keeps the first visible row in place.
 Resolve after prepending the rows with stable keys. Reject on failure so the
@@ -259,9 +295,178 @@ In two-line rows with a time or amount and in three-line rows, `action` keeps it
 
 <Props of="NowLine" />
 
+### Pending
+
+Use `Pending` before a list for work that needs attention. Each item
+describes one kind of work. Keep it in the scrolling content of the same
+pane as the table. The section scrolls away while the column titles and
+the current group stay visible. A virtual table can follow this section.
+Keep a single scroll container so the visible window and sticky headings
+use the same offset.
+
+```tsx
+<Pending
+  title="Coming up"
+  items={[
+    { label: "Confirm deliveries", count: 3, href: "/deliveries" },
+    { label: "Reorder tape", detail: "Warehouse", href: "/supplies" },
+    { label: "Review offers", count: 2, due: { label: "Tomorrow" }, href: "/offers" },
+  ]}
+/>
+```
+
+With three or more items and at least 760 px of section width, the items
+flow down two columns. A shorter list or narrower section uses one.
+Omit `count` for a hint. Its label starts next to the mark. When space
+runs out, the detail yields first. An empty array renders no section or gap.
+
+<Props of="Pending PendingItem" />
+
 ### Table
 
-Columns of like things: fixed widths, cut text, dropped columns and two-line rows on the phone; a text column with `wrap`, such as a note, breaks between words onto as many lines as it needs and is never cut (only a word wider than the column breaks inside it), and the row grows with it while its other cells keep their first line; without a `rest` column, the first column with `wrap` takes the rest of the row, so its text needs few lines, and its `width` is its least; the last column takes the rest of the row, or the one marked `rest` (the name, with a quiet "Geändert" after it at its width); a column of states takes `Chip status quiet`, a dot and a word. OK is the normal state: a quiet `ok` has a grey dot and its word in normal ink; a chip with its ground keeps a green dot, and an unread row keeps its green mark. `warn` and `bad` draw attention with amber or red dots and words. Other quiet states are `neutral` (a grey dot: "Online", "Entwurf"), `open` (a hollow ring: "Öffnet Sa. um 10:00") or `running` (a turning blue ring that stands still for less motion: "Läuft"). Every state keeps its word. Rows part with a quiet line, the head with a clear one; the open row takes the tint of its app (`color`), a chosen row the blue of a selection. One column may show each row's data over time as [`Ticks`](/en/ui/v2/content). A resizable column has its grip on the edge facing the column that takes the remaining space. Drag that edge or use the arrow keys to move it. Fixed columns have no grip. On a touch screen the grips of the head stay visible; after a touch on the head each takes a 44 px target until a touch lands elsewhere.
+**Moving from `DataTable`**
+
+Keep the rows and their stable IDs. Import `Table` from `@k2b/ui/v2`.
+Start with the same small set of rows on the server and in the browser.
+
+- Replace `ariaLabel` with `label` and `getRowId` with `rowKey`. A column's
+  `header` becomes its text `title`. Move the value and formatting into
+  `cell(row)`. Use `align: "end"` for amounts.
+- Replace `onRowClick` with `open(row)`. Return `{ href }` for a destination
+  so a person can open it in a new tab. Use `current` for the ID of the
+  open row and `select` for checkboxes. Keep those two states independent.
+- Move search and filters into `FilterBar`. Use `tableOrder` with the same
+  query for column sorting. Keep the confirmed order in the URL when the
+  list supports reload and Back. See [Orders](/en/ui/v2/recipe/filtered-table).
+- Replace `hasMore`, `loadingMore` and `onLoadMore` on the table with the
+  query's `paging` object. Add `virtual` for a long list and `phone(row)`
+  for its compact form. [Articles](/en/ui/v2/recipe/article-table) shows
+  how to share the selection with tiles and keep the same article in view.
+
+**Personal columns**
+
+Use an array of columns for a simple table. To let people choose columns and resize adjacent pairs, pass one layout to both `ColumnMenu` and `Table`. Define only the columns the person may read. Give each a stable, unique ID. Changing the order or removing a column then leaves other widths with the correct fields.
+
+```tsx
+// Server
+const initial = readTableLayout(request.headers.get("cookie"), "stock-items");
+
+// Pass only initial to the island. Render the same component on the server and in the browser.
+function Stock(props: { initial?: TableLayoutValue; items: readonly Item[] }) {
+  const layout = createTableLayout<Item>({
+    key: "stock-items",
+    initial: props.initial,
+    columns: [
+      { id: "name", title: "Article", cell: row => row.name, width: { min: 180, default: 300 }, rest: true, hideable: false },
+      { id: "place", title: "Location", cell: row => row.place, width: { min: 120, default: 180 }, from: 820 },
+      { id: "status", title: "Status", cell: row => row.status, width: { min: 100, default: 140 }, hideable: false },
+    ],
+  });
+  return (
+    <Pane label="Stock" status={<Bar end={<ColumnMenu layout={layout} />} />}>
+      <Table label="Articles" columns={layout} rows={props.items} rowKey={row => row.id} />
+    </Pane>
+  );
+}
+```
+
+- `hideable: false` keeps a column visible. `from` follows the width of the table's container. An explicit choice overrides that threshold. The menu keeps at least one column visible and offers a way back to a hidden sort field. With `phone`, a personal layout switches to phone rows below 660 CSS pixels.
+- The table fills its container. Use `rest: true` on a flexible column to take spare room. Columns without a declared width share that room and keep at least 44 px each. Automatic widths shrink to their minima before saved preferences do. The preferences return when the pane grows. If the minima exceed the available width, the table scrolls horizontally.
+- Each grip exchanges width between its two visible, resizable neighbors. Dragging previews the change. Release to keep it or press Escape to cancel. Both widths now take priority over automatic columns, even if one matches its declared default. Arrow keys move 8 px, or 64 px with Shift. Home and End reach the limits. Enter or a double click restores automatic sizing for the pair. On touch screens each grip spans 42 × 46 px from the first press.
+- Without a key, choices last for this instance. For account settings, pass `value: () => savedLayout()` and `onChange: setSavedLayout` instead of `key` and `initial`. The app owns persistence and recovery in this mode.
+- For browser preferences, `readTableLayout` reads one entry from `k2_table_layouts`. Keys and column IDs use 1–64 letters from A to Z, digits, underscores or hyphens. The cookie holds only deviations in `widths`, `hidden` and `shown`, with up to 64 changed IDs per table and 2,048 encoded bytes across all tables. A stored width respects the declared minimum and may be at most 7,680 CSS pixels. A failed write keeps the local change. The menu shows a retry. Custom controls can use `layout.unsaved()`, `layout.retry()` and `layout.reset()`.
+
+Replace `Table persist` with `columns={layout}`. Existing positional table widths are ignored because the app's column order can change. Pane widths continue to use [`Pane.Split persist`](/en/ui/v2/frame#keep-dragged-widths-on-reload).
+
+**Editing**
+
+Give each editable column a stable `id` and an `editor`. Provide `rowKey` on the table. The table keeps one draft by row and column ID. A row link keeps its own target. Double-click a value, press the pencil, or focus the edit button and press Enter or F2. On the phone, use the row's pencil and choose a field.
+
+```tsx
+const columns = [
+  { id: "name", title: "Order", cell: row => row.name },
+  {
+    id: "gross", title: "Gross", align: "end", cell: row => money(row.grossCents),
+    editor: {
+      input: "number", scale: 2, unit: "€", value: row => row.grossCents,
+      readOnlyReason: row => row.imported ? "Imported amount" : undefined,
+      validate: value => value <= 0 ? "Enter a positive amount." : undefined,
+      save: (row, value, { signal }) => updateGross(row.id, row.revision, value, signal),
+    },
+  },
+  { id: "net", title: "Net", align: "end", cell: row => money(row.netCents),
+    readOnlyReason: "Calculated from the gross amount." },
+] satisfies Column<Order>[];
+
+<Table label="Orders" rows={orders()} rowKey={row => row.id} columns={columns}
+  readOnlyReason={row => row.final ? "Order complete" : undefined} />
+```
+
+- A `TableEditor<T>` takes `input`, `value(row)`, and `save(row, value, { signal })`. Optional `validate(value, row)` returns a message or `undefined`. Use `"text"` for text and Shift+Enter for another line. A `"select"` takes `options` and stores the option's string value.
+- A `"number"` accepts the locale's decimal separator without grouping and passes a finite number. For exact amounts, set `scale` to an integer from 0 to 100. With `scale: 2`, entering `12,34` in German supplies `1234` cents to both `validate` and `save`. Return cents from `value` too. A scaled value must be a safe integer. The editor rejects excess decimal places and amounts outside that range before calling either callback. An invalid stored amount stays locked.
+- For an optional number, set `nullable: true`. All three callbacks then use `number | null`. A blank field means `null`, and zero remains a value. A `"date"` stores a calendar day as `YYYY-MM-DD`. With `clearable: true`, clearing the date sets the draft to `""`. Saving passes that empty string to the application.
+- Use Enter to save and Escape to discard. With the calendar or list open, Enter chooses a value and Escape closes the popup first. Tab and Shift+Tab move to the next permitted field after a successful save. Trying to leave a changed draft offers Save and Discard. Changing the scroll position or folding a group preserves the draft.
+- Supply plain, cloneable row data. The save callback gets a snapshot from when editing started. Check permissions, input and revision on the server. Update the row with the confirmed response before resolving. Recalculate dependent fields, totals and order there. If a change moves the row out of the results, let the person know.
+- Return `void` on success. A `TableSaveResult` with `{ kind, message }` keeps the draft. Use `invalid` for a value to correct, `retry` only when repeating the write is safe, `conflict` for a changed revision and `blocked` for a loss of write access. On conflict, supply the latest row so the table can show its value beside the draft.
+- A rejected promise or an aborted request leaves the outcome unknown. The server may already have saved the value. Read the row again and replace the old object before allowing another write. The table keeps that object locked even if a local filter hides it and later brings it back.
+- Explain a locked row once with `Table.readOnlyReason(row)`, a single locked cell with `editor.readOnlyReason(row)` and a computed column with the column's `readOnlyReason` string. Return `undefined` to allow edits. A blank reason still locks the field and shows the localized read-only label. The row keeps its lock and its link even when no column has an editor.
+- Keep a readable field's ID when its editor goes away. Remove unreadable fields from the schema and data on the server. Removing the active row or column cancels a pending save and clears the draft.
+
+**Selection and sorting**
+
+Share one `createCollectionSelection({ ids, isDisabled, scope })` across a table
+and its tiles. Pass `[...selection.selected()]` and `selection.replace` to the
+view. Its header selects loaded, eligible rows. With no scope, leaving the
+loaded list drops an ID. For server results, supply `scope: () => ({ key, total })`
+for the confirmed set of selectable rows. Change the key when the search,
+filters, permissions or membership change. Keep it across pages and sorting.
+
+Use `selection.count()` in `SelectionBar`. Only offer its `all` action if the
+server supports it. Bind `selected` to `selection.allResultsSelected()` and
+`onSelect` to `selection.selectAllResults`. The selection then includes later
+pages. Deselecting one row records an exception. `selection.value()` returns
+`{ kind: "ids", ids }` or `{ kind: "all", scope, except }`. Check the result
+and permissions again on the server before applying the action. Filters and
+views remain available until an action starts. `selection.clear()` clears
+the entire selection.
+
+For a list query, create `const order = tableOrder({ query, state, href, onChange })` once.
+Give a column `sort: order.by("amount")`. The current direction and the next link
+both follow the query, even when columns move or disappear. The first direction
+declared for a field is its opening direction. A fixed direction has no further
+action once active. Omit `href` and supply `onChange(next)` to sort in place.
+
+Column headings stay visible while the table scrolls in a pane. Use
+`sticky` to pin the first column during horizontal scrolling.
+
+When the server sorts a list, keep the same table and its readable rows
+on screen. Pass the displayed state to `tableOrder` and supply
+`pending: () => request()?.sort` for the requested order. For a manual
+target, set `columns[].sort.pending` to `"ascending"` or `"descending"`.
+The pressed arrow pulses after 200 ms. With reduced motion it changes
+colour once. The column's `aria-sort` still describes the displayed rows.
+A second press reverses the requested direction.
+
+Apply only the latest response. Update the rows, displayed order and URL
+together. Clear the request on failure and offer a retry. Reserve
+`Table loading` for the first load or a change of result set. Discard old
+rows as soon as the scope or read permissions change.
+
+For a date column, set `filter: "issued"` to the name of a `field.dateRange`
+and pass `filters={tableFilters({ query, state, onChange })}` to the table.
+The filter button beside the title opens the same [period panel](/en/ui/v2/filter-sort-group)
+as the filter bar. The title still sorts. Keep the field in the bar so it
+remains available when the column is hidden or the table shows phone rows.
+
+For manual sorting, set `columns[].sort` to a link or an action. Each sortable heading shows a
+sort icon. Set `sort={{ column: 1, direction: "ascending" }}` for the
+second column. The table exposes the current direction through `aria-sort`
+and a directional arrow. When a column width can change, hovering anywhere
+in the header reveals the grips. Dragging stops when the column or its
+adjacent resizable column reaches its limit. Grips support keyboard focus and
+resizing. A drag leaves sorting unchanged.
+
+Columns of like things: fixed widths, cut text, dropped columns and two-line rows on the phone; a text column with `wrap`, such as a note, breaks between words onto as many lines as it needs and is never cut (only a word wider than the column breaks inside it), and the row grows with it while its other cells keep their first line; without a `rest` column, the first column with `wrap` takes the rest of the row, so its text needs few lines, and its `width` is its least; the last column takes the rest of the row, or the one marked `rest` (the name, with a quiet "Geändert" after it at its width); a column of states takes `Chip status quiet`, a dot and a word. OK is the normal state: a quiet `ok` has a grey dot and its word in normal ink; a chip with its ground keeps a green dot, and an unread row keeps its green mark. `warn` and `bad` draw attention with amber or red dots and words. Other quiet states are `neutral` (a grey dot: "Online", "Entwurf"), `open` (a hollow ring: "Öffnet Sa. um 10:00") or `running` (a turning blue ring that stands still for less motion: "Läuft"). Every state keeps its word. Rows part with a quiet line, the head with a clear one; the open row takes the tint of its app (`color`), a chosen row the blue of a selection. One column may show each row's data over time as [`Ticks`](/en/ui/v2/content). A resizable column has its grip on the edge facing the column that takes the remaining space. Drag that edge or use the arrow keys to move it. Fixed columns have no grip. On touch screens the grips stay visible and offer a 42 × 46 px target from the first press.
 
 A short table whose cells say what they are, such as the positions of an order, can leave out its column heads with `head={false}`. The first row then starts the table with no line over it, placeholders stand in the rows' place while they load, and the phone folds the rows as usual. The column names stay in the table as column headers for assistive technology. Without a head nothing sorts, sizes or selects all rows: a sortable column shows no control, a column keeps its `width` without a grip, and `select` keeps only the boxes of the rows. A table people sort or select in keeps its head.
 
@@ -271,9 +476,37 @@ A cell with `{ lines: [first, second] }` makes data rows 52 px high, including t
 
 In a small table, a group's head stands as a `ListGroup` does: the clear line and 16 px of air above it, 6 px under its words, the row's type in 600, and no line under it; the first group has 12 px and no line, because the column heads already part it. The phone form of the table draws its group heads the same way. A large table (with `select` or `sticky`) keeps its 36 px group row on the surface, and a virtual table keeps a fixed 36 px head, because its window counts that height. Neither draws a line between a group heading and its first row, including on the phone.
 
+Group adjacent rows with the same `key`. The table and `Tiles` keep one header
+when a page continues that group. Return the formatted count for the entire
+group in `count` and an additional figure in `meta`. A text `head` toggles its
+rows. A link returned by `head` navigates independently of the adjacent
+disclosure button. Supply `collapsed` and `onCollapsedChange` to share folds
+across views. Use the same `paging` source for both views.
+
+On phones and in `Tiles`, the group heading is a list item. It can contain a
+toggle, a link and an action. A virtual phone list counts headings and open
+details when it announces each item's position. The group's own count still
+refers to records, including those on later pages.
+
+If a page starts with more items from a closed group, Retry keeps that group
+closed and focuses the first new item outside it. If all the new items belong
+to closed groups, focus goes to the last group’s toggle. Focus moves as soon
+as that page arrives, even if the table starts fetching the next one.
+Moving focus elsewhere while the page loads cancels this handoff.
+
+Place a summary before a virtual table as a sibling inside the same `Pane`.
+It scrolls away with the page. The column headings stay at the top and the
+active group stays immediately below them. With `head={false}`, the group
+sticks to the top edge. A virtual table alone in the pane scrolls itself.
+
+The next group pushes the current title, count, and action out together.
+When you scroll back, the previous group returns with its rows. Tab reveals
+the group that owns the focused action. Arrow keys and the cell editor leave
+the column titles and group name visible above the row.
+
 `group(row)` can return an `action` alongside `key`, `head`, `meta` and `count`. It appears as one quiet text action after the group name and figures, with the same small control size on the table and phone list. Give it a meaningful `label` and an `href` or `onClick`.
 
-<Props of="Table Column" />
+<Props of="Table Column ColumnMenu" />
 
 With `virtual`, cells are made only for mounted rows. Declare `virtual.lines: 2` for two-line cells; the virtual phone form uses uniform 56 px two-line rows, including marks, and retains its selection and open actions. `paging` takes the same query result slice as `VirtualList`. Existing small tables keep their ordinary rendering. Selection covers loaded rows only; selecting all loaded rows shows a mixed header checkbox while another page exists. Pressing the header again clears those selected rows.
 
@@ -318,7 +551,7 @@ The list beside the open entry; `Pane detail` holds the entry and leaves on the 
 ### Empty · Loading · Failed
 
 The states, in the place of the rows; their rules are in [States and notices](/en/ui/v2/states-and-notices).
-With existing rows, a loading `Table` reserves each phone row's avatar or mark, time and marks. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape. Without data, it uses two text lines.
+As a `Table` reloads, each phone row reserves space for its avatar or picture, time, and marks. With `select`, a placeholder for the checkbox replaces the avatar and sits beside a product picture. Extra loading rows repeat the last row's shape. Before any data arrives the table reserves two text lines and, when applicable, the checkbox.
 
 <Props of="Empty Loading Failed" />
 

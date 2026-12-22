@@ -8,6 +8,7 @@ import {
   Cells,
   Check,
   Chip,
+  createDraft,
   Digest,
   Icon,
   Input,
@@ -19,6 +20,7 @@ import {
   Setting,
   Table,
   Text,
+  UnsavedBar,
   Workspace,
 } from "@k2b/ui/v2";
 
@@ -28,7 +30,6 @@ const kinds = [
     name: "Gäste",
     icon: "user-question",
     color: "#475569",
-    on: true,
     shown: true,
     label: "„Als Gast“",
     accounts: 23,
@@ -39,7 +40,6 @@ const kinds = [
     name: "Lokale Konten",
     icon: "key",
     color: "#0284c7",
-    on: true,
     shown: true,
     label: "„Mit Cloud-Konto“",
     accounts: 41,
@@ -50,18 +50,37 @@ const kinds = [
     name: "Verzeichnis",
     icon: "building-fortress",
     color: "#7c3aed",
-    on: true,
     shown: false,
     label: "„Mit Firmenkonto“",
     accounts: 128,
     expires: "nach 365 Tagen",
   },
-];
+] as const;
 
 // `saved`: nothing changed yet, so there is nothing to save.
 type Props = { saved?: boolean };
 
 export default function SigninSettings(props: Props) {
+  const draft = createDraft({
+    guest: true,
+    local: true,
+    ipa: true,
+    hours: props.saved ? "8" : "12",
+    idleMinutes: "15",
+    ask: true,
+    address: "https://cloud.example.org",
+    direct: false,
+  });
+  if (!props.saved) draft.set("hours", "8");
+  const signIn = (row: (typeof kinds)[number]) => (
+    <Check
+      switch
+      label={`Anmeldung für ${row.name}`}
+      labelHidden
+      checked={draft.value()[row.key]}
+      onChange={(on) => draft.set(row.key, on)}
+    />
+  );
   return (
     <Workspace
       sidebar={
@@ -97,20 +116,12 @@ export default function SigninSettings(props: Props) {
         <Bar
           start={<Path label="Ort" items={[{ label: "Anmeldung & Sicherheit" }, { label: "Anmeldung" }]} />}
           end={
-            <>
-              {props.saved ? undefined : <Chip yours>1 Änderung</Chip>}
-              <Button variant="ghost" icon="book" href="#anleitung">
-                Anleitung
-              </Button>
-              <Button disabled={props.saved}>Verwerfen</Button>
-              <Button variant="primary" floats disabled={props.saved}>
-                Speichern
-              </Button>
-            </>
+            <Button variant="ghost" icon="book" href="#anleitung">
+              Anleitung
+            </Button>
           }
         />
       }
-      primary={{ label: "Speichern", disabled: props.saved }}
     >
       <Pane label="Anmeldung">
         <Cells>
@@ -149,7 +160,7 @@ export default function SigninSettings(props: Props) {
                 phone={(row) => ({
                   lines: [row.name, `${row.accounts} Konten · ${row.expires}`],
                   mark: { icon: row.icon, color: row.color },
-                  marks: row.on ? <Chip status="ok">An</Chip> : <Chip>Aus</Chip>,
+                  marks: signIn(row),
                 })}
                 columns={[
                   {
@@ -158,7 +169,7 @@ export default function SigninSettings(props: Props) {
                     mark: (row) => ({ icon: row.icon, color: row.color }),
                     cell: (row) => row.name,
                   },
-                  { title: "Anmelden", width: { min: 100, default: 110 }, cell: (row) => <Check switch label="An" checked={row.on} /> },
+                  { title: "Anmelden", width: { min: 100, default: 110 }, cell: signIn },
                   {
                     title: "Auf Anmeldeseite",
                     width: { min: 120, default: 140 },
@@ -188,24 +199,44 @@ export default function SigninSettings(props: Props) {
               <Setting
                 label="Angemeldet bleiben"
                 hint="Danach muss man sich neu anmelden."
-                was={props.saved ? undefined : "12 Std."}
-                action={{ label: "Auf Standard zurücksetzen", icon: "arrow-back-up" }}
+                was={draft.changed("hours") ? `${draft.stored().hours} Std.` : undefined}
+                action={{ label: "Auf Standard zurücksetzen", icon: "arrow-back-up", onClick: () => draft.set("hours", "12") }}
               >
-                <Input type="number" value="8" end={<Text type="meta">Std.</Text>} />
+                <Input
+                  type="number"
+                  value={draft.value().hours}
+                  onInput={(value) => draft.set("hours", value)}
+                  end={<Text type="meta">Std.</Text>}
+                />
               </Setting>
               <Setting label="Gemeinschaftsrechner" hint="Abmelden, wenn niemand den Rechner nutzt.">
-                <Input type="number" value="15" end={<Text type="meta">Min. ohne Eingabe</Text>} />
+                <Input
+                  type="number"
+                  value={draft.value().idleMinutes}
+                  onInput={(value) => draft.set("idleMinutes", value)}
+                  end={<Text type="meta">Min. ohne Eingabe</Text>}
+                />
               </Setting>
             </Section>
             <Section title="App-Freigabe" count="6 Geräte gekoppelt">
               <Setting label="Neue Apps fragen" hint="Apps auf Geräten brauchen eine Freigabe vor dem ersten Zugriff.">
-                <Check switch label="An" checked />
+                <Check
+                  switch
+                  label={draft.value().ask ? "An" : "Aus"}
+                  checked={draft.value().ask}
+                  onChange={(on) => draft.set("ask", on)}
+                />
               </Setting>
               <Setting label="Adresse" hint="Von hier aus wird die Freigabe angefragt.">
-                <Input type="url" value="https://cloud.example.org" />
+                <Input type="url" value={draft.value().address} onInput={(value) => draft.set("address", value)} />
               </Setting>
               <Setting label="Admins koppeln direkt" hint="Ohne Bestätigung durch die Person.">
-                <Check switch label="Aus" />
+                <Check
+                  switch
+                  label={draft.value().direct ? "An" : "Aus"}
+                  checked={draft.value().direct}
+                  onChange={(on) => draft.set("direct", on)}
+                />
               </Setting>
             </Section>
           </Pane>
@@ -236,48 +267,63 @@ export default function SigninSettings(props: Props) {
             <Section title="Zuletzt geändert" more={{ label: "Protokoll", href: "/audit", forward: true }}>
               <Digest
                 label="Zuletzt geändert"
+                timeline
                 activity={[
                   {
+                    id: "guests",
                     person: { name: "Ada Renz" },
+                    actor: "Ada Renz",
                     text: (
                       <>
-                        <Text href="/people/ada" weight="strong">
-                          Ada Renz
-                        </Text>
-                        : Gäste laufen nach 30 statt 14 Tagen ab
+                        <Text weight="strong">Gastzugang</Text> von 14 auf 30 Tage verlängert
                       </>
                     ),
                     time: "gestern, 16:20",
+                    detail: () => (
+                      <>
+                        Geändert von <Text href="/people/ada">Ada Renz</Text>
+                      </>
+                    ),
                   },
                   {
+                    id: "directory",
                     person: { name: "Mira Solberg" },
+                    actor: "Mira Solberg",
                     text: (
                       <>
-                        <Text href="/people/mira" weight="strong">
-                          Mira Solberg
-                        </Text>
-                        : Verzeichnis auf der Anmeldeseite versteckt
+                        <Text weight="strong">Verzeichnis</Text> auf der Anmeldeseite ausgeblendet
                       </>
                     ),
                     time: "Mo., 10:05",
+                    detail: () => (
+                      <>
+                        Geändert von <Text href="/people/mira">Mira Solberg</Text>
+                      </>
+                    ),
                   },
                   {
+                    id: "apps",
                     person: { name: "Tom Oswald" },
+                    actor: "Tom Oswald",
                     text: (
                       <>
-                        <Text href="/people/tom" weight="strong">
-                          Tom Oswald
-                        </Text>
-                        : App-Freigabe eingeschaltet
+                        <Text weight="strong">App-Freigabe</Text> eingeschaltet
                       </>
                     ),
                     time: "18.11., 14:47",
+                    detail: () => (
+                      <>
+                        Geändert von <Text href="/people/tom">Tom Oswald</Text>
+                      </>
+                    ),
                   },
                 ]}
               />
             </Section>
           </Pane>
         </Pane.Split>
+        {/* The example confirms the change locally. In an app, return what the server actually saved. */}
+        <UnsavedBar draft={draft} onSave={(value) => value} />
       </Pane>
     </Workspace>
   );

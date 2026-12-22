@@ -1,8 +1,8 @@
 // Recipe: the home of one place (a base, a project): its key numbers with a short history, then its things grouped
 // as they are arranged, each with its mark, its figures and its state, then who changed what.
-import { Bar, Cells, Chip, Digest, Input, Mark, Nav, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
+import { Bar, Cells, Chip, Digest, Input, Nav, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
 
-// Each kind of thing has one colour, so a table looks like a table in the sidebar, in a row and in a sentence.
+// Each kind of thing has one colour, so a table looks like a table in the sidebar and in a row.
 const kind = {
   table: { icon: "table", color: "#008f4c" },
   form: { icon: "forms", color: "#c2410c" },
@@ -143,49 +143,53 @@ export default function PlaceHome(props: Props) {
         <Section title="Zuletzt geändert">
           <Digest
             label="Zuletzt geändert"
+            timeline
             activity={[
               {
+                id: "order",
                 person: { name: "Felix Thal" },
+                actor: "Felix Thal",
                 text: (
                   <>
-                    <Text href="/people/felix" weight="strong">
-                      Felix Thal
-                    </Text>{" "}
-                    hat{" "}
-                    <Text href="/orders/kitchen" weight="strong">
-                      Küche Lindqvist
-                    </Text>{" "}
-                    in <Mark {...kind.table} />
-                    <Text weight="strong">Aufträge</Text> auf „In Arbeit“ gesetzt
+                    <Text weight="strong">Küche Lindqvist</Text> auf „In Arbeit“ gesetzt
                   </>
                 ),
                 time: "09:42",
+                place: "Aufträge",
+                detail: () => (
+                  <>
+                    Geändert von <Text href="/people/felix">Felix Thal</Text>. <Text href="/orders/kitchen">Auftrag öffnen</Text>
+                  </>
+                ),
               },
               {
-                person: { name: "Webformular", initials: "W", color: "#475569" },
+                id: "form",
+                icon: "code",
+                actor: null,
                 text: (
                   <>
-                    <Mark {...kind.form} />
-                    <Text weight="strong">Auftrag annehmen</Text> hat „Bad Oswald, Waschtisch“ angelegt
+                    <Text weight="strong">Bad Oswald, Waschtisch</Text> angelegt
                   </>
                 ),
                 time: "09:38",
+                place: "Auftrag annehmen",
+                href: "#formular",
               },
               {
+                id: "appointments",
                 person: { name: "Jonas Kern" },
+                actor: "Jonas Kern",
                 text: (
                   <>
-                    <Text href="/people/jonas" weight="strong">
-                      Jonas Kern
-                    </Text>{" "}
-                    hat 6 Termine in <Mark {...kind.table} />
-                    <Text href="/appointments" weight="strong">
-                      Termine
-                    </Text>{" "}
-                    auf Donnerstag verschoben
+                    6 <Text weight="strong">Termine</Text> auf Donnerstag verschoben
                   </>
                 ),
                 time: "08:57",
+                detail: () => (
+                  <>
+                    Geändert von <Text href="/people/jonas">Jonas Kern</Text>. <Text href="/appointments">Termine öffnen</Text>
+                  </>
+                ),
               },
             ]}
           />

@@ -7,6 +7,10 @@ export const phoneLoadingCases = [
   "table-mark",
   "table-avatar",
   "table-select",
+  "table-select-avatar",
+  "table-select-plain",
+  "table-select-empty",
+  "table-select-grouped",
   "table-mixed",
   "table-many",
   "table-grouped",
@@ -20,16 +24,19 @@ export type LoadingCase = (typeof loadingCases)[number];
 
 export const PhoneLoadingFixture = (props: { example: (typeof phoneLoadingCases)[number] }) => {
   const rows = Array.from({ length: props.example === "table-many" ? 100 : 3 }, (_, index) => ({ index, name: `Run ${index + 1}` }));
-  const marks = (row: (typeof rows)[number]) => props.example !== "table-empty" && !(props.example === "table-mixed" && row.index === 0);
+  const firstPage = props.example.endsWith("-empty");
+  const marks = (row: (typeof rows)[number]) => !firstPage && !(props.example === "table-mixed" && row.index === 0);
   const table = (loading: boolean) => (
     <Table
       label="Runs"
-      rows={loading && props.example === "table-empty" ? [] : loading && props.example === "table-mixed" ? rows.slice(0, 2) : rows}
+      rows={loading && firstPage ? [] : loading && props.example === "table-mixed" ? rows.slice(0, 2) : rows}
       rowKey={(row) => String(row.index)}
       loading={loading ? { rows: rows.length } : false}
       columns={[{ title: "Run", cell: (row) => row.name }]}
-      group={props.example === "table-grouped" ? () => ({ key: "today", head: () => "Today" }) : undefined}
-      select={props.example === "table-select" ? { all: "Select", row: (row) => row.name, selected: [], onChange: () => {} } : undefined}
+      group={props.example.endsWith("-grouped") ? () => ({ key: "today", head: () => "Today" }) : undefined}
+      select={
+        props.example.startsWith("table-select") ? { all: "Select", row: (row) => row.name, selected: [], onChange: () => {} } : undefined
+      }
       phone={(row) => ({
         lines: [row.name, "Worker · request-42"],
         mark:
@@ -37,7 +44,9 @@ export const PhoneLoadingFixture = (props: { example: (typeof phoneLoadingCases)
             ? { icon: "calendar-event" }
             : undefined,
         avatar:
-          props.example === "table-avatar" || (props.example === "table-mixed" && row.index > 0) ? { name: "Alex Example" } : undefined,
+          props.example === "table-avatar" || props.example === "table-select-avatar" || (props.example === "table-mixed" && row.index > 0)
+            ? { name: "Alex Example" }
+            : undefined,
         time:
           props.example === "table-slots" ? (row.index === 0 ? 0 : row.index === 1 ? "" : undefined) : marks(row) ? "18:20:00" : undefined,
         marks: !marks(row) ? undefined : props.example === "table-slots" ? (

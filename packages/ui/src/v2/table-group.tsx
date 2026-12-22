@@ -1,0 +1,146 @@
+import { createEffect, createMemo, createSignal, createUniqueId, type JSX, onCleanup, Show } from "solid-js";
+import { ActionButton } from "./button";
+import { Icon } from "./marks";
+import type { Action } from "./types";
+
+/** A run of adjacent items. Count describes the whole group, including any pages still to load. */
+export type TableGroup = {
+  key: string;
+  /** A plain title toggles the group. A linked title keeps its own destination next to the toggle. */
+  head: () => JSX.Element;
+  count?: string;
+  meta?: string;
+  action?: Action;
+  /** Supply both to share the folded state across presentations. */
+  collapsed?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
+};
+
+export function createGroupFolds() {
+  const [closed, setClosed] = createSignal<ReadonlySet<string>>(new Set());
+  const collapsed = (group: TableGroup) => group.collapsed ?? closed().has(group.key);
+  const toggle = (group: TableGroup) => {
+    const next = !collapsed(group);
+    if (group.collapsed === undefined) {
+      const updated = new Set(closed());
+      if (next) updated.add(group.key);
+      else updated.delete(group.key);
+      setClosed(updated);
+    }
+    group.onCollapsedChange?.(next);
+  };
+  return { collapsed, toggle };
+}
+
+// Sticky headings share one top edge. Keep their opaque surfaces there, but let the next heading push the
+// previous title and its controls away together. Look up the mounted bands only when the rendered run changes.
+export function watchGroupHeads(root: HTMLElement, grouped: () => boolean, drawn: () => unknown) {
+  createEffect(() => {
+    if (!grouped()) return;
+    let bands: NodeListOf<HTMLElement>;
+    let leaving: HTMLElement | undefined;
+    const move = () => {
+      let next: HTMLElement | undefined;
+      let shift = 0;
+      if (bands.length > 1) {
+        const edge = bands[0]!.getBoundingClientRect().top;
+        // All earlier heads are already covered. Even a long, unwindowed list needs only a binary search.
+        let low = 0;
+        let high = bands.length;
+        while (high - low > 1) {
+          const mid = (low + high) >>> 1;
+          if (bands[mid]!.getBoundingClientRect().top <= edge) low = mid;
+          else high = mid;
+        }
+        if (high < bands.length) {
+          const band = bands[low]!;
+          shift = bands[high]!.getBoundingClientRect().top - band.getBoundingClientRect().bottom;
+          if (shift < 0) next = band.querySelector<HTMLElement>(".k2-group-row") ?? undefined;
+        }
+      }
+      if (leaving && leaving !== next) leaving.style.removeProperty("translate");
+      leaving = next;
+      if (next) next.style.translate = `0 ${shift}px`;
+    };
+    createEffect(() => {
+      drawn();
+      bands = root.querySelectorAll(":scope > tr[data-group] > td, :scope > .k2-list > .k2-bar[data-group], :scope > .k2-tile-group");
+      move();
+    });
+    const scroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(root)) move();
+    };
+    // The phone list can mount inside its own resize callback. Its first move happened above.
+    // Reobserving the same box before that delivery finishes causes a resize loop in WebKit.
+    const resize = new ResizeObserver(move);
+    const frame = requestAnimationFrame(() => resize.observe(root));
+    document.addEventListener("scroll", scroll, true);
+    onCleanup(() => {
+      document.removeEventListener("scroll", scroll, true);
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+      leaving?.style.removeProperty("translate");
+    });
+  });
+}
+
+// Tab can reach a link or toggle in an earlier, fully covered sticky band. Reveal its own position in the
+// list before the user acts on it. In a table the row is still in flow, on phones and tiles the band itself sticks.
+function revealGroup(event: FocusEvent & { currentTarget: HTMLSpanElement }) {
+  const row = event.currentTarget;
+  const band = row.parentElement;
+  if (!band || !(event.target instanceof HTMLElement) || !event.target.matches(":focus-visible")) return;
+  const box = event.target.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  if (!row.style.translate && (!hit?.closest("tr[data-group], .k2-bar[data-group], .k2-tile-group") || band.contains(hit))) return;
+  const origin = band.closest("tr[data-group]") ?? band;
+  if (origin === band) band.style.position = "relative";
+  origin.scrollIntoView({ block: "start", inline: "nearest" });
+  if (origin === band) band.style.removeProperty("position");
+}
+
+/** Shared by the table, its phone rows and the tile grid. Never put a link inside the button. */
+export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<typeof createGroupFolds>; held?: boolean }) => {
+  const id = createUniqueId();
+  const head = createMemo(() => props.group.head());
+  const plain = () => typeof head() === "string" || typeof head() === "number";
+  const collapsed = () => props.folds.collapsed(props.group);
+  const summary = () => props.group.meta !== props.group.count && props.group.meta;
+  return (
+    <span
+      class="k2-group-row"
+      data-summary={summary() ? "" : undefined}
+      data-held={props.held ? "" : undefined}
+      inert={props.held}
+      onFocusIn={revealGroup}
+    >
+      <button
+        type="button"
+        class="k2-group-toggle"
+        aria-expanded={!collapsed()}
+        aria-labelledby={plain() ? undefined : id}
+        onClick={() => props.folds.toggle(props.group)}
+      >
+        <Icon name={collapsed() ? "chevron-right" : "chevron-down"} />
+        <Show when={plain()}>
+          <span class="k2-group-label">{head()}</span>
+        </Show>
+      </button>
+      <Show when={!plain()}>
+        <span class="k2-group-label" id={id}>
+          {head()}
+        </span>
+      </Show>
+      <Show when={props.group.count}>
+        <span class="k2-group-row-count">{props.group.count}</span>
+      </Show>
+      <Show when={summary()}>
+        <span class="k2-group-row-meta">{summary()}</span>
+      </Show>
+      <Show when={props.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
+      <Show when={props.held}>
+        <span class="k2-skel" data-over="" aria-hidden="true" />
+      </Show>
+    </span>
+  );
+};

@@ -562,10 +562,9 @@ test("the open file shows a large preview 4:3 from edge to edge, and the list le
   });
 });
 
-// rows of two lines in a narrow list pane (1024) and on the phone (390): a table people choose rows of shows its box
-// there always, in the place of the face or the mark (#4604: the box takes the lead's place, nothing moves)
+// A selectable table keeps a file's picture beside the box, both in a narrow pane and on the phone.
 for (const width of [1024, 390])
-  test(`in rows of two lines a file people can choose shows its box in the lead's place at ${width} px`, async () => {
+  test(`the box selects a file and its thumbnail opens it at ${width} px`, async () => {
     await withPage(
       "list",
       async (page) => {
@@ -574,22 +573,32 @@ for (const width of [1024, 390])
           await page.evaluate(() => document.querySelector(".k2-pane[data-detail]")?.remove());
           await settled(page);
         }
-        const lead = await page.locator(".k2-table-phone .k2-row", { hasText: "Ansicht Front Eiche.jpg" }).evaluate((row) => {
-          const element = row.querySelector(":scope > .k2-row-lead")!;
-          const box = element.querySelector(".k2-mark")!.getBoundingClientRect();
+        const file = page.locator(".k2-table-phone .k2-row", { hasText: "Ansicht Front Eiche.jpg" });
+        const lead = await file.evaluate((row) => {
+          const box = row.querySelector(".k2-mark-input")!.getBoundingClientRect();
+          const picture = row.querySelector(".k2-row-lead > .k2-mk")!;
+          const mark = picture.getBoundingClientRect();
           const text = row.querySelector(".k2-row-title")!.getBoundingClientRect();
           const edge = row.getBoundingClientRect();
           return {
-            box: box.width > 0,
-            // the box stands alone in the lead: no thumbnail beside it
-            alone: element.querySelector(".k2-mk") === null,
-            // box and name stand in this order inside the row
-            order: box.left >= edge.left && text.left >= box.right && text.right <= edge.right + 0.5,
+            box: box.width >= 44 && box.height >= 44,
+            visible: mark.width > 0 && getComputedStyle(picture).opacity === "1",
+            order: box.left >= edge.left && box.right <= mark.left && mark.right <= text.left && text.right <= edge.right + 0.5,
           };
         });
-        expect(lead).toEqual({ box: true, alone: true, order: true });
+        expect(lead).toEqual({ box: true, visible: true, order: true });
+        const check = file.getByRole("checkbox");
+        await check.tap();
+        await settled(page);
+        expect(await check.isChecked()).toBe(true);
+        expect(new URL(page.url()).hash).toBe("");
+        const picture = (await file.locator(".k2-row-lead > .k2-mk").boundingBox())!;
+        await page.touchscreen.tap(picture.x + picture.width / 2, picture.y + picture.height / 2);
+        await page.waitForURL((url) => url.hash === "#front");
+        expect(await check.isChecked()).toBe(true);
       },
       width,
+      true,
     );
   });
 
@@ -700,6 +709,67 @@ test("a setting stands with its value beside its name, and an unsaved change say
       expect(found).toEqual({ under: true });
     },
     390,
+  );
+});
+
+test("the settings page keeps its change count and both actions in view across the split", async () => {
+  await withPage("settings", async (page) => {
+    const bar = page.getByRole("region", { name: "Ungespeicherte Änderungen" });
+    await bar.getByText("1 Änderung", { exact: true }).waitFor();
+    for (const width of [1440, 1024, 800, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      const visible = await bar.evaluate((bar) => {
+        const bounds = bar.getBoundingClientRect();
+        const count = bar.querySelector("b")!;
+        return {
+          inside: bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight,
+          whole: count.offsetWidth <= count.parentElement!.clientWidth,
+          actions: [...bar.querySelectorAll("button")]
+            .filter((button) => {
+              const box = button.getBoundingClientRect();
+              return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+            })
+            .map((button) => button.textContent?.trim()),
+        };
+      });
+      expect({ width, ...visible }).toEqual({ width, inside: true, whole: true, actions: ["Verwerfen", "Speichern"] });
+    }
+    const hours = page.locator('[data-k2-part="Setting"] input').first();
+    await bar.getByRole("button", { name: "Verwerfen" }).click();
+    await bar.waitFor({ state: "detached" });
+    expect(await hours.inputValue()).toBe("12");
+    await hours.fill("7");
+    await bar.getByRole("button", { name: "Speichern" }).click();
+    await bar.waitFor({ state: "detached" });
+    await hours.fill("6");
+    await page.keyboard.press("Escape");
+    await bar.waitFor({ state: "detached" });
+    expect(await hours.inputValue()).toBe("7");
+  });
+});
+
+test("the settings page keeps the same draft when the account switches move between phone and desktop", async () => {
+  await withPage(
+    "settings",
+    async (page) => {
+      const bar = page.getByRole("region", { name: "Ungespeicherte Änderungen" });
+      await bar.getByRole("button", { name: "Verwerfen" }).tap();
+      await bar.waitFor({ state: "detached" });
+      const guests = page.getByRole("switch", { name: "Anmeldung für Gäste" });
+      await guests.locator("..").tap();
+      await bar.getByText("1 Änderung", { exact: true }).waitFor();
+      expect(await guests.isChecked()).toBe(false);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await settled(page);
+      await page.locator(".k2-table").getByRole("switch", { name: "Anmeldung für Gäste" }).waitFor();
+      expect(await guests.isChecked()).toBe(false);
+      await guests.press("Space");
+      await bar.waitFor({ state: "detached" });
+      expect(await guests.isChecked()).toBe(true);
+    },
+    390,
+    true,
   );
 });
 

@@ -291,6 +291,7 @@ export default function TableScreen(props: TableScreenProps) {
         }
         status={
           <FilterBar
+            history="push"
             query={listQuery()}
             state={state()}
             base={base()}
@@ -313,7 +314,7 @@ export default function TableScreen(props: TableScreenProps) {
                       </Show>
                     </span>
                     <span class="gv-tsep" aria-hidden="true" />
-                    <ListOrder query={listQuery()} state={state()} onChange={change} icons />
+                    <ListOrder history="push" query={listQuery()} state={state()} onChange={change} icons />
                   </span>
                 </Canvas>
                 {/* the kind of the view (mockup `.kindsw`), the same part as the tiles and calendar views */}

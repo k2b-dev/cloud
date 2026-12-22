@@ -70,6 +70,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
       head={props.head}
       status={
         <FilterBar
+          history="push"
           query={props.query}
           state={props.state}
           base={props.viewState}

@@ -297,8 +297,27 @@ test("keys: Enter opens the editor in its values, Space ticks, Escape returns to
   });
 });
 
-test("the address is the state: one history entry per editor, back restores, a reload shows the same", async () => {
-  await withPage(articles, async (page) => {
+test.each(["replace", "manual"])("filters and order share the %s policy without adding entries", async (mode) => {
+  await withPage(mode === "manual" ? `${articles}&_manual` : articles, async (page) => {
+    const length = await page.evaluate(() => history.length);
+    const initial = page.url();
+    await page.locator(".k2-fbar-item:first-child .k2-stmt-b").click();
+    await page.getByRole("option", { name: /Online/ }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /Eingang/ }).click();
+    await page.getByRole("menuitemradio", { name: "Preis ↓" }).click();
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    expect(await page.evaluate(() => window.__changes?.length)).toBe(2);
+    if (mode === "manual") expect(page.url()).toBe(initial);
+    else {
+      expect(new URL(page.url()).searchParams.get("sort")).toBe("price.desc");
+      expect(new URL(page.url()).searchParams.get("status")).toContain("online");
+    }
+  });
+});
+
+test("opt-in push: one history entry per editor, back restores, a reload shows the same", async () => {
+  await withPage(`${articles}&_push`, async (page) => {
     const length = await page.evaluate(() => history.length);
     await page.locator(".k2-fbar-item:first-child .k2-stmt-b").click();
     await page.getByRole("option", { name: /Online/ }).click();
@@ -320,7 +339,7 @@ test("the address is the state: one history entry per editor, back restores, a r
     expect((await statements(page))[0]).toBe("Status ist Eingeliefert oder Fotografiert");
     // "Zurücksetzen" returns to the view (here: no filters) in one step
     await page.getByRole("button", { name: "Zurücksetzen" }).click();
-    expect(new URL(page.url()).search).toBe("");
+    expect(new URL(page.url()).searchParams.has("status")).toBe(false);
     expect(await statements(page)).toEqual([]);
     expect(await page.getByRole("button", { name: "Zurücksetzen" }).count()).toBe(0);
   });
@@ -649,7 +668,7 @@ const sheetAt = async (page: Page, field: string, statement: string) => {
 
 test("phone: each sheet session is one history entry, so Back returns to the state of the session before", async () => {
   await withPage(
-    articles,
+    `${articles}&_push`,
     async (page) => {
       const session = async (value: RegExp) => {
         await openSheet(page);
@@ -711,14 +730,19 @@ test("phone: a range editor follows a reset, so a new end never brings back the 
   );
 });
 
-test("at the length limit, presets and sorts that would not fit are locked where they are offered", async () => {
+test("at the length limit, the period cannot be applied and sorts that would not fit are locked", async () => {
   const base = "status=consigned&q=";
   const search = `${base}${"x".repeat(1995 - base.length)}`;
   await withPage(search, async (page) => {
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     await page.getByRole("menuitem", { name: /Eingang/ }).click();
-    await page.locator(".k2-fpop [role=option]").first().waitFor();
-    expect(await page.getByRole("option", { name: "letzte 7 Tage" }).getAttribute("aria-disabled")).toBe("true");
+    const url = page.url();
+    await page.getByRole("option", { name: "letzte 7 Tage" }).click();
+    expect(await page.getByRole("button", { name: "Übernehmen" }).isDisabled()).toBe(true);
+    expect(await page.locator(".k2-period [role=status]").textContent()).toContain("Die Adresse ist voll.");
+    await page.keyboard.press("Enter");
+    await page.getByRole("dialog", { name: "Eingang wählen" }).waitFor({ state: "visible" });
+    expect(page.url()).toBe(url);
   });
   await withPage(
     search,

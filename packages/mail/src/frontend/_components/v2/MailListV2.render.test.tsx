@@ -127,6 +127,8 @@ describe("Mail's empty list", () => {
     const html = render({ kind: "inbox" }, { error: "load_failed" });
     expect(motif(html)).toBe("error");
     expect(title(html)).toBe("Konnte nicht geladen werden");
-    expect(buttons(html)).toEqual(["Erneut versuchen"]);
+    const retry = [...html.matchAll(/<button\b[^>]*class="k2-state-inline"[^>]*>([\s\S]*?)<\/button>/g)];
+    expect(retry.map((match) => match[1]!.replace(/<[^>]*>/g, ""))).toEqual(["Erneut versuchen"]);
+    expect(buttons(html)).toEqual([]);
   });
 });

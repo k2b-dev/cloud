@@ -1,25 +1,23 @@
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { ownerlessGuard } from "./ownerless-guard";
 
-/**
- * A bundle of a test entry in `packages/ui/test` with Solid's compiler, for the server (`ssr`, an ES module for Bun)
- * or the browser (`dom`, a script with the development build of Solid, which throws on a hydration mismatch). Both
- * are hydratable.
- */
-export const bundleV2Entry = async (entry: string, generate: "ssr" | "dom"): Promise<string> => {
+/** Compile a hydratable fixture with Solid's strict development checks in the browser. */
+const buildEntry = async (entry: string, mode: "ssr" | "dom" | "modules") => {
+  const generate = mode === "ssr" ? "ssr" : "dom";
   const { transformAsync } = await import("@babel/core");
   const typescript = (await import("@babel/preset-typescript")).default;
   const solid = (await import("babel-preset-solid")).default;
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, entry)],
     target: generate === "ssr" ? "bun" : "browser",
-    format: generate === "ssr" ? "esm" : "iife",
+    format: mode === "dom" ? "iife" : "esm",
+    ...(mode === "modules" && { splitting: true, metafile: true, naming: { entry: "[name].js", chunk: "[name]-[hash].js" } }),
     conditions: generate === "ssr" ? [] : ["browser", "development"],
     plugins: [
       {
         name: "v2-entry",
         setup(builder) {
-          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
+          builder.onLoad({ filter: /\.[jt]sx$/ }, async ({ path }) => {
             const result = await transformAsync(await Bun.file(path).text(), {
               filename: path,
               babelrc: false,
@@ -34,6 +32,21 @@ export const bundleV2Entry = async (entry: string, generate: "ssr" | "dom"): Pro
     ],
   });
   if (!build.success) throw new AggregateError(build.logs, `${entry} bundle failed`);
+  return build;
+};
+
+/** A server module or one self-contained browser script for a fixture in `packages/ui/test`. */
+export const bundleV2Entry = async (entry: string, generate: "ssr" | "dom"): Promise<string> => {
+  const build = await buildEntry(entry, generate);
   // the browser's bundle fails its test on a computation without an owner
   return generate === "dom" ? ownerlessGuard + (await build.outputs[0]!.text()) : build.outputs[0]!.text();
+};
+
+/** Keep dynamic imports separate so a test can delay or refuse the real request for one control. */
+export const splitV2Entry = async (entry: string) => {
+  const build = await buildEntry(entry, "modules");
+  if (!build.metafile) throw new Error(`Missing module graph for ${entry}`);
+  const outputs = new Map(Object.entries(build.metafile.outputs).map(([path, output]) => [basename(path), output]));
+  const scripts = new Map(await Promise.all(build.outputs.map(async (output) => [basename(output.path), await output.text()] as const)));
+  return { outputs, scripts };
 };

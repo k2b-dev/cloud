@@ -19,13 +19,16 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | an exception in the statement ("1 ohne Zugriff") | `StatusRow marks` with a `Chip status` | – |
 | many like records, one per line; a row selected for pairing | `List` of `Row`; a list without a bound: `VirtualList` with `paging`; pairing uses `Row select={{ selected, mode: "tint" }}`: whole-row blue tint, the same quiet divider as every row, no checkbox or border; distinct from `current` (open) and `tick` (done) | `mail.tsx` |
 | a record with a face (a base, a file, a table); an overview of such records with figures, people and a history; the first start of an app without data | `Mark` (`Row mark`, the `color` of a `Nav` item or of a tile); `Tiles variant="card"` (+ `create` for the new one); first start: `Pane center`, `Tiles perRow={4}` with `preview` and `onOpen`; tiles the person arranges (a start page's widgets): `Board` | `overview.tsx`, `start.tsx` |
-| who did what; several people at once (a team, who has access) | `Digest activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
+| who did what; several people at once (a team, who has access) | `Digest timeline activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
 | a short history beside a number | `Spark`; in a cell `Cells.Cell trend` | `home.tsx` |
 | many like records with columns; a row that unfolds in place (an article's stock per warehouse); a short table whose columns explain themselves (an order's positions) | `Table`; rows without a bound: `virtual` and `paging`; unfolding: `expand` with a `rowKey`; no visible column heads: `head={false}` (nothing sorts, sizes or selects all rows then) | `table.tsx`, `table-expand.tsx`, `table-without-head.tsx` |
-| a large table: select rows, groups, sticky first column | `Table` with `rowKey`, `select`, `group`, `sticky`; `SelectionBar` | – |
-| rows the person sorts by a column | a column's `sort` (`href` to the sorted page) and the table's `sort` (the column sorted now) | – |
-| a list or table people filter, sort or group; files, photos, pages as a list, a grid and the open one | `defineListQuery` (`@k2b/ui/v2/list-query`), then `FilterBar` and `ListOrder`, placed as [list queries](list-queries.md) says (a `StatusRow selection` takes the place of the status row while selecting); for files `Table` column `mark` (thumbnail), `Tiles variant="media"` with `select`, `Preview` in the detail, `Nav quota={<NavQuota … />}` | `files.tsx`, `filtered-table.tsx` |
+| grouped rows, selection across pages or a fixed first column | Give `Table` a stable `rowKey`. Use `group` for sections, `select` with `SelectionBar` for selection and `sticky` for the first column. | `article-table.tsx`, `receipt-table.tsx` |
+| sorting and personal column widths or visibility | Bind each sortable column with `tableOrder({ query, state, onChange }).by("field")`. Use `createTableLayout` for the columns, `ColumnMenu` for choices and `readTableLayout` on the server for reloads. | `filtered-table.tsx`, `receipt-table.tsx` |
+| editing a value in a table | Give the column a stable `id` and an `editor`. Return a `TableSaveResult` from the save. Use `readOnlyReason` to explain a lock. | `editable-table.tsx` |
+| a searchable list with filters | Declare `defineListQuery` once. Use `FilterBar search={…} statements="below"`, count in the active tab and `display` on the right. Sort by column header or use `ListOrder sort="icon"` for tiles. | `filtered-table.tsx`, [list queries](list-queries.md) |
+| work due above a list | `Pending` in the same scrolling pane, one item per kind, no section when empty | `filtered-table.tsx` |
 | filter values that load (people, customers) | a `lookup` field: `FilterBar` opens `Lookup`; in a form, `Lookup` itself | `filtered-table.tsx` |
+| a period in a filter, a report or a column header | Use `field.dateRange` in a list query, `PeriodPicker` for a standalone pill or `PeriodPanel` for a custom trigger. | `period-picker.tsx` |
 | saved views of a list | `FilterBar views` with the app's `ViewStore`s (cookie, own table, none); leave it out and nothing is saved | – |
 | a month of events, an agenda in a narrow pane | `Calendar` directly in a `Pane` | `calendar.tsx` |
 | a list beside the open entry | `Pane.Split` with a `Pane detail` | `list-detail.tsx` |
@@ -54,6 +57,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
 | an action under way (saving, sending) | `Button busy`, `busy` on an `Action`; an action that cannot be taken now: `disabled`, with `reason` saying why | `actions.tsx` |
+| an individual action or choice on a single surface | `TileButton` with `onClick` or `href`. Use `type="radio"` with a shared name and selection, or `type="checkbox"` for independent choices. The parent lays out the tiles. | `tile-buttons.tsx` |
 | a toggle that is on or off (favourite, reply to all) | `Button pressed` (`true` on, `false` off) | `actions.tsx` |
 | a token, key or ID to read and copy; a command or code to copy (a terminal's output) | `Facts` item with `mono` and `copy`; `Code` (`terminal`) | – |
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
@@ -93,7 +97,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 - The main action of the open record MUST be the one filled button in its head.
 - A head that only names the place (a path, a search) MUST be left out, also when the mockup draws it.
 - An action of the assistant MUST be `Button variant="ai"`. Its label MUST be the verb alone and MUST NOT name the assistant. It MAY stand beside the primary button.
-- A page that changes stored settings MUST save with `UnsavedBar`. The recipe `settings-page` saves through buttons in its head: do not copy its save controls.
+- A page that changes stored settings MUST save with `UnsavedBar`. See `settings-page.tsx` in the [recipes](recipes.md).
 - A form that creates a record MUST have its save as the one primary button in the `foot` of its pane.
 - A dialog or sheet MUST have one primary action and MUST NOT hold tabs. [Overlays](primitives.md#overlays-dialog-menu-popover-toast) owns the details.
 

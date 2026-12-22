@@ -50,7 +50,9 @@ When the whole place of a main page is empty, failed or opened for the first tim
 ### Failed
 
 - Data that never loaded, in the place of that data.
-- Its sentence says what stays as it is; its button loads again.
+- The sentence says what stays in place. The underlined retry button follows
+  the text. To place it within a translation, use `{action}` in `text` and
+  set `retryLabel` to words that fit the sentence.
 
 ### Notice
 
@@ -92,6 +94,8 @@ Nothing to do: a check in a green circle in the middle of the free place, with i
 Skeleton rows where the list will stand. Set `lines={1}`, `2` or `3` for the same text slots as `Row.lines`. Set `lead="icon"`, `"mark"` or `"avatar"` to reserve the lead's size and text edge. Add `action="icon"` for a row with an action button that has a symbol, `action` for one with words alone: it reserves the button beside the title on wide screens and below the text on phones. Add `end="text"` or `end="button"` for what `Row.end` holds after the action: words such as "Joined", or one icon button such as a "…" menu. Add `time` and `marks` when those slots are present.
 Use `marks="chip"` for a status chip, so the skeleton shares its baseline as well as its height. Boolean `marks` reserves text marks.
 
+For a [timeline](/en/ui/v2/identity#digest-activity) in a two-line `VirtualList`, use `<Loading lines={2} lead="timeline" />` for the first page. Set `loadingShape={{ lead: "timeline" }}` on the list for later pages. The placeholders keep the 17 px markers, connecting line, and both text lines in place.
+
 The skeleton leaves out what it cannot know: more than one icon button at the end, the words of buttons and the wording of text. Its bars have a fixed width, so a longer text or button can reach further left; no line moves up or down for it.
 
 A three-line list with an icon, an action and marks uses:
@@ -116,7 +120,7 @@ For grouped lists, `groups` gives each group's row count and replaces `rows`. Nu
 ```
 
 A `Table` with existing grouped rows keeps the place of its group heads and each group’s row count during later loads. Set `loading` on the table: its data rows become skeletons, and each group head becomes one bar over its words, count and action, which nobody sees or reaches until the new rows arrive. The column head stays, as the columns do not change.
-On the phone, existing rows supply their avatar or mark, time and marks to the loading shape, with or without groups. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape. Without data, the table reserves two text lines.
+On the phone, existing rows supply their avatar or picture, time, and marks to the loading shape, with or without groups. The selection box takes the place of an avatar and stays beside a product picture. Extra loading rows repeat the last row's shape. Without data, the table reserves two text lines and space for the selection box if present.
 
 The skeleton uses the result row's text roles, padding, minimum heights and control layout. It announces loading once; its bars and reserved controls are hidden from assistive technology and take no focus.
 

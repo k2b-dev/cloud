@@ -7,8 +7,8 @@ import { demoBundle } from "../../test/v2-behavior/harness";
 import type {} from "../../test/v2-dates.demo";
 import type {} from "../../test/v2-filter.demo";
 
-// DatePicker, DateInput and the period of FilterBar in a real engine with v2.css: the grid keys and roles of core's
-// calendar in German (the week from Monday, German month names), typing and picking a date, and a filter's own period
+// DatePicker, DateInput and the time range of FilterBar in a real engine with v2.css: the grid keys and roles of core's
+// calendar in German (the week from Monday, German month names), typing and picking a date, and a filter's time range
 // as "Von …" and "Bis …" whose calendars open beside the editor like submenus (on the phone as the sheet's next step).
 // The clock stands on 25 November 2026, so no test depends on the day it runs.
 
@@ -898,20 +898,20 @@ test("DateInput: the calendar opens below the field without moving it, on the ch
   );
 });
 
-// ── FilterBar: a period of one's own ───────────────────────────────────────────────────────────────────────────
+// ── FilterBar: a time range of one's own ───────────────────────────────────────────────────────────────────────────
 
-const editPeriod = async (page: Page, field: "Eingang" | "Gesehen") => {
-  await page.getByRole("button", { name: new RegExp(`^Filter ${field} .* bearbeiten$`) }).click();
+const editTimeRange = async (page: Page) => {
+  await page.getByRole("button", { name: /^Filter Gesehen .* bearbeiten$/ }).click();
   await page.locator(".k2-fpop .k2-fed-bounds").waitFor();
 };
 const bounds = (page: Page) => page.locator(".k2-fpop .k2-fed-bounds .k2-mi");
 
-test("a period's own range: “Von …” and “Bis …” open their calendar beside the editor, and a day applies through the address", async () => {
+test("a time range: “Von …” and “Bis …” open their calendar beside the editor, and a day and time apply together", async () => {
   await withPage(
     () => filter,
-    "/artikel?received=last-7d",
+    "/artikel?seen=last-1h",
     async (page) => {
-      await editPeriod(page, "Eingang");
+      await editTimeRange(page);
       expect(await bounds(page).allTextContents()).toEqual(["Von…", "Bis…"]);
       const editor = await box(page, ".k2-fpop");
       const from = await box(page, ".k2-fpop .k2-fed-bounds .k2-mi");
@@ -926,12 +926,14 @@ test("a period's own range: “Von …” and “Bis …” open their calendar 
       expect(await box(page, ".k2-fpop")).toEqual(editor);
       expect(await bounds(page).first().getAttribute("data-open")).toBe("");
       await cascade.locator('[data-value="2026-11-03"]').click();
+      expect(param(page, "seen")).toBe("last-1h");
+      await cascade.getByRole("button", { name: "Übernehmen" }).click();
       await cascade.waitFor({ state: "detached" });
-      expect(param(page, "received")).toBe("2026-11-03..");
-      expect(await page.locator(".k2-fbar-flow .k2-stmt-b").first().textContent()).toBe("Eingang ab 03.11.2026");
+      expect(param(page, "seen")).toBe("2026-11-03T00:00Z..");
+      expect(await page.locator(".k2-fbar-flow .k2-stmt-b").first().textContent()).toBe("Gesehen ab 03.11., 00:00");
       // the editor stays open, the focus is back on its entry, which shows the day
       expect(await page.locator(".k2-fpop").count()).toBe(1);
-      expect(await bounds(page).allTextContents()).toEqual(["Von03.11.2026", "Bis…"]);
+      expect(await bounds(page).allTextContents()).toEqual(["Von03.11., 00:00", "Bis…"]);
       await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("Von") === true);
       // the keys of a submenu: ArrowRight opens "Bis", the focus lands on a day, Enter picks it
       await page.keyboard.press("ArrowDown");
@@ -941,8 +943,9 @@ test("a period's own range: “Von …” and “Bis …” open their calendar 
       await page.waitForFunction(() => document.activeElement?.getAttribute("data-value") === "2026-11-25");
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press("Enter");
+      await cascade.getByRole("spinbutton", { name: "Minute" }).press("Enter");
       await cascade.waitFor({ state: "detached" });
-      expect(param(page, "received")).toBe("2026-11-03..2026-11-26");
+      expect(param(page, "seen")).toBe("2026-11-03T00:00Z..2026-11-26T23:59Z");
       // Escape closes the calendar only; the editor stays
       await bounds(page).nth(1).click();
       await cascade.waitFor();
@@ -953,24 +956,25 @@ test("a period's own range: “Von …” and “Bis …” open their calendar 
   );
 });
 
-test("a day that does not fit says so at its calendar, which stays open, and the address keeps the period", async () => {
+test("a time that does not fit says so at its calendar, which stays open, and the address keeps the period", async () => {
   await withPage(
     () => filter,
-    "/artikel?received=2026-11-03..2026-11-20",
+    "/artikel?seen=2026-11-03T00:00Z..2026-11-20T23:59Z",
     async (page) => {
-      await editPeriod(page, "Eingang");
+      await editTimeRange(page);
       await bounds(page).first().click();
       const cascade = page.locator(".k2-dpop");
       await cascade.waitFor();
       await cascade.locator('[data-value="2026-11-27"]').click();
+      await cascade.getByRole("button", { name: "Übernehmen" }).click();
       await cascade.getByRole("alert").waitFor();
       expect(await cascade.getByRole("alert").textContent()).toBe("„Von“ ist größer als „Bis“. Der Filter gilt so nicht.");
-      expect(param(page, "received")).toBe("2026-11-03..2026-11-20");
+      expect(param(page, "seen")).toBe("2026-11-03T00:00Z..2026-11-20T23:59Z");
       expect(await cascade.count()).toBe(1);
       // "Leeren" opens the start of the period
       await cascade.getByRole("button", { name: "Leeren" }).click();
       await cascade.waitFor({ state: "detached" });
-      expect(param(page, "received")).toBe("..2026-11-20");
+      expect(param(page, "seen")).toBe("..2026-11-20T23:59Z");
     },
   );
 });
@@ -978,14 +982,14 @@ test("a day that does not fit says so at its calendar, which stays open, and the
 test("where there is no room to the right, the calendar opens to the left of the editor", async () => {
   await withPage(
     () => filter,
-    "/artikel?received=last-7d",
+    "/artikel?seen=last-1h",
     async (page) => {
       // the statement stands near the right edge, so its editor reaches it
       await page.evaluate(() => {
         const flow = document.querySelector<HTMLElement>(".k2-fbar-flow");
         if (flow) flow.style.paddingLeft = "560px";
       });
-      await editPeriod(page, "Eingang");
+      await editTimeRange(page);
       const editor = await box(page, ".k2-fpop");
       expect(editor.x + editor.width + 260).toBeGreaterThan(1024);
       await bounds(page).first().click();
@@ -1001,17 +1005,17 @@ test("where there is no room to the right, the calendar opens to the left of the
 test("on the phone a bound's calendar is the sheet's next step, with a way back to its period", async () => {
   await withPage(
     () => filter,
-    "/artikel?received=last-7d",
+    "/artikel?seen=last-1h",
     async (page) => {
       await page.locator(".k2-fbar-item:first-child .k2-stmt-b").tap();
-      await page.getByRole("dialog", { name: "Eingang" }).waitFor();
+      await page.getByRole("dialog", { name: "Gesehen" }).waitFor();
       await steady(page, '[role="dialog"]');
       // Each step changes the sheet's height, and the sheet follows its new height a frame late (under load several
       // frames): it stands at its old top with its lower part below the window (#4141). A tap in that moment finds the
       // day outside the window and does not land (CI: "element is outside of the viewport"), so each tap waits until
       // the sheet stands.
       await page.locator(".k2-fsheet .k2-fed-bounds .k2-mi").first().tap();
-      const step = page.getByRole("dialog", { name: "Eingang · Von" });
+      const step = page.getByRole("dialog", { name: "Gesehen · Von" });
       await step.waitFor();
       await steady(page, '[role="dialog"]');
       expect(await page.locator(".k2-dpop").count()).toBe(0);
@@ -1019,15 +1023,16 @@ test("on the phone a bound's calendar is the sheet's next step, with a way back 
       expect(Math.round(cell.width)).toBe(44);
       // back leads to the period, not to the list of filters
       await page.getByRole("button", { name: "Zurück", exact: true }).tap();
-      await page.getByRole("dialog", { name: "Eingang" }).waitFor();
+      await page.getByRole("dialog", { name: "Gesehen" }).waitFor();
       await steady(page, '[role="dialog"]');
       await page.locator(".k2-fsheet .k2-fed-bounds .k2-mi").first().tap();
       await step.waitFor();
       await steady(page, '[role="dialog"]');
       await page.locator('.k2-fsheet-pick [data-value="2026-11-10"]').tap();
-      await page.getByRole("dialog", { name: "Eingang" }).waitFor();
-      expect(param(page, "received")).toBe("2026-11-10..");
-      expect(await page.locator(".k2-fsheet .k2-fed-bounds .k2-mi").first().textContent()).toBe("Von10.11.2026");
+      await step.getByRole("button", { name: "Übernehmen" }).tap();
+      await page.getByRole("dialog", { name: "Gesehen" }).waitFor();
+      expect(param(page, "seen")).toBe("2026-11-10T00:00Z..");
+      expect(await page.locator(".k2-fsheet .k2-fed-bounds .k2-mi").first().textContent()).toBe("Von10.11., 00:00");
     },
     { width: 390, height: 844, touch: true },
   );

@@ -62,6 +62,33 @@ afterAll(async () => {
 });
 
 describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
+  test("overview.tsx keeps the full request link, alert and activity details on a phone", async () => {
+    const { page, errors } = await open(390, { name: "overview.tsx" });
+    try {
+      const status = page.locator('[data-k2-part="StatusRow"]');
+      const link = status.getByRole("link", { name: "3 Anträge warten auf dich" });
+      const warning = status.getByText("Nachbestellung fehlgeschlagen", { exact: true });
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        const title = link.locator(".k2-number-link-value");
+        expect(await title.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+        expect(await warning.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+        expect((await warning.boundingBox())!.y).toBeGreaterThanOrEqual(await link.evaluate((node) => node.getBoundingClientRect().bottom));
+      }
+      const change = page.getByRole("button", { name: "3 Einträge in Aufträge geändert" });
+      await change.tap();
+      const actor = page.getByRole("link", { name: "Felix Thal", exact: true });
+      expect(await actor.getAttribute("href")).toBe("/people/felix");
+      await page.keyboard.press("Escape");
+      await actor.waitFor({ state: "hidden" });
+      expect(await change.getAttribute("aria-expanded")).toBe("false");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   for (const width of [1440, 390])
     test(`conversation follows new entries unless the reader scrolls up at ${width} px`, async () => {
       const { page, errors } = await open(width, { name: "conversations.tsx" });

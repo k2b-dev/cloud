@@ -10,9 +10,9 @@ import { launchBrowser, launchHookMs, settled } from "../../test/browser";
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const rows = `
   <div class="k2-virtual" data-lines="2">
-    <div class="k2-virtual-item"><div class="k2-row"><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Laptop</span></div></div>
-    <div class="k2-virtual-item"><div class="k2-row"><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Phone</span></div></div>
-    <div class="k2-virtual-item" data-last><div class="k2-row"><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Tablet</span></div></div>
+    <div class="k2-virtual-item"><div class="k2-row" data-lead><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Laptop</span></div></div>
+    <div class="k2-virtual-item"><div class="k2-row" data-lead><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Phone</span></div></div>
+    <div class="k2-virtual-item" data-last><div class="k2-row" data-lead><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Tablet</span></div></div>
   </div>`;
 
 let browser: Browser;

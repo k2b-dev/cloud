@@ -4,8 +4,11 @@ import {
   type ListQueryStateOf,
   type LookupItem,
   type NumberRange,
+  type PeriodPreset,
   type PeriodValue,
+  resolvePeriod,
   type SortDirection,
+  stepPeriod,
 } from "./list-query";
 
 type Expect<T extends true> = T;
@@ -72,6 +75,22 @@ export type ParsedTypes = [
     Equal<keyof State["filters"], "status" | "location" | "consignor" | "owner" | "price" | "received" | "time" | "twofa" | "request">
   >,
 ];
+
+const periods = [
+  { value: "today", label: "Today" },
+  { value: "fiscal", label: "Fiscal year", resolve: (today) => ({ from: "2026-02-01", to: today }) },
+] as const satisfies readonly PeriodPreset[];
+const period = field.dateRange({ label: "Period", presets: periods, max: "today", maxDays: 92, timeZone: "Europe/Berlin" });
+export type PresetKeys = Expect<Equal<(typeof period.presets)[number]["value"], "today" | "fiscal">>;
+const shifted = stepPeriod({ kind: "preset", preset: "today" }, -1, period);
+export type PeriodKeys = Expect<Equal<typeof shifted, PeriodValue<"today" | "fiscal"> | undefined>>;
+resolvePeriod(shifted, period);
+// @ts-expect-error The value cannot add a preset that the field does not offer.
+resolvePeriod({ kind: "preset", preset: "other" }, period);
+// @ts-expect-error An open range has no finite day count.
+field.dateRange({ label: "Period", openEnded: true, maxDays: 92 });
+// @ts-expect-error Required presets must be declared.
+field.dateRange({ label: "Period", presets: periods, required: { kind: "preset", preset: "next" } });
 
 query.set(state, "status", ["open"]);
 query.set(state, "location", "b");

@@ -23,6 +23,9 @@ const allowed: Record<string, number> = {
   "inputs/date-picker.ts": 450, // dateKey, isCalendarDay, isDateKey
   "inputs/emoji/emoji-index.ts": 2_600, // every-export island imports standalone `EmojiPicker` directly; Reactions loads it lazily; the data loads on first open (2,050 B, 01.12.2026)
   // Shared scrolling math and translated strings for SettingsDialog. No layout or control from v1.
+  "inputs/period.ts": 3_471, // 2,803 B of pure calendar arithmetic for the period picker and list queries.
+  "internal/resize-key.ts": 395, // 316 B for separator keys shared with the original workspace
+  "internal/state-sentence.tsx": 240, // 192 B
   "internal/reveal-in-scroller.ts": 790, // 631 B, measured 16.12.2026
   "layout/settings-messages.ts": 2_435, // 1,948 B, measured 16.12.2026
   "surfaces/notice-card-classes.ts": 370, // the notice classes of Markdown's info blocks
@@ -264,6 +267,7 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
   const modules = await islandModules(lean);
   expect(modules["internal/reveal-in-scroller.ts"]).toBeUndefined();
   expect(modules["layout/settings-messages.ts"]).toBeUndefined();
+  expect(modules["intl/messages.ts"]).toBeUndefined();
   const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
   console.info(`Workspace, Nav and Menu: ${total} bytes of packages/ui/src (budget ${leanBudget})`);
   expect(
@@ -432,6 +436,7 @@ const frameHelpers = [
   "content/lightbox-messages.ts",
   "internal/focus-return.ts",
   "internal/truncated-title.ts",
+  "internal/state-sentence.tsx",
   "surfaces/Skeleton.tsx", // createDelayedLoading
 ];
 test("a Lightbox brings only its shell to the page, and its frame within its measure when it opens", async () => {

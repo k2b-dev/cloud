@@ -71,6 +71,21 @@ const scrollTo = async (page: Page, top: number) => {
   await settled(page);
 };
 
+test("a scroll restored immediately after the table updates survives its queued row moves", async () => {
+  const page = await open(1440);
+  try {
+    await page.locator(".vt-scroll").evaluate((scroller) => {
+      window.__append(200);
+      scroller.scrollTop = 1700;
+    });
+    await settled(page);
+    expect(await offset(page)).toBe(1700);
+    expect(Number(await rows(page).first().getAttribute("data-virtual-index"))).toBeGreaterThan(0);
+  } finally {
+    await page.close();
+  }
+});
+
 test("the server draws the rows of a first view and one spacer for the rest of its page, without the window's marks", () => {
   // the page: the group head before the first thousand (34 px) and 100 records (44 px). The first view holds the rows
   // that start within FIRST_VIEW_PX, and the client's first render draws the same (#4942: a page drew each of

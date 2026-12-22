@@ -18,6 +18,14 @@ Offers of a workshop. The head holds the views, a hint on the refresh button, a 
 - A deed under way is `busy`: the button keeps its width, its look and the focus, and takes no second press.
 - A toggle is `pressed`: `true` on, `false` off. Never on a link or on the primary action.
 
+## Tile buttons
+
+Place `TileButton` controls in `Inline wrap` to share a line. Each tile asks for 12 rem and grows to fill any space left on that line. A single tile fits a narrower column.
+
+Choose a location, tick any enclosures and create a document. The status row shows the result. Choose the workshop to enable its inspection report. The preview button toggles the summary of the current selection.
+
+<Example recipe="tile-buttons" height="542" />
+
 ## On the phone
 
 Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only the twin of `Workspace primary` (`floats`) and a detail's close × beside its way back (`closes`) leave the head there, and the page's own "…" marked `Menu hosted` where the host repeats it in its bar (Cloud's phone bar, see `V2WorkspaceNavigation` `menu`). A head that folds deeds into its own "…" sets that "…" right before its close × (`closes`), so the head ends in "…", then ×, and the Tab key goes the same way.
@@ -66,6 +74,17 @@ A toast reports a deed; a fixable error belongs at its place. Set `failed={false
 A `ghost` button with words that starts a value, such as "Datei hinzufügen" alone in a record's value or a picker's "Hinzufügen" after its chips, is marked `flush` (`Button flush`, `Popover flush`, `Menu flush`). Its words stand on the text edge, where the value's text starts, and its surface reaches 8 px past them on both sides, out over the edge. 8 px is the gap of a line of chips, so beside a chip it covers nothing, and when it wraps to its own line it still starts on the edge. It holds wherever the value stands: as the value of `Facts` (a menu that chooses a model), in a line inside a line, and directly in a column. A button at the end of a head or a bar keeps its plain inset.
 
 <Props of="Button" />
+
+### TileButton
+
+A single tile fills the space its parent gives it. The page arranges the tiles. The visible `label` names the control. An optional `description` explains it. Use an `icon` or a decorative `visual` such as a profile picture.
+
+- Use `onClick` for an immediate action. Set `pressed` for a toggle. A button never submits the form.
+- Pass `href` for a link. As with `Button`, `onNavigate` can handle a plain click within the same origin. Modified clicks keep the browser's link behavior. Set `current` for the current page.
+- Give all tiles in one radio group the same `name`, a different `value` each and a shared selection. Each tile has `checked={selected() === item.id}` and `onChange={setSelected}`. Tab enters the group once. Arrow keys move the choice. Confirm with a separate action.
+- A checkbox calls `onChange` with a boolean. Each tile has its own `checked` value.
+
+<Props of="TileButton" />
 
 ### Tools
 

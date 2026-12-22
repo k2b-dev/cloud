@@ -29,6 +29,10 @@
  * const { state, issues } = articleQuery.parse(new URL(c.req.url).searchParams);
  * ```
  */
+import { isPeriodDay } from "../inputs/period";
+import { checkPeriod, checkPeriodOptions, type PeriodDays, type PeriodOptions } from "./period";
+
+export { type PeriodDays, stepPeriod } from "./period";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Values
@@ -97,6 +101,13 @@ export type PeriodValue<P extends string = string> =
   | { readonly kind: "preset"; readonly preset: P }
   | { readonly kind: "range"; readonly from?: string; readonly to?: string };
 
+/** A named choice of days, shared by a dateRange field, PeriodPicker and PeriodPanel. */
+export type PeriodPreset<P extends string = string> = ListQueryOption<P> & {
+  /** Inclusive dates for an application preset. Receives YYYY-MM-DD in the period's time zone.
+   * Built-in keys such as "this-month" already resolve. A code like "never" can have no calendar dates. */
+  readonly resolve?: (today: string) => PeriodDays;
+};
+
 // ---------------------------------------------------------------------------------------------------------------
 // Fields
 // ---------------------------------------------------------------------------------------------------------------
@@ -162,11 +173,27 @@ export type NumberRangeField<R = unknown> = FieldCommon & {
  * Calendar days from–to, or a declared preset. URL: `received=last-30d`, `received=2026-11-01..2026-11-30`,
  * `received=2026-11-01..`.
  */
-export type DateRangeField<P extends string = string, R = unknown> = FieldCommon & {
-  readonly kind: "dateRange";
-  readonly presets: readonly ListQueryOption<P>[];
-  readonly required: R;
-};
+export type DateRangeField<P extends string = string, R = unknown> = FieldCommon &
+  PeriodOptions & {
+    readonly kind: "dateRange";
+    readonly presets: readonly PeriodPreset<P>[];
+    readonly required: R;
+  };
+
+/**
+ * Inclusive calendar dates of a list filter, using the same presets, time zone and limits as its editor.
+ * Returns undefined for an absent filter or a domain code without dates (handle that code in the application).
+ * A value outside this field's declaration throws instead of quietly dropping a restriction.
+ */
+export function resolvePeriod<P extends string>(
+  value: PeriodValue<NoInfer<P>> | undefined,
+  field: DateRangeField<P>,
+): PeriodDays | undefined {
+  if (!value) return;
+  const checked = checkPeriod(value, field);
+  if (!checked) throw new RangeError("The period is outside the dateRange field's declaration.");
+  return checked.days;
+}
 
 /**
  * Points in time from–to (UTC minutes), or a declared preset such as "last 15 minutes".
@@ -328,11 +355,21 @@ export const field = {
   ): NoInfer<NumberRangeField<R>> {
     return { kind: "numberRange", ...common(spec), unit: spec.unit, presets: spec.presets ?? [], required: spec.required as R };
   },
-  /** Calendar days from–to, or a declared preset. */
+  /** Calendar days from–to, or a declared preset. Open ends are allowed by default unless maxDays is set. */
   dateRange<const P extends string = never, const R extends PeriodValue<NoInfer<P>> | undefined = undefined>(
-    spec: FieldSpec<R> & { readonly presets?: readonly ListQueryOption<P>[] },
+    spec: FieldSpec<R> & PeriodOptions & { readonly presets?: readonly PeriodPreset<P>[] },
   ): NoInfer<DateRangeField<P, R>> {
-    return { kind: "dateRange", ...common(spec), presets: spec.presets ?? [], required: spec.required as R };
+    checkPeriodOptions(spec);
+    return {
+      kind: "dateRange",
+      ...common(spec),
+      presets: spec.presets ?? [],
+      max: spec.max,
+      timeZone: spec.timeZone,
+      now: spec.now,
+      ...(spec.maxDays === undefined ? { openEnded: spec.openEnded ?? true } : { openEnded: false as const, maxDays: spec.maxDays }),
+      required: spec.required as R,
+    };
   },
   /** Points in time (UTC minutes) from–to, or a declared preset. `custom: false` allows only the presets. */
   timeRange<const P extends string, const R extends PeriodValue<NoInfer<P>> | undefined = undefined>(
@@ -576,7 +613,6 @@ export const LIST_QUERY_MAX_LENGTH = 2000;
 const RESERVED = new Set(["view", "q", "sort", "group"]);
 const NAME = /^[A-Za-z][A-Za-z0-9-]*$/;
 const VIEW_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MINUTE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})Z$/;
 /** The one number grammar of the URL: no exponent, no leading zeros, no plus sign. */
 const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
@@ -598,20 +634,10 @@ class ListQueryParams extends URLSearchParams {
 
 const own = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined => (Object.hasOwn(record, key) ? record[key] : undefined);
 
-const validDay = (text: string): boolean => {
-  const match = DAY.exec(text);
-  if (!match) return false;
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  // setUTCFullYear keeps the years 0000–0099, which Date.UTC would move into the 1900s.
-  const date = new Date(0);
-  date.setUTCFullYear(year, month - 1, day);
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-};
-
 const validMinute = (text: string): boolean => {
   const match = MINUTE.exec(text);
   if (!match) return false;
-  return validDay(text.slice(0, 10)) && Number(match[4]) < 24 && Number(match[5]) < 60;
+  return isPeriodDay(text.slice(0, 10)) && Number(match[4]) < 24 && Number(match[5]) < 60;
 };
 
 /** A number in the URL grammar whose own text is in the grammar again, so it round-trips; `undefined` otherwise. */
@@ -634,14 +660,21 @@ const splitRange = (raw: string): readonly [string, string] | undefined => {
   return parts.length === 2 && parts[0] !== undefined && parts[1] !== undefined ? [parts[0], parts[1]] : undefined;
 };
 
-const decodePeriod = (raw: string, presets: readonly ListQueryOption[], custom: boolean, valid: (text: string) => boolean): Decoded => {
-  if (presets.some((preset) => preset.value === raw)) return { value: { kind: "preset", preset: raw }, invalid: [] };
-  const range = custom ? splitRange(raw) : undefined;
-  if (!range) return { invalid: [raw] };
-  const [from, to] = range;
-  if ((from === "" && to === "") || (from !== "" && !valid(from)) || (to !== "" && !valid(to))) return { invalid: [raw] };
-  if (from !== "" && to !== "" && from > to) return { invalid: [raw] };
-  return { value: { kind: "range", ...(from === "" ? {} : { from }), ...(to === "" ? {} : { to }) }, invalid: [] };
+const decodePeriod = (raw: string, definition: DateRangeField | TimeRangeField): Decoded => {
+  let value: PeriodValue;
+  if (definition.presets.some((preset) => preset.value === raw)) value = { kind: "preset", preset: raw };
+  else {
+    const range = definition.kind === "dateRange" || definition.custom ? splitRange(raw) : undefined;
+    if (!range) return { invalid: [raw] };
+    const [from, to] = range;
+    if (definition.kind === "timeRange") {
+      if ((!from && !to) || (from && !validMinute(from)) || (to && !validMinute(to)) || (from && to && from > to))
+        return { invalid: [raw] };
+    }
+    value = { kind: "range", ...(from ? { from } : {}), ...(to ? { to } : {}) };
+  }
+  if (definition.kind === "dateRange" && !checkPeriod(value, definition)) return { invalid: [raw] };
+  return { value, invalid: [] };
 };
 
 const decodeList = (raw: string, accept: (part: string) => boolean, multiple: boolean, order?: readonly string[]): Decoded => {
@@ -682,9 +715,8 @@ const decode = (definition: ListQueryField, raw: string): Decoded => {
       return { value: { ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) }, invalid: [] };
     }
     case "dateRange":
-      return decodePeriod(raw, definition.presets, true, validDay);
     case "timeRange":
-      return decodePeriod(raw, definition.presets, definition.custom, validMinute);
+      return decodePeriod(raw, definition);
     case "bool":
       return raw === "yes" ? { value: true, invalid: [] } : raw === "no" ? { value: false, invalid: [] } : { invalid: [raw] };
     case "text":
@@ -722,7 +754,10 @@ const encode = (definition: ListQueryField, value: unknown): string | undefined 
     case "dateRange":
     case "timeRange": {
       if (!isRecord(value)) return null;
-      if (value.kind === "preset") return typeof value.preset === "string" && value.preset !== "" ? value.preset : null;
+      if (value.kind === "preset") {
+        // A forged preset must not be read back as an explicit range when the URL is checked.
+        return typeof value.preset === "string" && value.preset !== "" && !value.preset.includes("..") ? value.preset : null;
+      }
       if (value.kind !== "range") return null;
       if (value.from === undefined && value.to === undefined) return undefined;
       const [from, to] = [value.from ?? "", value.to ?? ""];

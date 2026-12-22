@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { defineListQuery, field, LIST_QUERY_MAX_LENGTH, type ListQueryStateOf, type LookupItem } from "./list-query";
+import {
+  defineListQuery,
+  field,
+  LIST_QUERY_MAX_LENGTH,
+  type ListQueryStateOf,
+  type LookupItem,
+  resolvePeriod,
+  stepPeriod,
+} from "./list-query";
 
 const noItems = async (): Promise<readonly LookupItem[]> => [];
 
@@ -441,11 +449,166 @@ describe("list query review guards", () => {
   });
 });
 
-test("the module imports nothing, so server routes load it without Solid or a DOM", async () => {
-  const source = await Bun.file(new URL("./list-query.ts", import.meta.url)).text();
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-  expect(code).not.toMatch(/^\s*(?:import|export)\b[^;]*\bfrom\s*["']/m);
-  expect(code).not.toMatch(/\bimport\s*\(/);
+test("the list query and its calendar arithmetic bundle for server routes and browser islands without Solid or the DOM", async () => {
+  for (const target of ["bun", "browser"] as const) {
+    const result = await Bun.build({ entrypoints: [`${import.meta.dir}/list-query.ts`], target });
+    expect(result.success).toBe(true);
+    expect(await result.outputs[0]!.text()).not.toMatch(/solid-js|createSignal|document\.|window\.|HTMLElement|\bimport\s*\(/);
+  }
+});
+
+describe("date range limits", () => {
+  const sort = { fixed: { field: "id", direction: "asc", label: "ID" } } as const;
+  const now = new Date("2026-03-29T22:30:00Z");
+  const days = defineListQuery({
+    key: "periods",
+    fields: {
+      date: field.dateRange({
+        label: "Date",
+        timeZone: "Europe/Berlin",
+        now,
+        max: "today",
+        maxDays: 3,
+        presets: [
+          { value: "this-week", label: "Week" },
+          { value: "this-month", label: "Month" },
+          { value: "since", label: "Weekend", resolve: (today) => ({ from: "2026-03-28", to: today }) },
+          { value: "past", label: "Earlier", resolve: () => ({ to: "2026-03-28" }) },
+          { value: "invalid", label: "Invalid day", resolve: () => ({ from: "2026-02-30", to: "2026-02-30" }) },
+        ],
+      }),
+      utc: field.dateRange({ label: "UTC", now, max: "today", openEnded: true }),
+      fixed: field.dateRange({ label: "Fixed", max: "2026-03-29", openEnded: false }),
+      login: field.dateRange({ label: "Login", presets: [{ value: "never", label: "Never" }] }),
+      bounded: field.dateRange({
+        label: "Bounded",
+        now,
+        max: "2026-03-29",
+        maxDays: 2,
+        presets: [
+          { value: "never", label: "Never" },
+          { value: "this-month", label: "Override", resolve: () => ({ from: "2026-03-28", to: "2026-04-15" }) },
+        ],
+      }),
+    },
+    sort,
+  });
+
+  test("the same instant is Monday in Berlin and Sunday in UTC, inclusive counts span the clock change", () => {
+    for (const text of [
+      "date=2026-03-28..2026-03-30",
+      "date=this-week",
+      "date=since",
+      "utc=..2026-03-29",
+      "utc=2026-03-29..",
+      "fixed=2026-03-29..2026-03-29",
+      "login=never",
+      "login=2001-01-01..",
+      "login=0000-02-29..0099-12-31",
+      "bounded=this-month",
+    ]) {
+      const { state, issues } = days.parse(text);
+      expect(issues).toEqual([]);
+      expect(days.serialize(state).toString()).toBe(text);
+    }
+    expect(days.parse("date=since").state.filters.date).toEqual({ kind: "preset", preset: "since" });
+    expect(days.fields.login.openEnded).toBe(true);
+    expect(days.fields.date.openEnded).toBe(false);
+  });
+
+  test("a server can filter by the panel's exact dates without duplicating preset or day-limit arithmetic", () => {
+    const { filters } = days.parse("date=this-week&utc=2026-03-29..&bounded=this-month&login=never").state;
+    expect(resolvePeriod(filters.date, days.fields.date)).toEqual({ from: "2026-03-30", to: "2026-03-30" });
+    expect(resolvePeriod(filters.utc, days.fields.utc)).toEqual({ from: "2026-03-29" });
+    expect(resolvePeriod(filters.bounded, days.fields.bounded)).toEqual({ from: "2026-03-28", to: "2026-03-29" });
+    expect(resolvePeriod(filters.login, days.fields.login)).toBeUndefined();
+    expect(resolvePeriod(undefined, days.fields.date)).toBeUndefined();
+    expect(() => resolvePeriod({ kind: "preset", preset: "this-month" }, days.fields.date)).toThrow(RangeError);
+    expect(() => resolvePeriod({ kind: "range", from: "2026-03-30" }, days.fields.fixed)).toThrow(RangeError);
+  });
+
+  test("report steps follow complete months, keep preset codes and stop at either constraint", () => {
+    const report = field.dateRange({
+      label: "Report",
+      now: new Date("2026-12-20T12:00Z"),
+      max: "today",
+      maxDays: 92,
+      presets: [
+        { value: "this-month", label: "Month" },
+        { value: "last-month", label: "Previous month" },
+        { value: "this-week", label: "Week" },
+      ],
+    });
+    const both = { kind: "range", from: "2026-10-01", to: "2026-11-30" } as const;
+    const back = stepPeriod(both, -1, report);
+    expect(back).toEqual({ kind: "range", from: "2026-08-01", to: "2026-09-30" });
+    expect(stepPeriod(back, 1, report)).toEqual(both);
+    const latest = stepPeriod(both, 1, report);
+    expect(latest).toEqual({ kind: "preset", preset: "this-month" });
+    expect(stepPeriod(latest, 1, report)).toBeUndefined();
+    expect(stepPeriod(latest, -1, report)).toEqual({ kind: "preset", preset: "last-month" });
+    expect(stepPeriod({ kind: "range", from: "2026-11-28", to: "2026-12-02" }, -1, report)).toEqual({
+      kind: "range",
+      from: "2026-11-23",
+      to: "2026-11-27",
+    });
+    expect(stepPeriod({ kind: "range", from: "2026-03-29" }, -1, days.fields.utc)).toBeUndefined();
+    expect(stepPeriod({ kind: "preset", preset: "never" }, 1, days.fields.login)).toBeUndefined();
+    // Monday alone is a one-day step. On Tuesday the previous whole week would exceed the limit.
+    const week = { kind: "preset", preset: "this-week" } as const;
+    expect(stepPeriod(week, -1, days.fields.date)).toEqual({ kind: "range", from: "2026-03-29", to: "2026-03-29" });
+    expect(stepPeriod(week, -1, { ...days.fields.date, now: new Date("2026-03-31T12:00:00Z") })).toBeUndefined();
+    const history = field.dateRange({ label: "Records" });
+    expect(stepPeriod({ kind: "range", from: "0096-01-01", to: "0096-01-31" }, 1, history)).toEqual({
+      kind: "range",
+      from: "0096-02-01",
+      to: "0096-02-29",
+    });
+    expect(stepPeriod({ kind: "range", from: "0000-01-01", to: "0000-01-31" }, -1, history)).toBeUndefined();
+    expect(stepPeriod({ kind: "range", from: "9999-12-01", to: "9999-12-31" }, 1, history)).toBeUndefined();
+  });
+
+  test("neither explicit dates nor a relative preset can bypass the limits by changing the URL or state", () => {
+    for (const text of [
+      "date=2026-03-27..2026-03-30",
+      "date=2026-03-30..2026-03-31",
+      "date=2026-03-25..",
+      "date=..2026-03-29",
+      "date=this-month",
+      "date=past",
+      "date=invalid",
+      "bounded=never",
+      "utc=..2026-03-30",
+      "utc=2026-03-30..",
+      "fixed=2026-03-29..2026-03-30",
+      "fixed=2026-03-29..",
+    ]) {
+      const [param = "", value = ""] = text.split("=");
+      expect(days.parse(text)).toEqual({ state: days.reset(), issues: [{ code: "invalid", param, value }] });
+    }
+    // @ts-expect-error Even an otherwise valid URL range is not a preset code.
+    expect(days.set(days.reset(), "date", { kind: "preset", preset: "2026-03-28..2026-03-30" })).toBeUndefined();
+    for (const date of [
+      { kind: "range", from: "2026-03-27", to: "2026-03-30" },
+      { kind: "range", to: "2026-03-29" },
+      { kind: "preset", preset: "this-month" },
+    ] as const) {
+      expect(days.set(days.reset(), "date", date)).toBeUndefined();
+      expect(() => days.serialize({ ...days.reset(), filters: { date } })).toThrow(RangeError);
+    }
+  });
+
+  test("a declaration refuses contradictory limits, unparseable dates and a default beyond the limit", () => {
+    // @ts-expect-error JavaScript callers get the same protection.
+    expect(() => field.dateRange({ label: "Date", maxDays: 1, openEnded: true })).toThrow(/openEnded/);
+    for (const maxDays of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => field.dateRange({ label: "Date", maxDays })).toThrow(/maxDays/);
+    expect(() => field.dateRange({ label: "Date", max: "2026-02-29" })).toThrow(/max/);
+    expect(() => field.dateRange({ label: "Date", now: new Date(Number.NaN) })).toThrow(/now/);
+    expect(() => field.dateRange({ label: "Date", timeZone: "Unknown/Zone" })).toThrow(RangeError);
+    const date = field.dateRange({ label: "Date", maxDays: 1, required: { kind: "range", from: "2026-03-28", to: "2026-03-29" } });
+    expect(() => defineListQuery({ key: "invalid", fields: { date }, sort })).toThrow(/required/);
+  });
 });
 
 describe("list query declaration", () => {

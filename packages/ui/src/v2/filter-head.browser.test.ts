@@ -101,18 +101,18 @@ test("at 390 px a filter set stands as its statement with '+ Filter'; without ro
 });
 
 for (const width of [1440, 390])
-  test(`at ${width} px a bar with nothing to filter keeps the head's place, unseen and out of reach, also with a filter set`, async () => {
-    // the head's area without its line, and where its path stands
-    const head = (page: Page) =>
-      page.evaluate(() => {
-        const bar = document.querySelector<HTMLElement>('[data-slot="head"] > .k2-bar')!;
-        return {
-          bottom: bar.getBoundingClientRect().top + bar.clientHeight,
-          path: bar.querySelector(".k2-path")?.getBoundingClientRect().top,
-        };
-      });
-    // the same address with and without `off`: the head stands the same
-    for (const search of ["", "?tag=a"]) {
+  for (const search of ["", "?tag=a"])
+    test(`at ${width} px a bar with nothing to filter keeps the head's place and stays out of reach (${search || "no filter"})`, async () => {
+      // the head's area without its line, and where its path stands
+      const head = (page: Page) =>
+        page.evaluate(() => {
+          const bar = document.querySelector<HTMLElement>('[data-slot="head"] > .k2-bar')!;
+          return {
+            bottom: bar.getBoundingClientRect().top + bar.clientHeight,
+            path: bar.querySelector(".k2-path")?.getBoundingClientRect().top,
+          };
+        });
+      // the same address with and without `off`: the head stands the same
       let shown: Awaited<ReturnType<typeof head>> | undefined;
       await withPage(search, width, async (page) => {
         shown = await head(page);
@@ -129,8 +129,7 @@ for (const width of [1440, 390])
         ).toBe(true);
         expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
       });
-    }
-  });
+    });
 
 test("at 390 px a full filter tail hides overflow in its first frame and keeps the head still", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
@@ -318,6 +317,11 @@ test("a grouping of the app's own keeps its parameter, its default and its words
   await withPage("?_own", 1440, async (page) => {
     const group = page.locator('.k2-fbar[data-quiet] [data-slot="end"] .k2-order > .k2-btn').nth(1);
     expect((await group.textContent())?.trim()).toBe("Nach Tag");
+    // Open the list a second time. Changing its order replaces this visit.
+    const visits = await page.evaluate(() => {
+      history.pushState(history.state, "", location.href);
+      return history.length;
+    });
     await group.click();
     // the menu names each grouping by its label
     expect((await page.getByRole("menuitemradio").allTextContents()).map((entry) => entry.trim())).toEqual([
@@ -329,6 +333,7 @@ test("a grouping of the app's own keeps its parameter, its default and its words
     await page.waitForURL((url) => url.searchParams.get("groupBy") === "none");
     await page.getByText("ohne Gruppen").waitFor();
     expect((await group.textContent())?.trim()).toBe("Keine Gruppen");
+    expect(await page.evaluate(() => history.length)).toBe(visits);
     await page.goBack();
     await page.waitForURL((url) => !url.searchParams.has("groupBy"));
     await page.getByText("nach day").waitFor();
@@ -342,8 +347,8 @@ test("a grouping of the app's own keeps its parameter, its default and its words
 
 // The order and the grouping are choices of how the list shows, no filter (coordinator 29.11., W3): another grouping or
 // order alone keeps the bar quiet and brings no "Zurücksetzen"; with a filter, "Zurücksetzen" takes only the filter
-test("a grouping or an order of its own is no filter: no 'Zurücksetzen', and 'Zurücksetzen' keeps them", async () => {
-  for (const search of ["?_own&groupBy=tag", "?_own&groupBy=none", "?sort=title.asc", "?group=tag"])
+for (const search of ["?_own&groupBy=tag", "?_own&groupBy=none", "?sort=title.asc", "?group=tag"])
+  test(`a grouping or an order of its own is no filter and has no reset button (${search})`, async () => {
     await withPage(search, 1440, async (page) => {
       const found = await page.evaluate(() => ({
         quiet: document.querySelector(".k2-fbar")?.hasAttribute("data-quiet"),
@@ -352,6 +357,9 @@ test("a grouping or an order of its own is no filter: no 'Zurücksetzen', and 'Z
       }));
       expect([search, found]).toEqual([search, { quiet: true, block: "line", reset: 0 }]);
     });
+  });
+
+test("resetting a filter keeps the grouping", async () => {
   await withPage("?_own&groupBy=tag&tag=a", 1440, async (page) => {
     await page.getByRole("button", { name: "Zurücksetzen", exact: true }).click();
     await page.waitForURL((url) => !url.searchParams.has("tag"));

@@ -48,6 +48,7 @@
   --k2-blue-ink: #1d4ed8;
   --k2-blue-tint: #eff6ff;
   --k2-blue-ring: rgb(37 99 235 / 0.18);
+  --k2-motion-pulse: 1.3s ease-in-out;
 
   /* tones by meaning */
   --k2-ok-tint: #ecfdf5;
@@ -1011,6 +1012,21 @@
   flex: 1;
   white-space: normal;
 }
+/* A single Bar with a start and an end spans the pane. Its free space disappears as the content grows,
+   so both parts still scroll with the column. One-sided footers stay with the form. */
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"]:not([data-foot-fixed]):has(> .k2-bar > .k2-bar-end > [data-k2-part="Bar"]:only-child > .k2-bar-start:not(:only-child)) {
+  margin-top: auto;
+}
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"]:not([data-foot-fixed]) > .k2-bar:has(> .k2-bar-end > [data-k2-part="Bar"]:only-child > .k2-bar-start:not(:only-child)) {
+  max-width: none;
+  padding: 0;
+}
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"]:not([data-foot-fixed]) > .k2-bar > .k2-bar-end > [data-k2-part="Bar"]:only-child:has(> .k2-bar-start:not(:only-child)) {
+  flex: 1;
+  align-self: stretch;
+  height: auto;
+  border-bottom: 0;
+}
 /* While more content lies below, the end of a list or reader beside each other fades out over 40 px (the mockup's
    cue instead of a scroll bar; Valentin prefers a fade to a cut). A scroll-driven timeline sets the fade, so a column
    that does not scroll, or is scrolled to its end, shows none. Engines without scroll timelines show no fade. */
@@ -1279,6 +1295,22 @@
   align-self: stretch;
   gap: inherit;
 }
+/* A list title and its tabs can share a wide head. In a narrow pane, give the tabs the full second
+   line before shortening the title or folding the current view into More. */
+@container k2-pane (width < 600px) {
+  .k2-ui [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-t-lead):has(> .k2-bar-start > .k2-tabs-nav) {
+    position: relative;
+    height: calc(2 * var(--k2-h-tabs));
+    padding-bottom: var(--k2-h-tabs);
+  }
+  .k2-ui [data-slot="head"]:not([data-block]) > .k2-bar > .k2-bar-start:has(> .k2-t-lead) > .k2-tabs-nav {
+    position: absolute;
+    inset-inline: var(--k2-edge);
+    bottom: 0;
+    width: auto;
+    height: var(--k2-h-tabs);
+  }
+}
 /* Centre the whole row on the space above the hairline. Tabs still reach 1 px past that space for their
    2 px mark. The extra pixel above the words balances the other pixel of the mark. The grid keeps the name
    and count on one baseline while centring that line at any head height. */
@@ -1345,7 +1377,9 @@
     width: var(--k2-h-control);
     padding: 0;
   }
-  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn[data-menu]:has(> .k2-icon:first-child):has(> .k2-btn-label) > .k2-icon:last-child:not(:first-child) {
+  /* The second icon is the chevron. Testing the first icon's position here would make the
+     island stylesheet check for empty wrappers whenever WebKit inserts any node. */
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn[data-menu]:not([data-icon-only]) > .k2-icon ~ .k2-icon:last-child {
     display: none;
   }
 }
@@ -2869,6 +2903,24 @@
   font-size: 9px;
   line-height: 12px;
 }
+/* The shortcut stays above the stretched link, opposite the selection box. */
+.k2-ui .k2-tile > .k2-tile-media > .k2-btn[data-icon-only] {
+  --k2-h-control: 32px;
+  --k2-secondary: var(--k2-surface);
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 1;
+  border-radius: var(--k2-r-round);
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-tile-media > .k2-btn::after {
+    content: "";
+    position: absolute;
+    /* A 44 px target including the button's 1 px border. */
+    inset: -7px;
+  }
+}
 /* the box on the picture: under the pointer, with the focus, on touch, and on every tile while one is selected */
 .k2-ui .k2-tile-check {
   position: absolute;
@@ -3058,8 +3110,8 @@
   display: none;
 }
 /* what the open field covers is out of sight and out of the keyboard's way, in its place, so nothing moves: the
-   head's symbol, title, count and note, its deeds, the fold and the magnifier, never the field's own parts */
-.k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, h4, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
+   head's title, count and note, its buttons (including their symbols), never the field's own parts */
+.k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, h4, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
   visibility: hidden;
 }
 /* FileDrop (approved Notebooks proposal of 03.12.): a place to drop or pick files on the column's text edges, a thin
@@ -3236,14 +3288,14 @@
    else follows (the way to all, a bar) does not end the section. The fill is painted below the row, not laid out:
    without a fill nothing changes, and nothing moves. (The shipped sheet holds these through an island, see
    scripts/v2-island-css.ts.) */
-.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-row:last-child,
-.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-list:last-child > .k2-row:last-child,
-.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-phone:last-child > .k2-list > .k2-row:last-child {
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-row:where(:not(.k2-virtual-item > *)):last-child,
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-list:last-child > .k2-row:where(:not(.k2-virtual-item > *)):last-child,
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-phone:last-child > .k2-list > .k2-row:where(:not(.k2-virtual-item > *)):last-child {
   position: relative;
 }
-.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-row:last-child::after,
-.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-list:last-child > .k2-row:last-child::after,
-.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-phone:last-child > .k2-list > .k2-row:last-child::after,
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-row:where(:not(.k2-virtual-item > *)):last-child::after,
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-list:last-child > .k2-row:where(:not(.k2-virtual-item > *)):last-child::after,
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-phone:last-child > .k2-list > .k2-row:where(:not(.k2-virtual-item > *)):last-child::after,
 .k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-scroll:not([data-virtual]):nth-last-child(1 of :not(.k2-table-phone)) > .k2-table > tbody > tr:not([data-group]):last-child > td::before {
   content: "";
   position: absolute;
@@ -3397,8 +3449,8 @@
 .k2-ui .k2-group .k2-row[data-avatar][data-lines="1"] {
   min-height: var(--k2-lead, 24px);
 }
-.k2-ui .k2-group .k2-table th {
-  height: 20px;
+.k2-ui .k2-group .k2-table {
+  --k2-table-head: 20px;
 }
 .k2-ui :is(.k2-group, .k2-group-body) > .k2-list {
   display: flex;
@@ -3463,6 +3515,14 @@
   min-width: 0;
 }
 .k2-ui .k2-row {
+  /* Keep the list's :has() rules on the row. Otherwise a single text change in a pane can
+     make Chromium restyle every lead and every avatar, including those in virtual rows. */
+  --k2-lead-layout: grid;
+  --k2-lead-min: 16px;
+  --k2-row-face: initial;
+  --k2-row-corner: initial;
+  --k2-row-face-icon: initial;
+  --k2-row-face-type: initial;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: "lead l1 time" "lead l2 end" "lead l3 marks";
@@ -3523,30 +3583,21 @@
 .k2-ui .k2-row[data-level="6"] {
   --k2-level-steps: 5;
 }
-/* A row's lead holds one of the parts Row puts there: a tick, a dot, a person, a mark, a symbol, a badge or the
-   selection box. Rules that ask whether a row's own lead holds anything name each of them, one argument of the `:has()`
-   per part, never `> *`: WebKit keys an argument by its subject's class and asks `> *` again for every node any page
-   inserts (#5652). The lead itself stands in `:where()`, so each argument weighs what `> .k2-row-lead > *` weighed and no
-   rule of an app that won against these before loses now. row-lead-children.render.test.ts fails when Row puts a part
-   there that the list misses.
-   A list that asks whether any of its rows has a lead keeps `> .k2-row > .k2-row-lead > *`: each row asks its list
-   again, and Chromium walks the rows of the list once per argument: seven parts with their island ways made a table of
-   100 rows (its phone list) 50 % slower to show in Chromium (#5670). */
+/* Each row marks a filled lead. Its own dividers and its list can both read that marker.
+   Walking seven possible children through island wrappers on every insertion is costly in WebKit. */
 .k2-ui .k2-row-lead {
   grid-area: lead;
   align-self: center;
-  display: grid;
+  display: var(--k2-lead-layout, grid);
   place-items: center;
-  min-width: 16px;
+  min-width: var(--k2-lead-min, 16px);
 }
 /* A row without a symbol, a person or a dot has no lead: its text starts on the text edge. In a list where another
    row has a lead, the empty lead keeps its place, so the text of all rows starts in one line (Mail). */
-.k2-ui .k2-row:not([data-digest]):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
+.k2-ui .k2-row:not([data-digest]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas: "l1 time" "l2 end" "l3 marks";
-}
-.k2-ui .k2-row:not([data-digest]):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) > .k2-row-lead {
-  display: none;
+  --k2-lead-layout: none;
 }
 /* One line beside a mark or a person: the sign stands in the middle of the line, so it gives the line no height of its
    own (a line set on its baseline starts at the top of a taller sign: 2 px above its middle, 10 px on the phone). The
@@ -3605,8 +3656,8 @@
 .k2-ui .k2-row > .k2-row-l2 {
   grid-column-end: -1;
 }
-.k2-ui .k2-row[data-time]:not([data-lines="1"], [data-action]):has(> .k2-row-end) > .k2-row-l2,
-.k2-ui .k2-row[data-lines="2"]:has(> .k2-row-marks):not(:has(> .k2-row-end)) > .k2-row-l2 {
+.k2-ui .k2-row[data-time]:not([data-lines="1"], [data-action])[data-end] > .k2-row-l2,
+.k2-ui .k2-row[data-lines="2"][data-marks]:not([data-end]) > .k2-row-l2 {
   grid-column-end: auto;
 }
 .k2-ui .k2-row-l3 {
@@ -3615,7 +3666,7 @@
   color: var(--k2-subtle);
 }
 /* Line 3 reaches the end of the row while no marks stand beside it, and is cut with "…" there. */
-.k2-ui .k2-row:not(:has(> .k2-row-marks)) > .k2-row-l3 {
+.k2-ui .k2-row:not([data-marks]) > .k2-row-l3 {
   grid-column-end: -1;
 }
 .k2-ui .k2-row[data-lines="2"] > .k2-row-l2 {
@@ -3660,38 +3711,38 @@
       --k2-flush-lead-type: 9px;
       --k2-flush-lead-icon: 14px;
     }
-    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) :is(.k2-list, .k2-virtual-item) > .k2-row[data-lines="3"] {
       grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px minmax(92px, max-content);
       grid-template-areas: "lead l1 l2 l3 marks time";
       align-items: center;
       column-gap: 14px;
       padding-block: 0;
     }
-    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-lead {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) :is(.k2-list, .k2-virtual-item) > .k2-row[data-lines="3"] > .k2-row-lead {
       align-self: center;
       height: auto;
     }
-    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"][data-end] {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) :is(.k2-list, .k2-virtual-item) > .k2-row[data-lines="3"][data-end] {
       grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px minmax(92px, max-content) auto;
       grid-template-areas: "lead l1 l2 l3 marks time end";
     }
-    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-l1 {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) :is(.k2-list, .k2-virtual-item) > .k2-row[data-lines="3"] > .k2-row-l1 {
       grid-area: l1;
     }
-    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-l2 {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) :is(.k2-list, .k2-virtual-item) > .k2-row[data-lines="3"] > .k2-row-l2 {
       grid-area: l2;
     }
-    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-l3 {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) :is(.k2-list, .k2-virtual-item) > .k2-row[data-lines="3"] > .k2-row-l3 {
       grid-area: l3;
     }
-    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-marks {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) :is(.k2-list, .k2-virtual-item) > .k2-row[data-lines="3"] > .k2-row-marks {
       grid-area: marks;
       justify-content: flex-end;
       /* In a wide row the marks share one line. Keep the full 20px face inside the clip. */
       height: 20px;
       overflow: hidden;
     }
-    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) .k2-list > .k2-row[data-lines="3"] > .k2-row-time {
+    .k2-ui :is(.k2-split[data-widen] > .k2-pane, .k2-pane[data-tabular]) :is(.k2-list, .k2-virtual-item) > .k2-row[data-lines="3"] > .k2-row-time {
       grid-area: time;
     }
   }
@@ -4049,15 +4100,23 @@
     display: none;
   }
   /* the end is not drawn there, so the second line takes its column too (as in a row without an end) */
-  .k2-ui .k2-row[data-end-hover][data-time]:not([data-lines="1"]):has(> .k2-row-end) > .k2-row-l2 {
+  .k2-ui .k2-row[data-end-hover][data-time]:not([data-lines="1"])[data-end] > .k2-row-l2 {
     grid-column-end: -1;
   }
 }
 .k2-ui .k2-row[data-avatar] > .k2-row-lead {
-  width: var(--k2-flush-lead, 32px);
+  width: var(--k2-row-face, var(--k2-flush-lead, 32px));
+}
+.k2-ui .k2-row[data-avatar][data-lines="1"] > .k2-row-lead > .k2-av {
+  width: var(--k2-row-face, var(--k2-flush-lead, 24px));
+  height: var(--k2-row-face, var(--k2-flush-lead, 24px));
 }
 .k2-ui .k2-row[data-avatar][data-lines="2"] > .k2-row-lead > .k2-av,
-.k2-ui .k2-row[data-avatar][data-lines="3"] > .k2-row-lead > .k2-av,
+.k2-ui .k2-row[data-avatar][data-lines="3"] > .k2-row-lead > .k2-av {
+  width: var(--k2-row-face, var(--k2-flush-lead, 32px));
+  height: var(--k2-row-face, var(--k2-flush-lead, 32px));
+  font-size: var(--k2-flush-lead-type, 12px);
+}
 .k2-ui .k2-av[data-lines] {
   width: var(--k2-flush-lead, 32px);
   height: var(--k2-flush-lead, 32px);
@@ -4217,7 +4276,7 @@
   border-radius: 2px;
 }
 /* in a row of two lines the marks stand at the end of the second line (mail.html), they open no third */
-.k2-ui .k2-row[data-lines="2"]:not(:has(> .k2-row-end)) > .k2-row-marks {
+.k2-ui .k2-row[data-lines="2"]:not([data-end]) > .k2-row-marks {
   grid-area: end;
 }
 
@@ -4228,7 +4287,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-areas: "lead l1 time end" "lead l2 spare end" "lead l3 marks end";
 }
-.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
+.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
   grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas: "l1 time end" "l2 spare end" "l3 marks end";
 }
@@ -4241,31 +4300,34 @@
 .k2-ui .k2-row[data-action][data-lines="2"][data-time] {
   grid-template-areas: "lead l1 time end" "lead l2 marks end";
 }
-.k2-ui .k2-row[data-action][data-lines="2"][data-time]:not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
+.k2-ui .k2-row[data-action][data-lines="2"][data-time]:not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
   grid-template-areas: "l1 time end" "l2 marks end";
 }
 .k2-ui .k2-row[data-action][data-lines="2"][data-time] > .k2-row-marks {
   align-self: center; /* symbols have no text baseline to share; they would push the second line down */
 }
-.k2-ui .k2-row[data-action][data-lines="2"][data-time]:has(> .k2-row-marks) > .k2-row-l2,
+.k2-ui .k2-row[data-action][data-lines="2"][data-time][data-marks] > .k2-row-l2,
 .k2-ui .k2-row[data-action="direct"][data-lines="2"][data-time] > .k2-row-l2 {
   grid-column-end: auto;
 }
 /* A timestamp alone beside two lines of text shares the centre of the adjacent direct action.
    Marks, when present, still occupy the space below the timestamp. */
-.k2-ui .k2-row[data-action="direct"][data-lines="2"][data-time]:not(:has(> .k2-row-marks)) > .k2-row-time {
+.k2-ui .k2-row[data-action="direct"][data-lines="2"][data-time]:not([data-marks]) > .k2-row-time {
   grid-row: 1 / 3;
   align-self: center;
 }
 /* Without a time the title also takes the room above the marks. */
 .k2-ui .k2-row[data-action][data-lines="3"]:not([data-time]) > .k2-row-l1,
 .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-l2,
-.k2-ui .k2-row[data-action="menu"][data-lines="2"][data-time]:not(:has(> .k2-row-marks)) > .k2-row-l2,
-.k2-ui .k2-row[data-action][data-lines="3"]:not(:has(> .k2-row-marks)) > .k2-row-l3 {
+.k2-ui .k2-row[data-action="menu"][data-lines="2"][data-time]:not([data-marks]) > .k2-row-l2,
+.k2-ui .k2-row[data-action][data-lines="3"]:not([data-marks]) > .k2-row-l3 {
   grid-column-end: end-start;
 }
 /* ── Table: column head 36, a line under every row, none between columns, numbers right ─────────────────────── */
 .k2-ui .k2-table-scroll {
+  /* Sticky cells and group headings stack inside the table. The workspace grip also
+     needs the part of its hit area that extends over the first column. */
+  isolation: isolate;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -4301,11 +4363,12 @@
   padding-top: calc((var(--k2-h-row) - 20px - 1px) / 2);
   min-width: 0;
 }
-/* Marked rows keep a 20 px text line in every column; a grid centres its cells itself. */
-.k2-ui .k2-table[data-marks]:not([data-lines="2"]) td {
+/* Marked rows keep a 20 px text line in every column. The menu cell in the head and group heads are also td,
+   but both must keep the column height for sticky positioning. */
+.k2-ui .k2-table[data-marks]:not([data-lines="2"]) > tbody > :where(tr:not([data-group])) > td {
   height: var(--k2-h-row-mark);
 }
-.k2-ui .k2-table[data-marks]:not([data-lines="2"], [data-grid]) td {
+.k2-ui .k2-table[data-marks]:not([data-lines="2"], [data-grid]) > tbody > :where(tr:not([data-group])) > td {
   padding-top: calc((var(--k2-h-row-mark) - 20px - 1px) / 2);
 }
 /* the mark keeps its 24 in a cell, and 32 in a table that shows pictures of its things, as a list does */
@@ -4327,7 +4390,7 @@
 }
 .k2-ui .k2-table[data-lines="2"] td {
   height: var(--k2-h-row2);
-  padding-block: 8px;
+  padding-block: 8px 7px;
   vertical-align: top;
 }
 /* a group's head row is one short line in every table, as high as the column heads, its words in the middle; it never
@@ -4345,7 +4408,6 @@
    lies one pixel up, over the quiet line of the row before, so one line shows. A large table keeps its tinted band and
    a virtual table its fixed 36 px head, which its window counts. */
 .k2-ui .k2-table-scroll:not([data-virtual]) > .k2-table:not([data-grid]) tr[data-group] > td {
-  position: relative;
   height: auto;
   padding: 16px var(--k2-edge) 6px;
   border-bottom: 0;
@@ -4580,20 +4642,33 @@
   height: 100%;
   box-sizing: border-box;
 }
-/* A row the app reveals (RowsHandle) or the keys reach stands below the sticky group head, not under it (the list
-   that groups its rows says so, `data-grouped`). In a table the column head sticks above the group head; in a pane
-   whose head shrinks, the scroller's own padding already keeps the column head clear. */
+/* RowsHandle, the arrow keys and cell editing reveal the same row below the visible headings.
+   The pane's scroll padding covers the record. The table owns the columns and the group below them. */
 .k2-ui .k2-virtual[data-grouped] > .k2-virtual-item:not([data-group]) {
   scroll-margin-top: 44px;
 }
-.k2-ui .k2-table-scroll[data-grouped] tbody > tr:not([data-group]) {
-  scroll-margin-top: calc(2 * var(--k2-h-columns));
+.k2-ui .k2-table > thead[data-hidden] + tbody {
+  --k2-table-head: 0px;
 }
-.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll[data-grouped] tbody > tr:not([data-group]) {
+.k2-ui .k2-table-scroll > .k2-table > tbody > tr {
+  scroll-margin-top: calc(var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
+}
+.k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr:not([data-group]) {
+  --k2-table-group: var(--k2-h-columns);
+}
+.k2-ui .k2-table-scroll[data-grouped]:not([data-grid], [data-virtual]) > .k2-table > tbody > tr:not([data-group]) {
+  --k2-table-group: 42px;
+}
+.k2-ui .k2-table > tbody > tr > td[data-edit-column],
+.k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-virtual-item > .k2-row {
+  scroll-margin-top: inherit;
+}
+.k2-ui .k2-table-phone[data-grouped] > .k2-list > :is(.k2-virtual-item, .k2-row) {
   scroll-margin-top: var(--k2-h-columns);
 }
-.k2-ui .k2-table-phone[data-grouped] [data-virtual-index]:not([data-group]) {
-  scroll-margin-top: var(--k2-h-columns);
+.k2-ui .k2-table-scroll:not([data-grid]) + .k2-table-phone[data-grouped]:not([data-virtual]) > .k2-list > .k2-row {
+  /* The small table's list adds a hairline to the 42 px group. */
+  scroll-margin-top: 43px;
 }
 .k2-ui .k2-virtual-gap {
   pointer-events: none;
@@ -4622,11 +4697,11 @@
   column-gap: 8px;
 }
 .k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row[data-avatar] > .k2-row-lead {
-  width: auto;
+  --k2-row-face: 20px;
 }
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: first baseline;
   align-content: center;
   gap: 8px;
@@ -4648,34 +4723,22 @@
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state-text {
   min-width: 0;
 }
-/* Retry is a small control in a row; its touch target fits inside the status-height slot. */
-.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn {
-  height: var(--k2-h-control-small);
-  padding: 0 8px;
-  gap: 4px;
-  font: var(--k2-t-meta);
-  font-weight: 500;
+/* Retry belongs to the sentence. Keep its baseline and let the touch target fill the status row. */
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state-inline {
+  min-height: var(--k2-h-control-small);
+  position: relative;
 }
 @media (any-pointer: coarse) {
-  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn {
-    position: relative;
-  }
-  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn::after {
+  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state-inline::after {
     content: "";
     position: absolute;
-    inset: calc((var(--k2-h-control-small) - 44px) / 2);
+    inset: min(0px, 50% - 22px);
   }
 }
-/* In a pane under 360 px (a version history beside its document) Retry would leave the words less than two lines'
-   width: it stands under them, so the failure stays no taller than the three loading rows it replaces (#6131). The
-   same list as above, so these rules weigh as much and come after. */
+/* Give the action its own line in narrow panes such as a document's version history (#6131). */
 @container k2-pane (width < 360px) {
-  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn {
-    grid-column: 2;
-    justify-self: start;
+  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state-inline {
+    display: block;
   }
 }
 .k2-ui .k2-virtual-end .k2-row {
@@ -4711,18 +4774,6 @@
   min-height: 0;
   overflow: auto;
   overflow-anchor: none;
-}
-.k2-ui .k2-table-scroll[data-virtual] .k2-table th {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: var(--k2-surface);
-}
-.k2-ui .k2-table-scroll[data-virtual] tr[data-group] > td {
-  position: sticky;
-  top: var(--k2-h-columns);
-  z-index: 2;
-  background: var(--k2-surface);
 }
 /* also in a table with marks, whose cells stand their line in the middle of the row with padding: the loading rows
    would stand lower than their room, and the row would grow */
@@ -4772,8 +4823,8 @@
   height: 18px;
 }
 /* in a list of tasks every lead is as wide as the tick, so the titles of tasks and dates start in one line */
-.k2-ui .k2-list:has(> .k2-row > .k2-row-lead > .k2-tick) > .k2-row > .k2-row-lead {
-  min-width: 18px;
+.k2-ui .k2-list:has(> .k2-row > .k2-row-lead > .k2-tick) > .k2-row {
+  --k2-lead-min: 18px;
 }
 .k2-ui .k2-row[data-open] .k2-tick {
   z-index: 1;
@@ -4871,7 +4922,7 @@
   white-space: nowrap;
 }
 /* a list ends without a line, as a table does: what follows it brings its own */
-.k2-ui :is(.k2-list, .k2-scroll, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-dialog-body, .k2-nav-list) > .k2-row:nth-last-child(1 of :not([hidden], [popover], script, template, .k2-unsaved, .k2-tray, .k2-selbar, .k2-floatbar, .k2-hidden-text)) {
+.k2-ui :is(.k2-list, .k2-scroll, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-dialog-body, .k2-nav-list) > .k2-row:where(:not(.k2-virtual-item > *)):nth-last-child(1 of :not([hidden], [popover], script, template, .k2-unsaved, .k2-tray, .k2-selbar, .k2-floatbar, .k2-hidden-text)) {
   border-bottom: 0;
 }
 /* A virtual row stands in a slot of fixed height: the last one keeps its place and draws no line (`data-last`, since rows
@@ -4883,11 +4934,11 @@
    v8; mockup cloud-dev/chat-panel-v2 v7): a subtle line from their text on, not across the column, the same in a pane
    and in a sidebar. With full dividers the row keeps its own border, as in List cut.
    Each row is the last child of its own slot, so the last row is the slot marked `data-last`. */
-.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]):where(:not([data-full-dividers]), .k2-sec *) > .k2-virtual-item > .k2-row:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark) {
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]):where(:not([data-full-dividers]), .k2-sec *) > .k2-virtual-item > .k2-row[data-lead] {
   border-bottom: 0;
 }
 /* Inside a section the entries part by spacing alone, as a `List`'s do there (rule 9): no line from their text on. */
-.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]):not(.k2-sec *, [data-full-dividers]) > .k2-virtual-item:not([data-last]) > .k2-row:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)::after {
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]):not(.k2-sec *, [data-full-dividers]) > .k2-virtual-item:not([data-last]) > .k2-row[data-lead]::after {
   display: block;
   content: "";
   grid-column: 2 / -1;
@@ -4930,8 +4981,14 @@
   vertical-align: middle;
   margin-block: calc((20px - var(--k2-h-control)) / 2);
 }
-.k2-ui .k2-cell-line > .k2-btn[data-variant="text"] {
+.k2-ui .k2-cell-line > .k2-btn[data-variant="text"],
+.k2-ui .k2-cell-line > .k2-choice[data-label-hidden] {
   margin-block: calc((20px - var(--k2-h-control-small)) / 2);
+}
+/* Without visible words, a block label would put the baseline at the bottom of its hit area. */
+.k2-ui .k2-cell-line > .k2-choice[data-label-hidden] {
+  display: inline-flex;
+  vertical-align: top;
 }
 .k2-ui .k2-cell-lead > .k2-cell-lines {
   flex: 1;
@@ -4953,9 +5010,10 @@
 }
 /* A sized cell clips at the text edge, but a control's ring reaches up to 4 px beyond it. Move the clip out
    without moving the text. A long link clips its own words so its ring ends inside the column too. */
-.k2-ui .k2-table[data-sized] .k2-cell-line:has(> .k2-row-open:focus-visible, > .k2-link:focus-visible, > .k2-btn:focus-visible) {
-  padding-inline: 4px;
-  margin-inline: -4px;
+.k2-ui .k2-table[data-sized] .k2-cell-line:where(:has(> .k2-row-open:focus-visible, > .k2-link:focus-visible, > .k2-btn:focus-visible, > .k2-choice[data-label-hidden]:focus-within)) {
+  --k2-cell-ring: 4px;
+  padding-inline: var(--k2-cell-ring);
+  margin-inline: calc(-1 * var(--k2-cell-ring));
 }
 .k2-ui .k2-table[data-sized] .k2-cell-line:not([data-wrap]) > :is(.k2-row-open, .k2-link):focus-visible {
   display: inline-block;
@@ -5014,6 +5072,106 @@
 .k2-ui .k2-group .k2-table td:first-child {
   padding-left: var(--k2-edge);
 }
+/* Pending belongs to the scrolling content. A hint without a number leaves no empty count column. */
+.k2-ui .k2-sec:has(> .k2-pending) {
+  container: k2-pending / inline-size;
+  flex: none;
+}
+.k2-ui .k2-pending-item {
+  display: contents;
+}
+.k2-ui .k2-pending-item .k2-row-l1 {
+  display: flex;
+  min-width: 0;
+}
+.k2-ui .k2-pending-item .k2-row-title {
+  flex: 0 1 auto;
+}
+.k2-ui .k2-pending-item .k2-row-meta {
+  flex: 1 0 0%;
+  min-width: min(8em, 40%);
+}
+.k2-ui .k2-pending-title,
+.k2-ui .k2-pending-info {
+  display: inline-flex;
+  gap: 10px;
+  max-width: 100%;
+  vertical-align: top;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-pending-info {
+  gap: 12px;
+  color: var(--k2-text);
+  white-space: nowrap;
+}
+.k2-ui .k2-pending-info [data-due] {
+  color: var(--k2-muted);
+}
+.k2-ui .k2-pending-info [data-due="warn"] {
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-pending-info [data-due="bad"] {
+  color: var(--k2-bad);
+}
+.k2-ui .k2-pending-count {
+  flex: none;
+  min-width: var(--k2-pending-count);
+  text-align: end;
+  font-weight: 600;
+}
+.k2-ui .k2-pending-label {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-pending-item > .k2-row:is(:focus-within, :has([aria-expanded="true"])) {
+  background: var(--k2-n50);
+}
+@media (hover: hover) {
+  .k2-ui .k2-pending-item > .k2-row:hover {
+    background: var(--k2-n50);
+  }
+}
+.k2-ui .k2-pending-item > .k2-row {
+  border-bottom: 0;
+}
+@container k2-pending (width < 480px) {
+  .k2-ui .k2-pending-item .k2-row-l1 {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .k2-ui .k2-pending-item .k2-row-meta {
+    flex: none;
+  }
+  .k2-ui .k2-pending-title {
+    gap: 6px;
+  }
+  .k2-ui .k2-pending-count {
+    min-width: 0;
+  }
+}
+@container k2-pending (min-width: 760px) {
+  .k2-ui .k2-pending[data-columns="2"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(var(--k2-pending-rows), auto);
+    grid-auto-flow: column;
+  }
+  /* A detail that would get less than five letters clears the line entirely. The title still has its tooltip. */
+  .k2-ui .k2-pending[data-columns="2"] .k2-row-l1 {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    height: 1lh;
+    overflow: clip;
+    overflow-clip-margin: 4px;
+  }
+  .k2-ui .k2-pending[data-columns="2"] .k2-row-meta {
+    min-width: 5em;
+  }
+}
+
 /* ── The large table (Grids): one scroller for head and rows, sticky head, sticky first column with an edge while
    scrolled sideways, rows and cells under the pointer, the open row in the app's tint, selected rows blue, groups as
    tinted rows of 36 px. Rule 7 holds: one line under every row, none between columns. ── */
@@ -5021,6 +5179,16 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+}
+/* A table that flows with its pane needs the pane to scroll both axes. A horizontal scrollport
+   on the table would also trap the sticky head vertically. The stacked split still scrolls as one page. */
+.k2-ui .k2-pane > .k2-scroll:has(> .k2-table-scroll) {
+  overflow-x: auto;
+}
+.k2-ui .k2-scroll > .k2-table-scroll:not([data-grid]),
+.k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
+  flex: none;
+  overflow: visible;
 }
 .k2-ui .k2-table[data-grid] {
   width: max-content;
@@ -5036,10 +5204,6 @@
   min-width: max(100%, var(--k2-table-least));
 }
 .k2-ui .k2-table[data-grid] th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--k2-surface);
   overflow: visible;
 }
 /* the cells keep the side padding of every table, so the first and the last start and end on the text edge of the
@@ -5052,13 +5216,13 @@
   background: var(--k2-surface);
 }
 /* A selectable grid keeps the two-line row contract, including top-aligned text and a centred selection box. */
-.k2-ui .k2-table[data-grid][data-lines="2"] tr:not([data-group]) > td {
+.k2-ui .k2-table[data-grid][data-lines="2"] > tbody > tr:not([data-group]) > td {
   height: var(--k2-h-row2);
   padding-block: 8px 7px;
   vertical-align: top;
   white-space: normal;
 }
-.k2-ui .k2-table[data-grid][data-lines="2"] tr:not([data-group]) > td[data-select] {
+.k2-ui .k2-table[data-grid][data-lines="2"] > tbody > tr:not([data-group]) > td[data-select] {
   padding-block: 0;
   vertical-align: middle;
 }
@@ -5072,6 +5236,7 @@
 }
 .k2-ui .k2-table[data-grid] th[data-sticky] {
   z-index: 3;
+  background: var(--k2-surface);
 }
 .k2-ui .k2-table[data-grid] :is(th, td)[data-select] {
   width: 44px;
@@ -5156,10 +5321,88 @@
 .k2-ui .k2-th-sort:hover {
   color: var(--k2-text);
 }
+.k2-ui .k2-th-sort[data-sorting] > .k2-icon {
+  color: var(--k2-blue-ink);
+  animation: k2-sort-pulse var(--k2-motion-pulse) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-th-sort[data-sorting] > .k2-icon {
+    animation: none;
+  }
+}
+@keyframes k2-sort-pulse {
+  50% {
+    opacity: 0.6;
+  }
+}
 .k2-ui .k2-th-sort:focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
   border-radius: 2px;
+}
+/* The filter and the sort are separate buttons. Reserve the filter's space even when only a pointer can reveal it. */
+.k2-ui .k2-table th[data-filter] {
+  --k2-th-hit: 24px;
+}
+/* A fixed direction places the 12px arrow and its 4px gap outside the title instead of inside a sort button. */
+.k2-ui .k2-table th[aria-sort] > .k2-th-title {
+  --k2-th-arrow: 16px;
+}
+.k2-ui .k2-table th[data-filter] > :is(.k2-th-sort, .k2-th-title) {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  max-width: calc(100% - var(--k2-th-hit) - 4px - var(--k2-th-lock, 0px) - var(--k2-th-arrow, 0px));
+}
+.k2-ui .k2-table th[data-filter] > .k2-th-title,
+.k2-ui .k2-table th[data-filter] > .k2-th-sort > span {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-th-filter {
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  width: var(--k2-th-hit);
+  height: var(--k2-th-hit);
+  vertical-align: middle;
+  margin-inline-start: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--k2-subtle);
+  opacity: 0;
+}
+.k2-ui .k2-th-filter > .k2-icon {
+  font-size: 14px;
+}
+.k2-ui .k2-table th:hover > .k2-th-filter,
+.k2-ui .k2-th-filter:is(:focus-visible, [aria-expanded="true"], [data-active]) {
+  opacity: 1;
+}
+.k2-ui .k2-th-filter:is(:hover, [aria-expanded="true"]) {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+.k2-ui .k2-th-filter[data-active] {
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-th-filter[data-active]::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 9px);
+  right: calc(50% - 9px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--k2-blue);
+  box-shadow: 0 0 0 1.5px var(--k2-surface);
+}
+.k2-ui .k2-th-filter:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
 }
 .k2-ui .k2-table[data-grid] tr[data-group] > td {
   height: var(--k2-h-columns);
@@ -5167,6 +5410,8 @@
   padding: 0;
 }
 .k2-ui .k2-group-row {
+  max-width: 100%;
+  vertical-align: top;
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
@@ -5176,6 +5421,119 @@
   left: 0;
   padding: 0 var(--k2-edge);
   font-weight: 600;
+}
+
+/* The header is one stacking context. A grip can therefore extend over both headings. */
+.k2-ui .k2-table-scroll > .k2-table > thead:not([data-hidden]) {
+  position: sticky;
+  top: var(--k2-table-offset, 0px);
+  z-index: 4;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td {
+  position: sticky;
+  top: calc(var(--k2-table-offset, 0px) + var(--k2-table-head, var(--k2-h-columns)));
+  z-index: 2;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-bar[data-group],
+.k2-ui .k2-tiles > .k2-tile-group {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-tiles > :is(.k2-tile-group, .k2-tile-end-page) {
+  grid-column: 1 / -1;
+  flex: 0 0 100%;
+  min-width: 0;
+}
+.k2-ui .k2-tiles > .k2-tile-group {
+  display: flex;
+  align-items: center;
+  min-height: var(--k2-h-columns);
+}
+.k2-ui .k2-tiles > .k2-tile-group ~ .k2-tile {
+  scroll-margin-top: var(--k2-h-columns);
+}
+.k2-ui :is(.k2-tiles, .k2-table-scroll:is([data-grid], [data-virtual]), .k2-table-phone[data-virtual]) .k2-group-row {
+  align-items: center;
+  font-weight: 500;
+  vertical-align: middle;
+}
+.k2-ui .k2-group-toggle {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  padding: 0;
+  cursor: pointer;
+  position: relative;
+}
+.k2-ui .k2-group-toggle::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+.k2-ui .k2-group-toggle > .k2-icon {
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  line-height: 16px;
+  color: var(--k2-subtle);
+  font-size: 16px;
+  flex: none;
+}
+.k2-ui .k2-group-label {
+  display: inline-block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.k2-ui .k2-group-label > a {
+  color: inherit;
+  text-decoration: none;
+}
+.k2-ui .k2-group-toggle:hover .k2-group-label,
+.k2-ui .k2-group-label > a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.k2-ui .k2-group-toggle:focus-visible,
+.k2-ui .k2-group-label:has(> a:focus-visible) {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-control);
+}
+.k2-ui .k2-group-label > a:focus-visible {
+  outline: none;
+}
+.k2-ui .k2-group-row-count {
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
+}
+/* The count belongs to the title. Keep a group total on the far edge, even with more columns off screen. */
+.k2-ui .k2-group-row[data-summary] {
+  width: 100%;
+}
+.k2-ui .k2-table[data-layout] .k2-group-row[data-summary] {
+  max-width: min(100%, 100cqi);
+}
+.k2-ui .k2-group-row-meta {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .k2-ui .k2-group-row > .k2-group-row-meta {
   font-weight: 400;
@@ -5421,13 +5779,13 @@
 }
 .k2-ui .k2-table-phone .k2-bar > .k2-group-row {
   align-self: center;
+  min-width: 0;
 }
 /* Without a window, the phone form of a small table stands its group heads as a list's group (ListGroup), as the small
    table does: the clear line above, 16 px of air, the row's type in 600, no line under it, and the first group without
    line and with 12 px. The phone form of a large table (a grid) keeps its tinted 36 px bars, as the large table keeps its
    band (the Grids mockup, tabelle-grids.html), and so does a virtual phone form, whose window counts them. */
 .k2-ui .k2-table-scroll:not([data-grid]) + .k2-table-phone:not([data-virtual]) > .k2-list > .k2-bar {
-  position: relative;
   height: auto;
   margin-top: -1px;
   padding: 16px var(--k2-edge) 6px;
@@ -5448,93 +5806,487 @@
 }
 /* a person leads a row of the phone form as a small mark, like in the cell (12 px after it, as after every lead) */
 .k2-ui .k2-table-phone .k2-row[data-avatar] > .k2-row-lead {
-  width: auto;
+  width: var(--k2-row-face, auto);
 }
 .k2-ui .k2-table-phone .k2-row[data-avatar] > .k2-row-lead > .k2-av {
-  width: 20px;
-  height: 20px;
-  font-size: 9px;
+  width: var(--k2-row-face, 20px);
+  height: var(--k2-row-face, 20px);
+  font-size: var(--k2-row-face-type, 9px);
+}
+/* A product's picture opens the row. Its always-visible selection box has its own 44 px target beside it. */
+.k2-ui .k2-table-phone .k2-row[data-select][data-mark] > .k2-row-lead {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 16px;
+}
+.k2-ui .k2-table-phone .k2-row[data-select] > .k2-row-lead > .k2-mk {
+  opacity: 1;
+}
+.k2-ui .k2-table-phone .k2-row[data-select][data-mark] > .k2-row-lead > .k2-mark > .k2-mark-input {
+  inset: auto;
+  inset-inline-start: -12px;
+  inset-block-start: calc(50% - 22px);
+  width: 44px;
+  height: 44px;
+}
+/* The two lines of a phone row share one shortcut column, after both the time and the marks. */
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end]:not([data-end-hover]) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "lead l1 time end" "lead l2 marks end";
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end]:not([data-end-hover]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "l1 time end" "l2 marks end";
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end]:not([data-end-hover]) > .k2-row-end {
+  grid-area: end;
+  align-self: center;
+  margin-block: 0;
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end]:not([data-end-hover]) > .k2-row-l2 {
+  grid-column-end: auto;
+}
+@media (hover: none) {
+  .k2-ui .k2-table-phone .k2-row-end > [data-row-deeds] {
+    display: none;
+  }
+}
+@media (hover: hover) {
+  .k2-ui .k2-table-phone .k2-row:not(:hover, :focus-within, [data-menu-open]) > .k2-row-end > [data-row-deeds] {
+    opacity: 0;
+  }
 }
 
-/* column width grip in the head: the same pill, smaller (9 x 18), at the left edge of the following head. It shows
-   only while the head is under the pointer (the dots), on the grip itself (the pill), on keyboard focus and while
-   dragged; with touch it stays, like the seam's grip (a hidden 9 px target cannot be found). Only its opacity changes,
-   so nothing moves. There is no column line, the blue line appears only at the grip. */
-.k2-ui .k2-cgrip {
-  --k2-pill: transparent;
-  --k2-pill-edge: transparent;
-  --k2-dot: var(--k2-n300);
+/* The button has its cell's size, but does not pad the row. A link, selection and disclosure in the
+   same cell remain independent targets. */
+.k2-ui .k2-table td[data-edit-column]:not([data-sticky]),
+.k2-ui .k2-table td:not([data-sticky]):has(> .k2-cell-lock) {
+  position: relative;
+}
+/* Keep the control outside the clipped line. Padding alone lets text paint under it. */
+.k2-ui .k2-table td[data-edit-column]:not([data-align="end"]) > :is(.k2-cell-line, .k2-cell-lead),
+.k2-ui .k2-table td:not([data-align="end"]) > :is(.k2-cell-line, .k2-cell-lead):has(~ .k2-cell-lock) {
+  margin-inline-end: calc(20px - var(--k2-cell-ring, 0px));
+}
+.k2-ui .k2-table td[data-edit-column][data-align="end"] > :is(.k2-cell-line, .k2-cell-lead),
+.k2-ui .k2-table td[data-align="end"] > :is(.k2-cell-line, .k2-cell-lead):has(~ .k2-cell-lock) {
+  margin-inline-start: calc(20px - var(--k2-cell-ring, 0px));
+}
+.k2-ui .k2-cell-edit {
   position: absolute;
-  /* on the line before its column, also right to left */
-  inset-inline-start: -5px;
-  top: 9px;
-  width: 9px;
-  height: 18px;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: text;
+  color: var(--k2-blue-ink);
+  outline-offset: -2px;
+}
+.k2-ui .k2-table td[data-align="end"] > .k2-cell-edit {
+  justify-content: flex-start;
+}
+.k2-ui .k2-table td[data-edit-column] :is(.k2-row-open, .k2-row-expand, .k2-link, .k2-btn) {
+  position: relative;
+  z-index: 1;
+}
+.k2-ui .k2-cell-edit > .k2-icon {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  width: 30px;
+  opacity: 0;
+  font-size: 15px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* Let the cell receive an outside press while a draft needs a decision. */
+.k2-ui .k2-cell-edit:disabled,
+.k2-ui .k2-cell-edit:disabled > .k2-icon {
+  pointer-events: none;
+}
+.k2-ui .k2-table td:has(> .k2-cell-edit:is(:hover, :focus-visible)) {
+  background: var(--k2-blue-tint);
+}
+.k2-ui .k2-cell-edit:is(:hover, :focus-visible) > .k2-icon {
+  opacity: 1;
+}
+.k2-ui .k2-cell-edit:focus-visible {
+  outline: 2px solid var(--k2-blue);
+}
+/* The pencil and the lock wrap their button for focus restoration. Neither needs a text baseline of its own. */
+.k2-ui .k2-row-edit,
+.k2-ui .k2-cell-lock {
+  display: inline-flex;
+  vertical-align: middle;
+}
+.k2-ui .k2-cell-lock > .k2-btn[data-icon-only] {
+  width: 24px;
+  min-height: 24px;
+  height: 24px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-cell-lock .k2-icon {
+  font-size: 14px;
+}
+.k2-ui .k2-table td > .k2-cell-lock {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.k2-ui .k2-table td[data-align="end"] > .k2-cell-lock {
+  right: auto;
+  left: 4px;
+}
+.k2-ui .k2-table th:has(> .k2-cell-lock) {
+  --k2-th-lock: 24px;
+}
+.k2-ui .k2-table th:has(> .k2-cell-lock):not([data-filter]) > .k2-th-sort {
+  max-width: calc(100% - var(--k2-th-lock));
+  vertical-align: middle;
+}
+.k2-ui .k2-edit-wait:popover-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  max-width: calc(100vw - 24px);
+  color: var(--k2-text);
+  background: var(--k2-surface);
+  font: var(--k2-t-row);
+  border: var(--k2-hairline);
+}
+.k2-ui .k2-table-edit {
+  --k2-edit-action: 30px;
+  --k2-edit-rail: 9px;
+  --k2-edit-edge: var(--k2-blue);
+  position: fixed;
+  inset: auto;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+  max-width: none;
+  border: none;
+  border-radius: 0;
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+  isolation: isolate;
+}
+.k2-ui .k2-cell-editor {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+  gap: 2px;
+  padding-right: 6px;
+  min-height: var(--k2-cell-height);
+  background: var(--k2-surface);
+}
+.k2-ui .k2-cell-editor::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 2px var(--k2-edit-edge);
+  pointer-events: none;
+}
+.k2-ui .k2-cell-editor[data-problem] {
+  --k2-edit-edge: var(--k2-bad);
+}
+.k2-ui .k2-cell-control {
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui .k2-cell-control > .k2-input[data-k2-part],
+.k2-ui .k2-cell-control > .k2-cell-date {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--k2-cell-height);
+  min-height: 0;
+  padding: 0 4px 0 var(--k2-cell-inset);
+  color: inherit;
+  font: inherit;
+  line-height: 20px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: 0;
+  border-radius: 0;
+}
+.k2-ui .k2-cell-date {
+  justify-content: space-between;
+  gap: 5px;
+}
+.k2-ui .k2-cell-date > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-cell-date > .k2-icon {
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-cell-control > .k2-input > input {
+  height: 100%;
+  font: inherit;
+}
+.k2-ui .k2-cell-actions {
+  display: flex;
+  gap: 2px;
+}
+.k2-ui .k2-cell-actions > .k2-btn[data-icon-only] {
+  height: var(--k2-edit-action);
+  min-height: var(--k2-edit-action);
+  width: var(--k2-edit-action);
+  background: transparent;
+  outline-offset: -2px;
+}
+.k2-ui .k2-cell-actions > .k2-btn:last-child {
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-cell-editor[data-text] {
+  padding: 0 2px 0 0;
+}
+.k2-ui .k2-cell-editor[data-text] > .k2-cell-actions {
+  position: absolute;
+  top: calc((var(--k2-cell-height) - var(--k2-edit-action)) / 2);
+  right: var(--k2-edit-rail);
+}
+.k2-ui .k2-table-edit[data-wrapped] .k2-cell-actions {
+  top: 5px;
+}
+.k2-ui .k2-cell-control > .k2-input[data-multiline] {
+  padding: 0;
+  height: var(--k2-edit-height);
+}
+.k2-ui .k2-cell-control > .k2-input[data-multiline] > textarea {
+  field-sizing: fixed;
+  height: 100%;
+  min-height: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: max(3px, calc((var(--k2-cell-height) - 20px) / 2)) calc(2 * var(--k2-edit-action) + var(--k2-edit-rail) + 4px) 5px var(--k2-cell-inset);
+  font: inherit;
+}
+.k2-ui .k2-table-edit[data-wrapped] .k2-cell-control > .k2-input[data-multiline] > textarea {
+  padding-block: 9px 4px;
+}
+.k2-ui .k2-cell-unit {
+  color: var(--k2-subtle);
+  margin-right: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-cell-fields {
+  display: flex;
+  gap: 6px;
+  padding: 5px 8px;
+  flex-wrap: wrap;
+  border: var(--k2-hairline);
+  border-bottom: 0;
+}
+.k2-ui .k2-cell-fields .k2-btn {
+  padding-inline: 8px;
+}
+.k2-ui .k2-cell-fields .k2-btn[aria-pressed="true"] {
+  color: var(--k2-blue-ink);
+  background: var(--k2-blue-tint);
+}
+.k2-ui .k2-cell-note {
+  position: absolute;
+  top: 100%;
+  padding: 7px 10px;
+  min-width: 0;
+  width: max(336px, 100%);
+  border: var(--k2-hairline);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  line-height: 19px;
+  color: var(--k2-muted);
+  background: var(--k2-surface);
+  box-shadow: var(--k2-float);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.k2-ui .k2-cell-note[data-above] {
+  top: auto;
+  bottom: 100%;
+}
+.k2-ui .k2-cell-note[role="alert"] {
+  color: var(--k2-bad);
+}
+.k2-ui .k2-cell-note > span {
+  flex: 1;
+  min-width: min(185px, 100%);
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-cell-note > .k2-btn {
+  padding: 0 7px;
+  color: var(--k2-text);
+}
+@media (any-pointer: coarse), (hover: none) {
+  .k2-ui .k2-cell-edit:enabled > .k2-icon {
+    opacity: 0.8;
+  }
+  .k2-ui .k2-table-edit {
+    --k2-edit-action: 38px;
+    font-size: 16px;
+  }
+}
+
+
+/* Table widths are container-relative, including on the server's first paint. The head and the sticky group
+   below it use the same height. A coarse pointer gets the entire 42 × 46 target on its first touch. */
+.k2-ui .k2-table-scroll[data-layout] {
+  container: k2-columns / inline-size;
+}
+.k2-ui .k2-table[data-layout] {
+  --k2-table-head: 40px;
+  width: 100%;
+}
+.k2-ui .k2-table > thead:not([data-hidden]) > tr > :is(th, td[data-row-menu]) {
+  height: var(--k2-table-head, var(--k2-h-columns));
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.k2-ui .k2-table[data-layout] .k2-th-sort {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: calc(var(--k2-table-head) - 2px);
+}
+.k2-ui .k2-table[data-layout] .k2-th-sort > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-table[data-layout] .k2-th-sort:focus-visible {
+  outline-offset: -2px;
+}
+.k2-ui .k2-cgrip {
+  --k2-dot: var(--k2-n500);
+  position: absolute;
+  inset-inline-start: -9px;
+  top: 0;
+  bottom: 0;
+  width: 18px;
   z-index: 4;
   cursor: col-resize;
-  /* a touch drag is the grip's, never a pan of the table */
   touch-action: none;
   outline: none;
   opacity: 0;
 }
-/* a focus in the head (a sort, a box) shows the grips as a pointer on it does: `data-focused`, set by the head's own
-   focus events. Not `:focus-within`: WebKit then restyles the whole table on every move of the focus in its body
-   (10 000 rows: about 300 ms a key). */
+.k2-ui .k2-cgrip[data-pair] {
+  inset-inline: auto -9px;
+}
 .k2-ui .k2-cgrip:is(:hover, :focus-visible, :active, [data-dragging]),
 .k2-ui .k2-table thead:is(:hover, [data-focused]) .k2-cgrip {
   opacity: 1;
 }
-/* with touch it stays, as the seam's grip does; after a touch on the head (`data-touched`, until a touch lands
-   elsewhere) each grip takes a target of 44 x 44 px around its line, from the top of the head down (the table's
-   scroller ends there). Before that a grip keeps its own small target, so a tap beside a title stays the title's. */
 @media (hover: none), (any-pointer: coarse) {
-  .k2-ui .k2-cgrip {
+  .k2-ui .k2-table:has(> thead .k2-cgrip, > thead .k2-th-filter) {
+    --k2-table-head: 46px;
+  }
+  .k2-ui .k2-table th[data-filter] {
+    --k2-th-hit: 44px;
+  }
+  .k2-ui .k2-th-filter {
     opacity: 1;
   }
-  .k2-ui .k2-table thead[data-touched] .k2-cgrip::after {
-    content: "";
-    position: absolute;
-    top: -9px;
-    left: -17.5px;
-    width: 44px;
-    height: 44px;
+  .k2-ui .k2-th-filter > .k2-icon {
+    font-size: 18px;
   }
-}
-@media (forced-colors: active) {
-  .k2-ui .k2-cgrip:focus-visible {
-    outline: 2px solid Highlight;
+  .k2-ui .k2-cgrip {
+    opacity: 1;
+    width: 42px;
+    height: 46px;
+    inset-inline-start: -21px;
+  }
+  .k2-ui .k2-cgrip[data-pair] {
+    inset-inline: auto -21px;
+  }
+  .k2-ui .k2-table[data-layout] th:has(> .k2-cgrip[data-pair]):is([data-align="end"], [data-filter]) {
+    padding-inline-end: 22px;
+  }
+  .k2-ui .k2-table[data-layout] th[data-after-grip]:not([data-align="end"]) {
+    padding-inline-start: 22px;
   }
 }
 .k2-ui .k2-cgrip::before {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 2;
-  border-radius: var(--k2-r-mark);
-  box-shadow: inset 0 0 0 1px var(--k2-pill-edge);
-  background:
-    radial-gradient(circle at 3px 6px, var(--k2-dot) 0 1px, transparent 1.3px),
-    radial-gradient(circle at 6px 6px, var(--k2-dot) 0 1px, transparent 1.3px),
-    radial-gradient(circle at 3px 9px, var(--k2-dot) 0 1px, transparent 1.3px),
-    radial-gradient(circle at 6px 9px, var(--k2-dot) 0 1px, transparent 1.3px),
-    radial-gradient(circle at 3px 12px, var(--k2-dot) 0 1px, transparent 1.3px),
-    radial-gradient(circle at 6px 12px, var(--k2-dot) 0 1px, transparent 1.3px),
-    var(--k2-pill);
+  margin: auto;
+  width: 3px;
+  height: 15px;
+  background: radial-gradient(circle, var(--k2-dot) 1.4px, transparent 1.5px) center / 3px 5px repeat-y;
+  pointer-events: none;
 }
-.k2-ui .k2-table th:hover > .k2-cgrip,
-.k2-ui .k2-cgrip:focus-visible {
-  --k2-pill: var(--k2-n100);
-  --k2-pill-edge: var(--k2-line-control);
-  --k2-dot: var(--k2-n500);
-}
-.k2-ui .k2-table th > .k2-cgrip:hover,
-.k2-ui .k2-cgrip[data-dragging] {
-  --k2-pill: var(--k2-blue-tint);
-  --k2-pill-edge: var(--k2-blue);
+.k2-ui .k2-cgrip:is(:hover, :focus-visible, [data-dragging]) {
   --k2-dot: var(--k2-blue);
+}
+.k2-ui .k2-cgrip:focus-visible:not([data-pointer-focus]) {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+  border-radius: var(--k2-r-control);
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-cgrip:focus-visible {
+    outline-color: Highlight;
+  }
 }
 .k2-ui .k2-table th:has(> .k2-cgrip) {
   overflow: visible;
+}
+.k2-ui .k2-column-menu {
+  display: flex;
+  flex-direction: column;
+  padding-inline: 8px;
+}
+/* A search with its own clear action already has a keyboard and touch target. */
+.k2-ui .k2-input[data-search] > input:has(+ .k2-input-end > .k2-btn)::-webkit-search-cancel-button {
+  appearance: none;
+}
+.k2-ui .k2-column-menu > .k2-choice {
+  min-height: 36px;
+  padding-inline: 10px;
+  border-radius: var(--k2-r-control);
+}
+.k2-ui .k2-column-menu > .k2-choice:not([data-disabled]):hover {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-column-menu .k2-choice-text {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+}
+.k2-ui .k2-column-menu .k2-choice-text > span {
+  margin-inline-start: auto;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+.k2-ui .k2-column-menu > .k2-btn[data-variant="ghost"] {
+  margin-top: 6px;
+  justify-content: flex-start;
+}
+.k2-ui .k2-column-menu > .k2-btn[data-variant="text"] {
+  align-self: flex-end;
+}
+.k2-ui .k2-column-warning {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--k2-bad);
+  font: var(--k2-t-meta);
 }
 
 /* ── Facts: label quiet 12, value 13, 32 px per row, copy at the value ──────────────────────────────────────── */
@@ -6049,6 +6801,10 @@
 .k2-ui .k2-inline[data-wrap] {
   flex-wrap: wrap;
   row-gap: 8px;
+}
+/* A row of tiles can share the space. On narrow lines each one stands on its own. */
+.k2-ui .k2-inline[data-wrap] > .k2-tile-button {
+  flex: 1 1 12rem;
 }
 /* Inline loose: things that are each a symbol with its words stand 14 px apart, each pair read as one */
 .k2-ui .k2-inline[data-flow="facts"] {
@@ -6960,7 +7716,8 @@
   height: 100%;
   object-fit: cover;
 }
-/* a video frame is only a picture: the press goes to the place that holds it */
+/* The mark, including its type and fallback, lets a press through to the row's link or button. */
+.k2-ui .k2-row[data-open] > .k2-row-lead > .k2-mk,
 .k2-ui .k2-mk > video {
   pointer-events: none;
 }
@@ -7009,13 +7766,17 @@
   --k2-lead: 32px;
   --k2-lead-icon: 18px;
 }
+.k2-ui .k2-row[data-mark] > .k2-row-lead {
+  width: var(--k2-row-face, auto);
+}
 .k2-ui .k2-row[data-mark] > .k2-row-lead > .k2-mk {
-  width: var(--k2-flush-lead, var(--k2-lead, 24px));
-  height: var(--k2-flush-lead, var(--k2-lead, 24px));
-  border-radius: calc(var(--k2-flush-lead, var(--k2-lead, 24px)) / 4);
+  --k2-mark-edge: var(--k2-row-face, var(--k2-flush-lead, var(--k2-lead, 24px)));
+  width: var(--k2-mark-edge);
+  height: var(--k2-mark-edge);
+  border-radius: var(--k2-row-corner, calc(var(--k2-mark-edge) / 4));
 }
 .k2-ui .k2-row[data-mark] > .k2-row-lead > .k2-mk > .k2-icon {
-  font-size: var(--k2-flush-lead-icon, var(--k2-lead-icon, 15px));
+  font-size: var(--k2-row-face-icon, var(--k2-flush-lead-icon, var(--k2-lead-icon, 15px)));
 }
 .k2-ui .k2-row[data-mark] > .k2-row-lead > .k2-mk > .k2-mk-kind {
   font-size: 8px;
@@ -7026,12 +7787,8 @@
 }
 /* a person among things (an owner in a list of files, who shares a file beside a team): in a list or section whose
    rows lead with marks the person takes the marks' size, so every name starts on one edge (12 px after every lead) */
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] > .k2-row-lead {
-  width: var(--k2-flush-lead, var(--k2-lead, 24px));
-}
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
-  width: var(--k2-flush-lead, var(--k2-lead, 24px));
-  height: var(--k2-flush-lead, var(--k2-lead, 24px));
+.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] {
+  --k2-row-face: var(--k2-flush-lead, var(--k2-lead, 24px));
 }
 /* on a tile: 36 */
 .k2-ui .k2-tiles[data-variant="card"] .k2-mk {
@@ -7596,16 +8353,16 @@
    it, the button and what stands beside it stay where they are. Bars and Tools only: a row's deed has its own way on
    the phone. */
 @media (any-pointer: coarse) {
-  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-tools) .k2-btn:not([data-variant="text"]) {
+  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-tools) .k2-btn:not([data-variant="text"], [data-k2-part="PeriodPanel"] *) {
     position: relative;
   }
-  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-tools) .k2-btn:not([data-variant="text"])::after {
+  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-tools) .k2-btn:not([data-variant="text"], [data-k2-part="PeriodPanel"] *)::after {
     content: "";
     position: absolute;
     inset: calc((var(--k2-h-control-small) - 44px) / 2);
   }
 }
-.k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line, .k2-tools) .k2-btn:not([data-variant="text"]) {
+.k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line, .k2-tools) .k2-btn:not([data-variant="text"], [data-k2-part="PeriodPanel"] *) {
   height: var(--k2-h-control-small);
   /* a `flush` button sets its own inset (above), which this rule would otherwise outweigh */
   padding: 0 var(--k2-btn-inset, 8px);
@@ -7624,6 +8381,27 @@
   align-items: center;
   gap: 2px;
   vertical-align: top;
+}
+/* A named choice of views in a head uses the same track as a segmented control. Give each
+   icon its own hit area so an adjacent button cannot intercept a tap near the edge. */
+.k2-ui .k2-bar-end > .k2-tools[aria-label]:has(> .k2-btn[aria-pressed][data-icon-only]) {
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n100);
+  padding: 3px;
+}
+.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
+    width: 42px;
+    height: 38px;
+  }
+  .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]::after {
+    inset: -4px -2px;
+  }
 }
 .k2-ui .k2-check,
 .k2-ui .k2-radio {
@@ -7784,98 +8562,94 @@
 .k2-ui .k2-choice-chip[data-disabled] > .k2-mark-input {
   cursor: default;
 }
-/* A choice as cards, two to a row: a mark of 28, the words with a quiet line that wraps, the point at the end. The
-   chosen card has the accent's edge, 1 px drawn twice so it does not grow. On the phone one row each, as a list: 56 px
-   rows between hairlines, the chosen one tinted, its point 20 px. */
+/* Choice owns its group layout. A TileButton is one cell, whether an action, a link or a native choice. */
 .k2-ui .k2-choices[data-cards] {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-.k2-ui .k2-choice-card {
-  position: relative;
+@media not all and (min-width: 64rem) {
+  .k2-ui .k2-choices[data-cards] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.k2-ui .k2-tile-button {
   display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  align-self: stretch;
   align-items: flex-start;
   gap: 10px;
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--k2-line-control);
-  border-radius: 10px;
-  background: var(--k2-surface);
+  padding: 12px;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n50);
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+  text-align: start;
+  text-decoration: none;
   cursor: pointer;
 }
-.k2-ui .k2-choice-card[data-checked] {
-  border-color: var(--k2-blue);
-  box-shadow: inset 0 0 0 1px var(--k2-blue);
+.k2-ui .k2-tile-button-body {
+  display: contents;
 }
-.k2-ui .k2-choice-card:has(> .k2-mark > .k2-mark-input:focus-visible) {
-  box-shadow: inset 0 0 0 1px var(--k2-blue), 0 0 0 3px var(--k2-blue-ring);
+.k2-ui .k2-tile-button-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.k2-ui .k2-choice-card[data-disabled] {
-  opacity: 0.5;
-  cursor: default;
+.k2-ui .k2-tile-button-title {
+  font-weight: 500;
 }
-.k2-ui .k2-choice-card > .k2-mk {
+.k2-ui .k2-tile-button-description {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui :is(.k2-tile-button, .k2-tile-button-body) > .k2-icon {
+  font-size: 20px;
+  color: var(--k2-subtle);
+  flex: none;
+}
+.k2-ui .k2-tile-button-visual {
+  display: inline-flex;
+  flex: none;
+}
+.k2-ui .k2-tile-button-visual > .k2-mk {
   width: 28px;
   height: 28px;
   border-radius: 7px;
 }
-.k2-ui .k2-choice-card > .k2-mk > .k2-icon {
+.k2-ui .k2-tile-button-visual > .k2-mk > .k2-icon {
   font-size: 16px;
 }
-.k2-ui .k2-choice-card-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
+.k2-ui .k2-tile-button > .k2-mark {
+  margin-inline-start: -2px;
 }
-.k2-ui .k2-choice-card-label {
-  font: var(--k2-t-row);
-  font-weight: 500;
-  color: var(--k2-text);
-  overflow-wrap: anywhere;
+@media (hover: hover) {
+  .k2-ui .k2-tile-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled], :has(input:disabled))):hover {
+    background: var(--k2-n100);
+  }
 }
-.k2-ui .k2-choice-card-meta {
-  font: var(--k2-t-meta);
-  color: var(--k2-subtle);
-  overflow-wrap: anywhere;
+.k2-ui .k2-tile-button:is([data-checked], [aria-pressed="true"], [aria-current]) {
+  background: var(--k2-blue-tint);
+  box-shadow: inset 0 0 0 1px var(--k2-blue);
 }
-@media not all and (min-width: 1024px) {
-  .k2-ui .k2-choices[data-cards] {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    margin-inline: calc(-1 * var(--k2-edge));
-  }
-  .k2-ui .k2-choice-card {
-    align-items: center;
-    gap: 12px;
-    min-height: 56px;
-    padding: 8px var(--k2-edge);
-    border: 0;
-    border-top: var(--k2-hairline-subtle);
-    border-radius: 0;
-    background: none;
-  }
-  .k2-ui .k2-choice-card:first-child {
-    border-top: 0;
-  }
-  .k2-ui .k2-choice-card[data-checked] {
-    background: var(--k2-blue-tint);
-    box-shadow: none;
-  }
-  .k2-ui .k2-choice-card:has(> .k2-mark > .k2-mark-input:focus-visible) {
-    box-shadow: inset 0 0 0 3px var(--k2-blue-ring);
-  }
-  .k2-ui .k2-choice-card-label {
-    font: var(--k2-t-body);
-    font-weight: 500;
-  }
-  .k2-ui .k2-choice-card > .k2-mark > .k2-radio {
-    width: 20px;
-    height: 20px;
-    margin-block: 0;
-  }
+.k2-ui .k2-tile-button:is([data-checked], [aria-pressed="true"], [aria-current]) > .k2-icon,
+.k2-ui .k2-tile-button:is([aria-pressed="true"], [aria-current]) > .k2-tile-button-body > .k2-icon {
+  color: var(--k2-blue);
+}
+.k2-ui .k2-tile-button:is(:focus-visible, :has(.k2-mark-input:focus-visible)) {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-tile-button:is(:disabled, [aria-disabled="true"], [data-disabled], :has(input:disabled)) {
+  opacity: 0.5;
+  cursor: default;
 }
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > :is(.k2-choice, .k2-choices) {
   padding-inline: var(--k2-edge);
@@ -7994,7 +8768,8 @@
 .k2-ui .k2-seg-item:where(:not([aria-disabled="true"])):hover {
   color: var(--k2-text-2);
 }
-.k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"]) {
+.k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"]),
+.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only]:not(:focus-visible) {
   background: var(--k2-surface);
   color: var(--k2-text);
   box-shadow: 0 0 0 1px var(--k2-line-control);
@@ -8338,7 +9113,7 @@
 .k2-ui :is(.k2-bar, .k2-bar-end) > .k2-input[data-search] {
   width: 184px;
 }
-.k2-ui :is(:not(.k2-slot), [data-slot="status"]) > .k2-bar:not([data-status-row]) .k2-input {
+.k2-ui :is(:not(.k2-slot), [data-slot="status"]) > .k2-bar:not([data-status-row]) .k2-input:where(:not([data-k2-part="PeriodPanel"] *)) {
   height: var(--k2-h-control-small);
 }
 /* a form in a section: 12 px between its rows of fields and choices, as in a dialog */
@@ -9738,10 +10513,10 @@
 }
 /* the rows of a nav's list part with a subtle line from their text on, not across the column (Valentin, v8): the line
    is the row's last grid cell after its lead, reaching the row's end and bottom; the last row draws none */
-.k2-ui .k2-nav-list .k2-row:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark) {
+.k2-ui .k2-nav-list .k2-row[data-lead] {
   border-bottom: 0;
 }
-.k2-ui .k2-nav-list .k2-row:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)::after {
+.k2-ui .k2-nav-list .k2-row[data-lead]::after {
   content: "";
   grid-column: 2 / -1;
   grid-row: 3;
@@ -10932,48 +11707,349 @@
   color: var(--k2-n400);
 }
 
-/* an activity: who (avatar), a sentence that may wrap, then where and when, quiet */
-.k2-ui .k2-digest > .k2-row[data-activity] {
-  align-items: start;
-  column-gap: 12px;
-}
-.k2-ui .k2-digest > .k2-row[data-activity] > .k2-row-lead {
-  align-self: start;
-  height: 20px;
-}
-.k2-ui .k2-digest > .k2-row[data-activity] > .k2-row-l1 {
-  display: block;
-}
-.k2-ui .k2-digest > .k2-row[data-activity] > .k2-row-l2 {
-  font: var(--k2-t-meta);
-  color: var(--k2-subtle);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* a timeline (Digest timeline): 28 px faces, joined by a line from under one face to just above the next; none after
-   the last. The line stands in the middle of the face's column, from the row's top padding and the face's height. */
-.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity] {
+/* The event owns the connector. Its summary alone owns hover, focus and expansion, even when
+   the detail contains another list of events. A virtual list renders the same element. */
+.k2-ui .k2-event {
+  --k2-event-mark: 16px;
+  --k2-event-pad: 10px;
+  --k2-event-edge: var(--k2-edge);
+  --k2-event-gap: 10px;
   position: relative;
-  column-gap: 10px;
+  min-width: 0;
+  container: k2-event / inline-size;
+  color: var(--k2-text);
 }
-.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity] > .k2-row-lead {
-  width: 28px;
-  height: 28px;
+.k2-ui .k2-event[data-face] {
+  --k2-event-mark: 24px;
+  --k2-event-pad: 8px;
 }
-.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity] > .k2-row-lead > .k2-av {
-  width: 28px;
-  height: 28px;
-  font-size: 11px;
-}
-.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity]:not(:last-child)::before {
+.k2-ui .k2-event[data-connected]::before,
+.k2-ui .k2-event[data-link-next]:has(+ .k2-event)::before {
   content: "";
   position: absolute;
-  inset-inline-start: calc(var(--k2-edge) + 13.5px);
-  top: 36px;
-  bottom: -6px;
+  inset-inline-start: calc(var(--k2-event-edge) + var(--k2-event-mark) / 2 - 0.5px);
+  top: calc(var(--k2-event-pad) + var(--k2-event-mark) + 4px);
+  bottom: calc(3px - var(--k2-event-pad));
   width: 1px;
-  background: var(--k2-line);
+  background: var(--k2-line-control);
+  pointer-events: none;
+}
+.k2-ui .k2-event > .k2-row[data-activity] {
+  --k2-inset: min(8px, var(--k2-event-edge));
+  position: relative;
+  grid-template-columns: var(--k2-event-mark) minmax(0, 1fr) auto;
+  grid-template-areas: "lead l1 l2";
+  align-items: start;
+  align-content: start;
+  margin-inline: calc(var(--k2-event-edge) - var(--k2-inset));
+  padding: var(--k2-event-pad) var(--k2-inset);
+  border: 0;
+  border-radius: 8px;
+  gap: 2px var(--k2-event-gap);
+  font: var(--k2-t-row);
+  min-height: 42px;
+}
+.k2-ui .k2-event > .k2-row > .k2-row-lead {
+  align-self: start;
+  width: var(--k2-event-mark);
+  height: max(20px, var(--k2-event-mark));
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-event > .k2-row > .k2-row-lead > .k2-av {
+  width: var(--k2-event-mark);
+  height: var(--k2-event-mark);
+  font-size: 11px;
+}
+.k2-ui .k2-event-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-grip);
+}
+.k2-ui .k2-event[data-current] > .k2-row .k2-event-dot,
+.k2-ui .k2-event:first-child > .k2-row .k2-event-dot {
+  background: var(--k2-app-ink, var(--k2-blue));
+}
+.k2-ui .k2-event > .k2-row > .k2-row-l1 {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-event > .k2-row > .k2-row-l2 {
+  display: flex;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 100%;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  line-height: 20px;
+}
+.k2-ui .k2-event-description {
+  margin-top: 2px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-event-time {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-event-detail {
+  padding-block-end: 10px;
+  padding-inline: calc(var(--k2-event-edge) + var(--k2-event-mark) + var(--k2-event-gap)) var(--k2-event-edge);
+  color: var(--k2-text-2);
+  font: var(--k2-t-row);
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-event-detail > .k2-digest {
+  --k2-edge: 0px;
+}
+.k2-ui .k2-event-toggle {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-event > .k2-row[data-activity] {
+    min-height: 44px;
+  }
+}
+.k2-ui .k2-event-cue {
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  font: inherit;
+  gap: 4px;
+}
+.k2-ui .k2-event-cue > .k2-icon {
+  width: 14px;
+  height: 14px;
+}
+.k2-ui .k2-event-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+}
+.k2-ui .k2-event > .k2-row .k2-row-open::after {
+  border-radius: 8px;
+}
+.k2-ui .k2-event-toggle:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.k2-ui .k2-event-toggle:focus-visible::after {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-event > .k2-row[data-expandable] > .k2-row-l1 :is(a, button),
+.k2-ui .k2-event-end {
+  position: relative;
+  z-index: 1;
+}
+.k2-ui .k2-event-end {
+  margin-inline-start: auto;
+}
+.k2-ui .k2-event-end > .k2-btn[data-variant="ghost"][data-icon-only] {
+  margin-inline-end: -6px;
+}
+.k2-ui .k2-event > .k2-row[data-expandable] .k2-row-open::after {
+  content: none;
+}
+.k2-ui .k2-event > .k2-row[data-expandable] .k2-row-open {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.k2-ui .k2-event > .k2-row[data-expandable] .k2-row-open:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+@media (hover: hover) {
+  .k2-ui .k2-event:where(:not([data-timeline])) > .k2-row[data-activity]:hover:not([data-selected]) {
+    background: var(--k2-n50);
+  }
+}
+.k2-ui .k2-event:is([data-face], [data-timeline]) > .k2-row[data-activity] {
+  grid-template-areas: "lead l1" "lead l2";
+  grid-template-columns: var(--k2-event-mark) minmax(0, 1fr);
+}
+.k2-ui .k2-event:is([data-face], [data-timeline]) > .k2-row > .k2-row-l2 {
+  justify-content: flex-start;
+}
+@container k2-event (max-width: 540px) {
+  .k2-ui .k2-event > .k2-row[data-activity] {
+    grid-template-areas: "lead l1" "lead l2";
+    grid-template-columns: var(--k2-event-mark) minmax(0, 1fr);
+    padding-block: 8px;
+  }
+  .k2-ui .k2-event > .k2-row > .k2-row-l2 {
+    justify-content: flex-start;
+    gap: 4px 8px;
+  }
+  .k2-ui .k2-event-time {
+    order: -1;
+  }
+  .k2-ui .k2-event:where(:not([data-timeline])) > .k2-row[data-expandable] {
+    padding-inline-end: calc(var(--k2-inset) + 24px);
+  }
+  .k2-ui .k2-event > .k2-row[data-time-only] .k2-event-cue {
+    position: absolute;
+    top: 11px;
+    inset-inline-end: var(--k2-inset);
+  }
+  .k2-ui .k2-event:where(:not([data-timeline])) > .k2-row:not([data-time-only]) .k2-event-cue > .k2-icon {
+    position: absolute;
+    top: 11px;
+    inset-inline-end: var(--k2-inset);
+  }
+}
+
+.k2-ui .k2-event[data-selected]:has(+ .k2-event[data-selected]) > .k2-row {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.k2-ui .k2-event[data-selected] + .k2-event[data-selected] > .k2-row {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+/* Short version labels and one timestamp can share the header even in a detail pane. */
+@container k2-event (min-width: 260px) and (max-width: 540px) {
+  .k2-ui .k2-event > .k2-row[data-activity][data-time-only][data-expandable] {
+    grid-template-columns: var(--k2-event-mark) minmax(0, 1fr) fit-content(50%);
+    grid-template-areas: "lead l1 l2";
+  }
+  .k2-ui .k2-event > .k2-row[data-time-only][data-expandable] > .k2-row-l2 {
+    text-align: end;
+    justify-content: flex-end;
+  }
+}
+
+/* VirtualList owns the two-line slot and its list semantics. Keep the same text and
+   avatar origin as its placeholder, including when a contributor has a long name. */
+.k2-ui .k2-event[data-virtual-event] {
+  --k2-event-pad: 8px;
+  --k2-event-mark: var(--k2-flush-lead, 32px);
+  height: 100%;
+}
+.k2-ui .k2-event[data-virtual-event] > .k2-row[data-activity] {
+  height: 100%;
+  grid-template-areas: "lead l1" "lead l2";
+  grid-template-columns: var(--k2-event-mark) minmax(0, 1fr);
+  grid-template-rows: 20px 16px;
+  gap: 0 12px;
+  align-content: center;
+  align-items: center;
+}
+.k2-ui .k2-event[data-virtual-event] > .k2-row > .k2-row-lead {
+  align-self: center;
+}
+.k2-ui .k2-event[data-virtual-event] > .k2-row > .k2-row-l1 {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.k2-ui .k2-event[data-virtual-event] > .k2-row > .k2-row-l2 {
+  justify-content: flex-start;
+  line-height: 16px;
+}
+.k2-ui .k2-event[data-virtual-event] .k2-event-time {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A timeline has the same first line at every width, including in a two-line virtual slot.
+   The rail runs from the centre of one marker to the next, behind their solid backings. */
+.k2-ui .k2-event[data-timeline] {
+  --k2-event-edge: min(12px, var(--k2-edge));
+  --k2-event-mark: 17px;
+  --k2-event-gap: 9px;
+  --k2-event-pad: 7px;
+}
+/* The first page has no VirtualList yet. Reserve its two-line slot even for the last placeholder. */
+.k2-ui .k2-loading .k2-event[data-timeline] {
+  height: var(--k2-virtual-row, calc(var(--k2-h-row2) + 1px));
+}
+.k2-ui .k2-event[data-timeline]::before {
+  top: 17px;
+  bottom: -17px;
+}
+.k2-ui .k2-event[data-timeline] > .k2-row[data-activity] {
+  padding-block: var(--k2-event-pad) 8px;
+  min-height: 50px;
+  align-content: start;
+  align-items: start;
+  gap: 1px var(--k2-event-gap);
+}
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-lead {
+  align-self: start;
+  height: 18px;
+  margin-block: 1px;
+  background: var(--k2-surface);
+  pointer-events: none;
+}
+.k2-ui .k2-event[data-timeline] > .k2-row[data-selected] > .k2-row-lead {
+  background: var(--k2-blue-tint);
+}
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-av {
+  font-size: 8px;
+  line-height: 1;
+  color: var(--k2-blue-ink);
+  background: var(--k2-blue-tint);
+}
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-icon {
+  width: 15px;
+  height: 16px;
+  font-size: 15px;
+}
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l1 strong {
+  font-weight: 600;
+}
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 {
+  line-height: 16px;
+}
+.k2-ui .k2-event[data-timeline][data-virtual-event] > .k2-row > .k2-row-l2 {
+  flex-wrap: nowrap;
+}
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 > .k2-event-time {
+  order: -1;
+}
+.k2-ui .k2-event[data-timeline] > .k2-event-detail {
+  /* A single line keeps the 30px detail slot. Wrapped text uses the same rhythm as the metadata. */
+  padding-block: 3px 11px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+.k2-ui .k2-event[data-timeline] > .k2-row[data-open] > .k2-event-toggle {
+  position: absolute;
+  z-index: auto;
+}
+.k2-ui .k2-event[data-timeline] > .k2-row:has(> .k2-event-toggle:focus-visible),
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l1 > .k2-row-open:focus-visible {
+  --k2-event-ink: var(--k2-blue-ink);
+  --k2-event-line: underline 1px;
+}
+@media (hover: hover) {
+  .k2-ui .k2-event[data-timeline] > .k2-row:has(> .k2-event-toggle:hover),
+  .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l1 > .k2-row-open:hover {
+    --k2-event-ink: var(--k2-blue-ink);
+    --k2-event-line: underline 1px;
+  }
+}
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l1 > :is(strong, .k2-strong):not(.k2-link),
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l1 > .k2-row-open :is(strong, .k2-strong) {
+  color: var(--k2-event-ink, inherit);
+  text-decoration: var(--k2-event-line, none);
+  text-underline-offset: 3px;
 }
 
 /* A record's own head (RecordHead as a pane's head; accounts-v2-mockup v4, v2-taste-parts "Detail"): on the app's
@@ -11619,7 +12695,7 @@
   .k2-ui .k2-ohead-line {
     display: none;
   }
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line {
+  .k2-ui .k2-pane[data-head-scrolls] > .k2-pane-back ~ .k2-scroll > [data-slot="head"] > .k2-ohead-line {
     display: flex;
     inset: 0 0 auto auto;
     padding: 0 var(--k2-edge) 0 0;
@@ -11630,10 +12706,10 @@
     pointer-events: none;
     transition: none;
   }
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > :is(.k2-ohead-line-back, .k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-lead, .k2-ohead-line-facts) {
+  .k2-ui .k2-pane[data-head-scrolls] > .k2-pane-back ~ .k2-scroll > [data-slot="head"] > .k2-ohead-line > :is(.k2-ohead-line-back, .k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-lead, .k2-ohead-line-facts) {
     display: none;
   }
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end {
+  .k2-ui .k2-pane[data-head-scrolls] > .k2-pane-back ~ .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end {
     pointer-events: auto;
   }
   /* the deeds of a pane's own head at the way back's end (`backActions`): placed as the line's deeds above, in the
@@ -11648,24 +12724,24 @@
   }
   /* at the way back's end every deed is a symbol without a frame, as the "…" beside it: one look for one role, for
      the line's deeds and for those of a pane's own head */
-  .k2-ui :is(.k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn {
+  .k2-ui :is(.k2-pane[data-head-scrolls] > .k2-pane-back ~ .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn {
     background: transparent;
   }
-  .k2-ui :is(.k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:not(:focus-visible) {
+  .k2-ui :is(.k2-pane[data-head-scrolls] > .k2-pane-back ~ .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:not(:focus-visible) {
     border-color: transparent;
   }
-  .k2-ui :is(.k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:not([aria-pressed="true"]) {
+  .k2-ui :is(.k2-pane[data-head-scrolls] > .k2-pane-back ~ .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:not([aria-pressed="true"]) {
     color: var(--k2-muted);
   }
   /* and square, as an icon button: its words stay its name, a menu's chevron goes, so two deeds and "…" fit the room */
-  .k2-ui :is(.k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:has(> .k2-icon:first-child) {
+  .k2-ui :is(.k2-pane[data-head-scrolls] > .k2-pane-back ~ .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:has(> .k2-icon:first-child) {
     width: var(--k2-h-control);
     padding: 0;
   }
-  .k2-ui :is(.k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:has(> .k2-icon:first-child) > .k2-icon:not(:first-child) {
+  .k2-ui :is(.k2-pane[data-head-scrolls] > .k2-pane-back ~ .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn > .k2-icon ~ .k2-icon {
     display: none;
   }
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end {
+  .k2-ui .k2-pane[data-head-scrolls] > .k2-pane-back ~ .k2-scroll > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end {
     display: none;
   }
   /* the way back's name ends before the deeds */
@@ -11674,7 +12750,7 @@
   }
   /* a column's fade (a mask) cuts what it covers to the column's box, and Chromium cuts a scroll-driven one there even
      with "no-clip": it would take the deeds away that stand above the column, at the way back's end */
-  .k2-ui .k2-split > .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll {
+  .k2-ui .k2-split > .k2-pane[data-head-scrolls] > .k2-pane-back ~ .k2-scroll {
     -webkit-mask-image: none;
     mask-image: none;
   }
@@ -11817,15 +12893,9 @@
 }
 .k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll {
   padding-top: var(--k2-shrink-stack);
-  /* the focus never lands under the head or the column head */
-  scroll-padding-top: calc(var(--k2-shrink-top) + var(--k2-h-columns));
-}
-.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll .k2-table th {
-  /* a sticky cell stands within the scroller's padding: from there it may go up by as much as the head gives way */
-  top: calc(var(--k2-shrink-top) - var(--k2-shrink-stack));
-}
-.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll[data-virtual] tr[data-group] > td {
-  top: calc(var(--k2-shrink-top) - var(--k2-shrink-stack) + var(--k2-h-columns));
+  /* The whole column head and its groups stand within the scroller's padding. Move both by the same amount. */
+  --k2-table-offset: calc(var(--k2-shrink-top) - var(--k2-shrink-stack));
+  scroll-padding-top: var(--k2-shrink-top);
 }
 /* as it gives way: the room above the name and the sign grow smaller (20 to 11 px, 40 to 32 px), the name a step
    smaller (18 to 16 px); its quiet line, facts, problem and note fade out by half the way */
@@ -11886,13 +12956,8 @@
 .k2-ui .k2-pane[data-head-away="column"] > .k2-scroll,
 .k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll {
   padding-top: var(--k2-away-stack);
-}
-/* a sticky cell stands within the scroller's padding: the column head sticks to the pane's top once the head went */
-.k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll .k2-table th {
-  top: calc(-1 * var(--k2-away-stack));
-}
-.k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll[data-virtual] tr[data-group] > td {
-  top: calc(var(--k2-h-columns) - var(--k2-away-stack));
+  /* The column head reaches the pane's top once the whole record has scrolled away. */
+  --k2-table-offset: calc(-1 * var(--k2-away-stack));
 }
 
 /* Record: the identity in a head */
@@ -12106,7 +13171,7 @@
   font-weight: 500;
   color: var(--k2-muted);
 }
-.k2-ui .k2-pane:not([data-side]) .k2-sec:is(:has(> .k2-row > :where(.k2-row-lead) > .k2-tick, > .k2-row > :where(.k2-row-lead) > .k2-dot, > .k2-row > :where(.k2-row-lead) > .k2-av, > .k2-row > :where(.k2-row-lead) > .k2-mk, > .k2-row > :where(.k2-row-lead) > .k2-icon, > .k2-row > :where(.k2-row-lead) > .k2-row-badge, > .k2-row > :where(.k2-row-lead) > .k2-mark), :has(> .k2-list > .k2-row > :where(.k2-row-lead) > .k2-tick, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-dot, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-av, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-mk, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-icon, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-row-badge, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-mark)) > .k2-sec-link {
+.k2-ui .k2-pane:not([data-side]) .k2-sec:is(:has(> .k2-row[data-lead]), :has(> .k2-list > .k2-row[data-lead])) > .k2-sec-link {
   margin-inline-start: calc(var(--k2-edge-icon) - 8px);
 }
 .k2-ui .k2-sec-link > b {
@@ -13898,7 +14963,7 @@
   box-shadow: 0 0 0 2px var(--k2-blue);
 }
 .k2-ui .k2-cal-day[data-outside] {
-  color: var(--k2-n400);
+  color: var(--k2-subtle);
 }
 .k2-ui .k2-cal-day[data-today] {
   color: var(--k2-blue-ink);
@@ -13976,6 +15041,501 @@
 .k2-ui .k2-dpick-end {
   margin-left: auto;
   display: flex;
+}
+
+/* PeriodPicker and PeriodPanel. The two calendars share a single selection. The controls keep DatePicker's
+   shape, with a tinted band and outlined ends so the one solid action remains Apply. */
+.k2-ui .k2-stmt[data-k2-part="PeriodPicker"]:has(> [aria-expanded="true"]) {
+  box-shadow: inset 0 0 0 1px var(--k2-app, var(--k2-blue));
+}
+.k2-ui .k2-stmt[data-k2-part="PeriodPicker"][data-disabled] {
+  opacity: 0.5;
+}
+.k2-ui .k2-stmt[data-k2-part="PeriodPicker"] .k2-stmt-x {
+  display: grid;
+}
+.k2-ui .k2-stmt[data-k2-part="PeriodPicker"][data-removable] .k2-stmt-b {
+  padding-inline-end: 2px;
+}
+.k2-ui .k2-pop.k2-period-pop {
+  gap: 0;
+  padding: 0;
+  width: max-content;
+  max-height: calc(100dvh - 16px);
+  border: 0;
+  box-shadow: var(--k2-float-large), 0 0 0 1px var(--k2-line);
+}
+.k2-ui .k2-pop.k2-period-pop[data-presentation="sheet"] {
+  width: 100%;
+  padding-block: 12px env(safe-area-inset-bottom);
+  box-shadow: var(--k2-float-large);
+  border-radius: 12px 12px 0 0;
+}
+.k2-ui .k2-period {
+  --k2-period-side: 0px;
+  --k2-period-day: var(--k2-h-dense);
+  flex: none;
+  width: calc(576px + var(--k2-period-side));
+  max-width: 100%;
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+  white-space: normal;
+}
+.k2-ui .k2-period[data-presets] {
+  --k2-period-side: 240px;
+}
+.k2-ui .k2-period-body,
+.k2-ui .k2-period-foot {
+  display: grid;
+  grid-template-columns: var(--k2-period-side) minmax(0, 1fr);
+}
+.k2-ui .k2-period-side {
+  min-width: 0;
+  padding: 16px 0;
+  border-inline-end: var(--k2-hairline);
+}
+.k2-ui .k2-period-caption,
+.k2-ui .k2-period-bound label {
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-period-caption {
+  margin: 0 22px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-period-side [role="listbox"] {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  max-height: 361px;
+  overscroll-behavior: contain;
+}
+.k2-ui .k2-period-side [role="option"] {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: var(--k2-h-dense);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  outline: none;
+  color: var(--k2-text-2);
+  background: none;
+  font: var(--k2-t-row);
+  white-space: nowrap;
+}
+.k2-ui .k2-period-side [role="option"] span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-period-side span[aria-hidden="true"] {
+  margin-inline-start: auto;
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-period-side [role="option"]:hover {
+  background: var(--k2-n50);
+}
+.k2-ui .k2-period-side [aria-selected="true"] {
+  color: var(--k2-blue-ink);
+  background: var(--k2-blue-tint);
+  font-weight: 500;
+}
+.k2-ui .k2-period-side [aria-selected="true"] [aria-hidden] {
+  color: inherit;
+}
+.k2-ui .k2-period:not([data-phone]) [role="option"] {
+  margin-inline: 12px;
+}
+.k2-ui .k2-period:not([data-phone]) [data-custom] {
+  margin-top: 9px;
+}
+.k2-ui .k2-period:not([data-phone]) [data-custom]::before {
+  content: "";
+  position: absolute;
+  inset: -5px -12px auto;
+  border-top: var(--k2-hairline);
+}
+.k2-ui .k2-period-main {
+  grid-column: 2;
+  padding: 16px 20px;
+  min-width: 0;
+}
+.k2-ui .k2-period-bounds,
+.k2-ui .k2-period-calendar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr);
+  align-items: end;
+}
+.k2-ui .k2-period-bound {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.k2-ui .k2-period-bound .k2-input {
+  gap: 0;
+  padding-inline-end: 4px;
+}
+.k2-ui .k2-period-bound input {
+  font: var(--k2-t-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--k2-text);
+}
+.k2-ui .k2-period-bound[data-open-end] input::placeholder {
+  color: var(--k2-muted);
+}
+.k2-ui .k2-period-bound[data-active] .k2-input {
+  border-color: var(--k2-blue);
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+.k2-ui .k2-period-bound .k2-input[data-invalid] {
+  border-color: var(--k2-bad);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k2-bad) 14%, transparent);
+}
+.k2-ui .k2-period-bound button,
+.k2-ui .k2-period-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: var(--k2-subtle);
+  outline: none;
+}
+.k2-ui .k2-period-bound button {
+  width: var(--k2-h-control-small);
+  height: var(--k2-h-control-small);
+}
+.k2-ui .k2-period-bound button:hover,
+.k2-ui .k2-period-title:is(:hover, [aria-expanded="true"]) {
+  color: var(--k2-text);
+  background: var(--k2-n100);
+}
+.k2-ui .k2-period-bound button:focus-visible,
+.k2-ui .k2-period-title:focus-visible {
+  box-shadow: 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-period-bounds > .k2-icon {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  height: var(--k2-h-control);
+  font-size: 16px;
+  color: var(--k2-n400);
+}
+.k2-ui .k2-period-calendar {
+  margin-top: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+  align-items: start;
+}
+.k2-ui .k2-period .k2-cal {
+  gap: 2px;
+}
+.k2-ui .k2-period .k2-cal-h {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+}
+.k2-ui .k2-period-title {
+  justify-self: center;
+  gap: 4px;
+  padding: 0 8px 0 10px;
+  height: var(--k2-h-dense);
+  font: var(--k2-t-row);
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.k2-ui .k2-period-title .k2-icon,
+.k2-ui .k2-period-bound .k2-icon {
+  font-size: 14px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-period-months {
+  margin-top: 22px;
+  margin-bottom: 2px;
+}
+.k2-ui .k2-period-months [role="row"] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  height: 54px;
+}
+.k2-ui .k2-period-months .k2-cal-day {
+  margin-inline: 4px;
+  width: calc(100% - 8px);
+  height: 44px;
+}
+.k2-ui .k2-period .k2-cal-row {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  width: 100%;
+  height: calc(var(--k2-period-day) + 4px);
+}
+.k2-ui .k2-period .k2-cal-row[data-head] {
+  height: 24px;
+}
+.k2-ui .k2-period .k2-cal-day {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-period .k2-cal-day[data-today]::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 2px);
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.k2-ui .k2-period-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.k2-ui .k2-period-cell .k2-cal-day {
+  width: min(100%, var(--k2-period-day));
+  height: var(--k2-period-day);
+}
+.k2-ui .k2-period-cell[data-in]::before {
+  content: "";
+  position: absolute;
+  inset: 2px 0;
+  background: var(--k2-blue-tint);
+}
+.k2-ui .k2-period-cell[data-preview]::before {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-period-cell[data-start]::before {
+  inset-inline-start: 50%;
+}
+.k2-ui .k2-period-cell[data-end]::before {
+  inset-inline-end: 50%;
+}
+.k2-ui .k2-period-cell:is(:first-child, [data-first]):not([data-start])::before {
+  inset-inline-start: max(0px, 50% - var(--k2-period-day) / 2);
+  border-start-start-radius: var(--k2-r-control);
+  border-end-start-radius: var(--k2-r-control);
+}
+.k2-ui .k2-period-cell:is(:last-child, [data-last]):not([data-end])::before {
+  inset-inline-end: max(0px, 50% - var(--k2-period-day) / 2);
+  border-start-end-radius: var(--k2-r-control);
+  border-end-end-radius: var(--k2-r-control);
+}
+.k2-ui .k2-period .k2-period-cell[data-fade]::before {
+  border-radius: 0;
+}
+.k2-ui .k2-period .k2-period-cell[data-fade="end"]::before {
+  inset-inline-end: 0;
+  background: linear-gradient(90deg, var(--k2-blue-tint) 30%, transparent);
+}
+.k2-ui .k2-period .k2-period-cell[data-fade="start"]::before {
+  inset-inline-start: 0;
+  background: linear-gradient(270deg, var(--k2-blue-tint) 30%, transparent);
+}
+.k2-ui .k2-period-cell[data-fade] span {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  left: 50%;
+  bottom: -11px;
+  transform: translateX(-50%);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+  white-space: nowrap;
+}
+.k2-ui .k2-period-cell[data-in]:not([data-preview]) .k2-cal-day {
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-period-cell[data-in]:not([data-preview]) .k2-cal-day:hover {
+  background: color-mix(in srgb, var(--k2-blue-tint), var(--k2-blue) 12%);
+}
+.k2-ui .k2-period-cell:is([data-start], [data-end]) .k2-cal-day,
+.k2-ui .k2-period-months .k2-cal-day[aria-selected="true"] {
+  color: var(--k2-blue-ink);
+  background: color-mix(in srgb, var(--k2-blue-tint), var(--k2-blue) 16%);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px var(--k2-blue);
+}
+.k2-ui .k2-period-cell[data-preview][data-end] .k2-cal-day {
+  background: var(--k2-surface);
+}
+.k2-ui .k2-period-cell:is([data-start], [data-end]) .k2-cal-day:focus-visible,
+.k2-ui .k2-period-months .k2-cal-day[aria-selected="true"]:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--k2-blue), 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue);
+}
+.k2-ui .k2-period-foot {
+  border-top: var(--k2-hairline);
+}
+.k2-ui .k2-period-remove,
+.k2-ui .k2-period-confirm,
+.k2-ui .k2-period-confirm > div,
+.k2-ui .k2-period-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.k2-ui .k2-period-remove {
+  padding-inline-start: 12px;
+}
+.k2-ui .k2-period-remove .k2-btn,
+.k2-ui .k2-period-head .k2-btn {
+  height: var(--k2-h-control-small);
+  padding-inline: 10px;
+  font-size: 12px;
+}
+.k2-ui .k2-period-confirm {
+  padding: 12px 20px;
+}
+.k2-ui .k2-period-confirm .k2-btn {
+  padding-inline: 13px;
+}
+.k2-ui .k2-period-confirm .k2-btn[data-variant="primary"]:enabled:not(:hover, :active) {
+  background: var(--k2-primary);
+  border-color: var(--k2-primary);
+  color: var(--k2-primary-ink);
+}
+.k2-ui .k2-period-confirm .k2-btn:disabled {
+  background: var(--k2-n100);
+  border-color: transparent;
+  color: var(--k2-n400);
+  opacity: 1;
+}
+.k2-ui .k2-period:not([data-presets]) .k2-period-foot {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.k2-ui .k2-period-confirm p {
+  margin: 0 auto 0 0;
+  min-width: 0;
+  color: var(--k2-subtle);
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-period-confirm b {
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.k2-ui .k2-period-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k2-bad);
+}
+.k2-ui .k2-period-error .k2-icon {
+  font-size: 16px;
+}
+/* In a phone sheet the same list scrolls horizontally, the remaining month fills the width. */
+.k2-ui .k2-period[data-phone] {
+  --k2-period-day: 40px;
+  width: 100%;
+  container: k2-period / inline-size;
+}
+.k2-ui .k2-period-head {
+  padding: 10px 16px 2px;
+}
+.k2-ui .k2-period-head h2 {
+  margin: 0 auto 0 0;
+  font: var(--k2-t-lead);
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-period[data-phone] .k2-period-body,
+.k2-ui .k2-period[data-phone] .k2-period-foot {
+  display: block;
+  border: 0;
+}
+.k2-ui .k2-period[data-phone] .k2-period-side {
+  padding: 10px 0 2px;
+  border: 0;
+}
+.k2-ui .k2-period[data-phone] .k2-period-side [aria-hidden] {
+  display: none;
+}
+.k2-ui .k2-period-side [aria-orientation="horizontal"] {
+  flex-direction: row;
+  gap: 8px;
+  padding: 0 16px 2px;
+  scrollbar-width: none;
+}
+.k2-ui .k2-period-side [aria-orientation="horizontal"] [role="option"] {
+  padding: 0 12px;
+  border-radius: var(--k2-r-round);
+  box-shadow: inset 0 0 0 1px var(--k2-line-control);
+}
+.k2-ui .k2-period-side [aria-orientation="horizontal"] [aria-selected="true"] {
+  box-shadow: inset 0 0 0 1px var(--k2-blue);
+}
+.k2-ui .k2-period-side [role="listbox"] [role="option"]:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-period[data-phone] .k2-period-main {
+  padding: 12px 16px 0;
+}
+.k2-ui .k2-period[data-phone] .k2-period-bounds {
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+}
+.k2-ui .k2-period[data-phone] .k2-period-bound .k2-input {
+  min-height: 36px;
+  height: 36px;
+  padding-inline-start: 8px;
+}
+.k2-ui .k2-period[data-phone] .k2-period-bounds > .k2-icon {
+  height: 36px;
+}
+/* Keep the whole date and the clear button visible at 320 px without making the input zoom on focus. */
+@container k2-period (width < 360px) {
+  .k2-ui .k2-period[data-phone] .k2-period-bounds {
+    margin-inline: -8px;
+    grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);
+  }
+  .k2-ui .k2-period[data-phone] .k2-period-bound input::placeholder {
+    font-size: 14px;
+  }
+}
+.k2-ui .k2-period[data-phone] .k2-period-calendar {
+  margin-top: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.k2-ui .k2-period[data-phone] .k2-period-months [role="row"] {
+  height: 66px;
+}
+.k2-ui .k2-period[data-phone] .k2-period-months button {
+  height: 48px;
+}
+.k2-ui .k2-period[data-phone] .k2-period-confirm {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 8px 16px 16px;
+}
+.k2-ui .k2-period[data-phone] .k2-period-confirm p {
+  margin: 0;
+  min-height: 20px;
+  text-align: center;
+}
+.k2-ui .k2-period[data-phone] .k2-period-confirm > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.k2-ui .k2-period[data-phone] .k2-period-confirm .k2-btn {
+  height: 44px;
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-period :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .k2-ui .k2-period [aria-selected="true"] {
+    border-bottom: 2px solid Highlight;
+  }
 }
 
 /* The one look of the floating bars (SelectionBar, UnsavedBar, ActionBar, and an app's own floating toolbar with the
@@ -15583,9 +17143,9 @@
   /* panes stand one under the other: the seam is the line between them, so the last line inside a pane gives way in
      every pane but the last. Asked as the pane's own place, not as `:has(+ .k2-seam:not(:last-child))`: WebKit asks a
      `:has()` that counts places again whenever any element of the page gets children (#5652) */
-  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > :is(.k2-sec, .k2-row, .k2-band):last-child,
-  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-list:last-child > .k2-row:last-child,
-  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child {
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > :is(.k2-sec, .k2-row:where(:not(.k2-virtual-item > *)), .k2-band):last-child,
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-list:last-child > .k2-row:where(:not(.k2-virtual-item > *)):last-child,
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:where(:not(.k2-virtual-item > *)):last-child {
     border-bottom: 0;
   }
   /* the foot that stands fixed at the window's bottom here (`Pane footFixed`, below) is out of the column:
@@ -15594,7 +17154,7 @@
     .k2-split
     > .k2-pane:not(:nth-last-child(1 of .k2-pane)):has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *))
     > .k2-scroll
-    > :is(.k2-sec, .k2-row, .k2-band):nth-last-child(1 of :not([data-slot="foot"], .k2-unsaved, .k2-tray, .k2-selbar)) {
+    > :is(.k2-sec, .k2-row:where(:not(.k2-virtual-item > *)), .k2-band):nth-last-child(1 of :not([data-slot="foot"], .k2-unsaved, .k2-tray, .k2-selbar)) {
     border-bottom: 0;
   }
   /* Safe by default: every control of a head stays on the phone. Only the main action that the floating button
@@ -15847,13 +17407,10 @@
   }
   /* Worded marks (chips) leave no room beside three lines on the phone, so they stand under the lines, whole. */
   .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip) {
-    grid-template-areas: "lead l1 time end" "lead l2 spare end" "lead l3 spare2 end" "lead marks marks marks";
+    grid-template-areas: "lead l1 time end" "lead l2 spare end" "lead l3 l3 end" "lead marks marks marks";
   }
-  .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
-    grid-template-areas: "l1 time end" "l2 spare end" "l3 spare2 end" "marks marks marks";
-  }
-  .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip) > .k2-row-l3 {
-    grid-column-end: end-start;
+  .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
+    grid-template-areas: "l1 time end" "l2 spare end" "l3 l3 end" "marks marks marks";
   }
   .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-marks:has(> .k2-chip) {
     flex-wrap: wrap;
@@ -15861,14 +17418,14 @@
     height: auto;
     padding: 6px 0 0;
   }
-  .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-marks:has(> .k2-chip) > .k2-chip {
+  .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-marks > .k2-chip {
     margin-block: 0;
   }
   .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])) {
     grid-template-areas: "lead l1" "lead l2" "lead time";
     grid-template-columns: auto minmax(0, 1fr);
   }
-  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
+  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
     grid-template-areas: "l1" "l2" "time";
     grid-template-columns: minmax(0, 1fr);
   }
@@ -15882,7 +17439,7 @@
     grid-template-areas: "lead l1 time" "lead l2 l2" "lead end end";
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
-  .k2-ui .k2-row[data-action][data-lines="1"][data-time][data-end]:not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
+  .k2-ui .k2-row[data-action][data-lines="1"][data-time][data-end]:not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
     grid-template-areas: "l1 time" "l2 l2" "end end";
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -16196,20 +17753,14 @@
     padding-block: 8px;
   }
   .k2-ui .k2-row[data-mark] > .k2-row-lead > .k2-mk {
-    width: var(--k2-flush-lead, 40px);
-    height: var(--k2-flush-lead, 40px);
-    border-radius: calc(var(--k2-flush-lead, 40px) / 4);
+    --k2-mark-edge: var(--k2-row-face, var(--k2-flush-lead, 40px));
   }
   .k2-ui .k2-row[data-mark] > .k2-row-lead > .k2-mk > .k2-icon {
-    font-size: var(--k2-flush-lead-icon, 22px);
+    font-size: var(--k2-row-face-icon, var(--k2-flush-lead-icon, 22px));
   }
   /* a person among things takes the marks' 40 here too */
-  .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] > .k2-row-lead,
-  .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
-    width: var(--k2-flush-lead, 40px);
-  }
-  .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
-    height: var(--k2-flush-lead, 40px);
+  .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] {
+    --k2-row-face: var(--k2-flush-lead, 40px);
   }
   .k2-ui .k2-group :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar][data-lines="1"] {
     min-height: 40px;
@@ -16228,28 +17779,16 @@
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar])[data-lines="3"] {
   min-height: var(--k2-h-row3);
 }
-.k2-ui :is(.k2-list, .k2-sec):not(.k2-table-phone .k2-virtual-end .k2-loading):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead,
-.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead {
-  width: var(--k2-flush-lead, 32px);
+.k2-ui :is(.k2-list, .k2-sec):not(.k2-table-phone .k2-virtual-end .k2-loading):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]),
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) {
+  --k2-row-face: var(--k2-flush-lead, 32px);
 }
-.k2-ui :is(.k2-list, .k2-sec):not(.k2-table-phone .k2-virtual-end .k2-loading):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead > :is(.k2-mk, .k2-av),
-.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead > :is(.k2-mk, .k2-av) {
-  width: var(--k2-flush-lead, 32px);
-  height: var(--k2-flush-lead, 32px);
+.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]),
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) {
+  --k2-row-corner: calc(var(--k2-flush-lead, 32px) / 4);
+  --k2-row-face-icon: var(--k2-flush-lead-icon, 18px);
+  --k2-row-face-type: var(--k2-flush-lead-type, 12px);
 }
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row[data-mark]:not([data-lines="1"]) > .k2-row-lead > .k2-mk,
-.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-mark] > .k2-row-lead > .k2-mk {
-  border-radius: calc(var(--k2-flush-lead, 32px) / 4);
-}
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row[data-mark]:not([data-lines="1"]) > .k2-row-lead > .k2-mk > .k2-icon,
-.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-mark] > .k2-row-lead > .k2-mk > .k2-icon {
-  font-size: var(--k2-flush-lead-icon, 18px);
-}
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row[data-avatar]:not([data-lines="1"]) > .k2-row-lead > .k2-av,
-.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
-  font-size: var(--k2-flush-lead-type, 12px);
-}
-
 
 /* ── Narrow column: below 480 px of its pane, by the pane's own width (a side panel on the desktop too) ─────────
    What simply has no room changes with the column, not the window: a large table becomes rows and drops columns,
@@ -16292,7 +17831,7 @@
     min-width: 0;
   }
   .k2-ui .k2-table [data-drop],
-  .k2-ui .k2-cgrip {
+  .k2-ui .k2-table:not([data-layout]) .k2-cgrip {
     display: none;
   }
   /* the columns that drop leave with their widths (their `<col>` too), so the cells after them keep theirs and the
@@ -16661,17 +18200,28 @@
   font-size: 28px;
 }
 .k2-ui .k2-state-inline {
-  color: inherit;
+  color: var(--k2-app-text);
   font: inherit;
+  font-weight: 500;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  vertical-align: baseline;
   background: none;
   border: 0;
   padding: 0;
   text-decoration: underline;
-  text-underline-offset: 0.18em;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
-.k2-ui .k2-state-inline:hover {
-  color: var(--k2-blue-ink);
+.k2-ui .k2-state-inline[aria-busy="true"] {
+  cursor: progress;
+}
+.k2-ui .k2-state-inline:not([aria-disabled]):hover {
+  text-decoration-thickness: 2px;
+}
+.k2-ui .k2-state-inline:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 .k2-ui .k2-state-text {
   overflow-wrap: anywhere;
@@ -16962,6 +18512,13 @@
 .k2-ui .k2-loading .k2-row-lead > .k2-icon > .k2-skel {
   width: 16px;
 }
+.k2-ui .k2-row-lead > .k2-mark > .k2-skel {
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--k2-r-mark);
+  background: var(--k2-skel-ink);
+}
 /* A loading lead uses the same mark/avatar boxes and row rules as the data that replaces it. */
 .k2-ui .k2-row-lead > :is(.k2-mk, .k2-av) > .k2-skel {
   width: 100%;
@@ -17032,7 +18589,8 @@
 }
 /* a button's own room reaches into the field's edge; a unit or a symbol keeps the field's 12 px, as the value does */
 .k2-ui .k2-input-end:has(.k2-btn) {
-  margin-right: -8px;
+  --k2-end-inset: 8px;
+  margin-right: calc(-1 * var(--k2-end-inset));
 }
 .k2-ui .k2-input-end > .k2-btn {
   height: var(--k2-h-control-small);
@@ -17052,8 +18610,8 @@
 .k2-ui :is(:not(.k2-slot), [data-slot="status"]) > .k2-bar:not([data-status-row]) .k2-input-end > .k2-btn[data-icon-only] {
   width: 20px;
 }
-.k2-ui .k2-input-end:has(.k2-btn) > .k2-icon {
-  margin-right: 8px;
+.k2-ui .k2-input-end > .k2-icon {
+  margin-right: var(--k2-end-inset, 0px);
 }
 
 /* ── FilterBar: the filters of a list as statements (approved concept "ui-v2-filter-konzept" v4) ─────────────────
@@ -17178,7 +18736,8 @@
   align-items: center;
   margin-right: -8px;
 }
-.k2-ui .k2-fbar .k2-btn:not([data-variant="text"]) {
+/* The period panel keeps the same controls as it has outside the filter bar. */
+.k2-ui .k2-fbar .k2-btn:not([data-variant="text"], [data-k2-part="PeriodPanel"] *) {
   height: var(--k2-h-control-small);
   padding: 0 10px;
   gap: 4px;
@@ -17188,7 +18747,7 @@
 .k2-ui .k2-fbar .k2-btn[data-menu] {
   padding-right: 8px;
 }
-.k2-ui .k2-fbar .k2-btn > .k2-icon {
+.k2-ui .k2-fbar .k2-btn:where(:not([data-k2-part="PeriodPanel"] *)) > .k2-icon {
   font-size: 14px;
 }
 /* The line's own deeds are quiet words, as the approved mockups draw them ("+ Filter", "⇅ Datum ↓", "Nach Zustand"):
@@ -17257,6 +18816,21 @@
   display: none;
   flex: none;
   position: relative;
+}
+/* A host with little room can keep the phone's filter button even in a wide window. */
+.k2-ui .k2-fbar[data-variant="toolbar"][data-compact] {
+  flex-basis: auto;
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.k2-ui .k2-fbar[data-variant="toolbar"][data-compact] > .k2-fbar-flow,
+.k2-ui .k2-fbar[data-variant="toolbar"][data-compact] > .k2-fbar-tail > .k2-fbar-results {
+  display: none;
+}
+/* A direct button here is the host's quick action. */
+.k2-ui .k2-fbar[data-variant="toolbar"][data-compact] > .k2-btn,
+.k2-ui .k2-fbar[data-variant="toolbar"][data-compact] > .k2-fbar-phone-filter {
+  display: inline-flex;
 }
 .k2-ui .k2-fbar-host-end {
   display: inline-flex;
@@ -18053,7 +19627,7 @@
   .k2-ui .k2-fbar-tail .k2-order > [data-grouping] {
     display: none;
   }
-  .k2-ui .k2-fbar[data-quiet] > .k2-fbar-tail:has(.k2-order > [data-grouping]) > .k2-fbar-gap {
+  .k2-ui .k2-fbar[data-quiet] > .k2-fbar-tail:has(.k2-order [data-grouping]) > .k2-fbar-gap {
     display: none;
   }
   /* of the bar's end only the quick filter stays: it is the short way to a state that matters now (a happy path); the
@@ -18171,7 +19745,7 @@
   flex: 1 1 auto;
   max-width: 100%;
 }
-.k2-ui .k2-fbar[data-search][data-filtered] > .k2-fbar-flow {
+.k2-ui .k2-fbar[data-search][data-filtered]:not([data-statements]) > .k2-fbar-flow {
   flex-basis: 100%;
   order: 1;
 }
@@ -18225,7 +19799,7 @@
   margin-inline: calc(-1 * var(--k2-edge));
 }
 /* Keep the outgoing control focusable until the media change hands focus to its replacement. */
-.k2-ui .k2-fbar-fold:focus-within {
+.k2-ui .k2-fbar > .k2-fbar-fold:focus-within {
   display: flex;
   position: absolute;
   clip-path: inset(100%);
@@ -18237,7 +19811,7 @@
   .k2-ui .k2-fbar[data-search] > .k2-fbar-flow {
     display: none;
   }
-  .k2-ui .k2-fbar[data-search] > .k2-fbar-flow:focus-within {
+  .k2-ui .k2-fbar[data-search]:not([data-statements]) > .k2-fbar-flow:focus-within {
     display: flex;
     position: absolute;
     clip-path: inset(100%);
@@ -18256,6 +19830,140 @@
   .k2-ui .k2-fbar[data-search],
   .k2-ui [data-slot="head"][data-block] > .k2-bar:has(> [data-slot="status"] > .k2-fbar[data-search]) > [data-slot="status"] > .k2-fbar[data-search] {
     padding-block: 12px 8px;
+  }
+}
+
+/* A list's search line and its conditions use the width of the same pane. A sheet can therefore replace
+   the end of the line even on a desktop with an open record. Both sizes keep the same input and conditions. */
+.k2-ui .k2-fbar[data-statements="below"] {
+  container: k2-list-filters / inline-size;
+  width: 100%;
+  flex-flow: column nowrap;
+  align-items: stretch;
+  padding: 8px 0;
+  row-gap: 6px;
+}
+.k2-ui .k2-fbar-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-inline: var(--k2-edge);
+}
+.k2-ui .k2-fbar-line > .k2-fbar-search {
+  flex: 0 1 var(--k2-filter-search-width);
+  min-width: 0;
+  container: k2-list-search / inline-size;
+}
+/* When the field itself is short, give the search word and clear button the icon's space. */
+@container k2-list-search (width < 136px) {
+  .k2-ui .k2-input[data-search] > .k2-icon {
+    display: none;
+  }
+}
+.k2-ui .k2-fbar-line > .k2-fbar-add,
+.k2-ui .k2-fbar-line > .k2-fbar-end {
+  display: inline-flex;
+  flex: none;
+}
+.k2-ui .k2-fbar-line > .k2-fbar-fold {
+  position: relative;
+}
+.k2-ui .k2-fbar-line > .k2-fbar-tail {
+  display: flex;
+  flex-wrap: nowrap;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 60%;
+}
+.k2-ui .k2-fbar-line .k2-fbar-tail > *,
+.k2-ui .k2-fbar-line .k2-order > [data-grouping] {
+  display: inline-flex;
+  min-width: 0;
+}
+.k2-ui .k2-fbar-line .k2-fbar-tail .k2-btn {
+  min-width: 0;
+  max-width: 100%;
+}
+.k2-ui .k2-fbar-line .k2-btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A group choice in quick stays next to the column menu on the wide line and the funnel on a
+   narrow one. Its label names the same button at both widths. */
+.k2-ui .k2-fbar-line > .k2-fbar-shortcut:has(.k2-order[data-group-button]) {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.k2-ui .k2-fbar-line .k2-order[data-group-button] > [data-grouping] {
+  min-width: 0;
+  max-width: 100%;
+  height: var(--k2-h-control);
+  gap: 6px;
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-fbar-line .k2-order[data-group-button] > [data-grouping] > .k2-icon:last-child {
+  display: none;
+}
+.k2-ui .k2-fbar-line .k2-order[data-group-button="active"] > [data-grouping] {
+  background: var(--k2-app-tint);
+  color: var(--k2-app-text);
+}
+.k2-ui .k2-fbar[data-statements="below"] > .k2-fbar-flow {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  padding-inline: var(--k2-edge);
+  min-width: 0;
+}
+.k2-ui .k2-fbar[data-statements="below"] > .k2-fbar-flow:not(:has(.k2-fbar-item, .k2-fbar-reset)) {
+  display: none;
+}
+.k2-ui .k2-fbar[data-statements="below"] > .k2-fbar-flow > .k2-fbar-reset,
+.k2-ui .k2-fbar[data-statements="below"] .k2-stmt-x {
+  display: inline-flex;
+}
+.k2-ui .k2-fbar[data-statements="below"] > .k2-fbar-flow > .k2-fbar-item > .k2-stmt {
+  height: var(--k2-h-control-small);
+}
+.k2-ui .k2-fbar[data-statements="below"] > .k2-fbar-flow > .k2-fbar-item > .k2-stmt > .k2-stmt-b,
+.k2-ui .k2-fbar[data-statements="below"] > .k2-fbar-flow > .k2-fbar-reset > .k2-btn {
+  height: var(--k2-h-control-small);
+  font: var(--k2-t-meta);
+}
+@container k2-list-filters (width < 768px) {
+  .k2-ui .k2-fbar-line > .k2-fbar-search {
+    flex: 1;
+  }
+  .k2-ui .k2-fbar-line > .k2-fbar-fold {
+    display: inline-flex;
+    clip-path: none;
+  }
+  .k2-ui .k2-fbar-line > :is(.k2-fbar-add, .k2-fbar-shortcut, .k2-fbar-tail, .k2-fbar-end) {
+    display: none;
+  }
+  .k2-ui .k2-fbar-line > .k2-fbar-shortcut:has(.k2-order[data-group-button]) {
+    display: inline-flex;
+    flex: none;
+  }
+  .k2-ui .k2-fbar-line .k2-order[data-group-button] > [data-grouping] {
+    width: 36px;
+    padding: 0;
+  }
+  @media (any-pointer: coarse) {
+    .k2-ui .k2-fbar-line > .k2-fbar-fold > .k2-btn,
+    .k2-ui .k2-fbar-line .k2-order[data-group-button] > [data-grouping] {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+  .k2-ui .k2-fbar-line .k2-order[data-group-button] > [data-grouping] > .k2-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 }
 

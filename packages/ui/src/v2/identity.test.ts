@@ -135,6 +135,21 @@ test("an activity sends the person, the sentence as the link of the thing, and w
   expect(activity.match(/data-activity/g)?.length).toBe(2);
 });
 
+test("the server describes timeline actions with the actor and time and keeps a plain activity's prefix", () => {
+  const entry = { icon: "code", actor: null, text: "Created the report", time: "09:52", at: "2026-03-02T09:52:00Z", href: "/report" };
+  const timeline = html(Digest, { activity: [entry, { text: "Uploaded", time: "09:12", detail: () => "Report" }], timeline: true });
+  expect(timeline.match(/aria-describedby=/g)).toHaveLength(2);
+  expect(timeline.match(/data-connected=/g)).toHaveLength(1);
+  expect(timeline.match(/Automatic/g)).toHaveLength(1);
+  expect(timeline.indexOf("Automatic")).toBeGreaterThan(timeline.indexOf("Created the report"));
+  expect(timeline).toContain('datetime="2026-03-02T09:52:00Z"');
+  expect(timeline).toContain('aria-expanded="false"');
+  const plain = html(Digest, { activity: [entry] });
+  expect(plain).toContain("Automatic");
+  expect(plain.indexOf("Automatic")).toBeLessThan(plain.indexOf("Created the report"));
+  expect(plain).not.toContain("data-timeline");
+});
+
 test("initials come from the first and the last word of a name, skip suffixes, and never split a character", async () => {
   const { initialsOf } = await import("./types");
   const of = (name: string) => initialsOf({ name });

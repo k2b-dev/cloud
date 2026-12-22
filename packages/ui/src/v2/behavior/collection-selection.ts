@@ -1,6 +1,7 @@
-import { batch, createEffect, createSignal, onCleanup } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 
 export type SelectionModifiers = { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean };
+export type CollectionSelectionValue = { kind: "ids"; ids: readonly string[] } | { kind: "all"; scope: string; except: readonly string[] };
 export type CollectionSelection = ReturnType<typeof createCollectionSelection>;
 
 /**
@@ -16,6 +17,8 @@ export type CollectionSelection = ReturnType<typeof createCollectionSelection>;
 export function createCollectionSelection(options: {
   ids: () => readonly string[];
   isDisabled?: (id: string) => boolean;
+  /** Confirmed selectable result. Keep its key across pages and views, change it with filters, membership or rights. */
+  scope?: () => { key: string; total: number } | undefined;
   initial?: readonly string[];
   onChange?: (ids: readonly string[]) => void;
   multiple?: boolean;
@@ -23,26 +26,83 @@ export function createCollectionSelection(options: {
 }) {
   const multiple = options.multiple ?? true;
   const checklist = options.checklist ?? false;
-  const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set(multiple ? options.initial : options.initial?.slice(0, 1)));
+  // A positive selection names IDs. Its complement names just the exceptions to a
+  // server-confirmed result. The loaded window is never the authority for that result.
+  type Choice = { scope?: string; all: boolean; ids: ReadonlySet<string> };
+  const scope = () => (multiple ? options.scope?.() : undefined);
+  const [stored, setStored] = createSignal<Choice>({
+    scope: scope()?.key,
+    all: false,
+    ids: new Set(multiple ? options.initial : options.initial?.slice(0, 1)),
+  });
   const [focused, setFocused] = createSignal<string | null>(options.initial?.[0] ?? null);
   let anchor: string | null = options.initial?.[0] ?? null;
   const elements = new Map<string, HTMLElement>();
   const disabled = (id: string) => options.isDisabled?.(id) ?? false;
+  const eligible = createMemo(() => new Set(options.ids().filter((id) => !disabled(id))));
+  const choice = createMemo<Choice>(() => {
+    const current = stored(),
+      key = scope()?.key;
+    // Mask stale IDs synchronously, including in an action before the cleanup effect runs.
+    if (key !== current.scope) return { scope: key, all: false, ids: new Set() };
+    if (key === undefined) {
+      const ids = new Set([...current.ids].filter((id) => eligible().has(id)));
+      if (ids.size !== current.ids.size) return { all: false, ids };
+    }
+    return current;
+  });
+  const selected = createMemo<ReadonlySet<string>>(() => {
+    const { scope, all, ids } = choice();
+    if (scope === undefined) return ids;
+    return new Set([...eligible()].filter((id) => all !== ids.has(id)));
+  });
+  const update = (next: Choice) => {
+    const prev = stored();
+    if (
+      prev.scope === next.scope &&
+      prev.all === next.all &&
+      prev.ids.size === next.ids.size &&
+      [...next.ids].every((id) => prev.ids.has(id))
+    )
+      return;
+    setStored(next);
+    options.onChange?.([...selected()]);
+  };
   const replace = (ids: readonly string[]) => {
-    const allowed = new Set(options.ids());
-    const next = new Set(ids.filter((id) => allowed.has(id) && !disabled(id)).slice(multiple ? 0 : -1));
-    if (next.size === selected().size && [...next].every((id) => selected().has(id))) return;
-    setSelected(next);
-    options.onChange?.([...next]);
+    const current = choice();
+    const allowed = eligible();
+    const checked = new Set(ids.filter((id) => allowed.has(id)).slice(multiple ? 0 : -1));
+    if (current.scope === undefined) return update({ all: false, ids: checked });
+    // A view can only replace the part it rendered. Keep other pages, also in "all" mode.
+    const next = new Set(current.ids);
+    for (const id of allowed) {
+      if (checked.has(id) !== current.all) next.add(id);
+      else next.delete(id);
+    }
+    update({ ...current, ids: next });
+  };
+  const clear = () => update({ scope: scope()?.key, all: false, ids: new Set() });
+  const selectAllResults = () => {
+    const result = scope();
+    if (result && Number.isSafeInteger(result.total) && result.total > 0) update({ scope: result.key, all: true, ids: new Set() });
+  };
+  const count = () => (choice().all ? Math.max(0, (scope()?.total ?? 0) - choice().ids.size) : choice().ids.size);
+  const value = (): CollectionSelectionValue => {
+    const { scope, all, ids } = choice();
+    return all && scope !== undefined ? { kind: "all", scope, except: [...ids] } : { kind: "ids", ids: [...ids] };
   };
   createEffect(() => {
     const ids = options.ids();
-    replace([...selected()]);
+    const current = choice();
+    if (current !== stored()) {
+      if (current.scope !== stored().scope) anchor = null;
+      update(current);
+    }
     if (!focused() || !ids.includes(focused()!)) setFocused(ids[0] ?? null);
     if (anchor && !ids.includes(anchor)) anchor = null;
   });
   const toggle = (id: string) => {
-    if (disabled(id)) return;
+    if (!eligible().has(id)) return;
     const next = new Set(multiple ? selected() : []);
     selected().has(id) ? next.delete(id) : next.add(id);
     batch(() => {
@@ -104,9 +164,9 @@ export function createCollectionSelection(options: {
       return true;
     }
     // With nothing selected, Escape belongs to the host, for example to close a dialog.
-    if (event.key === "Escape" && selected().size > 0) {
+    if (event.key === "Escape" && count() > 0) {
       event.preventDefault();
-      replace([]);
+      clear();
       return true;
     }
     return false;
@@ -121,7 +181,11 @@ export function createCollectionSelection(options: {
     replace,
     focus,
     keyDown,
-    clear: () => replace([]),
+    clear,
+    count,
+    value,
+    selectAllResults,
+    allResultsSelected: () => choice().all && !choice().ids.size,
     all: () => (multiple ? replace(options.ids()) : undefined),
     markFocused: (id: string) => setFocused(id),
     register: (id: string, element: HTMLElement) => {

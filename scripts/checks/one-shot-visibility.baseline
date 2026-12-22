@@ -29,7 +29,6 @@ packages/cloud/src/ssr/privacy-screen.browser.test.ts | 6
 packages/cloud/src/ssr/shared-workstation.browser.test.ts | 4
 packages/cloud/src/ssr/shell-focus.browser.test.ts | 12
 packages/cloud/src/ssr/theme-cycle.browser.test.ts | 1
-packages/cloud/test/island-errors/island-errors.browser-suite.ts | 1
 packages/contacts/src/frontend/_components/ContactAddressGeo.browser.test.ts | 15
 packages/core/src/pages/admin/ai/AiContent.browser.test.ts | 5
 packages/core/src/pages/admin/ai/AiInsight.browser.test.ts | 1

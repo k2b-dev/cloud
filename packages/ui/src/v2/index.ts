@@ -22,6 +22,7 @@ export { announce } from "./announce";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
 export {
   type CollectionSelection,
+  type CollectionSelectionValue,
   createCollectionSelection,
   type SelectionModifiers,
 } from "./behavior/collection-selection";
@@ -48,6 +49,7 @@ export {
   type CodeOptionProps,
   type CodeTokenProps,
 } from "./code-field";
+export { ColumnMenu, type ColumnMenuProps } from "./column-menu";
 export { Combobox, type ComboboxProps } from "./combobox";
 // Layer 2: components made of the primitives.
 export {
@@ -104,6 +106,7 @@ export {
   Prose,
   type ProseProps,
   Row,
+  type RowAction,
   type RowLines,
   type RowProps,
   SectionBody,
@@ -173,7 +176,7 @@ export { type Figure, type FigureListProps, Figures, type FiguresProps } from ".
 // A place to drop or pick files, and the whole page as one: a module of its own
 export { type DroppedFolders, FileDrop, type FileDropProps, FileDropTarget, type FileDropTargetProps } from "./file-drop";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
-export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
+export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, tableFilters, viewIcon } from "./filter-bar";
 // The page head's script that folds every head before the first paint (each `Workspace` calls it).
 export { foldScript } from "./fold-prepaint";
 export { HeadSearch } from "./head-search";
@@ -282,6 +285,8 @@ export { type DataColor, dataColor, dataColorOf, dataColors, dataColorTones, isD
 export { useDataColorNames } from "./palette-names";
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
+export { Pending, type PendingItem, type PendingProps } from "./pending";
+export { PeriodPanel, type PeriodPanelProps, PeriodPicker, type PeriodPickerProps } from "./period-picker";
 // whether the window is the v2 phone (below 1024 px), for the few deeds that differ there; layout belongs to v2.css
 export { phoneQuery, usePhone } from "./phone";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
@@ -313,6 +318,10 @@ export {
 export { SplitButton, type SplitButtonProps } from "./split-button";
 export { Done, type DoneProps, Empty, type EmptyProps, type LoadingProps } from "./states";
 export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type SectionProps } from "./structure";
+export type { TableEditor, TableSaveResult } from "./table-draft";
+export { createTableLayout, type LayoutColumn, readTableLayout, type TableLayout, type TableLayoutValue } from "./table-layout";
+export { tableOrder } from "./table-order";
+export { TileButton, type TileButtonProps } from "./tile-button";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
 export type { Action, FourActions, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";

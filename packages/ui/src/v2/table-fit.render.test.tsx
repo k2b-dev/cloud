@@ -15,7 +15,7 @@ const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-table-fit-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { Table } = await import("./index");
+const { createTableLayout, Table } = await import("./index");
 type Order = { id: string; customer: string; subject: string; amount: string };
 const rows: Order[] = [{ id: "o1", customer: "Northwind Traders", subject: "Spring catalogue", amount: "1.240,00 €" }];
 const columns: Column<Order>[] = [
@@ -49,11 +49,17 @@ test("the declared widths and the rows' … make the rule, and the table and its
   expect(html).toMatch(/<\/table><style data-k2-rule[^>]*>[^]*?<\/style><\/div><div class="k2-table-phone"/);
 });
 
-test("a width a grip or a kept width gave a column does not count: the rule keeps the declared defaults", () => {
-  const html = markup({ ...base, persist: { key: "orders", widths: [null, 600], max: 800 } });
-  // the kept width does reach the table's columns
-  expect(html).toContain("width:600px");
-  expect(html).toContain("@container k2-pane (width < 864px)");
+test("a personal layout switches to phone rows at the same width, regardless of saved widths", () => {
+  const layout = createTableLayout<Order>({
+    key: "orders",
+    initial: { widths: { subject: 600 } },
+    columns: columns.map((column) => ({ ...column, id: column.title.toLowerCase() })),
+  });
+  const html = markup({ ...base, columns: layout });
+  expect(html).toContain("600px");
+  expect(html).toContain("@container k2-pane (width < 660px)");
+  layout.resize(new Map([["subject", 400]]));
+  expect(markup({ ...base, columns: layout })).toContain("@container k2-pane (width < 660px)");
 });
 
 test("no rule without a phone form, for a large table, for columns without widths, or within 480 px", () => {

@@ -439,28 +439,27 @@ sender `Row` (avatar, icon buttons in `end`), `Prose`, `Tiles`.
 ![overview at 1440 px](../images/overview-1440.png)
 ![overview at 390 px](../images/overview-390.png)
 
-The bases of Grids. `Nav` entries with `color`, so each base leads with its
-`Mark`; a `StatusRow` whose lead says what counts today, with chips for
-what lets a person act; `Tiles variant="card"` with `stats`, `people`,
-`foot`, `trend` and the `create` card with templates as `choices`; a
-`List` of two-line `Row`s with `mark` in the colour of their kind; a
-`Pane side` with `Digest activity`, each sentence with the thing's
-`Mark` and name.
+The Grids overview links to pending requests in a `StatusRow`. The warning
+chip goes in `marks` so it can move below the link on a phone. Each base
+uses the same colour and symbol in `Nav` and in `Tiles variant="card"`.
 
-- A base has one colour and symbol, the same in the sidebar, on its card
-  and in a sentence. A kind of thing (table, board, form) has one colour
-  across the app.
-- A form or a workflow that did something is a person with its name.
-- States: `empty` (a new installation; the card that makes a base stays).
+- Cards show `stats`, `people`, a `foot`, and a `trend`. The `create` card
+  offers templates as `choices` and stays visible in the `empty` state.
+- The `List` uses one two-line `Row` per recent entry. Each type of entry
+  has its own `mark` and keeps its colour across the app.
+- A `Digest timeline` in the side pane highlights the object and puts the
+  actor, time, and place below it. A form or workflow uses `icon: "code"`
+  and `actor: null`. Open a change to see its details and related links.
 
 ## home.tsx: the home of one place
 
 ![home at 1440 px](../images/home-1440.png)
 ![home at 390 px](../images/home-390.png)
 
-One base: `Cells` with a `trend` on the first, the things as `Section`s of
-`Row`s with `mark`, their figures in the second line and their state as a
-chip in `marks`; then `Digest activity` under "Zuletzt geändert".
+The homepage of a base starts with `Cells` and a `trend` on the first
+figure. Each `Section` groups related entries. Each `Row` has a `mark`,
+figures on the second line, and a state chip in `marks`. A `Digest timeline`
+shows the latest changes.
 
 - A state that needs a person (a failed workflow, new form entries) stands
   in its row and as a `dot` on its sidebar entry.
@@ -492,15 +491,15 @@ the storage's `quota`.
 ![settings-page at 1440 px](../images/settings-page-1440.png)
 ![settings-page at 390 px](../images/settings-page-390.png)
 
-The state first as `Cells` (a `trend`, chips with tone); a `Table` for the
-one setting with a value per kind (a switch per row); `Setting` rows for
-everything else, one `Section` per topic; a `Pane side` with the methods
-as rows with `mark` and state, and `Digest activity` of who changed what.
-The head says "1 Änderung" and saves the page as a whole. Do not copy
-these save controls: a settings page saves with `UnsavedBar`
-([rules](rules.md#the-main-actions)).
+The page starts with key figures in `Cells`. A `Table` shows a switch for
+each account type. Its `phone` rows use the same switches. Other settings
+use `Setting` rows in a `Section` per topic. A `Pane side` lists the sign-in
+methods and shows who changed what in a `Digest timeline`.
+One draft tracks the whole form. The [`UnsavedBar`](rules.md#the-main-actions)
+shows the number of changes and lets you discard or save them. The example
+confirms a save locally. In an application, return the values the server saved.
 
-- States: `saved` (nothing to save: the deeds are disabled).
+- In the `saved` state, the bar stays hidden until you change a value.
 
 ## table.tsx: a table with a status row
 
@@ -543,12 +542,10 @@ open row in the app's hands, so it can stand in the address.
 ![positions without column heads at 1440 px](../images/table-without-head-1440.png)
 ![positions without column heads at 390 px](../images/table-without-head-390.png)
 
-The positions of an order: `Table head={false}` in a `Section`. An article,
-how many and what it costs explain themselves, so column heads would only
-repeat the cells. The first row starts the section with no line over it,
-and the column names stay as column headers for assistive technology.
-While the rows load, placeholders stand where they will come, without a
-head either. On the phone the rows fold into two lines as in every table.
+The four items in a quote use `Table head={false}` in a `Section`.
+Each quantity includes its unit. The last row sums the amounts.
+Column names stay available to assistive technology. The rows fit
+even a phone, with room for a long item name to wrap.
 
 - Leave out the head only for a short table whose cells say what they are.
   A long table, or one to compare down a column, keeps it.
@@ -560,18 +557,85 @@ head either. On the phone the rows fold into two lines as in every table.
 ![filtered table at 1440 px](../images/filtered-table-1440.png)
 ![filtered table at 390 px](../images/filtered-table-390.png)
 
-`defineListQuery` declares the fields (`choice`, `numberRange`, `lookup`),
-the search, the sorts and the grouping once; `FilterBar` shows the active
-filters as statements in `Pane status` above the `StatusRow`, and
-`ListOrder` shows the sort and the grouping in its `filters`. The `Table`
-shows what the server found for the address.
+`defineListQuery` declares search, filters, sorts and grouping. The
+example uses a small local array and `history="manual"`. In a Cloud
+application, pass the query state to the service and follow the
+[URL contract](list-queries.md). The screen uses the same query for
+the headers, the filter sheet and the grouping menu.
 
-- The server reads the same address with `orderQuery.parse(...)` and filters
-  its own data; `@k2b/ui` filters nothing.
-- The bar writes the address and calls `onChange`; load the rows again there.
-- On the phone the bar is one line that scrolls; a tap opens the filter sheet.
-- Pass `views` only when the app stores views (see
-  [list queries](list-queries.md)).
+- Put the search and funnel together in `FilterBar statements="below"`
+  under the tabs. Only the current tab counts rows.
+- Try the sortable headings with the keyboard. Use `tableOrder` for the
+  direction and target. Place `ListOrder sort={false}` in `FilterBar quick`
+  to keep the grouping button beside the filter on phones.
+- The pending example puts `Pending` above the table in the pane's
+  scrolling content. An empty array leaves just the table.
+
+## article-table.tsx
+
+![Articles in a wide pane](../images/article-table-1440.png)
+![Article rows on a phone](../images/article-table-390.png)
+
+Use the same query, group keys, selection and paging source in `Table` and
+`Tiles`. The server counts the entire group and confirms which results
+are eligible. The first 18 returns belong to a group of 19. Select all
+results and clear one checkbox to see the exception survive a view change.
+Use `rowAction` and the media tile's `action` for the same preview.
+The picture opens the article. Its checkbox only changes the selection.
+
+In `sortError`, press a column heading and retry the failed sort.
+The query holds the previous pages during the request. Show them only
+while the search, filters, group, permissions and underlying data still match.
+
+Keep the title and `Tabs` together in `Bar.start` so the tabs can use a
+second line in narrow panes. Put the list and tile buttons in a named
+`Tools` group in `Bar.end`. At widths from 660 to 767 px, the column
+headings still fit but the filter bar has folded. Move `ColumnMenu` into
+the head for those widths.
+
+## period-picker.tsx
+
+![Invoices in the chosen period](../images/period-picker-1440.png)
+![Invoices on a phone](../images/period-picker-390.png)
+
+Filter invoices by date. Try `open`, `from`, `until` and `months` for the
+calendar, `column` for the same filter in two places, and `report` for a
+custom trigger with a 92-day limit. Only confirmed dates change the total.
+
+## receipt-table.tsx
+
+![Receipts by due date](../images/receipt-table-1440.png)
+![Receipt groups on a phone](../images/receipt-table-390.png)
+
+The due date groups have a count beside the heading and a total at the
+opposite edge. Both come from the full result. The next page continues
+the current group. The failed page can be retried without losing rows.
+In `sortError`, the due date groups and totals stay visible through the
+first failed sort. The address changes when the retry succeeds.
+The count and grouping button share an `Inline` in `FilterBar quick`.
+
+## editable-table.tsx
+
+![Editable orders with a computed net amount](../images/editable-table-1440.png)
+![The pencil and locked rows on a phone](../images/editable-table-390.png)
+
+Open a value with the pencil, a double click, F2 or Enter. The cell
+keeps its place while a long draft grows over adjacent cells. Changing
+the gross amount updates the computed net amount and the group total
+after confirmation. The example checks the revision from the start of
+the edit and demonstrates a safe retry, a conflict and lost write access.
+
+## tile-buttons.tsx
+
+![Choose a pickup location, attachments and a document](../images/tile-buttons-1440.png)
+![Pickup choices on a phone](../images/tile-buttons-390.png)
+
+Put the tiles in `Inline wrap` to share a line while there is room.
+Use `TileButton type="radio"` with a shared `name` for one pickup location.
+Group the choices in a labelled `radiogroup`. Use `type="checkbox"` for
+attachments that can travel together. The inspection report is available
+only at the workshop. An ordinary tile creates a document. The print preview
+uses `pressed` to show whether the summary is open.
 
 ## actions.tsx: where deeds stand
 

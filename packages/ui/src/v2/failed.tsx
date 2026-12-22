@@ -1,5 +1,6 @@
 import { createMemo, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { StateSentence } from "../internal/state-sentence";
 import { useUiMessages } from "../intl/messages";
 import { Icon } from "./icon";
 
@@ -16,6 +17,8 @@ export type FailedProps = {
   text: string;
   /** Loads again; the button says "Erneut versuchen" in the language of the page. */
   onRetry: () => void;
+  /** Translated words that fit the optional `{action}` in text. Defaults to the usual retry label. */
+  retryLabel?: string;
   /**
    * An `Illustration` (`error`) in place of the sign, for a main page whose data could not be loaded: the state then
    * stands in the middle of the place with a title above its sentence. Never in a dense list, a toolbar or a dialog.
@@ -57,21 +60,22 @@ export const Failed = (props: FailedProps) => {
           {props.title}
         </Dynamic>
       )}
-      <span class="k2-state-text">{props.text}</span>
-      {/* the markup of a `Button` with its icon and words, written out: the button module would bring the marks */}
-      <button
-        type="button"
-        class="k2-btn"
-        data-k2-part="Button"
-        onClick={() => {
-          // the focus is on the button, which leaves with this state: it goes on to what comes in its place
-          if (root?.contains(document.activeElement)) focusWhatComes(root);
-          onRetry()();
-        }}
-      >
-        <Icon name="refresh" />
-        <span class="k2-btn-label">{t().retry}</span>
-      </button>
+      <span class="k2-state-text">
+        <StateSentence text={props.text}>
+          <button
+            type="button"
+            class="k2-state-inline"
+            data-k2-part="Button"
+            onClick={() => {
+              // the focus is on the button, which leaves with this state: it goes on to what comes in its place
+              if (root?.contains(document.activeElement)) focusWhatComes(root);
+              onRetry()();
+            }}
+          >
+            {props.retryLabel ?? t().retry}
+          </button>
+        </StateSentence>
+      </span>
     </div>
   );
 };
