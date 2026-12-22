@@ -99,7 +99,7 @@ export function TemplatePicker(props: { close: (value: FileTemplate | null) => v
               )
             }
           >
-            <List label={t().templates} keys={{}} flush>
+            <List label={t().templates} keys={{}}>
               <For each={list.data()?.items}>{choose}</For>
             </List>
           </Show>

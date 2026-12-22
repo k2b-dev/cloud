@@ -1,4 +1,4 @@
-import { Link, swapPage } from "@k2b/ssr/nav";
+import { Link, linkClick, swapPage } from "@k2b/ssr/nav";
 import { createSignal, createUniqueId, For, Show } from "solid-js";
 import { IconButton } from "../actions/Button";
 import { Dropdown } from "../actions/Dropdown";
@@ -145,8 +145,7 @@ export default function Navigation(props: NavigationProps) {
                               event.preventDefault();
                               return;
                             }
-                            if (!item().action || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-                              return;
+                            if (!item().action || !linkClick(event)) return;
                             // Local opening can fetch before committing navigation, outside a view transition.
                             event.preventDefault();
                             void activate(id);
@@ -191,20 +190,24 @@ export default function Navigation(props: NavigationProps) {
                     </For>
                     <Show when={item().actions?.length}>
                       <Dropdown.Root
-                        items={(item().actions ?? []).map((action) => ({
-                          label: action.label,
-                          icon: action.icon,
-                          description: action.description,
-                          disabled: disabled() || action.disabled,
-                          action: () => {
-                            const href = action.href;
-                            if (href)
-                              void ready().then((allowed) => {
-                                if (allowed) void swapPage(href);
-                              });
-                            else void activate(action.id);
-                          },
-                        }))}
+                        items={(item().actions ?? []).map((action) => {
+                          const entry = {
+                            label: action.label,
+                            icon: action.icon,
+                            description: action.description,
+                            disabled: disabled() || action.disabled,
+                          };
+                          const href = action.href;
+                          if (!href) return { ...entry, action: () => void activate(action.id) };
+                          if (!props.beforeSelect) return { ...entry, href };
+                          return {
+                            ...entry,
+                            href,
+                            action: async () => {
+                              if (await ready()) await swapPage(href);
+                            },
+                          };
+                        })}
                       >
                         <Dropdown.Trigger iconOnly label={`${item().label}: ${workspaceMessages().rowAction}`} variant="ghost">
                           <i class="ti ti-dots" aria-hidden="true" />

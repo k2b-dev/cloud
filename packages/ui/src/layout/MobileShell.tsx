@@ -1,3 +1,4 @@
+import { linkClick } from "@k2b/ssr/nav";
 import { For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { IconButton, IconButtonLink } from "../actions/Button";
 import ScrollArea from "./ScrollArea";
@@ -112,13 +113,10 @@ const NEXT_TITLE = "data-k2b-next-title";
 
 /** The link a click or press follows as a page load of this origin, or null when it does something else. */
 const pageLink = (root: HTMLElement, event: MouseEvent): HTMLAnchorElement | null => {
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
-  const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
-  if (!link || !root.contains(link) || link.hasAttribute("download") || (link.target && link.target !== "_self")) return null;
-  const url = new URL(link.href);
-  if (url.origin !== location.origin) return null;
+  const link = linkClick(event, { includeDocument: true });
+  if (!link || !root.contains(link) || link.origin !== location.origin) return null;
   // A jump inside the page loads nothing.
-  if (url.hash && url.pathname === location.pathname && url.search === location.search) return null;
+  if (link.hash && link.pathname === location.pathname && link.search === location.search) return null;
   return link;
 };
 

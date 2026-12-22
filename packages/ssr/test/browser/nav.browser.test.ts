@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { beginNavigation, Link, type LinkProps, navigate, replaceUrl } from "../../src/nav";
+import { beginNavigation, getFormUrl, Link, type LinkProps, linkClick, navigate, replaceUrl } from "../../src/nav";
 import { islandOwnsLink } from "../../src/nav-prefetch";
 
 const disposers: Array<() => void> = [];
@@ -435,12 +435,84 @@ describe("@k2b/ssr/nav browser behavior", () => {
   });
 
   test("preserves native behavior for modified, targeted, and download clicks", () => {
-    const modified = mountLink({ href: "/modified", children: "modified" });
-    const targeted = mountLink({ href: "/targeted", target: "_blank", children: "targeted" });
-    const download = mountLink({ href: "/download", download: "download.txt", children: "download" });
+    const onNavigate = mock(() => {});
+    const modified = mountLink({ href: "/modified", onNavigate });
+    const targeted = mountLink({ href: "/targeted", target: "_blank", onNavigate });
+    const download = mountLink({ href: "/download", download: "download.txt", onNavigate });
 
     expect(click(modified, { metaKey: true }).defaultPrevented).toBe(false);
     expect(click(targeted).defaultPrevented).toBe(false);
     expect(click(download).defaultPrevented).toBe(false);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  test("Link respects the document target unless its own target overrides it", () => {
+    const calls: string[] = [];
+    const anchor = mountLink({
+      href: "/note",
+      viewTransition: false,
+      onNavigate: ({ href }) => {
+        calls.push(href);
+      },
+    });
+    document.head.innerHTML = '<base target="_blank">';
+    expect(click(anchor).defaultPrevented).toBe(false);
+    expect(calls).toEqual([]);
+    anchor.target = "_SELF";
+    expect(click(anchor).defaultPrevented).toBe(true);
+    anchor.target = "";
+    expect(click(anchor).defaultPrevented).toBe(true);
+    expect(calls).toEqual(["/note", "/note"]);
+  });
+
+  test("delegated clicks distinguish leave checks from local navigation without taking the event", () => {
+    const anchor = document.createElement("a");
+    anchor.href = "/note";
+    anchor.innerHTML = "<span>Open</span>";
+    document.body.append(anchor);
+    const clicks: boolean[] = [];
+    const leaving: boolean[] = [];
+    anchor.addEventListener("click", (event) => {
+      clicks.push(linkClick(event) === anchor);
+      leaving.push(linkClick(event, { includeDocument: true }) === anchor);
+      expect(event.defaultPrevented).toBe(false);
+      event.preventDefault();
+    });
+    const label = anchor.querySelector("span")!;
+    label.click();
+    anchor.rel = "nofollow EXTERNAL";
+    label.click();
+    anchor.target = "_parent";
+    label.click();
+    anchor.target = " _self ";
+    label.click();
+    expect(clicks).toEqual([true, false, false, false]);
+    expect(leaving).toEqual([true, true, false, false]);
+  });
+
+  test("GET replaces an action's query, keeps repeated values in order and leaves the submitter in control", () => {
+    const form = document.createElement("form");
+    form.setAttribute("action", "results?old=1#heading");
+    form.innerHTML = '<input name="tag" value="a b"><input disabled name="skip"><input name="tag" value="c">';
+    document.body.append(form);
+    const actions: string[] = [];
+    const urls: Array<string | undefined> = [];
+    form.addEventListener("submit", (event) => {
+      const url = getFormUrl(event, (action) => {
+        actions.push(action.pathname);
+        return action.pathname === "/results";
+      });
+      urls.push(url?.href);
+      expect(event.defaultPrevented).toBe(false);
+      event.preventDefault();
+    });
+    const submit = () => form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+    submit();
+    form.action = "/other";
+    submit();
+    form.action = "https://elsewhere.test/results";
+    submit();
+    expect(actions).toEqual(["/results", "/other"]);
+    expect(urls).toEqual(["https://example.test/results?tag=a+b&tag=c#heading", undefined, undefined]);
   });
 });

@@ -427,12 +427,18 @@ describe("Tab bar taps in a phone browser", () => {
     });
     try {
       await page.goto("https://app.test/start");
+      // A press that will open another window must leave the current frame alone.
+      const tasks = page.locator('.k2b-tab-bar a[data-tab="tasks"]');
+      await page.evaluate(() => document.head.insertAdjacentHTML("beforeend", '<base target="_blank">'));
+      await tasks.dispatchEvent("pointerdown", { isPrimary: true, pointerType: "touch", button: 0 });
+      expect(await page.locator("[data-k2b-pending], [data-k2b-switching]").count()).toBe(0);
+      await tasks.evaluate((link) => link.setAttribute("target", "_self"));
       const before = await page.evaluate(() =>
         Object.fromEntries(
           [...document.querySelectorAll<HTMLElement>(".k2b-tab-bar a")].map((link) => [link.dataset.tab, getComputedStyle(link).color]),
         ),
       );
-      const box = (await page.locator('.k2b-tab-bar a[data-tab="tasks"]').boundingBox())!;
+      const box = (await tasks.boundingBox())!;
       const title = (await page.locator(".k2b-mobile-shell__title").boundingBox())!;
       const tap = async (count: number) => {
         await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);

@@ -140,6 +140,25 @@ describe("Timeline keyboard and activation", () => {
     }
   });
 
+  test("a linked event keeps its window and only opens in place for this frame", async () => {
+    const { dom, dispose, item, activated } = await mount(
+      timelineItems.map((row) => (row.id === "e3" ? { ...row, href: "/workshop" } : row)),
+    );
+    try {
+      const link = item("e3");
+      dom.document.head.insertAdjacentHTML("beforeend", '<base target="_blank">');
+      dom.window.addEventListener("click", (event) => event.preventDefault());
+      link.click();
+      expect(activated).toEqual([]);
+      link.setAttribute("target", "_SELF");
+      link.click();
+      expect(activated).toEqual(["e3"]);
+    } finally {
+      dispose();
+      dom.cleanup();
+    }
+  });
+
   test("keeps the focused item when items change around it", async () => {
     const { dom, dispose, start, setList, item } = await mount();
     try {

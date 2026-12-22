@@ -117,6 +117,7 @@ describe("@k2b/ssr/nav", () => {
     const html = renderToString(() =>
       Link({
         href: "/target",
+        target: "_SELF",
         replace: true,
         scroll: "preserve",
         beforeNavigate: () => true,
@@ -128,6 +129,7 @@ describe("@k2b/ssr/nav", () => {
 
     expect(html).toContain("<a ");
     expect(html).toContain('href="/target"');
+    expect(html).toContain('target="_SELF"');
     expect(html).toContain('class="link');
     expect(html).toContain(">Open</a>");
     expect(html).not.toContain("replace=");

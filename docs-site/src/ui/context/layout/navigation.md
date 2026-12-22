@@ -134,6 +134,8 @@ parts such as days. Its rows form a list labelled by the heading.
 
 Secondary `actions` open from the row's menu button with their `label`, `icon`,
 `description`, and `disabled` state, so a disabled action can say why.
+Give a destination an `href`. Its menu entry is a link that can be copied
+or opened in a new tab without dismissing the host.
 
 `inlineActions` sit directly in the row, after the destination and before the
 menu button, as square 44 px icon buttons. Use them for one or two actions that

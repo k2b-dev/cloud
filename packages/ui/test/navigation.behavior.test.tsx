@@ -596,6 +596,56 @@ test("a plain link swaps the page after the host closed its menu, so a host with
   }
 });
 
+test("the switcher and a row's menu leave a new window to the browser without dismissing the host", async () => {
+  const dom = createDomTestHarness();
+  delegateEvents(["click"], dom.document);
+  const { default: Navigation } = await import("../src/layout/Navigation");
+  const navigation = createNavigation({
+    items: () => [{ id: "inbox", label: "Inbox", href: "/inbox", actions: [{ id: "edit", label: "Edit", href: "/edit" }] }],
+    switcher: () => ({
+      switchLabel: "Switch",
+      currentId: "a",
+      icon: "ti ti-mail",
+      label: "A",
+      options: [{ id: "b", label: "B", href: "/other" }],
+    }),
+  });
+  let dismissals = 0;
+  const dispose = render(
+    () => (
+      <Navigation
+        navigation={navigation}
+        label="Mail"
+        beforeSelect={() => {
+          dismissals++;
+          return false;
+        }}
+      />
+    ),
+    dom.root,
+  );
+  const native: string[] = [];
+  dom.window.addEventListener("click", (event) => {
+    const link = event.target instanceof dom.window.Element ? event.target.closest("a") : null;
+    if (link && !event.defaultPrevented) native.push(link.getAttribute("href")!);
+    event.preventDefault();
+  });
+  try {
+    dom.document.head.insertAdjacentHTML("beforeend", '<base target="_blank">');
+    dom.root.querySelector<HTMLButtonElement>(".k2b-sidebar-switcher__trigger")!.click();
+    dom.document.querySelector<HTMLAnchorElement>("[data-switcher-option]")!.click();
+    dom.root.querySelector<HTMLButtonElement>(".ti-dots")!.closest("button")!.click();
+    const edit = dom.document.querySelector<HTMLAnchorElement>('[role="menuitem"][href="/edit"]');
+    expect(edit?.tagName).toBe("A");
+    edit!.click();
+    expect(native).toEqual(["/other", "/edit"]);
+    expect(dismissals).toBe(0);
+  } finally {
+    dispose();
+    dom.cleanup();
+  }
+});
+
 test("the switcher and a row's menu send destinations through the same page swap after dismissal", async () => {
   const dom = createDomTestHarness();
   delegateEvents(["click", "pointerdown"], dom.document);
