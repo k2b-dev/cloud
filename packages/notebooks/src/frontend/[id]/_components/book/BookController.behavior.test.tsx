@@ -46,7 +46,7 @@ describe("Book controller", () => {
     test.skip("runs with browser export conditions", () => {});
     return;
   }
-  const mount = async (initialMode = "book") => {
+  const mount = async (initialMode = "book", leaving = false) => {
     const dom = createDomTestHarness();
     const current = { ...initial, href: initial.href.replace("mode=book", `mode=${initialMode}`) };
     dom.window.history.replaceState({}, "", current.href);
@@ -76,12 +76,14 @@ describe("Book controller", () => {
       { preconnect: originalFetch.preconnect },
     );
     const { default: BookController } = await import("./BookController");
+    const opening = leaving ? (await import("@k2b/ssr/nav")).beginNavigation() : undefined;
     const dispose = render(
       () => createComponent(BookController, { notebookId: "book01", initial: current }),
       dom.root.querySelector("#controller")!,
     );
     return {
       dom,
+      opening,
       requests,
       article: dom.root.querySelector<HTMLElement>("article")!,
       click: (id: string, options: MouseEventInit = {}) => {
@@ -90,6 +92,7 @@ describe("Book controller", () => {
         return event;
       },
       cleanup: () => {
+        opening?.cancel();
         dispose();
         globalThis.fetch = originalFetch;
         globals.forEach((key, index) => {
@@ -448,6 +451,17 @@ describe("Book controller", () => {
     request.resolve(Response.json(snapshot("note02", "Too late")));
     await flush();
     expect(app.article.textContent).toBe("First");
+  });
+
+  test("a chapter requested before Book mounts survives normalization of the reading mode", async () => {
+    const app = await mount("write", true);
+    try {
+      expect(location.search).toBe("?mode=book");
+      expect(app.opening?.signal.aborted).toBe(false);
+      expect(app.requests).toHaveLength(0);
+    } finally {
+      app.cleanup();
+    }
   });
 
   test("normalizes a forced Book entry URL before its first live refresh", async () => {

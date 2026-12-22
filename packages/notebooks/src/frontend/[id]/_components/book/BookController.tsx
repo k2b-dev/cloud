@@ -221,7 +221,8 @@ export default function BookController(props: Props) {
     if (scrollContainer) followFullWidth(scrollContainer, () => null, workspaceText);
     const previousScrollRestoration = history.scrollRestoration;
     history.scrollRestoration = "manual";
-    commitHistory(`${initialHref}${window.location.hash}`, { scroll: "manual", replace: true });
+    // A reader may already have followed a server-rendered link. Only reflect the mode of this entry.
+    if (window.location.pathname + window.location.search === props.initial.href) replaceUrl(`${initialHref}${window.location.hash}`);
     // A reload (or a return to this entry by a new page load) comes back to where the reader was: the entry keeps its
     // scroll, and the server's article is there already, so the text does not move once more.
     const saved = (history.state as Record<string, unknown> | null)?.[SCROLL_KEY] as ScrollPosition | undefined;
