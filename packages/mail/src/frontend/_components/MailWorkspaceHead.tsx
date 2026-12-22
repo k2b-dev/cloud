@@ -1,4 +1,4 @@
-import { Dropdown, type DropdownItem, useLocale, ViewTabs } from "@k2b/ui";
+import { Dropdown, type DropdownItem, useLocale } from "@k2b/ui";
 import { createMemo } from "solid-js";
 import type { MailSearchState } from "../../contracts";
 import { mailFolderNames } from "../../folder-names";
@@ -19,28 +19,6 @@ import {
 import { buildMailSearchClearHref, mailRouteUrl } from "./mail-navigation";
 import { mailSidebarMessages } from "./mail-sidebar-messages";
 import { type createMailboxSearch, isDefaultQuickSearch } from "./mailbox-search";
-
-/** The mailbox's head tabs. A plain click opens the view in place, as the sidebar's places do. */
-export function MailboxViewTabs(props: {
-  items: Parameters<typeof ViewTabs>[0]["items"];
-  current: string;
-  onOpenHref: (href: string) => void;
-}) {
-  const locale = useLocale();
-  const messages = createMemo(() => mailSidebarMessages.resolve([locale()]).t);
-  // A direct child of the head's views slot, so the shared head rules size and scroll the strip. Every view may stand
-  // in the strip: how many do follows the head's room, and the rest wait under More.
-  return (
-    <ViewTabs
-      label={messages().mailboxViews}
-      items={props.items}
-      onOpenHref={props.onOpenHref}
-      current={props.current}
-      max={props.items.length}
-      fit
-    />
-  );
-}
 
 /** Everything the filter button changes lives in the URL, so old links, reload, and Back keep working. */
 type MailSearchFilterProps = {

@@ -331,8 +331,10 @@ export default function MailWorkspaceV2(props: {
     const current = unread ? "unread" : c().currentTab();
     const all = c().viewTabs();
     const shown = all.filter((tab) => HEAD_TABS.has(tab.id));
-    const further = all.filter((tab) => !HEAD_TABS.has(tab.id));
-    const openFurther = further.find((tab) => tab.id === current);
+    const other = all.filter((tab) => !HEAD_TABS.has(tab.id));
+    const openFurther = other.find((tab) => tab.id === current);
+    // The open view joins the strip. Tabs folds it into the menu itself if it runs out of room.
+    const further = other.filter((tab) => tab !== openFurther);
     const filter: MailSearchState = { expression: { type: "unread" }, sort: "newest" };
     // A folder's count is a count of messages. Only count conversations when we have the whole mailbox list.
     const complete =
@@ -374,7 +376,8 @@ export default function MailWorkspaceV2(props: {
               menu: further.map((tab) => ({
                 label: tab.label,
                 meta: tab.count === undefined ? undefined : String(tab.count),
-                onClick: () => void c().openWorkspaceHref(tab.href),
+                href: tab.href,
+                onNavigate: navigateWorkspace,
               })),
             },
           ]
