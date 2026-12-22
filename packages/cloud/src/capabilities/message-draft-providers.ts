@@ -14,6 +14,7 @@ export type MessageDraftProvider = {
 /** The apps that offer `messageDrafts` to this caller, discovered per request like discussion providers. */
 export const messageDraftProviders = (caller: CapabilityCaller, options: CatalogDiscoveryOptions): Promise<MessageDraftProvider[]> =>
   discoverCatalogApps(caller, options, {
+    key: "messageDrafts",
     code: "MESSAGE_DRAFT",
     name: "Message draft",
     pick: (app) => {

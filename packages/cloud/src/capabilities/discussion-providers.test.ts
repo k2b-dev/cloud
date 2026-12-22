@@ -67,6 +67,7 @@ test("discovers generic providers from the person catalog while preserving reada
       transport: async (request) => {
         expect(request.headers.get("origin")).toBe(publicOrigin);
         expect(request.headers.get("cookie")).toBe("session=fixture");
+        expect(request.headers.get("x-cloud-catalog-role")).toBe("discussions");
         return page([personApp]);
       },
     },

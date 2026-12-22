@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getProcessApplicationId } from "../_internal/process-identity";
 import { refreshAppWorkloadCredential } from "../_internal/workload-credential";
-import { dispatchCapability, loadCapabilityCatalogPage } from "../api/capabilities";
+import { CATALOG_ROLE_HEADER, type CatalogRole, dispatchCapability, loadCapabilityCatalogPage } from "../api/capabilities";
 import { env } from "../config/env";
 import {
   CAPABILITY_FRAMEWORK_ERROR_CODES,
@@ -267,7 +267,15 @@ export const invokeCapabilityWithDataSchema = <TDataSchema extends z.ZodType, TI
 ): Promise<CapabilityClientResult<z.output<TDataSchema>>> => invokeCapabilityWithResultSchema(invocation, dataSchema, caller);
 
 export const listCapabilityCatalog = async (
-  options: { cursor?: string; limit?: number; locale?: string; authority?: RequestAuthority | null; caller?: CapabilityCaller } = {},
+  options: {
+    cursor?: string;
+    limit?: number;
+    /** A hint to Core. An older Core may return unrelated apps on any page. */
+    preferRole?: CatalogRole;
+    locale?: string;
+    authority?: RequestAuthority | null;
+    caller?: CapabilityCaller;
+  } = {},
 ): Promise<CapabilityCatalogClientResult> => {
   const limit = options.limit ?? 25;
   const messages = capabilityMessages(options.locale);
@@ -278,6 +286,7 @@ export const listCapabilityCatalog = async (
     };
   }
   try {
+    const page = { cursor: options.cursor, limit, preferRole: options.preferRole };
     if (options.caller) {
       const caller = options.caller;
       if (options.authority) throw new Error("Use one catalog authority source");
@@ -289,12 +298,13 @@ export const listCapabilityCatalog = async (
       if (caller.authority)
         return {
           ok: true,
-          data: await loadCapabilityCatalogPage({ cursor: options.cursor, limit }, {}, caller.locale ?? options.locale, caller.authority),
+          data: await loadCapabilityCatalogPage(page, {}, caller.locale ?? options.locale, caller.authority),
         };
       if (caller.app || caller.mandate || caller.workload) throw new Error("Calendar discovery requires request credentials");
       const query = new URLSearchParams({ limit: String(limit) });
       if (options.cursor) query.set("cursor", options.cursor);
       const request = new Request(await callerRequest(caller, `/api/capabilities/v1/catalog?${query}`), { method: "GET" });
+      if (page.preferRole) request.headers.set(CATALOG_ROLE_HEADER, page.preferRole);
       return await readCapabilityResponse(
         await (caller.transport ?? fetch)(request),
         CapabilityCatalogSchema,
@@ -304,7 +314,7 @@ export const listCapabilityCatalog = async (
     }
     return {
       ok: true,
-      data: await loadCapabilityCatalogPage({ cursor: options.cursor, limit }, {}, options.locale, options.authority ?? null),
+      data: await loadCapabilityCatalogPage(page, {}, options.locale, options.authority ?? null),
     };
   } catch {
     return { ok: false, error: { code: "APP_UNAVAILABLE", message: messages.cloudUnavailable, status: 503 } };

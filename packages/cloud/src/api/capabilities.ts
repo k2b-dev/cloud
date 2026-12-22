@@ -157,6 +157,10 @@ const schemaValidator = (key: string, schema: Record<string, unknown>): z.ZodTyp
 };
 
 const CapabilityInvocationRequestSchema = CapabilityInvocationBodySchema;
+// Older Core releases ignore the header and still accept the strict catalog query.
+export const CATALOG_ROLE_HEADER = "x-cloud-catalog-role";
+const catalogRoles = ["calendarSource", "discussions", "messageDrafts"] as const;
+export type CatalogRole = (typeof catalogRoles)[number];
 const CapabilityCatalogQuerySchema = z
   .object({
     cursor: z.string().max(80).optional(),
@@ -205,7 +209,7 @@ type MandatedCapabilityAuthority = {
 };
 
 export const loadCapabilityCatalogPage = async (
-  query: { cursor?: string; limit: number },
+  query: { cursor?: string; limit: number; preferRole?: CatalogRole },
   dependencies: Pick<CapabilityRouteDependencies, "listApps" | "getCapability" | "eventSubscriptions"> = {},
   locale?: string,
   authority: RequestAuthority | null = null,
@@ -249,7 +253,11 @@ export const loadCapabilityCatalogPage = async (
   for (const entry of liveApps.slice(offset)) {
     if (apps.length === query.limit) break;
     const capability = await lookup(entry.id);
-    if (!capability || capability.manifest.manifestHash !== entry.capabilities?.manifestHash) {
+    if (
+      !capability ||
+      capability.manifest.manifestHash !== entry.capabilities?.manifestHash ||
+      (query.preferRole && !capability.manifest[query.preferRole])
+    ) {
       lastScannedAppId = entry.id;
       continue;
     }
@@ -1401,6 +1409,15 @@ export const createCapabilityRoutes = (dependencies: CapabilityRouteDependencies
         tags: ["Capabilities"],
         summary: "List live app capabilities",
         description: "Returns the versioned capability manifests currently advertised by live app leases.",
+        parameters: [
+          {
+            in: "header",
+            name: CATALOG_ROLE_HEADER,
+            required: false,
+            description: "Prefer apps that declare this role. Older servers may return the full catalog.",
+            schema: { type: "string", enum: [...catalogRoles] },
+          },
+        ],
         ...requiresAuth,
         responses: {
           200: jsonResponse(CapabilityCatalogSchema, "Live capability catalog"),
@@ -1415,7 +1432,10 @@ export const createCapabilityRoutes = (dependencies: CapabilityRouteDependencies
         const query = c.req.valid("query");
         const messages = capabilityMessages(getLocale(c));
         try {
-          return c.json(await loadCapabilityCatalogPage(query, dependencies, getLocale(c), appAccessAuthority(c)));
+          const requested = c.req.header(CATALOG_ROLE_HEADER);
+          const preferRole = catalogRoles.find((role) => role === requested);
+          c.header("Cache-Control", "no-store");
+          return c.json(await loadCapabilityCatalogPage({ ...query, preferRole }, dependencies, getLocale(c), appAccessAuthority(c)));
         } catch (error) {
           log.warn("Capability catalog unavailable", { error: error instanceof Error ? error.message : String(error) });
           const unavailable = errorResponse(CAPABILITY_FRAMEWORK_ERROR_CODES.appUnavailable, messages.registryUnavailable, 503);

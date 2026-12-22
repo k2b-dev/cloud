@@ -5,7 +5,7 @@ section: Platform services
 order: 574
 description: Invoke capabilities, open interactive Commands, and transfer binary streams.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-12-12
+updated: 2026-12-22
 ---
 
 # Invoke capabilities and Commands
@@ -60,6 +60,14 @@ name, icon, and description. Core derives the internal endpoint from the live
 app registry; providers cannot publish a dispatch URL or trusted app metadata
 inside the Capability record. Raw registry records are internal and are not a
 consumer API.
+
+To find providers, pass `preferRole` to `listCapabilityCatalog` from
+`@k2b/cloud/capabilities/server`. The client sends the role in the
+`X-Cloud-Catalog-Role` header. Core checks access and the current manifest
+before including an app that declares `calendarSource`, `discussions` or
+`messageDrafts`. Use the same preference on every page. An older Core or
+an unrecognized preference gives you the full catalog available to the
+caller. Always validate the role and its operations before using them.
 
 The POST body contains one `input` field:
 

@@ -72,7 +72,14 @@ const transport = (ids: string[], run: (call: Call) => Promise<Response> | Respo
     expect(request.headers.get("x-request-id")).toBe("calendar-request");
     expect(request.headers.get("x-cloud-locale")).toBe("de");
     const url = new URL(request.url);
-    if (url.pathname.endsWith("/catalog")) return json({ protocolVersion: 2, apps: ids.map(app), page: { hasMore: false } });
+    if (url.pathname.endsWith("/catalog")) {
+      expect(request.headers.get("x-cloud-catalog-role")).toBe("calendarSource");
+      expect([...url.searchParams.keys()]).toEqual(["limit"]);
+      // Older Core releases ignore the hint and still return unrelated apps.
+      const unrelated = { ...app("unrelated"), manifest: compileCapabilityManifest("unrelated", { protocolVersion: 2 }) };
+      return json({ protocolVersion: 2, apps: [unrelated, ...ids.map(app)], page: { hasMore: false } });
+    }
+    expect(request.headers.has("x-cloud-catalog-role")).toBe(false);
     const parts = url.pathname.split("/");
     return run({ appId: parts.at(-2)!, operation: parts.at(-1)!, input: (await request.json()).input, signal: request.signal });
   },

@@ -156,6 +156,7 @@ test("discovery returns the matching providers of the person catalog and skips a
       cookie: "session=fixture",
       transport: async (request) => {
         expect(request.headers.get("cookie")).toBe("session=fixture");
+        expect(request.headers.get("x-cloud-catalog-role")).toBe("messageDrafts");
         return Response.json({ protocolVersion: 2, apps, page: { hasMore: false } });
       },
     },

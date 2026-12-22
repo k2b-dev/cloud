@@ -14,6 +14,7 @@ export type DiscussionProvider = {
 /** Request-local discovery. Failure, truncation, and cancellation throw; no partial success or retained authority. */
 export const discussionProviders = (caller: CapabilityCaller, options: CatalogDiscoveryOptions): Promise<DiscussionProvider[]> =>
   discoverCatalogApps(caller, options, {
+    key: "discussions",
     code: "DISCUSSION",
     name: "Discussion",
     pick: (app) => {

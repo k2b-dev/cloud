@@ -437,6 +437,41 @@ describe("capability API", () => {
     expect(result.page).toEqual({ hasMore: true, nextCursor: "alpha" });
   });
 
+  test("catalog role discovery skips unrelated and stale leases before filling the requested page", async () => {
+    const source = (id: string) => {
+      const app = entry(id);
+      app.manifest.calendarSource = { calendars: "calendars", events: "events" };
+      return app;
+    };
+    const apps = [entry("alpha"), source("bravo"), source("charlie"), entry("delta"), source("echo")];
+    const routes = createCapabilityRoutes({
+      listApps: async () => apps.map(summary),
+      getCapability: async (id) => {
+        const app = apps.find((a) => a.appId === id);
+        if (app && id === "bravo") return { ...app, manifest: { ...app.manifest, manifestHash: "e".repeat(64) } };
+        return app ?? null;
+      },
+      authenticate,
+    });
+    const path = "/capabilities/v1/catalog";
+    const page = async (role: string, query = "") => {
+      const response = await routes.request(path + query, { headers: { "X-Cloud-Catalog-Role": role } });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      return response.json();
+    };
+    expect(await page("calendarSource", "?limit=1")).toMatchObject({
+      apps: [{ appId: "charlie" }],
+      page: { hasMore: true, nextCursor: "charlie" },
+    });
+    expect(await page("calendarSource", "?limit=1&cursor=charlie")).toMatchObject({
+      apps: [{ appId: "echo" }],
+      page: { hasMore: false },
+    });
+    expect(await page("messageDrafts")).toMatchObject({ apps: [], page: { hasMore: false } });
+    expect(await page("unknown")).toEqual(await (await routes.request(path)).json());
+  });
+
   test("paginates the live catalog deterministically", async () => {
     const apps = [entry("zeta"), entry("alpha"), entry("middle")];
     const byId = new Map(apps.map((app) => [app.appId, app]));
@@ -2448,10 +2483,12 @@ test("calendar sources are discovered and read through Core's normal capability 
     }),
   );
   const app: CapabilityRegistryEntry = { ...entry("absence"), manifest: provider.manifest };
+  const unrelated = entry("other");
+  const catalogs: string[][] = [];
   const upstream: string[] = [];
   const routes = createCapabilityRoutes({
-    listApps: async () => [summary(app)],
-    getCapability: async (id) => (id === app.appId ? app : null),
+    listApps: async () => [summary(app), summary(unrelated)],
+    getCapability: async (id) => [app, unrelated].find((item) => item.appId === id) ?? null,
     authenticate,
     fetch: async (url, init) => {
       const request = new Request(url, init);
@@ -2490,7 +2527,12 @@ test("calendar sources are discovered and read through Core's normal capability 
       locale: "en",
       transport: async (request: Request) => {
         expect(request.headers.get("Origin")).toBe(publicOrigin);
-        return routes.request(new Request(request.url.replace("/api/", "/"), request));
+        const reply = await routes.request(new Request(request.url.replace("/api/", "/"), request));
+        if (new URL(request.url).pathname.endsWith("/catalog")) {
+          const catalog = CapabilityCatalogSchema.parse(await reply.clone().json());
+          catalogs.push(catalog.apps.map((app) => app.appId));
+        }
+        return reply;
       },
     };
     const sources = await listCalendarSources(credentials, { deadline: Date.now() + 2500 });
@@ -2503,6 +2545,7 @@ test("calendar sources are discovered and read through Core's normal capability 
       deadline: Date.now() + 2500,
     });
     expect(result.items).toEqual([{ ...deadline, appId: "absence" }]);
+    expect(catalogs).toEqual([["absence"], ["absence"]]);
     expect(result.sources).toEqual([{ appId: "absence", state: "ok", error: null }]);
     expect(upstream).toEqual(["calendars", "events"]);
     expect(appUrl.mock.calls.every(([key]) => key === "app.url")).toBe(true);

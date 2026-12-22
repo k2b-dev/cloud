@@ -1,3 +1,4 @@
+import type { CatalogRole } from "../api/capabilities";
 import { type CapabilityCaller, listCapabilityCatalog } from "./server-invoke";
 import type { CapabilityCatalogApp } from "./types";
 
@@ -20,7 +21,7 @@ export type CatalogDiscoveryOptions = {
 export const discoverCatalogApps = async <T>(
   caller: CapabilityCaller,
   options: CatalogDiscoveryOptions,
-  role: { code: string; name: string; pick: (app: CapabilityCatalogApp) => T | null },
+  role: { key: CatalogRole; code: string; name: string; pick: (app: CapabilityCatalogApp) => T | null },
 ): Promise<T[]> => {
   if (!Number.isFinite(options.deadline)) throw new RangeError(`${role.name} deadline must be a finite epoch time in milliseconds`);
   const controller = new AbortController();
@@ -72,7 +73,7 @@ export const discoverCatalogApps = async <T>(
     for (let calls = 0; calls < MAX_CALLS; calls++) {
       if (options.deadline <= Date.now()) controller.abort(new Error(`${role.code}_DEADLINE`));
       signal.throwIfAborted();
-      const read = () => listCapabilityCatalog({ caller: credentials, cursor, limit: 25 });
+      const read = () => listCapabilityCatalog({ caller: credentials, cursor, limit: 25, preferRole: role.key });
       const page = await Promise.race([options.page ? options.page(read) : read(), cancelled]);
       signal.throwIfAborted();
       if (!page.ok) throw new Error(`${role.name} discovery unavailable: ${page.error.code}`);

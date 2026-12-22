@@ -26,6 +26,10 @@ test("server catalog readers hide declared apps without usable authority and pre
     app = { ...app, access: undefined };
     expect(await getCapabilityCatalogApp(app.id)).toMatchObject({ ok: true, data: { appId: app.id } });
     expect(await listCapabilityCatalog()).toMatchObject({ ok: true, data: { apps: [{ appId: app.id }] } });
+    expect(await listCapabilityCatalog({ caller: { authority: recentTestAuthority }, preferRole: "calendarSource" })).toMatchObject({
+      ok: true,
+      data: { apps: [], page: { hasMore: false } },
+    });
     app = { ...app, access: { kind: "signedIn" } };
     expect(await getCapabilityCatalogApp(app.id, "en", recentTestAuthority)).toMatchObject({ ok: true, data: { appId: app.id } });
   } finally {

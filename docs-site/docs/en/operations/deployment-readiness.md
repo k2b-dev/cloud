@@ -5,7 +5,7 @@ section: Operations
 order: 1132
 description: Verify application readiness and complete feature-specific upgrade checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-15
+updated: 2026-12-22
 ---
 
 # Verify deployment readiness
@@ -114,6 +114,14 @@ message-draft provider until Core is upgraded. Applications without the
 declaration keep their manifest hashes. Existing Mail capabilities, their
 permissions, and their schemas do not change. No new service, configuration,
 or permission is needed. See [Message drafts](/en/docs/platform/message-drafts).
+
+### Limit catalog traffic during provider discovery
+
+Core and the server readers for calendars, discussions and message drafts
+can upgrade in either order. When both sides support `X-Cloud-Catalog-Role`,
+Core sends only the visible apps that declare the requested role. An older
+Core or a proxy that drops this header sends the full visible catalog.
+Existing access checks, page limits and request budgets still apply.
 
 ### Discover calendar sources
 

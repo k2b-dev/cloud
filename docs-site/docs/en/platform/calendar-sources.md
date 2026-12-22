@@ -5,7 +5,7 @@ section: Platform services
 order: 561
 description: Offer authorized events, recurring occurrences, busy periods, and deadlines to a calendar view through ordinary Cloud capabilities.
 tags: [capabilities, calendar, contracts, recurrence]
-updated: 2026-10-26
+updated: 2026-12-22
 ---
 
 # Offer calendars to Cloud
@@ -218,8 +218,11 @@ Import `listCalendarSources()` and `readCalendarEvents()` from
 Pass the current request's cookie or authorization header, request ID, locale,
 trace headers, and signal as `CapabilityCaller`. The catalog and invocations
 use those credentials through the normal Core capability endpoints.
-`listCapabilityCatalog({ caller, cursor?, limit? })` also supports this
-credential-forwarding catalog path; the limit is 1–25.
+Both readers ask Core for apps that declare `calendarSource`. When an older
+Core returns the full catalog, the readers still check the role and its
+operations on every page. For direct catalog reads,
+`listCapabilityCatalog({ caller, cursor?, limit? })` forwards the same
+credentials and accepts a limit from 1 to 25.
 
 ```ts
 const sources = await listCalendarSources(credentials, {

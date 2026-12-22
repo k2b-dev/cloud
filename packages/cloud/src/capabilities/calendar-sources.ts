@@ -123,7 +123,9 @@ const catalog = async (session: ReadSession): Promise<CapabilityCatalogApp[]> =>
   let cursor: string | undefined;
   const seen = new Set<string>();
   do {
-    const page = await session.page(() => listCapabilityCatalog({ caller: session.credentials, cursor, limit: 25 }));
+    const page = await session.page(() =>
+      listCapabilityCatalog({ caller: session.credentials, cursor, limit: 25, preferRole: "calendarSource" }),
+    );
     if (!page.ok) throw failure(page.error);
     apps.push(...page.data.apps);
     cursor = page.data.page.hasMore ? page.data.page.nextCursor : undefined;
