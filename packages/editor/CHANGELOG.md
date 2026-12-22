@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.22.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.21.0...npm-editor-v0.22.0) (2026-12-22)
+
+
+### Features
+
+* **cloud:** keep work in context across apps and preserve Mail and Grids data ([#6500](https://github.com/k2b-dev/cloud/issues/6500)) ([2454358](https://github.com/k2b-dev/cloud/commit/245435829a3e1b2087ce0eee3f2ec10fba763a02))
+* **notebooks:** write in sections and preview linked notes in Edit and Book ([#6493](https://github.com/k2b-dev/cloud/issues/6493)) ([5b088e2](https://github.com/k2b-dev/cloud/commit/5b088e240ba1f8a414b750573ec5450ba8fbdebc))
+
+
+### Bug Fixes
+
+* **notebooks:** keep note details in place and recover editor suggestions ([#6490](https://github.com/k2b-dev/cloud/issues/6490)) ([ae0f797](https://github.com/k2b-dev/cloud/commit/ae0f79715330658f5e3827ecf5ce3a224c1d90d8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.41.2 to 0.42.0
+    * @k2b/ui bumped from 0.74.0 to 0.75.0
+
 ## [0.21.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.20.1...npm-editor-v0.21.0) (2026-12-16)
 
 
