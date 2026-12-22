@@ -332,6 +332,10 @@ If the link lives in an overlay with its own history entry, pass
 `beforeNavigate={closeOverlay}`. The pending indicator starts with the
 click. Close the overlay and await the return to the underlying entry
 in this callback. The link takes ownership of history after the return.
+It runs only if the page then shows the same address as at the click: any
+other address means that history moved elsewhere. An overlay whose content
+changes the address, such as a filter in a menu, must keep that address when
+it closes.
 Return `false` to cancel the click and clear the pending indicator.
 Keep data loading in `onNavigate`, where the abort signal is available.
 
