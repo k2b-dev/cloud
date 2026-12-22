@@ -247,7 +247,7 @@ const FieldFrame = (frame: {
     </>
   );
   const messageLine = (
-    <Show when={props.error ?? props.hint}>
+    <Show when={props.error || props.hint}>
       {(text) => (
         <span
           class="k2-field-message"

@@ -416,9 +416,13 @@ describe("navigation", () => {
     const { page, errors } = await open("/en/ui/stage/code-input", 390);
     try {
       const control = page.getByRole("textbox", { name: "Verification code" });
+      await page.getByText("Type or paste the whole code.", { exact: true }).waitFor();
       await control.click({ position: { x: 16, y: 16 } });
       await page.keyboard.type("12a3456");
       expect(await control.inputValue()).toBe("123456");
+      await page.getByText("Checking 123456…", { exact: true }).waitFor();
+      await control.press("Backspace");
+      await page.getByText("Type or paste the whole code.", { exact: true }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await page.close();

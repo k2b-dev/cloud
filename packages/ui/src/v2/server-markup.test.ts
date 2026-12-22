@@ -1254,6 +1254,25 @@ test("inline required marks and string field labels send plain hints and complet
   expect(labels.some((label) => label[3] === longLabel && !label[4]?.includes(" *</span>"))).toBe(true);
 });
 
+test("clearing an error with an empty string leaves a visible hint that describes the input", () => {
+  const markup = renderToString(() =>
+    createComponent(Field, {
+      label: "Verification code",
+      hint: "Enter six digits.",
+      error: "",
+      get children() {
+        return createComponent(Input, {});
+      },
+    }),
+  );
+  const hint = markup.match(/<input[^>]* aria-describedby="([^"]+)"/)?.[1];
+  expect(hint).toBeTruthy();
+  expect(markup).toContain(`class="k2-field-message" id="${hint}"`);
+  expect(markup).toContain("Enter six digits.");
+  expect(markup).not.toContain('role="alert"');
+  expect(markup).not.toContain('aria-invalid="true"');
+});
+
 test("inline labels name select triggers and choice groups by their rendered label", () => {
   for (const grouped of [false, true]) {
     for (const explicit of [false, true]) {
