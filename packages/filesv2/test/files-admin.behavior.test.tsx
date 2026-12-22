@@ -51,6 +51,8 @@ if (!isServer) {
     },
   }));
 }
+// Load the island after the module mocks. A cold bundle belongs to setup, outside the first interaction's timeout.
+const admin = isServer ? undefined : await import("../src/frontend/admin-v2/FilesAdmin.island");
 const flush = async () => {
   for (let i = 0; i < 24; i++) await Promise.resolve();
 };
@@ -83,7 +85,7 @@ const row = (patch: Partial<InventoryEntry> & Pick<InventoryEntry, "name">): Inv
 });
 
 describe("Files administration on UI v2", () => {
-  if (isServer) {
+  if (!admin) {
     test.skip("requires the package DOM runner", () => {});
     return;
   }
@@ -143,12 +145,11 @@ describe("Files administration on UI v2", () => {
   const text = (dom: ReturnType<typeof mount>) => dom.document.body.textContent ?? "";
 
   test("a pending revocation stays busy when another revocation refreshes the share objects", async () => {
-    const { default: FilesAdmin } = await import("../src/frontend/admin-v2/FilesAdmin.island");
     const { shareStates, shares } = await import("../src/frontend/admin-v2/files-admin.fixture");
     const initial = shareStates.freigaben!();
     const [data, setData] = createSignal(initial);
     const dom = mount(() =>
-      createComponent(FilesAdmin, {
+      createComponent(admin.default, {
         nav,
         clock,
         get data() {
@@ -193,13 +194,12 @@ describe("Files administration on UI v2", () => {
   });
 
   test("a failed share revocation retries its confirmed share after the detail closes", async () => {
-    const { default: FilesAdmin } = await import("../src/frontend/admin-v2/FilesAdmin.island");
     const { shareStates, shares } = await import("../src/frontend/admin-v2/files-admin.fixture");
     const initial = shareStates.freigaben!();
     if (initial.view !== "shares") throw new Error("Expected shares");
     const [data, setData] = createSignal<typeof initial>({ ...initial, location: { ...initial.location, open: shares[0]!.id } });
     const dom = mount(() =>
-      createComponent(FilesAdmin, {
+      createComponent(admin.default, {
         nav,
         clock,
         get data() {

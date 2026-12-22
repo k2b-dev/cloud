@@ -42,10 +42,6 @@
 .fa-small {
   font-size: 12px;
 }
-.fa-tab {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 .fa-pb {
   flex: 1;
   min-width: 0;
@@ -113,30 +109,13 @@
   min-width: 0;
   flex: none;
 }
-.fa-events .fa-event-day {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  font: var(--k2-t-row);
-  font-weight: 600;
-  padding-inline: var(--k2-edge);
-}
-.fa-events .fa-pending-event {
-  display: grid;
-  align-content: center;
-  height: 58px;
+.fa-version-comment {
+  display: block;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-@container fa-events (max-width: 540px) {
-  .fa-events .fa-pending-event {
-    height: 84px;
-  }
-}
-/* A timeline row with a delete button keeps its two lines at both widths. */
-.fa-versions .fa-pending-event {
-  height: 64px;
-}
+
 /* a note under a list, such as the limit of a search */
 .fa-lnote {
   flex: none;
@@ -186,23 +165,6 @@
 .fa-sign[data-kind="warn"] {
   background: var(--k2-warn-tint);
   color: var(--k2-warn-ink);
-}
-.fa-tag {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 5px;
-  background: var(--k2-n100);
-  color: var(--k2-n600);
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.fa-copy {
-  display: inline-flex;
-  vertical-align: middle;
-  margin-left: 4px;
 }
 
 /* ── hero: the one statement of the root ── */
@@ -333,100 +295,19 @@
   border-left: 1px solid var(--k2-line);
   min-width: 0;
 }
-.fa-split:not([data-single]) .fa-hide-det {
-  display: none;
-}
 
-/* tables */
-.fa-t {
-  width: 100%;
-  border-collapse: collapse;
-}
-.fa-t th {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--k2-n500);
-  text-align: left;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--k2-line);
-  white-space: nowrap;
-  height: 36px;
-}
-.fa-t td {
-  padding: 0 12px;
-  height: 40px;
-  border-bottom: 1px solid var(--k2-line-subtle);
-  vertical-align: middle;
-}
-.fa-t tbody tr:last-child td {
-  border-bottom: 0;
-}
-.fa-t th:first-child,
-.fa-t td:first-child {
-  padding-left: var(--k2-edge);
-}
-.fa-t th:last-child,
-.fa-t td:last-child {
-  padding-right: 16px;
-}
-.fa-t :is(td, th)[data-num] {
-  white-space: nowrap;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-/* a column of names or paths takes the room that is left and cuts what does not fit (the cells hold a .fa-trunc) */
-.fa-t td[data-fit] {
-  max-width: 0;
-  width: 40%;
-}
-.fa-t td[data-fit] .fa-trunc,
-.fa-t td[data-fit] > code {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.fa-t td[data-end] {
-  text-align: right;
-  white-space: nowrap;
-  width: 1%;
-}
 .fa-ttl {
   font-weight: 500;
   color: var(--k2-n950);
   white-space: nowrap;
 }
-.fa-sub2 {
-  color: var(--k2-n500);
-  font-size: 12px;
-  margin-left: 8px;
-  white-space: nowrap;
-}
-.fa-t tr[data-sel] td {
-  background: var(--fa-tint);
-}
-.fa-t tr[data-dim] td {
-  color: var(--k2-n500);
-}
-.fa-t tr[data-dim] .fa-ttl {
-  color: var(--k2-n600);
-  font-weight: 400;
-}
-.fa-t tbody tr:not([data-sel]):hover td {
-  background: var(--k2-n50);
-}
-.fa-t tr[data-open] {
-  cursor: pointer;
-}
-/* the row's deeds and its "…" show on the hovered, focused or open row only */
-.fa-ra,
+/* Show a group row’s menu on hover and keyboard focus. */
 .fa-dots {
   display: inline-flex;
   gap: 2px;
   vertical-align: middle;
   visibility: hidden;
 }
-.fa-t tr:is(:hover, :focus-within, [data-sel]) :is(.fa-ra, .fa-dots),
 .fa-grow:is(:hover, :focus-within) .fa-dots {
   visibility: visible;
 }
@@ -456,16 +337,6 @@ button.fa-open.fa-ttl {
   outline-offset: 2px;
   border-radius: 4px;
 }
-.fa-lfoot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px var(--k2-edge);
-  color: var(--k2-n500);
-  font-size: 12px;
-  border-top: 1px solid var(--k2-line);
-}
-
 .fa-only-phone {
   display: none;
 }
@@ -480,11 +351,6 @@ button.fa-open.fa-ttl {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-/* phone rows: two lines, the table goes */
-.fa-prow {
-  display: none;
 }
 
 /* ── the record head of an open thing ── */
@@ -582,19 +448,6 @@ button.fa-open.fa-ttl {
 }
 .fa-dsec h2 .fa-end {
   margin-left: auto;
-}
-.fa-facts {
-  display: grid;
-  grid-template-columns: 116px minmax(0, 1fr);
-  gap: 8px 12px;
-}
-.fa-facts dt {
-  color: var(--k2-n500);
-}
-.fa-facts dd {
-  color: var(--k2-n950);
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 .fa-grow {
   display: flex;
@@ -794,11 +647,6 @@ button.fa-open.fa-ttl {
   color: var(--k2-n600);
   font-weight: 400;
 }
-.fa-fbar .fa-cnt {
-  margin-left: auto;
-  color: var(--k2-n500);
-  font-size: 12px;
-}
 
 /* empty and failed */
 .fa-empty {
@@ -899,8 +747,7 @@ button.fa-open.fa-ttl {
     margin: -2px 0 12px;
   }
   .fa-exc,
-  .fa-fbar,
-  .fa-lfoot {
+  .fa-fbar {
     padding-inline: 16px;
   }
   .fa-split {
@@ -911,46 +758,6 @@ button.fa-open.fa-ttl {
   }
   .fa-split > .fa-det {
     border-left: 0;
-  }
-  .fa-t[data-rows] {
-    display: none;
-  }
-  .fa-prow {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 0 16px;
-    min-height: 56px;
-    border-bottom: 1px solid var(--k2-line-subtle);
-    width: 100%;
-    text-align: left;
-    background: none;
-    border-inline: 0;
-    border-top: 0;
-    font: inherit;
-    color: inherit;
-  }
-  .fa-prow:last-child {
-    border-bottom: 0;
-  }
-  .fa-l1 {
-    font-weight: 500;
-    color: var(--k2-n950);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .fa-l2 {
-    color: var(--k2-n500);
-    font-size: 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    margin-top: 1px;
-  }
-  .fa-prow[data-dim] .fa-l1 {
-    color: var(--k2-n600);
-    font-weight: 400;
   }
   .fa-rhead,
   .fa-dsec {
@@ -975,21 +782,13 @@ button.fa-open.fa-ttl {
   .fa-empty {
     padding: 40px 16px;
   }
-  .fa-facts {
-    grid-template-columns: 104px minmax(0, 1fr);
-  }
 }
 
-/* Footer controls reserve their space without showing a prior result during a new source read. */
-.fa[data-loading] :is(.fa-lfoot, .fa-lnote) {
+/* Reserve the search note without showing the previous result. */
+.fa[data-loading] .fa-lnote {
   visibility: hidden;
 }
 
-.fa-loading-control {
-  display: block;
-  width: 80px;
-  height: var(--k2-h-control);
-}
 .fa-loading-note {
   display: block;
   height: 20px;

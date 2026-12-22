@@ -1,5 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { swapPage } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { personColor } from "@k2b/ui";
 import {
   Avatar,
@@ -9,6 +9,7 @@ import {
   confirm,
   Dialog,
   Facts,
+  Failed,
   HeadSearch,
   Icon,
   Input,
@@ -16,6 +17,7 @@ import {
   type MenuEntry,
   type NavProps,
   Pane,
+  Table,
   Tabs,
   Text,
   useLocale,
@@ -27,10 +29,11 @@ import AdminIssue from "../AdminIssue";
 import { type AdminLocation, adminHref } from "../admin-location";
 import { useAdminMessages } from "../admin-messages";
 import { downloadEntry, fullPath, storageActions } from "./actions";
-import { State } from "./drawing";
+import { fileMark, State } from "./drawing";
 import { type AdminClock, initials, useAdminFormat } from "./format";
 import { createMachines, type MachinesData } from "./Machines";
 import { filesAdminMessages } from "./messages";
+import { createStoragePages } from "./storage-pages";
 import Versions from "./Versions";
 
 export type StoragesData = {
@@ -55,16 +58,6 @@ const STATE_TONE: Record<InventoryState, "quiet" | "warn" | "bad"> = {
 const STATES = Object.keys(STATE_TONE) as InventoryState[];
 const WAITING = ["not_configured", "auto_create_off", "posix_incomplete"] as const;
 
-/** A file's sign by its extension, as the mockup colours them. */
-const fileKind = (entry: FileEntry) => {
-  if (entry.directory) return { kind: "folder", icon: "folder" };
-  const ext = entry.name.split(".").pop()?.toLowerCase() ?? "";
-  if (ext === "pdf") return { kind: "pdf", icon: "file-type-pdf" };
-  if (["xls", "xlsx", "ods", "csv"].includes(ext)) return { kind: "xls", icon: "file-spreadsheet" };
-  if (["png", "jpg", "jpeg", "gif", "webp", "svg", "heic"].includes(ext)) return { kind: "img", icon: "photo" };
-  return { kind: "doc", icon: "file-text" };
-};
-
 /**
  * Ablagen: the root's free space as the one figure, the exceptions as one line, the directories of people and groups,
  * the machine storages and the archive under tabs, a directory open beside the list, and the content of one
@@ -81,7 +74,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const result = () => props.result;
   const href = (patch: Partial<AdminLocation>) => adminHref(location(), patch);
   const view = () => location().view;
-  const rows = () => result().items;
+  const { denied, directories, archivePages, entryPages, machinePages } = createStoragePages(props, () => t().failed);
+  const rows = () => directories()?.rows() ?? [];
   const open = () => (location().open ? rows().find((row) => row.name === location().open) : undefined);
   const stateWord = (state: InventoryState) =>
     ({
@@ -321,11 +315,40 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
 
   // ── the personal directories still to be made ──
 
-  // ── the list of directories ──
+  const archived = () => archivePages()?.rows() ?? [];
+  const archiveHref = (row: ArchiveEntry) => href({ archiveId: row.id, path: "", after: undefined });
+  const archiveName = (row: ArchiveEntry) => (row.state === "archived" ? <a href={archiveHref(row)}>{row.name}</a> : row.name);
+  const archiveMark = (row: ArchiveEntry) => ({ icon: row.kind === "groups" ? "users" : "user" });
+  const archiveMenu = (row: ArchiveEntry): MenuEntry[] => [
+    ...(row.state === "archived" ? [{ label: t().viewContent, icon: "folder-open", href: archiveHref(row) }] : []),
+    ...(row.canRetry && row.operationId ? [{ label: t().retry, icon: "refresh", onClick: () => void retry(row.operationId!) }] : []),
+    ...(row.canRestore ? [{ label: t().restore, icon: "restore", onClick: () => void restore(row) }] : []),
+    ...(row.canDelete ? [{ label: t().deleteForever, icon: "trash", danger: true, onClick: () => deleteArchive(row) }] : []),
+  ];
 
-  // ── the archive ──
-
-  // ── the content of one directory, in place of the list ──
+  const entries = () => entryPages()?.rows() ?? [];
+  const entryName = (entry: FileEntry) =>
+    entry.directory ? <a href={href({ path: entry.path, after: undefined })}>{entry.name}</a> : entry.name;
+  const download = (browse: AdminBrowseResult, entry: FileEntry) =>
+    void downloadEntry(browse, entry, t().failed).catch((error) => toast(error.message, { status: "bad" }));
+  const historyAction = (browse: AdminBrowseResult, entry: FileEntry) =>
+    browse.versioningEnabled && !entry.directory
+      ? {
+          icon: "history",
+          label: t().versionsOf({ name: entry.name }),
+          onClick: () => setVersionsOf(entry),
+        }
+      : undefined;
+  const entryMenu = (browse: AdminBrowseResult, entry: FileEntry): MenuEntry[] => {
+    const history = historyAction(browse, entry);
+    return [
+      ...(history ? [history] : []),
+      ...(!entry.directory
+        ? [{ label: t().downloadName({ name: entry.name }), icon: "download", onClick: () => download(browse, entry) }]
+        : []),
+      { label: t().delete, icon: "trash", danger: true, onClick: () => deleteEntry(browse, entry) },
+    ];
+  };
 
   /** A person's face for a record head: their name when the row is a known person. */
   const faceOf = (row: InventoryEntry | undefined) => (row?.kind === "users" && row.displayName !== null ? row.displayName : undefined);
@@ -345,18 +368,18 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
     const parts = browse.path.split("/").filter(Boolean);
     return parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join("/") }));
   };
-  const ownerOf = (browse: AdminBrowseResult) => rows().find((row) => row.name === browse.name);
+  const ownerOf = (browse: AdminBrowseResult) => result().items.find((row) => row.name === browse.name);
   const contentTitle = (browse: AdminBrowseResult) => {
     const owner = ownerOf(browse);
     return owner ? displayName(owner) : browse.name;
   };
 
   // ── Ablagen › Maschinen ──
-  const machineStorages = () => props.machines?.storages ?? { items: [], next: null };
+  const machineRows = () => machinePages()?.rows() ?? [];
   const machineGrants = () => props.machines?.grants;
   const machines = createMachines({
     location,
-    storages: machineStorages,
+    storages: () => props.machines?.storages ?? { items: [], next: null },
     creating: creatingMachine,
     onCreating: setCreatingMachine,
   });
@@ -377,7 +400,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const detailOpen = () => view() === "directories" && (!!open() || location().pane === "homes");
   // an open thing on the phone is a page of its own: the root's head gives way (CSS by data-det)
   const somethingOpen = () => detailOpen() || (view() === "machines" && !!location().open);
-  return (
+  const workspace = () => (
     <AdminWorkspace nav={props.nav} head={props.browse ? undefined : head()}>
       <Pane label={t().storages} scrollKey={`files-admin-${view()}`}>
         <Canvas label={t().storages} height="fill">
@@ -439,7 +462,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                       </nav>
                     </div>
                     <Show
-                      when={browse().items.length > 0}
+                      when={entries().length > 0 || entryPages()?.paging.hasMore()}
                       fallback={
                         <div class="fa-empty">
                           <span class="fa-ic">
@@ -449,97 +472,49 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                         </div>
                       }
                     >
-                      <table class="fa-t" data-rows="">
-                        <thead>
-                          <tr>
-                            <th>{t().name}</th>
-                            <th data-num="">{t().size}</th>
-                            <th>{t().modified}</th>
-                            <th>
-                              <span class="fa-sr">{t().actions}</span>
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <For each={browse().items}>
-                            {(entry) => (
-                              <tr>
-                                <td data-fit="">
-                                  <div class="fa-cell">
-                                    <span class="fa-sign" data-kind={fileKind(entry).kind} aria-hidden="true">
-                                      <Icon name={fileKind(entry).icon} />
-                                    </span>
-                                    <Show when={entry.directory} fallback={<span class="fa-trunc">{entry.name}</span>}>
-                                      <a class="fa-open fa-ttl fa-trunc" href={href({ path: entry.path, after: undefined })}>
-                                        {entry.name}
-                                      </a>
-                                    </Show>
-                                  </div>
-                                </td>
-                                <td data-num="" class="fa-muted">
-                                  {entry.directory ? "—" : f.bytes(entry.size)}
-                                </td>
-                                <td class="fa-muted fa-tab">{f.short(entry.modified)}</td>
-                                <td data-end="">
-                                  <Show when={!entry.directory}>
-                                    <span class="fa-ra">
-                                      <Show when={browse().versioningEnabled}>
-                                        <Button
-                                          variant="ghost"
-                                          icon="history"
-                                          label={t().versionsOf({ name: entry.name })}
-                                          onClick={() => setVersionsOf(entry)}
-                                        />
-                                      </Show>
-                                      <Button
-                                        variant="ghost"
-                                        icon="download"
-                                        label={t().downloadName({ name: entry.name })}
-                                        onClick={() =>
-                                          void downloadEntry(browse(), entry, t().failed).catch((error) =>
-                                            toast(error.message, { status: "bad" }),
-                                          )
-                                        }
-                                      />
-                                    </span>
-                                  </Show>{" "}
-                                  <span class="fa-dots">
-                                    <Menu
-                                      label={t().actionsFor({ name: entry.name })}
-                                      items={[
-                                        { label: t().delete, icon: "trash", danger: true, onClick: () => deleteEntry(browse(), entry) },
-                                      ]}
-                                    />
-                                  </span>
-                                </td>
-                              </tr>
-                            )}
-                          </For>
-                        </tbody>
-                      </table>
-                      <For each={browse().items}>
-                        {(entry) => (
-                          <a class="fa-prow" href={entry.directory ? href({ path: entry.path, after: undefined }) : undefined}>
-                            <span class="fa-sign" data-kind={fileKind(entry).kind} aria-hidden="true">
-                              <Icon name={fileKind(entry).icon} />
-                            </span>
-                            <div class="fa-pb">
-                              <div class="fa-l1">{entry.name}</div>
-                              <div class="fa-l2">
-                                {entry.directory ? "" : `${f.bytes(entry.size)} · `}
-                                {f.when(entry.modified)}
-                              </div>
-                            </div>
-                          </a>
-                        )}
-                      </For>
-                      <Show when={browse().next}>
-                        {(next) => (
-                          <div class="fa-lfoot">
-                            <Button href={href({ after: next() })}>{t().more}</Button>
-                          </div>
-                        )}
-                      </Show>
+                      <div>
+                        <Table
+                          label={contentTitle(browse())}
+                          rows={entries()}
+                          rowKey={(entry) => entry.path}
+                          paging={entryPages()?.paging}
+                          virtual={{ lines: 1, restoreKey: href({}) }}
+                          rowAction={(entry) => historyAction(browse(), entry)}
+                          menu={(entry) => entryMenu(browse(), entry)}
+                          phone={(entry) => ({
+                            mark: fileMark(entry.name, entry.directory),
+                            lines: [
+                              entryName(entry),
+                              [entry.directory ? undefined : f.bytes(entry.size), f.when(entry.modified)].filter(Boolean).join(" · "),
+                            ],
+                          })}
+                          columns={[
+                            { title: t().name, rest: true, mark: (entry) => fileMark(entry.name, entry.directory), cell: entryName },
+                            {
+                              title: t().size,
+                              width: { fixed: 110 },
+                              align: "end",
+                              cell: (entry) => (entry.directory ? "—" : f.bytes(entry.size)),
+                            },
+                            { title: t().modified, width: { fixed: 128 }, cell: (entry) => f.short(entry.modified) },
+                            {
+                              title: t().actions,
+                              width: { fixed: 92 },
+                              align: "end",
+                              cell: (entry) => (
+                                <Show when={!entry.directory}>
+                                  <Button
+                                    variant="ghost"
+                                    icon="download"
+                                    label={t().downloadName({ name: entry.name })}
+                                    onClick={() => download(browse(), entry)}
+                                  />
+                                </Show>
+                              ),
+                            },
+                          ]}
+                        />
+                      </div>
                     </Show>
                   </>
                 )}
@@ -692,7 +667,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                   <Match when={view() === "machines"}>
                     <>
                       <Show
-                        when={machineStorages().items.length > 0}
+                        when={machineRows().length > 0 || machinePages()?.paging.hasMore()}
                         fallback={
                           <div class="fa-empty">
                             <span class="fa-ic">
@@ -705,64 +680,39 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                       >
                         <div class="fa-split" data-single={machines.open() ? undefined : ""}>
                           <div class="fa-lst">
-                            <table class="fa-t" data-rows="">
-                              <thead>
-                                <tr>
-                                  <th>{t().machineStorage}</th>
-                                  <th>{t().machineState}</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                <For each={machineStorages().items}>
-                                  {(storage) => (
-                                    <tr data-sel={storage.id === location().open ? "" : undefined}>
-                                      <td data-fit="">
-                                        <div class="fa-cell">
-                                          <span class="fa-sign" data-kind="bot" aria-hidden="true">
-                                            <Icon name="robot" />
-                                          </span>
-                                          <a
-                                            class="fa-open fa-ttl fa-trunc"
-                                            href={href({ open: storage.id })}
-                                            aria-current={storage.id === location().open ? "true" : undefined}
-                                          >
-                                            {t().storageOf({ owner: storage.owner.name })}
-                                          </a>
-                                        </div>
-                                      </td>
-                                      <td>
-                                        <span class="fa-state" data-tone={storage.state === "active" ? "quiet" : "run"}>
-                                          {machines.stateWord(storage.state)}
-                                        </span>
-                                      </td>
-                                    </tr>
-                                  )}
-                                </For>
-                              </tbody>
-                            </table>
-                            <For each={machineStorages().items}>
-                              {(storage) => (
-                                <a class="fa-prow" href={href({ open: storage.id })}>
-                                  <span class="fa-sign" data-kind="bot" aria-hidden="true">
-                                    <Icon name="robot" />
-                                  </span>
-                                  <div class="fa-pb">
-                                    <div class="fa-l1">{t().storageOf({ owner: storage.owner.name })}</div>
-                                    <div class="fa-l2">{machines.stateWord(storage.state)}</div>
-                                  </div>
-                                </a>
-                              )}
-                            </For>
-                            <Show when={location().after || machineStorages().next}>
+                            <Show when={location().after}>
                               <div class="fa-lfoot">
-                                <Show when={location().after}>
-                                  <Button href={href({ after: undefined, open: undefined })}>{t().first}</Button>
-                                </Show>
-                                <Show when={machineStorages().next}>
-                                  {(next) => <Button href={href({ after: next(), open: undefined })}>{t().more}</Button>}
-                                </Show>
+                                <Button href={href({ after: undefined, open: undefined })}>{t().first}</Button>
                               </div>
                             </Show>
+                            <Table
+                              label={t().machines}
+                              rows={machineRows()}
+                              rowKey={(storage) => storage.id}
+                              paging={machinePages()?.paging}
+                              virtual={{ lines: 1, initialKey: location().open, restoreKey: href({ open: undefined }) }}
+                              current={location().open}
+                              open={(storage) => ({ href: href({ after: storage.after, open: storage.id }) })}
+                              phone={(storage) => ({
+                                mark: { icon: "robot", color: "#6d28d9" },
+                                lines: [t().storageOf({ owner: storage.owner.name }), machines.stateWord(storage.state)],
+                              })}
+                              columns={[
+                                {
+                                  title: t().machineStorage,
+                                  rest: true,
+                                  mark: () => ({ icon: "robot", color: "#6d28d9" }),
+                                  cell: (storage) => t().storageOf({ owner: storage.owner.name }),
+                                },
+                                {
+                                  title: t().machineState,
+                                  width: { fixed: 180 },
+                                  cell: (storage) => (
+                                    <State tone={storage.state === "active" ? "quiet" : "run"}>{machines.stateWord(storage.state)}</State>
+                                  ),
+                                },
+                              ]}
+                            />
                           </div>
                           <Show when={machines.open()}>
                             {(storage) => (
@@ -849,7 +799,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                   <Match when={view() === "archive"}>
                     <>
                       <Show
-                        when={(props.archives?.items.length ?? 0) > 0}
+                        when={archived().length > 0 || archivePages()?.paging.hasMore()}
                         fallback={
                           <div class="fa-empty">
                             <span class="fa-ic">
@@ -860,121 +810,68 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                           </div>
                         }
                       >
-                        <table class="fa-t" data-rows="">
-                          <thead>
-                            <tr>
-                              <th>{t().directories}</th>
-                              <th>{t().originalPath}</th>
-                              <th>{t().archived}</th>
-                              <th>{t().state}</th>
-                              <th>
-                                <span class="fa-sr">{t().actions}</span>
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <For each={props.archives?.items ?? []}>
-                              {(row) => (
-                                <tr>
-                                  <td data-fit="">
-                                    <div class="fa-cell">
-                                      <span class="fa-sign" aria-hidden="true">
-                                        <Icon name={row.kind === "groups" ? "users" : "user"} />
-                                      </span>
-                                      <Show when={row.state === "archived"} fallback={<span class="fa-ttl fa-trunc">{row.name}</span>}>
-                                        <a class="fa-open fa-ttl fa-trunc" href={href({ archiveId: row.id, path: "", after: undefined })}>
-                                          {row.name}
-                                        </a>
-                                      </Show>
-                                    </div>
-                                  </td>
-                                  <td data-fit="">
-                                    <code class="fa-muted">{row.originalPath}</code>
-                                  </td>
-                                  <td class="fa-muted fa-tab">{f.short(row.createdAt)}</td>
-                                  <td>
-                                    <Show when={row.state === "pending"}>
-                                      <State tone="run">{t().archiving}</State>
-                                    </Show>
-                                  </td>
-                                  <td data-end="">
-                                    <Show
-                                      when={row.canRetry && row.operationId}
-                                      fallback={
-                                        <Show when={row.canRestore}>
-                                          <span class="fa-ra">
-                                            <Button variant="ghost" disabled={busy()} onClick={() => void restore(row)}>
-                                              {t().restore}
-                                            </Button>
-                                          </span>
-                                        </Show>
-                                      }
-                                    >
-                                      <Button disabled={busy()} onClick={() => void retry(row.operationId!)}>
-                                        {t().retry}
-                                      </Button>
-                                    </Show>{" "}
-                                    <Show when={row.canRestore || row.canDelete}>
-                                      <span class="fa-dots">
-                                        <Menu
-                                          label={t().actionsFor({ name: row.name })}
-                                          items={[
-                                            ...(row.state === "archived"
-                                              ? [
-                                                  {
-                                                    label: t().viewContent,
-                                                    icon: "folder-open",
-                                                    href: href({ archiveId: row.id, path: "", after: undefined }),
-                                                  },
-                                                ]
-                                              : []),
-                                            ...(row.canRestore
-                                              ? [{ label: t().restore, icon: "restore", onClick: () => void restore(row) }]
-                                              : []),
-                                            ...(row.canDelete
-                                              ? [
-                                                  {
-                                                    label: t().deleteForever,
-                                                    icon: "trash",
-                                                    danger: true,
-                                                    onClick: () => deleteArchive(row),
-                                                  },
-                                                ]
-                                              : []),
-                                          ]}
-                                        />
-                                      </span>
-                                    </Show>
-                                  </td>
-                                </tr>
-                              )}
-                            </For>
-                          </tbody>
-                        </table>
-                        <For each={props.archives?.items ?? []}>
-                          {(row) => (
-                            <a
-                              class="fa-prow"
-                              href={row.state === "archived" ? href({ archiveId: row.id, path: "", after: undefined }) : undefined}
-                            >
-                              <span class="fa-sign" aria-hidden="true">
-                                <Icon name={row.kind === "groups" ? "users" : "user"} />
-                              </span>
-                              <div class="fa-pb">
-                                <div class="fa-l1">{row.name}</div>
-                                <div class="fa-l2">
+                        <div>
+                          <Table
+                            label={t().archive}
+                            rows={archived()}
+                            rowKey={(row) => row.id}
+                            paging={archivePages()?.paging}
+                            virtual={{ lines: 1, restoreKey: href({}) }}
+                            menu={archiveMenu}
+                            phone={(row) => ({
+                              mark: archiveMark(row),
+                              lines: [
+                                archiveName(row),
+                                <>
                                   {row.state === "pending" ? <State tone="run">{t().archiving}</State> : f.when(row.createdAt)} ·{" "}
                                   <span class="fa-mono">{row.originalPath}</span>
-                                </div>
-                              </div>
-                            </a>
-                          )}
-                        </For>
-                        <div class="fa-lfoot">
-                          <span>{t().archiveFoot}</span>
-                          <span class="fa-sp" />
-                          <Show when={props.archives?.next}>{(next) => <Button href={href({ after: next() })}>{t().more}</Button>}</Show>
+                                </>,
+                              ],
+                            })}
+                            columns={[
+                              { title: t().directories, rest: true, mark: archiveMark, cell: archiveName },
+                              {
+                                title: t().originalPath,
+                                width: { min: 130, default: 234 },
+                                cell: (row) => <code class="fa-muted">{row.originalPath}</code>,
+                              },
+                              { title: t().archived, width: { fixed: 118 }, cell: (row) => f.short(row.createdAt) },
+                              {
+                                title: t().state,
+                                width: { fixed: 142 },
+                                cell: (row) => (
+                                  <Show when={row.state === "pending"}>
+                                    <State tone="run">{t().archiving}</State>
+                                  </Show>
+                                ),
+                              },
+                              {
+                                title: t().actions,
+                                width: { fixed: 162 },
+                                align: "end",
+                                cell: (row) =>
+                                  row.canRetry && row.operationId ? (
+                                    <Button disabled={busy()} onClick={() => void retry(row.operationId!)}>
+                                      {t().retry}
+                                    </Button>
+                                  ) : (
+                                    <Show when={row.canRestore}>
+                                      <Button variant="ghost" disabled={busy()} onClick={() => void restore(row)}>
+                                        {t().restore}
+                                      </Button>
+                                    </Show>
+                                  ),
+                              },
+                            ]}
+                          />
                         </div>
+                        <Bar
+                          start={
+                            <Text type="meta" muted>
+                              {t().archiveFoot}
+                            </Text>
+                          }
+                        />
                       </Show>
                     </>
                   </Match>
@@ -982,7 +879,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                     <div class="fa-split" data-single={detailOpen() ? undefined : ""}>
                       <div class="fa-lst">
                         <Show
-                          when={rows().length > 0}
+                          when={rows().length > 0 || directories()?.paging.hasMore()}
                           fallback={
                             <div class="fa-empty">
                               <span class="fa-ic">
@@ -992,114 +889,61 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                             </div>
                           }
                         >
-                          <table class="fa-t" data-rows="">
-                            <thead>
-                              <tr>
-                                <th>{location().kind === "groups" ? t().group : t().person}</th>
-                                <th>{t().state}</th>
-                                <th>{t().path}</th>
-                                <th>
-                                  <span class="fa-sr">{t().actions}</span>
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <For each={rows()}>
-                                {(row) => (
-                                  <tr
-                                    data-sel={row.name === location().open ? "" : undefined}
-                                    data-dim={row.status === "retired" || row.status === "legacy" ? "" : undefined}
-                                  >
-                                    <td data-fit="">
-                                      <div class="fa-cell">
-                                        <Switch
-                                          fallback={
-                                            <span class="fa-sign" aria-hidden="true">
-                                              <Icon name="users" />
-                                            </span>
-                                          }
-                                        >
-                                          <Match when={row.displayName === null}>
-                                            <span class="fa-sign" data-kind="unknown" aria-hidden="true">
-                                              <Icon name="question-mark" />
-                                            </span>
-                                          </Match>
-                                          <Match when={row.kind !== "groups" && row.displayName}>
-                                            {(name) => <Avatar name={name()} decorative />}
-                                          </Match>
-                                        </Switch>
-                                        <a
-                                          class="fa-open fa-ttl fa-trunc"
-                                          href={href({ open: row.name, pane: undefined })}
-                                          aria-current={row.name === location().open ? "true" : undefined}
-                                        >
-                                          {displayName(row)}
-                                        </a>
-                                      </div>
-                                    </td>
-                                    <td>
-                                      <State tone={STATE_TONE[row.status]}>{stateWord(row.status)}</State>
-                                    </td>
-                                    <td data-fit="">
-                                      <code class="fa-muted">{row.path}</code>
-                                    </td>
-                                    <td data-end="">
-                                      {rowDeed(row)}{" "}
-                                      <span class="fa-dots">
-                                        <Menu label={t().actionsFor({ name: displayName(row) })} items={directoryMenu(row)} />
-                                      </span>
-                                    </td>
-                                  </tr>
-                                )}
-                              </For>
-                            </tbody>
-                          </table>
-                          <For each={rows()}>
-                            {(row) => (
-                              <a
-                                class="fa-prow"
-                                href={href({ open: row.name, pane: undefined })}
-                                data-dim={row.status === "retired" || row.status === "legacy" ? "" : undefined}
-                              >
-                                <Switch
-                                  fallback={
-                                    <span class="fa-sign" aria-hidden="true">
-                                      <Icon name="users" />
-                                    </span>
-                                  }
-                                >
-                                  <Match when={row.displayName === null}>
-                                    <span class="fa-sign" data-kind="unknown" aria-hidden="true">
-                                      <Icon name="question-mark" />
-                                    </span>
-                                  </Match>
-                                  <Match when={row.kind !== "groups" && row.displayName}>
-                                    {(name) => <Avatar name={name()} decorative />}
-                                  </Match>
-                                </Switch>
-                                <div class="fa-pb">
-                                  <div class="fa-l1">{displayName(row)}</div>
-                                  <div class="fa-l2">
-                                    <span class="fa-mono">{row.path}</span>
-                                    <Show when={row.status !== "existing"}>
-                                      {" · "}
-                                      <State tone={STATE_TONE[row.status]}>{stateWord(row.status)}</State>
-                                    </Show>
-                                  </div>
-                                </div>
-                              </a>
-                            )}
-                          </For>
-                          <Show when={location().after || result().next}>
+                          <Show when={location().after}>
                             <div class="fa-lfoot">
-                              <Show when={location().after}>
-                                <Button href={href({ after: undefined, open: undefined })}>{t().first}</Button>
-                              </Show>
-                              <Show when={result().next}>
-                                {(next) => <Button href={href({ after: next(), open: undefined })}>{t().more}</Button>}
-                              </Show>
+                              <Button href={href({ after: undefined, open: undefined })}>{t().first}</Button>
                             </div>
                           </Show>
+                          <Table
+                            label={t().directories}
+                            rows={rows()}
+                            rowKey={(row) => row.name}
+                            paging={directories()?.paging}
+                            virtual={{ lines: 1, initialKey: location().open, restoreKey: href({ open: undefined, pane: undefined }) }}
+                            current={location().open}
+                            open={(row) => ({ href: href({ after: row.after, open: row.name, pane: undefined }) })}
+                            menu={directoryMenu}
+                            phone={(row) => ({
+                              avatar: faceOf(row) ? { name: displayName(row) } : undefined,
+                              mark: faceOf(row) ? undefined : { icon: row.displayName === null ? "question-mark" : "users" },
+                              lines: [
+                                displayName(row),
+                                <>
+                                  <span class="fa-mono">{row.path}</span>
+                                  <Show when={row.status !== "existing"}>
+                                    {" "}
+                                    · <State tone={STATE_TONE[row.status]}>{stateWord(row.status)}</State>
+                                  </Show>
+                                </>,
+                              ],
+                            })}
+                            columns={[
+                              {
+                                title: location().kind === "groups" ? t().group : t().person,
+                                rest: true,
+                                avatar: (row) => (faceOf(row) ? { name: displayName(row) } : undefined),
+                                cell: (row) => (
+                                  <span class="fa-cell">
+                                    <Show when={!faceOf(row)}>
+                                      <Icon name={row.displayName === null ? "question-mark" : "users"} />
+                                    </Show>
+                                    <span class="fa-trunc">{displayName(row)}</span>
+                                  </span>
+                                ),
+                              },
+                              {
+                                title: t().state,
+                                width: { min: 126, default: 160 },
+                                cell: (row) => <State tone={STATE_TONE[row.status]}>{stateWord(row.status)}</State>,
+                              },
+                              {
+                                title: t().path,
+                                width: { min: 120, default: 178 },
+                                cell: (row) => <code class="fa-muted">{row.path}</code>,
+                              },
+                              { title: t().actions, width: { fixed: 166 }, align: "end", cell: rowDeed },
+                            ]}
+                          />
                         </Show>
                       </div>
                       <Show when={detailOpen()}>
@@ -1385,5 +1229,19 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
         {(browse) => <Versions browse={browse()} entry={versionsOf()} onClose={() => setVersionsOf(undefined)} clock={props.clock} />}
       </Show>
     </AdminWorkspace>
+  );
+  return (
+    <Show
+      when={!denied()}
+      fallback={
+        <AdminWorkspace nav={props.nav}>
+          <Pane label={t().storages}>
+            <Failed text={t().storageAccessDenied} onRetry={refreshCurrentPath} />
+          </Pane>
+        </AdminWorkspace>
+      }
+    >
+      {workspace()}
+    </Show>
   );
 }

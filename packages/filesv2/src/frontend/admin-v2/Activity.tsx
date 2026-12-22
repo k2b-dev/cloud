@@ -1,5 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigate as commitHistory, trackNavigation } from "@k2b/ssr/nav";
+import { navigate as commitHistory, refreshCurrentPath, trackNavigation } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import {
   Bar,
@@ -8,10 +8,10 @@ import {
   Chip,
   Digest,
   Empty,
+  type ActivityEntry as EventEntry,
   Failed,
   HeadSearch,
   Illustration,
-  Loading,
   Menu,
   type MenuEntry,
   type NavProps,
@@ -19,6 +19,7 @@ import {
   Pane,
   Text,
   useLocale,
+  VirtualList,
 } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch, untrack } from "solid-js";
 import {
@@ -47,26 +48,16 @@ import {
 } from "../admin-history";
 import { useAdminHistoryMessages } from "../admin-history-messages";
 import { openAdminBasePicker, openExportHistoryDialog } from "../ExportHistoryDialog";
+import { FilesApiError } from "../file-preview";
 import { isHistoryUnavailable } from "../HistoryUnavailable";
-import { actorOf, dayGroups, type HistoryEnvironment, historyRows, statusOf } from "../history-actions";
+import { actorOf, dayGroups, type HistoryEnvironment, type HistoryRowModel, historyRows, statusOf } from "../history-actions";
 import { loadActivity } from "../history-api";
 import { useHistoryMessages } from "../history-messages";
 import { type ActivityWhen, activityRequest } from "../history-requests";
 import { read } from "./actions";
+import { lostAdminAccess } from "./admin-pages";
 import { filesAdminMessages } from "./messages";
-import { PendingRows, pendingLayout } from "./pending-layout";
-
-function PendingActivity(props: { count: number; heights?: readonly number[] }) {
-  return (
-    <div aria-hidden="true" inert>
-      <Digest>
-        <PendingRows count={props.count} heights={props.heights}>
-          {() => <Loading rows={1} lines={2} lead="timeline" />}
-        </PendingRows>
-      </Digest>
-    </div>
-  );
-}
+import { PendingEvents } from "./PendingEvents";
 
 export type ActivityData = {
   filters: AdminActivityFilters;
@@ -127,10 +118,12 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
     commitHistory(adminActivityHref(next), { replace: true, scroll: "manual", viewTransition: false });
   };
   const resetFilters = () => change({ baseId: undefined, actor: undefined, action: undefined, when: undefined });
-  const loadBases: AdminBasesLoader = async (input, signal) =>
-    ActivityBasesPageSchema.parse(
-      await read(await apiClient.admin.activity.bases.$get({ query: input }, { init: { signal } }), t().failed),
-    );
+  const [labelsDenied, setLabelsDenied] = createSignal(false);
+  const loadBases: AdminBasesLoader = async (input, signal) => {
+    const response = await apiClient.admin.activity.bases.$get({ query: input }, { init: { signal } });
+    if (lostAdminAccess(response, signal)) setLabelsDenied(true);
+    return ActivityBasesPageSchema.parse(await read(response, t().failed));
+  };
 
   const [pickedLabels, setLabels] = createSignal<AdminActivityBase[]>([...(props.bases?.items ?? []), ...(props.baseLabels ?? [])]);
   const source = () => filterKey(filters());
@@ -150,16 +143,22 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
     }),
     getNextCursor: (result: { source: string; page: ActivityPage | null }) => result.page?.next,
   });
+  const denied = () => {
+    const error = pages.error();
+    return labelsDenied() || (error instanceof FilesApiError && (error.status === 401 || error.status === 403));
+  };
   const visiblePages = createMemo(() =>
     pages
       .pages()
       .filter((result) => result.source === source())
       .flatMap((result) => (result.page ? [result.page] : [])),
   );
-  const entries = createMemo(() => visiblePages().flatMap((page) => page.items));
+  const entries = createMemo(() => [
+    ...new Map(visiblePages().flatMap((page) => page.items.map((entry) => [entry.id, entry] as const))).values(),
+  ]);
   // Later pages resolve only the metadata they need. The initial result, including failure, belongs to SSR.
   const labelSource = createMemo(() => ({ entries: entries(), selected: filters().baseId }));
-  const labelsEnabled = () => visiblePages().length > 0 && !filters().baseId?.startsWith("freeipa:");
+  const labelsEnabled = () => !denied() && visiblePages().length > 0 && !filters().baseId?.startsWith("freeipa:");
   const labelRead = query.create({
     source: labelSource,
     initial: { source: labelSource(), data: props.baseLabels === null ? null : pickedLabels() },
@@ -189,22 +188,36 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
   const labelsLoading = () => labelRead.loading() || labelRead.refreshing();
   const initialFailed = () => pages.pages().some((result) => result.source === source() && result.page === null);
   const retry = () => pages.refresh();
-  const olderFailed = createMemo<boolean>(
-    (failed) => visiblePages().length > 0 && (Boolean(pages.error()) || ((pages.loadingMore() || pages.refreshing()) && failed)),
-    false,
-  );
-  const previousRows = createMemo(() =>
-    historyRows(
-      pages.pages().flatMap((result) => result.page?.items ?? []),
-      { batches: true },
-    ),
-  );
-  const placeholders = () => (pages.loading() || pages.refreshing()) && visiblePages().length === 0;
+  const placeholders = () =>
+    visiblePages().length === 0 && (pages.loading() || pages.refreshing() || (pages.pages()[0]?.source !== source() && !pages.error()));
   trackNavigation(placeholders);
-  const knownEmpty = () => previousRows().length === 0 && pages.pages().some((result) => result.page !== null);
-  const groups = createMemo(() => new Map(dayGroups(rows(), locale(), h(), env()).map((group) => [group.key, group])));
-  const layout = pendingLayout(source, () => placeholders() || pages.loadingMore());
-  const moreCount = () => Math.max(historyRows(visiblePages().at(-1)?.items ?? [], { batches: true }).length, 1);
+  // A wrapped scan-limit note can occupy several lines. Reserve its box without retaining its words.
+  let note: HTMLParagraphElement | undefined;
+  const noteHeight = createMemo<number>((previous) => {
+    source();
+    placeholders();
+    return note?.isConnected && !note.querySelector(".fa-loading-note") ? note.getBoundingClientRect().height : previous;
+  }, 0);
+  // A filtered scan can reach its server budget without a single visible result. Wait for
+  // a deliberate continuation at that cursor instead of scanning an entire history unattended.
+  const paused = () => pages.hasMore() && visiblePages().at(-1)?.items.length === 0;
+  const paging = { ...pages, hasMore: () => !paused() && pages.hasMore() };
+  const lines = createMemo(() =>
+    dayGroups(rows(), locale(), h(), env()).flatMap(({ key, label, detail, rows }) => {
+      const group = { key, label, count: detail ?? undefined };
+      return rows.map((row, index) => ({ row, group, connected: index + 1 < rows.length }));
+    }),
+  );
+  const pendingGroups = () =>
+    dayGroups(
+      historyRows(
+        pages.pages().flatMap(({ page }) => page?.items ?? []),
+        { batches: true },
+      ),
+      locale(),
+      h(),
+      env(),
+    ).map((group) => group.rows.length);
 
   // people to filter by are the actors seen so far; the reader has no directory of them
   const people = createMemo(() => {
@@ -302,15 +315,6 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
       tone: actor.kind === "observed" ? "warn" : undefined,
     };
   };
-  const pendingGroups = createMemo(() => {
-    let index = 0;
-    const known = dayGroups(previousRows(), locale(), h(), env());
-    return known.map((group) => {
-      const start = index;
-      index += group.rows.length;
-      return { count: group.rows.length, heights: layout.shape().heights.slice(start, index) };
-    });
-  });
   /** The tone of what happened: a final deletion is bad, a deviation waits. */
   const whatTone = (row: ReturnType<typeof rows>[number]) =>
     row.lead.action === "item.purge"
@@ -323,233 +327,215 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
     return base ? adminBaseLabel(base, a(), locale()) : labelsLoading() && !labelsFailed() ? a().basesLoading : a().unknownBase;
   };
 
+  const [expanded, setExpanded] = createSignal(new Set<string>());
+  createEffect(on(source, () => setExpanded(new Set<string>()), { defer: true }));
+  const event = (row: HistoryRowModel): EventEntry => {
+    const sign = signOf(row.lead);
+    const channel = adminChannel(row.lead, h(), a(), env());
+    const status = statusOf(row.lead, h());
+    const changes = row.entries.length > 1 ? row.entries : undefined;
+    return {
+      id: row.key,
+      person: sign.person ? { name: sign.person } : undefined,
+      icon: sign.icon,
+      tone: sign.tone,
+      actor: adminWho(row.lead, h(), a(), env()),
+      text: (
+        <>
+          <Show when={status}>
+            {(value) => (
+              <span class="fa-state" data-tone={STATUS_TONE[value().tone]}>
+                {value().label}
+              </span>
+            )}
+          </Show>
+          {status ? " · " : ""}
+          <Show when={whatTone(row)} fallback={adminWhat(row, a())}>
+            {(tone) => (
+              <span class="fa-state" data-tone={tone()}>
+                {adminWhat(row, a())}
+              </span>
+            )}
+          </Show>
+          {" · "}
+          <Text weight="strong">{adminItem(row, a()) ?? "–"}</Text>
+        </>
+      ),
+      place: baseOf(row),
+      at: row.lead.time,
+      time: adminTime(row.lead, locale(), env()),
+      tag: channel ? <Chip>{channel}</Chip> : undefined,
+      count: changes?.length,
+      get open() {
+        return expanded().has(row.key);
+      },
+      onOpenChange: (open) => {
+        const next = new Set(expanded());
+        if (open) next.add(row.key);
+        else next.delete(row.key);
+        setExpanded(next);
+      },
+      detail: changes
+        ? () => (
+            <Digest
+              timeline
+              label={adminWhat(row, a())}
+              activity={changes.map((entry) => {
+                const line = { key: entry.id, lead: entry, kind: "single" as const, entries: [entry] };
+                return {
+                  id: entry.id,
+                  text: [adminWhat(line, a()), adminItem(line, a())].filter(Boolean).join(" · "),
+                  time: adminTime(entry, locale(), env()),
+                  at: entry.time,
+                };
+              })}
+            />
+          )
+        : undefined,
+    };
+  };
   return (
     <AdminWorkspace
       nav={props.nav}
       head={
-        <Bar
-          start={
-            <Text muted>
-              {filters().baseId ? placeLabel() : a().allBases} · {t().retained({ days: props.retentionDays })}
-            </Text>
-          }
-          end={
-            <>
-              <HeadSearch
-                name="q"
-                label={h().searchLabel}
-                value={filters().q ?? ""}
-                send={{
-                  action: "/admin/filesv2",
-                  params: [...new URLSearchParams(adminActivityHref({ ...filters(), q: undefined }).split("?")[1] ?? "")],
-                  onSearch: (text) => change({ q: text.trim() || undefined }),
-                }}
-              />
-              <Show when={chips().length === 0}>
-                <Menu variant="ghost" icon="filter" items={filterMenu()}>
-                  {t().filter}
-                </Menu>
-              </Show>
-              <Button icon="download" disabled={unavailable()} onClick={exportHistory}>
-                {a().exportButton}
-              </Button>
-            </>
-          }
-        />
+        <Show when={!denied()}>
+          <Bar
+            start={
+              <Text muted>
+                {filters().baseId ? placeLabel() : a().allBases} · {t().retained({ days: props.retentionDays })}
+              </Text>
+            }
+            end={
+              <>
+                <HeadSearch
+                  name="q"
+                  label={h().searchLabel}
+                  value={filters().q ?? ""}
+                  send={{
+                    action: "/admin/filesv2",
+                    params: [...new URLSearchParams(adminActivityHref({ ...filters(), q: undefined }).split("?")[1] ?? "")],
+                    onSearch: (text) => change({ q: text.trim() || undefined }),
+                  }}
+                />
+                <Show when={chips().length === 0}>
+                  <Menu variant="ghost" icon="filter" items={filterMenu()}>
+                    {t().filter}
+                  </Menu>
+                </Show>
+                <Button icon="download" disabled={unavailable()} onClick={exportHistory}>
+                  {a().exportButton}
+                </Button>
+              </>
+            }
+          />
+        </Show>
       }
     >
       <Pane label={t().activity} scrollKey="files-admin-activity">
-        <Canvas label={t().activity} height="fill">
-          <div ref={layout.ref} class="fa" aria-busy={pages.loading() || pages.refreshing()} data-loading={placeholders() ? "" : undefined}>
-            <Show when={chips().length > 0}>
-              <div class="fa-fbar">
-                <For each={chips()}>
-                  {(chip) => (
-                    <span class="fa-fchip">
-                      <span class="fa-k">{chip.key}:</span> {chip.value}
-                      <Button variant="ghost" icon="x" label={`${t().clearFilter}: ${chip.key}`} onClick={chip.clear} />
-                    </span>
-                  )}
-                </For>
-                <Menu variant="ghost" icon="plus" items={filterMenu()}>
-                  {t().filter}
-                </Menu>
-                <Button variant="text" onClick={resetFilters}>
-                  {t().reset}
-                </Button>
-              </div>
-            </Show>
-            <Show when={labelsFailed()}>
-              <Notice tone="bad" actions={[{ label: a().retry, icon: "refresh", onClick: () => void labelRead.refresh() }]}>
-                {a().basesFailed}
-              </Notice>
-            </Show>
-            <Switch>
-              <Match when={unavailable()}>
-                <Empty fill illustration={<Illustration name="error" />} text={h().historyUnavailable} />
-              </Match>
-              <Match when={!placeholders() && visiblePages().length === 0 && (pages.error() || initialFailed())}>
-                <Failed text={`${h().errorTitle} ${h().errorText}`} onRetry={retry} />
-              </Match>
-              <Match when={!placeholders() && previousRows().length === 0 && (pages.hasMore() || pages.error())}>
-                <div class="fa-empty">
-                  <div class="fa-t2">{h().nothingVisibleYet}</div>
-                  <div class="fa-acts">
-                    <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : retry())}>
-                      {pages.error() ? h().retry : h().loadOlder}
-                    </Button>
-                  </div>
+        <Show when={!denied()} fallback={<Failed text={t().historyAccessDenied} onRetry={refreshCurrentPath} />}>
+          <Canvas label={t().activity} height="fill">
+            <div class="fa" aria-busy={pages.loading() || pages.refreshing()} data-loading={placeholders() ? "" : undefined}>
+              <Show when={chips().length > 0}>
+                <div class="fa-fbar">
+                  <For each={chips()}>
+                    {(chip) => (
+                      <span class="fa-fchip">
+                        <span class="fa-k">{chip.key}:</span> {chip.value}
+                        <Button variant="ghost" icon="x" label={`${t().clearFilter}: ${chip.key}`} onClick={chip.clear} />
+                      </span>
+                    )}
+                  </For>
+                  <Menu variant="ghost" icon="plus" items={filterMenu()}>
+                    {t().filter}
+                  </Menu>
+                  <Button variant="text" onClick={resetFilters}>
+                    {t().reset}
+                  </Button>
                 </div>
-              </Match>
-              <Match when={!placeholders() && (knownEmpty() || (visiblePages().length > 0 && rows().length === 0))}>
-                <Empty
-                  fill
-                  illustration={<Illustration name={filtered() || filters().q ? "filter" : "welcome"} />}
-                  title={filtered() || filters().q ? t().nothingFound : h().noActivityTitle}
-                  text={filtered() || filters().q ? emptyText() : h().noActivityText}
-                  inlineAction={filtered() ? { label: h().resetFilters, onClick: resetFilters } : undefined}
-                />
-              </Match>
-              <Match when={rows().length > 0 || placeholders()}>
-                <Show when={placeholders() || pages.loadingMore()}>
-                  <span class="fa-sr" role="status">
-                    {h().loading}
-                  </span>
-                </Show>
-                <div class="fa-events" aria-busy={placeholders()}>
-                  <Show
-                    when={!placeholders()}
-                    fallback={
-                      <For each={pendingGroups()} fallback={<PendingActivity count={1} />}>
-                        {(group) => (
-                          <>
-                            <div class="fa-event-day" aria-hidden="true">
-                              <Loading.Text width={90} />
-                            </div>
-                            <PendingActivity count={group.count} heights={group.heights} />
-                          </>
-                        )}
-                      </For>
-                    }
-                  >
-                    <For each={[...groups().keys()]}>
-                      {(key) => {
-                        const group = () => groups().get(key)!;
-                        return (
-                          <>
-                            <h3 class="fa-event-day">
-                              {group().label}
-                              <Show when={group().detail}>
-                                {(detail) => (
-                                  <Text muted type="meta">
-                                    {detail()}
-                                  </Text>
-                                )}
-                              </Show>
-                            </h3>
-                            <Digest
-                              label={group().label}
-                              timeline
-                              activity={group().rows.map((row) => {
-                                const sign = signOf(row.lead);
-                                const channel = adminChannel(row.lead, h(), a(), env());
-                                const status = statusOf(row.lead, h());
-                                const changes = row.entries.length > 1 ? row.entries : undefined;
-                                return {
-                                  id: row.key,
-                                  person: sign.person ? { name: sign.person } : undefined,
-                                  icon: sign.icon,
-                                  tone: sign.tone,
-                                  actor: adminWho(row.lead, h(), a(), env()),
-                                  text: (
-                                    <>
-                                      <Show when={status}>
-                                        {(value) => (
-                                          <span class="fa-state" data-tone={STATUS_TONE[value().tone]}>
-                                            {value().label}
-                                          </span>
-                                        )}
-                                      </Show>
-                                      {status ? " · " : ""}
-                                      <Show when={whatTone(row)} fallback={adminWhat(row, a())}>
-                                        {(tone) => (
-                                          <span class="fa-state" data-tone={tone()}>
-                                            {adminWhat(row, a())}
-                                          </span>
-                                        )}
-                                      </Show>
-                                      {" · "}
-                                      <Text weight="strong">{adminItem(row, a()) ?? "–"}</Text>
-                                    </>
-                                  ),
-                                  description: baseOf(row),
-                                  at: row.lead.time,
-                                  time: adminTime(row.lead, locale(), env()),
-                                  tag: channel ? <Chip>{channel}</Chip> : undefined,
-                                  count: changes?.length,
-                                  detail: changes
-                                    ? () => (
-                                        <Digest
-                                          timeline
-                                          label={adminWhat(row, a())}
-                                          activity={changes.map((entry) => {
-                                            const line = { key: entry.id, lead: entry, kind: "single" as const, entries: [entry] };
-                                            return {
-                                              id: entry.id,
-                                              text: [adminWhat(line, a()), adminItem(line, a())].filter(Boolean).join(" · "),
-                                              time: adminTime(entry, locale(), env()),
-                                              at: entry.time,
-                                            };
-                                          })}
-                                        />
-                                      )
-                                    : undefined,
-                                };
-                              })}
-                            />
-                          </>
-                        );
-                      }}
-                    </For>
-                  </Show>
-                  <Show when={pages.loadingMore()}>
-                    <PendingActivity count={moreCount()} />
-                  </Show>
-                </div>
-                <Show when={olderFailed()}>
-                  {/* Keep the band's intrinsic phone height in the port's flex column when rows append. */}
-                  <div>
-                    <Notice
-                      tone="bad"
-                      actions={[{ label: h().retry, icon: "refresh", onClick: () => void (pages.hasMore() ? pages.loadMore() : retry()) }]}
-                    >
-                      {h().olderFailed}
-                    </Notice>
-                  </div>
-                </Show>
-                <Show when={pages.hasMore() || pages.error()}>
-                  <div class="fa-lfoot" aria-hidden={placeholders() ? "true" : undefined} inert={placeholders()}>
-                    <Show when={!placeholders()} fallback={<span class="fa-loading-control" aria-hidden="true" />}>
+              </Show>
+              <Show when={labelsFailed()}>
+                <Notice tone="bad" actions={[{ label: a().retry, icon: "refresh", onClick: () => void labelRead.refresh() }]}>
+                  {a().basesFailed}
+                </Notice>
+              </Show>
+              <Switch>
+                <Match when={unavailable()}>
+                  <Empty fill illustration={<Illustration name="error" />} text={h().historyUnavailable} />
+                </Match>
+                <Match when={!placeholders() && visiblePages().length === 0 && (pages.error() || initialFailed())}>
+                  <Failed text={`${h().errorTitle} ${h().errorText}`} onRetry={retry} />
+                </Match>
+                <Match when={!placeholders() && rows().length === 0 && (pages.hasMore() || pages.error())}>
+                  <div class="fa-empty">
+                    <div class="fa-t2">{h().nothingVisibleYet}</div>
+                    <div class="fa-acts">
                       <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : retry())}>
-                        {h().loadOlder}
+                        {pages.error() ? h().retry : h().loadOlder}
                       </Button>
+                    </div>
+                  </div>
+                </Match>
+                <Match when={!placeholders() && visiblePages().length > 0 && rows().length === 0}>
+                  <Empty
+                    fill
+                    illustration={<Illustration name={filtered() || filters().q ? "filter" : "welcome"} />}
+                    title={filtered() || filters().q ? t().nothingFound : h().noActivityTitle}
+                    text={filtered() || filters().q ? emptyText() : h().noActivityText}
+                    inlineAction={filtered() ? { label: h().resetFilters, onClick: resetFilters } : undefined}
+                  />
+                </Match>
+                <Match when={rows().length > 0 || placeholders()}>
+                  <Show when={placeholders()}>
+                    <span class="fa-sr" role="status">
+                      {h().loading}
+                    </span>
+                  </Show>
+                  <div class="fa-events" aria-busy={placeholders()}>
+                    <Show when={!placeholders()} fallback={<PendingEvents label={t().activity} groups={pendingGroups()} />}>
+                      <VirtualList
+                        label={t().activity}
+                        lines={2}
+                        rowHeight="auto"
+                        loadingShape={{ lead: "timeline" }}
+                        restoreKey={`files-admin-activity-${source()}`}
+                        items={lines()}
+                        rowKey={(line) => line.row.key}
+                        group={(line) => line.group}
+                        paging={paging}
+                        row={(line) => <Digest.Event timeline virtual connected={line().connected} entry={event(line().row)} />}
+                      />
                     </Show>
                   </div>
-                </Show>
-                <Show when={limited()}>
-                  <p
-                    class="fa-hint fa-small fa-lnote"
-                    style={{ height: placeholders() && layout.shape().noteHeight ? `${layout.shape().noteHeight}px` : undefined }}
-                  >
-                    <Show when={!placeholders()} fallback={<span class="fa-loading-note" aria-hidden="true" />}>
-                      {h().searchLimit}
-                    </Show>
-                  </p>
-                </Show>
-              </Match>
-            </Switch>
-          </div>
-        </Canvas>
+                  <Show when={paused() && !placeholders()}>
+                    <Notice
+                      tone={pages.error() ? "bad" : "note"}
+                      actions={[
+                        {
+                          label: pages.error() ? h().retry : h().loadOlder,
+                          busy: pages.loadingMore(),
+                          onClick: () => void pages.loadMore(),
+                        },
+                      ]}
+                    >
+                      {pages.error() ? h().olderFailed : h().nothingVisibleYet}
+                    </Notice>
+                  </Show>
+                  <Show when={limited()}>
+                    <p
+                      ref={note}
+                      class="fa-hint fa-small fa-lnote"
+                      style={{ height: placeholders() && noteHeight() ? `${noteHeight()}px` : undefined }}
+                    >
+                      <Show when={!placeholders()} fallback={<span class="fa-loading-note" aria-hidden="true" />}>
+                        {h().searchLimit}
+                      </Show>
+                    </p>
+                  </Show>
+                </Match>
+              </Switch>
+            </div>
+          </Canvas>
+        </Show>
       </Pane>
     </AdminWorkspace>
   );

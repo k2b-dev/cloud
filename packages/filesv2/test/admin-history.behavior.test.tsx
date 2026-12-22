@@ -278,6 +278,7 @@ describe("Files administration history", () => {
   });
 
   test("groups the server events by day and keeps actor, state, place and time in each event without a request", async () => {
+    Object.defineProperty(dom.document.documentElement, "clientHeight", { value: 900 });
     const loads: Load[] = [];
     await history({
       loads,
@@ -316,7 +317,7 @@ describe("Files administration history", () => {
     });
     expect(loads).toHaveLength(0);
     const events = dom.root.querySelector(".fa-events")!;
-    expect(events.querySelector("h3")?.textContent).toContain("Heute");
+    expect(events.querySelector('[data-k2-part="ListGroup"]')?.textContent).toContain("Heute");
     const rows = [...events.querySelectorAll('[data-k2-part="Digest.Entry"]')];
     expect(rows).toHaveLength(5);
     // Compare the words available to assistive technology, without decorative icons and disclosure cues.
@@ -386,18 +387,17 @@ describe("Files administration history", () => {
       loads: older,
       initial: page([entry({ action: "item.trash", before: side("groups/vertrieb/Entwurf_alt.docx", false) })], "cursor-2"),
     });
-    buttonNamed(dom.root, "Ältere Einträge laden")!.click();
-    await flush();
     expect(older[0]!.request).toEqual({ from: "2026-09-20T12:30:00.000Z", cursor: "cursor-2" });
     older[0]!.reply.reject(new Error("offline"));
     await flush();
-    expect(text()).toContain("Ältere Einträge konnten nicht geladen werden.");
+    expect(text()).toContain("Weitere Einträge konnten nicht geladen werden.");
     expect(text()).toContain("Entwurf_alt.docx");
-    const strip = dom.root.querySelector('[data-k2-part="Notice"][data-tone="bad"]');
+    const strip = dom.root.querySelector(".fa-events .k2-virtual-end");
+    expect(strip?.querySelector('[data-k2-part="Failed"]')).not.toBeNull();
     const kept = dom.root.querySelector('.fa-events [data-k2-part="Digest.Entry"]');
     buttonNamed(dom.root, "Erneut versuchen")!.click();
     await flush();
-    expect(dom.root.querySelector('[data-k2-part="Notice"][data-tone="bad"]')).toBe(strip);
+    expect(dom.root.querySelector(".fa-events .k2-virtual-end")).toBe(strip);
     expect(dom.root.querySelector('.fa-events [data-k2-part="Digest.Entry"]')).toBe(kept);
     expect(strip?.isConnected).toBe(true);
     older
@@ -407,10 +407,24 @@ describe("Files administration history", () => {
       );
     await flush();
     expect(text()).toContain("Druckdaten");
-    expect(text()).not.toContain("Ältere Einträge konnten nicht geladen werden.");
+    expect(text()).not.toContain("Weitere Einträge konnten nicht geladen werden.");
   });
 
-  test("load more reserves only the last page's visible rows", async () => {
+  test("an empty scan offers its cursor once and waits for the reader before continuing", async () => {
+    const loads: Load[] = [];
+    await history({ loads, initial: { ...page([], "scan-limit"), scanLimitReached: true } });
+    expect(loads).toHaveLength(0);
+    expect(text()).not.toContain("Nichts gefunden");
+    buttonNamed(dom.root, "Ältere Einträge laden")!.click();
+    await flush();
+    expect(loads.map((load) => load.request.cursor)).toEqual(["scan-limit"]);
+    loads[0]!.reply.resolve(page([entry({ action: "item.trash", before: side("groups/vertrieb/missing.pdf", false) })]));
+    await flush();
+    expect(text()).toContain("missing.pdf");
+    expect(buttonNamed(dom.root, "Ältere Einträge laden")).toBeUndefined();
+  });
+
+  test("load more reserves three timeline slots while keeping every visible entry", async () => {
     const loads: Load[] = [];
     await history({
       loads,
@@ -422,14 +436,11 @@ describe("Files administration history", () => {
         "older",
       ),
     });
-    buttonNamed(dom.root, "Ältere Einträge laden")!.click();
-    await flush();
-    expect(dom.root.querySelectorAll('.fa-events [aria-hidden="true"] .fa-pending-event')).toHaveLength(2);
+    const loading = () => dom.root.querySelectorAll(".fa-events .k2-virtual-end [data-timeline]");
+    expect(loading()).toHaveLength(3);
     loads[0]!.reply.resolve(page([entry({ action: "item.trash", before: side("groups/vertrieb/third.pdf", false) })], "oldest"));
     await flush();
-    buttonNamed(dom.root, "Ältere Einträge laden")!.click();
-    await flush();
-    expect(dom.root.querySelectorAll('.fa-events [aria-hidden="true"] .fa-pending-event')).toHaveLength(1);
+    expect(loading()).toHaveLength(3);
     expect(dom.root.querySelectorAll('.fa-events [data-k2-part="Digest.Entry"]')).toHaveLength(3);
     loads[1]!.reply.resolve(page([]));
     await flush();
@@ -505,14 +516,16 @@ describe("Files administration history", () => {
         baseLabels={[vertrieb]}
         initial={{
           filters: initialFilters,
-          page: page([entry({ action: "item.trash", before: side("groups/vertrieb/first.pdf", false) })], "older"),
+          page: page(
+            [entry({ action: "item.trash", before: side("groups/vertrieb/first.pdf", false) })],
+            trigger === "load more" ? "older" : null,
+          ),
         }}
       />
     ));
     await flush();
     expect(requests).toEqual([]);
-    if (trigger === "load more") buttonNamed(dom.root, "Ältere Einträge laden")!.click();
-    else setFilters({ when: "30", q: "report" });
+    if (trigger === "filter change") setFilters({ when: "30", q: "report" });
     await flush();
     expect(loads).toHaveLength(1);
     loads[0]!.reply.resolve(page([entry({ action: "item.trash", before: target })]));

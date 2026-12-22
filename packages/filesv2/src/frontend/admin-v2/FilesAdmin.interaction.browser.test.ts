@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
+import { activityRange, adminRowId, shareRange, storageRange, templateRange, uploadRange } from "./files-admin.fixture";
 
 // The deeds of the Files administration with its islands running: what each sends, and what it asks first. The
 // pictures of every state are FilesAdmin.browser.test.ts.
@@ -333,21 +334,22 @@ test.each([1440, 390])(
 );
 
 test.each([1440, 390])(
-  "older activity failures keep the strip, focus and loaded rows during retry (%s)",
+  "scrolling through activity keeps focus and loaded rows during retry (%s)",
   async (width) => {
-    const page = await open("aktivitaet-grenzen");
+    const page = await open("aktivitaet-lang");
     const gate = responseGate();
     try {
       await page.setViewportSize({ width, height: 900 });
-      let calls = 0;
+      const cursors: (string | null)[] = [];
       await page.route("**/api/filesv2/activity?*", async (route) => {
-        if (++calls === 1) return route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
+        cursors.push(new URL(route.request().url()).searchParams.get("cursor"));
+        if (cursors.length === 1) return route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
         await gate.hold();
         await route.fulfill({
           json: {
-            items: [],
+            items: activityRange(99, 51),
             next: null,
-            visibleCount: 0,
+            visibleCount: 51,
             batches: [],
             exhausted: true,
             scanLimitReached: false,
@@ -355,26 +357,41 @@ test.each([1440, 390])(
           },
         });
       });
-      const row = await page.locator(".fa-events .k2-event").first().elementHandle();
-      await page.getByRole("button", { name: "Ältere Einträge laden" }).click();
-      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      const drawn = page.locator(".fa-events [data-virtual-key]:visible");
+      expect(await drawn.count()).toBeGreaterThan(0);
+      expect(await drawn.count()).toBeLessThan(100);
+      expect(cursors).toEqual([]);
+      await page.locator(".fa").evaluate((port) => {
+        port.scrollTop = port.scrollHeight;
+      });
+      const notice = page.locator('.fa-events [data-k2-part="Failed"]');
       await notice.waitFor();
       await settled(page);
-      const strip = await notice.elementHandle();
-      const height = (await notice.boundingBox())!.height;
+      const row = await page.locator(".fa-events [data-virtual-key]").last().elementHandle();
+      expect(await row!.textContent()).toContain("Person 99");
+      expect(await drawn.count()).toBeLessThan(100);
+      const end = page.locator(".fa-events .k2-virtual-end");
+      const strip = await end.elementHandle();
       const retry = notice.getByRole("button", { name: "Erneut versuchen" });
       await retry.focus();
       await retry.press("Enter");
-      await page.locator(".fa-pending-event").first().waitFor();
+      await end.locator("[data-timeline]").first().waitFor();
       await settled(page);
       expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
       expect(await row!.evaluate((node) => node.isConnected)).toBe(true);
-      expect(await retry.isEnabled()).toBe(true);
-      expect(await retry.evaluate((node) => node === document.activeElement)).toBe(true);
-      expect((await notice.boundingBox())!.height).toBe(height);
+      expect(await end.evaluate((node) => node === document.activeElement)).toBe(true);
+      expect(await end.locator("[data-timeline]").count()).toBe(3);
       await gate.release();
-      await notice.waitFor({ state: "hidden" });
-      expect(calls).toBe(2);
+      await end.waitFor({ state: "hidden" });
+      expect(cursors).toEqual(["older", "older"]);
+      // The retry overlaps one event. The list includes one day and 150 unique entries.
+      expect(await drawn.last().getAttribute("aria-setsize")).toBe("151");
+      await page.locator(".fa").evaluate((port) => {
+        port.scrollTop = port.scrollHeight;
+      });
+      await page.locator('.fa-events [aria-posinset="151"]').waitFor();
+      expect(await drawn.last().textContent()).toContain("Person 149");
+      expect(await drawn.count()).toBeLessThan(100);
     } finally {
       gate.close();
       await page.close();
@@ -382,6 +399,52 @@ test.each([1440, 390])(
   },
   60_000,
 );
+
+test("losing access during an activity read hides the loaded history, filters and export", async () => {
+  const page = await open("aktivitaet-lang");
+  try {
+    await page.route("**/api/filesv2/activity?*", (route) => route.fulfill({ status: 403, body: "Forbidden" }));
+    const events = page.locator(".fa-events");
+    await events.waitFor();
+    await page.locator(".fa").evaluate((port) => {
+      port.scrollTop = port.scrollHeight;
+    });
+    await page.getByText("Du hast keine Berechtigung mehr, den Verlauf zu lesen.").waitFor({ timeout: 5000 });
+    expect(await events.count()).toBe(0);
+    expect(await page.getByRole("searchbox").count()).toBe(0);
+    expect(await page.getByRole("button", { name: /Export/ }).count()).toBe(0);
+    expect(await page.getByRole("button", { name: "Erneut versuchen" }).isEnabled()).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("losing access during a version deletion clears the old comments and the confirmation", async () => {
+  const page = await open("ablagen-inhalt");
+  try {
+    await page.route("**/api/filesv2/admin/versions*", (route) =>
+      route.request().method() === "DELETE"
+        ? route.fulfill({ status: 403, body: "Forbidden" })
+        : route.fulfill({
+            json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, pinned: false, comment: "Alte Fassung", author: "Mira" }],
+          }),
+    );
+    const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
+    await versions.locator("xpath=ancestor::tr").hover();
+    await versions.click();
+    const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
+    await dialog.getByRole("button", { name: /^Version vom/ }).click();
+    await dialog.getByRole("textbox").fill((await dialog.locator(".k2-fact-value[data-mono]").textContent())!);
+    await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
+    await dialog.getByText("Du hast keine Berechtigung mehr, Ablagen zu verwalten.").waitFor({ timeout: 5000 });
+    expect(await dialog.getByText("Alte Fassung").count()).toBe(0);
+    expect(await dialog.getByRole("textbox").count()).toBe(0);
+    expect(await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).count()).toBe(0);
+    expect(await dialog.getByRole("button", { name: "Erneut versuchen" }).isEnabled()).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
 
 test("a failed server activity read waits for Retry and reports a failed retry in place", async () => {
   const page = await open("aktivitaet-fehler");
@@ -413,6 +476,65 @@ test("a failed server activity read waits for Retry and reports a failed retry i
     await page.close();
   }
 }, 60_000);
+
+test.each([1440, 390])(
+  "long file versions stay bounded through the last revision and a pending reopen (%s)",
+  async (width) => {
+    const page = await open("ablagen-inhalt");
+    const gate = responseGate();
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      let reads = 0;
+      const records = Array.from({ length: 500 }, (_, index) => ({
+        id: `saved-version-${index}`,
+        created: new Date(Date.UTC(2026, 10, 29, 12, 0) - index * 60000).toISOString(),
+        size: 42,
+        pinned: false,
+        comment: `Stand ${index + 1}`,
+        author: "Mira",
+      }));
+      await page.route("**/api/filesv2/admin/versions*", async (route) => {
+        if (reads++ > 0) await gate.hold();
+        await route.fulfill({ json: records });
+      });
+      const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
+      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
+      const rows = dialog.locator(".fa-events [data-virtual-key]");
+      await dialog.getByText("Stand 1", { exact: true }).waitFor();
+      await settled(page);
+      expect(await rows.count()).toBeLessThan(50);
+      expect(await rows.first().getAttribute("aria-setsize")).toBe("500");
+      await dialog.locator(".k2-dialog-body").evaluate((body) => {
+        body.scrollTop = body.scrollHeight;
+      });
+      const last = dialog.getByText("Stand 500", { exact: true });
+      await last.waitFor({ timeout: 5000 });
+      await settled(page);
+      expect(await rows.count()).toBeLessThan(50);
+      expect(await last.locator("xpath=ancestor::*[@data-virtual-index]").getAttribute("aria-posinset")).toBe("500");
+      expect(await dialog.getByText("Stand 1", { exact: true }).count()).toBe(0);
+      await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
+      await dialog.waitFor({ state: "hidden" });
+      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      const pending = dialog.locator('.fa-events[aria-busy="true"]');
+      await pending.waitFor();
+      await settled(page);
+      expect(await rows.count()).toBeLessThan(50);
+      expect(await pending.locator(".fa-pending-event").count()).toBeGreaterThan(0);
+      expect(await pending.innerHTML()).not.toContain("saved-version-");
+      expect(await pending.innerHTML()).not.toContain("Stand 500");
+      expect(await pending.getByRole("button").count()).toBe(0);
+      await gate.release();
+      await dialog.locator(".fa-events [data-virtual-key] button").first().waitFor();
+      expect(reads).toBe(2);
+    } finally {
+      gate.close();
+      await page.close();
+    }
+  },
+  60_000,
+);
 
 test.each([1440, 390])(
   "opening versions reserves its event rows without real values (%s)",
@@ -600,7 +722,7 @@ test.each([1024, 1440])(
 );
 
 // break-ui: a path wider than the phone wraps inside the dialog's edge; the table and the confirmation keep that edge.
-test.each([1440, 390])(
+test.each([1440, 390, 320])(
   "versions show a long path inside the dialog's edge (%s)",
   async (width) => {
     const page = await open("ablagen-inhalt-lang");
@@ -715,8 +837,8 @@ test.each([1440, 390])(
     try {
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
-      const footers = page.locator(".fa-lfoot, .fa-lnote");
-      expect(await footers.count()).toBe(2);
+      const footers = page.locator(".fa-lnote");
+      expect(await footers.count()).toBe(1);
       const boxes = () =>
         footers.evaluateAll((nodes) =>
           nodes.map((node) => {
@@ -744,9 +866,9 @@ test.each([1440, 390])(
       await page.getByRole("searchbox").press("Enter");
       await requested;
       await settled(page);
-      expect(await footers.count()).toBe(2);
+      expect(await footers.count()).toBe(1);
       expect(await boxes()).toEqual(loaded);
-      expect(await footers.allTextContents()).toEqual(["", ""]);
+      expect(await footers.allTextContents()).toEqual([""]);
       const markup = (await footers.evaluateAll((nodes) => nodes.map((node) => node.outerHTML))).join("");
       expect(markup).not.toContain("Ältere Einträge");
       expect(markup).not.toContain("200 Treffer");
@@ -767,8 +889,8 @@ const activityLoading = async (width: number) => {
     await page.setViewportSize({ width, height: 900 });
     await settled(page);
     expect(sent).toEqual([]);
-    const selector = ".fa-events > .k2-digest > .k2-event, .fa-pending-event";
-    const block = page.locator(".fa-event-day, " + selector);
+    const selector = ".fa-events [data-virtual-key] > .k2-event, .fa-pending-event";
+    const block = page.locator(".fa-events [data-group], " + selector);
     const shape = () =>
       block.evaluateAll((nodes) =>
         nodes.map((node) => {
@@ -777,7 +899,7 @@ const activityLoading = async (width: number) => {
         }),
       );
     const loaded = await shape();
-    expect(await page.locator(".fa-event-day").count()).toBeGreaterThan(0);
+    expect(await page.locator(".fa-events [data-group]").count()).toBeGreaterThan(0);
     expect(await page.locator(".fa-events .k2-event time").count()).toBeGreaterThan(0);
     expect(await page.locator(".fa-events").evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
     await shot(page, "activity-loaded", width);
@@ -875,6 +997,207 @@ test("archiving asks for the archive path, with the configured one first", async
     await page.close();
   }
 }, 60_000);
+
+test("admin storage pages continue a partial search, retry a failed scan and hide results on lost access", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    const reads: string[] = [];
+    await page.route("**/api/filesv2/admin?**", async (route) => {
+      reads.push(new URL(route.request().url()).searchParams.get("after") ?? "");
+      if (reads.length === 1) return route.fulfill({ json: { items: [], issue: "unavailable", next: null } });
+      if (reads.length === 2) return route.fulfill({ json: { items: storageRange(51, 50).directories, issue: null, next: "fs:next" } });
+      await route.fulfill({ status: 403, json: { message: "Unavailable" } });
+    });
+    await page.goto(`${server.url.href}?state=ablagen-seiten&empty`);
+    const port = page.locator(".fa");
+    await port.getByRole("button", { name: "Erneut versuchen" }).click({ timeout: 5000 });
+    await port.getByText("Team 51", { exact: true }).filter({ visible: true }).waitFor({ timeout: 5000 });
+    await port.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.getByText(/keine Berechtigung/).waitFor({ timeout: 5000 });
+    expect(await page.getByText(/^Team \d+$/).count()).toBe(0);
+    expect(reads).toEqual([adminRowId(50), adminRowId(50), "fs:next"]);
+  } finally {
+    await page.close();
+  }
+}, 60000);
+
+for (const width of [1440, 390]) {
+  for (const [view, name, path] of [
+    ["ablagen", "directories", ""],
+    ["ablagen-inhalt", "entries", "/entries"],
+    ["archiv", "archives", "/archives"],
+    ["maschinen", "machines", "/machine-storage"],
+  ] as const) {
+    test(`admin storage pages keep filters and row targets for ${name} at ${width}px`, async () => {
+      const page = await open(view + "-seiten");
+      try {
+        await page.setViewportSize({ width, height: 800 });
+        const reads: Record<string, string>[] = [];
+        await page.route(`**/api/filesv2/admin${path}?**`, async (route) => {
+          reads.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+          await route.fulfill({ json: { items: storageRange(51, 50)[name], next: null, issue: null } });
+        });
+        const port = page.locator(".fa");
+        const label = (n: number) => (name === "machines" ? `Ablage von Team ${n}` : `Team ${n}`);
+        const first = port.getByText(label(1), { exact: true }).filter({ visible: true });
+        await first.waitFor({ timeout: 5000 });
+        expect(reads).toEqual([]);
+        expect(await port.locator('a[href*="after="]').count()).toBe(0);
+        const end = async () =>
+          port.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+          });
+        await end();
+        await port.locator('[aria-rowcount="101"], [aria-setsize="100"]').first().waitFor({ state: "attached", timeout: 5000 });
+        await end();
+        const last = port.getByRole("link", { name: new RegExp(label(100)) });
+        await last.waitFor({ timeout: 5000 });
+        const params = new URL((await last.getAttribute("href"))!, page.url()).searchParams;
+        expect(reads).toHaveLength(1);
+        expect(reads[0]?.after).toBe(adminRowId(50));
+        if (name === "directories") expect(reads[0]).toMatchObject({ q: "Team", status: "existing", area: "cloud", kind: "users" });
+        if (name === "archives") expect(reads[0]).toMatchObject({ q: "Team", area: "cloud" });
+        if (name === "entries") expect(reads[0]).toMatchObject({ name: "mira.sommer", kind: "users", path: "Projekte", area: "cloud" });
+        if (name === "directories" || name === "machines") {
+          expect(params.get("after")).toBe(adminRowId(50));
+          expect(params.get("open")).toBe(name === "directories" ? "team100" : adminRowId(100));
+        } else {
+          expect(params.has("after")).toBe(false);
+          expect(name === "entries" ? params.get("path") : params.get("archiveId")).toBe(
+            name === "entries" ? "Projekte/Team 100" : adminRowId(100),
+          );
+        }
+        expect(await first.count()).toBe(0);
+        await port.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        await first.waitFor({ timeout: 5000 });
+        expect(reads).toHaveLength(1);
+      } finally {
+        await page.close();
+      }
+    }, 60000);
+  }
+}
+
+for (const width of [1440, 390]) {
+  test(`admin templates keep the search and edit the next result at ${width}px`, async () => {
+    const page = await open("vorlagen-seiten");
+    try {
+      await page.setViewportSize({ width, height: 800 });
+      const reads: string[][] = [];
+      await page.route("**/api/filesv2/templates/admin?**", async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        reads.push([params.get("q") ?? "", params.get("after") ?? ""]);
+        await route.fulfill({ json: { items: templateRange(51, 50), next: null } });
+      });
+      const port = page.locator(".fa");
+      const first = port.getByText("Angebot 1", { exact: true }).filter({ visible: true });
+      await first.waitFor();
+      expect(await port.locator('a[href*="after="]').count()).toBe(0);
+      expect(reads).toEqual([]);
+      await port.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await port.locator('[aria-rowcount="101"], [aria-setsize="100"]').first().waitFor({ state: "attached" });
+      await port.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const last = port.getByRole("button", { name: /Angebot 100/ }).first();
+      await last.click({ timeout: 5000 });
+      const dialog = page.getByRole("dialog", { name: "Vorlage bearbeiten" });
+      await dialog.waitFor();
+      expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Angebot 100");
+      expect(await dialog.getByRole("button", { name: "Zugriff bearbeiten" }).isEnabled()).toBe(true);
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await settled(page);
+      expect(await last.evaluate((button) => document.activeElement === button)).toBe(true);
+      expect(await first.count()).toBe(0);
+      expect(reads).toEqual([["Angebot", adminRowId(50)]]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  for (const list of ["shares", "uploads"]) {
+    test(`admin share history follows the ${list} cursor and keeps row addresses at ${width}px`, async () => {
+      const state = list === "shares" ? "freigaben-seiten" : "uploads-seiten";
+      const page = await open(width === 390 ? state + "&after=" + adminRowId(0) : state);
+      try {
+        await page.setViewportSize({ width, height: 800 });
+        const reads: string[] = [];
+        await page.route("**/api/filesv2/admin/" + list + "**", async (route) => {
+          reads.push(new URL(route.request().url()).searchParams.get("after") ?? "");
+          await route.fulfill({ json: { items: list === "shares" ? shareRange(51, 50) : uploadRange(51, 50), next: null } });
+        });
+        const port = page.locator(".fa");
+        const beginning = port.getByText(list === "shares" ? "Freigabe 1" : "Datei 1.pdf", { exact: true }).filter({ visible: true });
+        await beginning.waitFor();
+        if (list === "shares") {
+          const first = await port.getByRole("link", { name: /Freigabe 1\b/ }).getAttribute("href");
+          expect(new URL(first!, page.url()).searchParams.get("after")).toBe(width === 390 ? adminRowId(0) : null);
+        }
+        expect(await port.locator('a[href*="after=' + adminRowId(50) + '"]').count()).toBe(0);
+        expect(reads).toEqual([]);
+        await port.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        const label = list === "shares" ? "Freigabe 100" : "Datei 100.pdf";
+        await port.locator('[aria-rowcount="101"], [aria-setsize="100"]').first().waitFor({ state: "attached" });
+        await port.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        await port.getByText(label, { exact: true }).filter({ visible: true }).waitFor();
+        expect(reads).toEqual([adminRowId(50)]);
+        expect(await beginning.count()).toBe(0);
+        if (list === "shares") {
+          const href = await port.getByRole("link", { name: label }).getAttribute("href");
+          expect(href).toContain("after=" + adminRowId(50));
+          expect(href).toContain("open=" + adminRowId(100));
+        }
+        await port.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        await beginning.waitFor();
+        expect(reads).toHaveLength(1);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
+}
+
+for (const [view, name, path, item] of [
+  ["freigaben-seiten", "share history", "admin/shares", "Freigabe"],
+  ["vorlagen-seiten", "templates", "templates/admin", "Angebot"],
+] as const)
+  test(`admin ${name} can retry the same cursor and hide all results after access is withdrawn`, async () => {
+    const page = await open(view);
+    try {
+      const reads: string[] = [];
+      await page.route(`**/api/filesv2/${path}**`, async (route) => {
+        reads.push(new URL(route.request().url()).searchParams.get("after") ?? "");
+        await route.fulfill({ status: reads.length === 1 ? 503 : 403, json: { message: "Unavailable" } });
+      });
+      const port = page.locator(".fa");
+      await port.getByText(`${item} 1`, { exact: true }).first().waitFor();
+      await port.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const retry = port.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor({ timeout: 5000 });
+      expect(await port.textContent()).toContain(`${item} 50`);
+      await retry.click();
+      await page.getByText(/keine Berechtigung/).waitFor();
+      expect(reads).toEqual([adminRowId(50), adminRowId(50)]);
+      expect(await page.getByText(/^(Freigabe|Angebot) \d+$/).count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
 test("revoking a link asks first and sends only after yes", async () => {
   const page = await open("freigaben-detail");

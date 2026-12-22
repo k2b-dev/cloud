@@ -7,6 +7,8 @@ export const filesAdminMessages = i18n.define({
     en: {
       // the views in the admin bar
       storages: "Storages",
+      historyAccessDenied: "You no longer have permission to read the activity history.",
+      storageAccessDenied: "You no longer have permission to manage storage.",
       shares: "Shares",
       activity: "Activity",
       templates: "Templates",
@@ -170,6 +172,7 @@ export const filesAdminMessages = i18n.define({
       openSettings: "Open settings",
       tryAgain: "Try again",
       // shares
+      shareAccessDenied: "You no longer have permission to manage shares.",
       publicLinks: "Public links",
       unresolvedUploads: "Unresolved uploads",
       shareTabs: "Shares",
@@ -221,7 +224,9 @@ export const filesAdminMessages = i18n.define({
       accessCount: ({ count }: { count: string }) => `${count} accesses`,
       expiresIn: ({ when }: { when: string }) => `expires ${when}`,
       // templates
-      templateCount: ({ count }: { count: number }) => (count === 1 ? "1 template" : `${count} templates`),
+      templateAccessDenied: "You no longer have permission to manage templates.",
+      templateCount: ({ count, more }: { count: number; more: boolean }) =>
+        more ? `${count}+ templates` : count === 1 ? "1 template" : `${count} templates`,
       templateLimit: ({ size }: { size: string }) => `one file each, up to ${size}`,
       searchTemplates: "Search templates",
       newTemplate: "New template",
@@ -351,6 +356,8 @@ export const filesAdminMessages = i18n.define({
     },
     de: {
       storages: "Ablagen",
+      historyAccessDenied: "Du hast keine Berechtigung mehr, den Verlauf zu lesen.",
+      storageAccessDenied: "Du hast keine Berechtigung mehr, Ablagen zu verwalten.",
       shares: "Freigaben",
       activity: "Aktivität",
       templates: "Vorlagen",
@@ -507,6 +514,7 @@ export const filesAdminMessages = i18n.define({
       areaOff: "Dieser Bereich ist ausgeschaltet",
       openSettings: "Einstellungen öffnen",
       tryAgain: "Erneut versuchen",
+      shareAccessDenied: "Du hast keine Berechtigung mehr, Freigaben zu verwalten.",
       publicLinks: "Öffentliche Links",
       unresolvedUploads: "Ungeklärte Uploads",
       shareTabs: "Freigaben",
@@ -557,7 +565,8 @@ export const filesAdminMessages = i18n.define({
       uploadsEmptyText: "Jede Upload-Sitzung hat einen bekannten Ausgang.",
       accessCount: ({ count }) => `${count} Zugriffe`,
       expiresIn: ({ when }) => `läuft ab ${when}`,
-      templateCount: ({ count }) => (count === 1 ? "1 Vorlage" : `${count} Vorlagen`),
+      templateAccessDenied: "Du hast keine Berechtigung mehr, Vorlagen zu verwalten.",
+      templateCount: ({ count, more }) => (more ? `${count}+ Vorlagen` : count === 1 ? "1 Vorlage" : `${count} Vorlagen`),
       templateLimit: ({ size }) => `je eine Datei bis ${size}`,
       searchTemplates: "Vorlagen durchsuchen",
       newTemplate: "Neue Vorlage",

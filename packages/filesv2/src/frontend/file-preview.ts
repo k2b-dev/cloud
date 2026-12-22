@@ -42,14 +42,17 @@ export class FilesApiError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    readonly status?: number,
   ) {
     super(message);
     this.name = "FilesApiError";
   }
 }
-export async function apiFailure(response: { json: () => Promise<unknown> }, fallback: string): Promise<never> {
+export async function apiFailure(response: { json: () => Promise<unknown>; status?: number }, fallback: string): Promise<never> {
   const error = ErrorSchema.safeParse(await response.json().catch(() => null));
-  if (error.success) throw new FilesApiError(error.data.code, error.data.message);
+  if (error.success) throw new FilesApiError(error.data.code, error.data.message, response.status);
+  // A denial from middleware may arrive without a Files error envelope.
+  if (response.status === 401 || response.status === 403) throw new FilesApiError("forbidden", fallback, response.status);
   throw new Error(fallback);
 }
 /** `intent` `download` when the person saves the file; showing or reading it opens it (their recent entries tell the two apart). */
