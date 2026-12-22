@@ -76,6 +76,22 @@ test("server markup: a closed fold sends its entries hidden; the fold that holds
   expect(markup).toContain("Bezahlt");
 });
 
+test("the single-pane sidebar switches at 649 px of workspace room, independent of the window", async () => {
+  await withPage(async (page) => {
+    const workspace = page.locator(".k2-ws");
+    expect(await workspace.locator(":scope > style").count()).toBe(0);
+    for (const width of [649, 648, 649]) {
+      // The card has a 1px border on each side. Leave the desktop viewport alone.
+      await workspace.evaluate((element, width) => {
+        element.style.flex = `0 0 ${width + 2}px`;
+      }, width);
+      await settled(page);
+      expect(await workspace.locator(".k2-ws-side").isVisible()).toBe(width >= 649);
+      expect(await workspace.locator(".k2-ws-toggle").isVisible()).toBe(width < 649);
+    }
+  });
+});
+
 const hintsFit = (page: Page) =>
   page.evaluate(() => {
     const nav = document.querySelector(".k2-nav")!;

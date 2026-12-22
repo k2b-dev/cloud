@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -118,5 +118,20 @@ describe("date surfaces inherit the render locale", () => {
       ),
     );
     expect(overridden).toContain(english);
+  });
+
+  test("Calendar assigns days, numbers and labels to the local month across midnight", () => {
+    const date = new Date("2026-03-31T23:30:00Z");
+    setSystemTime(new Date("2026-03-15T12:00:00Z"));
+    try {
+      const html = renderToString(() =>
+        provided("de", () => createComponent(Calendar, { date, events: [], view: "month" as const, timeZone: "Europe/Berlin" })),
+      );
+      expect(html).toMatch(/aria-description="Dienstag, 31\. März 2026"[^>]*data-calendar-day-key="2026-03-31"[^>]*data-outside="true"/);
+      expect(html).toMatch(/aria-description="Mittwoch, 1\. April 2026"[^>]*data-calendar-day-key="2026-04-01">/);
+      expect(html).toContain('<span class="k2b-calendar-month__day-number">1</span>');
+    } finally {
+      setSystemTime();
+    }
   });
 });

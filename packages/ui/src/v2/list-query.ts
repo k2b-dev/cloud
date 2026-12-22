@@ -677,33 +677,35 @@ const decodePeriod = (raw: string, definition: DateRangeField | TimeRangeField):
   return { value, invalid: [] };
 };
 
-const decodeList = (raw: string, accept: (part: string) => boolean, multiple: boolean, order?: readonly string[]): Decoded => {
+type ChoiceOrder = ReadonlyMap<string, number>;
+
+const decodeList = (raw: string, multiple: boolean, order?: ChoiceOrder): Decoded => {
   const chosen: string[] = [];
   const invalid: string[] = [];
   for (const part of raw.split(",")) {
     if (part === "") continue;
-    if (!accept(part)) invalid.push(part);
+    if (order && !order.has(part)) invalid.push(part);
     else if (!chosen.includes(part)) chosen.push(part);
   }
   if (!multiple) {
     if (chosen.length !== 1) return { invalid: chosen.length === 0 ? invalid : [raw] };
     return { value: chosen[0], invalid };
   }
-  if (order) chosen.sort((left, right) => order.indexOf(left) - order.indexOf(right));
+  if (order) chosen.sort((left, right) => order.get(left)! - order.get(right)!);
   return chosen.length === 0 ? { invalid } : { value: chosen, invalid };
 };
 
-const decode = (definition: ListQueryField, raw: string): Decoded => {
+const decode = (definition: ListQueryField, raw: string, order: ChoiceOrder | undefined): Decoded => {
   switch (definition.kind) {
     case "choice": {
-      const order = definition.options.map((option) => option.value);
-      const parsed = decodeList(raw, (part) => order.includes(part), definition.multiple, order);
+      if (!order) throw new Error("defineListQuery: missing choice declaration");
+      const parsed = decodeList(raw, definition.multiple, order);
       if (definition.tree && Array.isArray(parsed.value))
         return { value: definition.tree.selection(parsed.value).roots, invalid: parsed.invalid };
       return parsed;
     }
     case "lookup":
-      return decodeList(raw, () => true, definition.multiple);
+      return decodeList(raw, definition.multiple);
     case "numberRange": {
       const range = splitRange(raw);
       if (!range) return { invalid: [raw] };
@@ -773,11 +775,11 @@ const encode = (definition: ListQueryField, value: unknown): string | undefined 
 type Checked = { readonly raw: string; readonly value: unknown } | "empty" | "invalid";
 
 /** Checks a state value against the URL: its text, and the canonical value `parse` reads from that text. */
-const check = (definition: ListQueryField, value: unknown): Checked => {
+const check = (definition: ListQueryField, value: unknown, order: ChoiceOrder | undefined): Checked => {
   const raw = encode(definition, value);
   if (raw === undefined) return "empty";
   if (raw === null) return "invalid";
-  const decoded = decode(definition, raw);
+  const decoded = decode(definition, raw, order);
   if (decoded.invalid.length > 0 || decoded.value === undefined) return "invalid";
   // The canonical text: declared value order, no duplicates, the shortest number form.
   const canonical = encode(definition, decoded.value);
@@ -788,8 +790,9 @@ const assertCode = (code: string, what: string): void => {
   if (code === "" || code.includes(",")) throw new Error(`defineListQuery: ${what} "${code}" must be non-empty and contain no comma`);
 };
 
-/** Checks a declaration and returns the checked defaults of its mandatory fields. */
-const checkDeclaration = (declaration: ListQueryDeclaration): ReadonlyMap<string, { readonly raw: string; readonly value: unknown }> => {
+/** Checks the declaration and records choice order and mandatory defaults. */
+const checkDeclaration = (declaration: ListQueryDeclaration) => {
+  const orders = new Map<string, ChoiceOrder>();
   const pageParams = new Set(declaration.pageParams ?? []);
   const defaults = new Map<string, { readonly raw: string; readonly value: unknown }>();
   for (const [key, definition] of Object.entries(declaration.fields)) {
@@ -799,7 +802,15 @@ const checkDeclaration = (declaration: ListQueryDeclaration): ReadonlyMap<string
     }
     if (pageParams.has(key)) throw new Error(`defineListQuery: "${key}" is both a field and a page parameter`);
     if (definition.kind === "choice" && definition.tree && !definition.multiple) throw new Error("A choice tree needs multiple selection");
-    if (definition.kind === "choice") for (const option of definition.options) assertCode(option.value, `value of ${key}`);
+    if (definition.kind === "choice") {
+      // A row link may check the same choice at set, write and serialize. Keep its first declared position.
+      const order = new Map<string, number>();
+      for (const { value } of definition.options) {
+        assertCode(value, `value of ${key}`);
+        if (!order.has(value)) order.set(value, order.size);
+      }
+      orders.set(key, order);
+    }
     if (definition.kind === "dateRange" || definition.kind === "timeRange") {
       for (const preset of definition.presets) {
         assertCode(preset.value, `preset of ${key}`);
@@ -810,7 +821,7 @@ const checkDeclaration = (declaration: ListQueryDeclaration): ReadonlyMap<string
       throw new Error(`defineListQuery: limit of ${key} must be between 1 and 50`);
     }
     if (definition.required !== undefined) {
-      const checked = check(definition, definition.required);
+      const checked = check(definition, definition.required, orders.get(key));
       if (typeof checked === "string") throw new Error(`defineListQuery: required value of ${key} is not valid`);
       defaults.set(key, checked);
     }
@@ -840,7 +851,7 @@ const checkDeclaration = (declaration: ListQueryDeclaration): ReadonlyMap<string
   }
   if (declaration.groupDefault !== undefined && !Object.hasOwn(declaration.group ?? {}, declaration.groupDefault))
     throw new Error(`defineListQuery: default grouping "${declaration.groupDefault}" is not a group`);
-  return defaults;
+  return { defaults, orders };
 };
 
 /**
@@ -850,7 +861,7 @@ const checkDeclaration = (declaration: ListQueryDeclaration): ReadonlyMap<string
 export function defineListQuery<const F extends Record<string, ListQueryField>, const S extends string, const G extends string = never>(
   declaration: ListQueryDeclaration<F, S, G>,
 ): ListQuery<F, S, G> {
-  const defaults = checkDeclaration(declaration);
+  const { defaults, orders } = checkDeclaration(declaration);
   type State = ListQueryState<F, S, G>;
   const fields: readonly (readonly [string, ListQueryField])[] = Object.entries(declaration.fields);
   // the grouping's parameter (an app's own name, such as `groupBy`) and the grouping without one
@@ -904,7 +915,7 @@ export function defineListQuery<const F extends Record<string, ListQueryField>, 
     for (const [key, definition] of fields) {
       const raw = first.get(key);
       if (raw === undefined || raw === "") continue;
-      const decoded = decode(definition, raw);
+      const decoded = decode(definition, raw, orders.get(key));
       for (const value of decoded.invalid) issues.push({ code: "invalid", param: key, value });
       if (decoded.value !== undefined) filters[key] = decoded.value;
     }
@@ -956,7 +967,7 @@ export function defineListQuery<const F extends Record<string, ListQueryField>, 
     }
     const filters: Readonly<Record<string, unknown>> = state.filters;
     for (const [key, definition] of fields) {
-      const checked = check(definition, own(filters, key));
+      const checked = check(definition, own(filters, key), orders.get(key));
       if (checked === "empty") continue;
       if (checked === "invalid") return new RangeError(`serialize: the URL cannot hold the value of "${key}"`);
       if (checked.raw !== defaults.get(key)?.raw) params.set(key, checked.raw);
@@ -1011,7 +1022,7 @@ export function defineListQuery<const F extends Record<string, ListQueryField>, 
     } else {
       const definition = own<ListQueryField>(declaration.fields, key);
       if (!definition) return undefined;
-      const checked = check(definition, value);
+      const checked = check(definition, value, orders.get(key));
       if (checked === "invalid") return undefined;
       const stored = checked === "empty" ? defaults.get(key)?.value : checked.value;
       if (stored === undefined) delete filters[key];

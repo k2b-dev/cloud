@@ -340,6 +340,7 @@
   --k2-pane-narrow: initial;
   --k2-ws-side: initial;
   --k2-ws-side-min: initial;
+  --k2-ws-columns: initial;
   --k2-ws-toggle: initial;
   --k2-ws-drawer: initial;
   --k2-drawer-w: initial;
@@ -660,6 +661,33 @@
 /* the workspace's width is the one the rule asks for, so it takes the width of its place and brings none of its own */
 .k2-ui .k2-ws {
   container-type: inline-size;
+}
+/* Workspace.customDrawer supplies the other widths and collapsible rails. A widened sidebar
+   gives way before the standard one- and two-pane workspaces switch to a drawer. */
+@media (min-width: 1024px) {
+  .k2-ui .k2-ws > .k2-ws-side {
+    max-width: calc(100% - var(--k2-ws-columns));
+  }
+  @container (width < 649px) {
+    .k2-ui [data-k2-room="649"]:not([data-collapsible]) > .k2-ws-side,
+    .k2-ui [data-k2-room="649"]:not([data-collapsible]) > .k2-ws-side + .k2-seam {
+      display: none;
+    }
+    .k2-ui [data-k2-room="649"]:not([data-collapsible]) > .k2-ws-main {
+      --k2-ws-toggle: inline-flex;
+      --k2-ws-drawer: 1;
+    }
+  }
+  @container (width < 1050px) {
+    .k2-ui [data-k2-room="1050"]:not([data-collapsible]) > .k2-ws-side,
+    .k2-ui [data-k2-room="1050"]:not([data-collapsible]) > .k2-ws-side + .k2-seam {
+      display: none;
+    }
+    .k2-ui [data-k2-room="1050"]:not([data-collapsible]) > .k2-ws-main {
+      --k2-ws-toggle: inline-flex;
+      --k2-ws-drawer: 1;
+    }
+  }
 }
 /* the button stands in the main column (its reference box), where the head starts while the sidebar is a drawer */
 .k2-ui .k2-btn.k2-ws-toggle {

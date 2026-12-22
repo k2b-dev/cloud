@@ -38,6 +38,30 @@ test("standalone Workspace sends its sidebar room and phone trigger without a Cl
   expect(markup).not.toContain("data-k2-host-navigation");
 });
 
+test("the common sidebar widths use the shared sheet while a custom split keeps its own rule", () => {
+  const page = (side: number, pane: number) =>
+    renderToString(() =>
+      createComponent(Workspace, {
+        sidebar: "Index",
+        sidebarWidth: { min: 200, default: side },
+        get children() {
+          return createComponent(Pane, { label: "List", width: { min: pane, default: 450 } });
+        },
+      }),
+    );
+  const single = page(248, 400);
+  const pair = renderToString(() => createComponent(PhoneNavDemo, {}));
+  expect(single).toContain('data-k2-room="649"');
+  expect(pair).toContain('data-k2-room="1050"');
+  for (const markup of [single, pair]) expect(markup).not.toContain("<style");
+  // Same total width, different space reserved for the main column.
+  const custom = page(268, 380);
+  expect(custom).not.toContain("<style");
+  expect(custom).toMatch(/--k2-ws-columns:\s*381px/);
+  expect(page(268, 400)).toContain("width < 669px");
+  expect(renderToString(() => createComponent(PhoneNavDemo, { rail: true }))).toContain("@container k2-ws-");
+});
+
 test("busy actions send their state, original name and spinner without native disabling", () => {
   const action = { label: "Try again", icon: "refresh", busy: true, onClick: () => undefined };
   const markup = renderToString(() => [

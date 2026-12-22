@@ -402,8 +402,8 @@ const HeadBlockContext = createContext<HeadBlock>();
  * not (a tablet, a narrow window), the sidebar is a drawer from the start of the window, opened by a button at the
  * start of the head; on a standalone phone the same sidebar opens as a sheet. Picking an entry closes it. The stylesheet decides this from the workspace's own width, on
  * the server's page too, so nothing moves when the page comes alive. The drawer holds the sidebar's own nodes while it
- * is open, so its scroll position and open folds stay. The rule is a `<style>` of the workspace; a page whose content
- * security policy allows no inline style keeps the sidebar as a column.
+ * is open, so its scroll position and open folds stay. The shared stylesheet covers the standard one- and two-pane
+ * widths. Other widths and collapsible rails need the workspace's inline `<style>` rule.
  */
 export const Workspace = (incoming: WorkspaceProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
@@ -456,12 +456,17 @@ export const Workspace = (incoming: WorkspaceProps) => {
   // the workspace's content box (inside its edge), which the container query measures. A declared detail counts at
   // its declared minimum, open or closed, so the room stays the same when it opens.
   const room = () => {
-    const counted = columns().filter((column) => !column.away);
-    const list = counted.filter((column) => !column.detail);
-    const open = counted.filter((column) => column.detail);
-    const detail = declared() ?? (open.length > 0 ? Math.max(...open.map((column) => column.need)) : 0);
-    const panes = list.length + (detail ? 1 : 0);
-    return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
+    let required = 0;
+    let open = 0;
+    for (const column of columns()) {
+      if (column.away) continue;
+      if (column.detail) open = Math.max(open, column.need);
+      else required += column.need + 1;
+    }
+    const detail = declared() ?? open;
+    if (detail) required += detail + 1;
+    // Even an empty workspace has the seam beside its sidebar.
+    return width().default + Math.max(1, required);
   };
   const railSays = () => rail.look()?.words(locale());
   const collapsible = () => {
@@ -476,13 +481,13 @@ export const Workspace = (incoming: WorkspaceProps) => {
     if (props.sidebarCollapsed !== undefined) setShut(props.sidebarCollapsed);
   });
   const accent = () => props.accent?.vars;
-  // Below that room (from 1024 px on; the phone has its own pages) the sidebar is a drawer: one container query on
-  // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
-  // A sidebar its grip made wider gives way first when the window narrows, so the columns keep their minimum.
+  // Share one stylesheet across page changes. v2.css uses data-k2-room for a 248 px sidebar plus
+  // one or two 401 px panes including their seams. The grip still respects the actual column widths.
+  const customDrawer = () => collapsible() || (room() !== 649 && room() !== 1050);
   const drawerRule = () => {
     const part = `.k2-ui [data-k2-ws="${id}"] > .k2-ws-`;
     return (
-      `@media (min-width: 1024px) { ${part}side { max-width: calc(100% - ${room() - width().default}px); } ` +
+      `@media (min-width: 1024px) { ` +
       `@container k2-ws-${id} (width < ${room()}px) { ` +
       (collapsible()
         ? `${part}side { width: ${RAIL_PX}px; min-width: 0; max-width: none; } ${part}side + .k2-seam > .k2-grip { display: none; } } }`
@@ -554,6 +559,7 @@ export const Workspace = (incoming: WorkspaceProps) => {
         ...accent(),
         "--k2-ws-side": `${sideWidth()}px`,
         "--k2-ws-side-min": `${width().min}px`,
+        "--k2-ws-columns": sidebar() ? `${room() - width().default}px` : undefined,
         "container-name": sidebar() ? `k2-ws-${id}` : undefined,
       })}
     >
@@ -597,7 +603,7 @@ export const Workspace = (incoming: WorkspaceProps) => {
         </Show>
         {body()}
       </div>
-      <Show when={sidebar()}>
+      <Show when={sidebar() && customDrawer()}>
         <style>{drawerRule()}</style>
       </Show>
       {/* Before the browser first paints, every head of the workspace folds as the live page will: the browser runs

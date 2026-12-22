@@ -93,6 +93,10 @@ The working surface of an app: one per screen.
   place as a whole, such as a `Heat` with a line that sums it up.
 - Narrow window: where the sidebar at its default does not fit beside every column
   at its minimum, it becomes a drawer with a button at the start of the head.
+  The shared stylesheet handles total minimum widths of 649 and 1050 px
+  (including seams). Other widths and collapsible rails use a workspace
+  `<style>` block for the container query. Allow it in the page's content
+  security policy if you use those layouts.
 - Phone (< 1024 px): a standalone workspace with a sidebar shows its menu
   button beside the location and views in one 44 px head. It opens the
   sidebar in the existing navigation sheet; Escape, a swipe or picking an

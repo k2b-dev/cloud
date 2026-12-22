@@ -2144,14 +2144,19 @@ const MonthView = (props: {
     ),
   );
 
-  const dayLabel = (day: Date) =>
-    day.toLocaleDateString(dateConfig().locale ?? "en", {
-      weekday: "long",
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-      timeZone: dateConfig().timeZone,
-    });
+  const dayFormatter = createMemo(
+    () =>
+      new Intl.DateTimeFormat(dateConfig().locale ?? "en", {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        timeZone: dateConfig().timeZone,
+      }),
+  );
+  const dayLabel = (day: Date) => dayFormatter().format(day);
+  // Cell keys already use the calendar's time zone. Share the displayed month across the grid.
+  const shownMonth = createMemo(() => (continuous() ? focusMonthKey() : hostKey()).slice(0, 7));
   const shortDayLabel = (key: string, withMonth = true) =>
     parseKey(key).toLocaleDateString(dateConfig().locale ?? "en", {
       day: "numeric",
@@ -2686,7 +2691,7 @@ const MonthView = (props: {
         <For each={week()}>
           {({ day, key }, column) => {
             const dayBadge = props.owner.dayBadges?.[key];
-            const sameMonth = () => calendar.isSameMonth(day, continuous() ? parseKey(focusMonthKey()) : props.date, dateConfig());
+            const sameMonth = () => key.slice(0, 7) === shownMonth();
             const label = dayLabel(day);
             const bars = createMemo(() => plan().bars.filter((bar) => bar.startColumn === column()));
             const cell = () => plan().cells[column()] ?? { singles: [], more: null };
@@ -2729,9 +2734,7 @@ const MonthView = (props: {
                     data-today={key === todayKey() ? "true" : undefined}
                     data-outside={!sameMonth() ? "true" : undefined}
                   >
-                    {continuous() && key.endsWith("-01")
-                      ? shortDayLabel(key).replace(/\.$/, "")
-                      : calendar.formatDayNumber(day, dateConfig())}
+                    {continuous() && key.endsWith("-01") ? shortDayLabel(key).replace(/\.$/, "") : String(Number(key.slice(8)))}
                   </span>
                   <Show when={dayBadge}>
                     {(badge) => (

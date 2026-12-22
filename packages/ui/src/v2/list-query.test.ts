@@ -146,6 +146,28 @@ describe("list query URL", () => {
     expect(parsed.issues).toEqual([]);
   });
 
+  test("writing row links and reading them back does not scan all choices again", () => {
+    let reads = 0;
+    const options = ["b", "a", "b", "c"].map((label) => ({
+      label,
+      get value() {
+        reads++;
+        return label;
+      },
+    }));
+    const query = defineListQuery({
+      key: "notes",
+      fields: { tag: field.choice({ label: "Tag", options }) },
+      sort: { fixed: { field: "updated", direction: "desc", label: "Newest first" } },
+    });
+    const afterDeclaration = reads;
+    const state = must(query.set(query.reset(), "tag", ["c", "a", "b", "a"]));
+    expect(query.serialize(state).get("tag")).toBe("b,a,c");
+    expect(query.parse("tag=a,b,c").state).toEqual(state);
+    expect(query.set(state, "tag", ["unknown"])).toBeUndefined();
+    expect(reads).toBe(afterDeclaration);
+  });
+
   test("invalid values among valid ones are dropped one by one", () => {
     const parsed = articles.parse("status=sold,gone,consigned");
     expect(parsed.state.filters.status).toEqual(["consigned", "sold"]);
