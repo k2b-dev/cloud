@@ -2,10 +2,17 @@ import type { BunPlugin, PluginBuilder } from "bun";
 import tailwind from "bun-plugin-tailwind";
 
 // Bun drops adjacent same-condition @supports rules (oven-sh/bun#24770).
-// Remove this wrapper when Bun merges them; Tailwind's supported browsers implement color-mix().
+// Remove this part when Bun merges them. Tailwind's supported browsers implement color-mix().
 // Match one same-property declaration in either Tailwind shape, with identical importance.
 const colorMixPolyfill =
   /^([ \t]*)([^\s:;{}]+): ([^\n]+);\n\1@supports \(color: color-mix\(in lab, red, red\)\) \{\n(?:\1  \2: ([^\n]*color-mix\([^\n]+);\n|\1  & \{\n\1    \2: ([^\n]*color-mix\([^\n]+);\n\1  \}\n)\1\}/gm;
+
+// bun-plugin-tailwind 0.1.2 embeds Tailwind 4.1.14. Match Tailwind 4.3.5's @property probe:
+// WebKit supports block trimming and registered properties but not inline trimming. The older
+// probe makes it apply fallback variables to every element and pseudo-element on every mount.
+// Bun adds a space before "not" when the plugin reads an already bundled stylesheet.
+const propertyFallback =
+  /^@layer properties \{\n  @supports \(\(-webkit-hyphens: none\) and \( ?not \(margin-trim: inline\)\)\) or \(\(-moz-orient: inline\) and \( ?not \(color:rgb\(from red r g b\)\)\)\) \{\n    (?:\*, ::before, ::after, ::backdrop|:root, ?:host) \{\n      --/gm;
 
 // Semicolons inside strings or functions belong to a value. A second
 // declaration on the same line is authored CSS and must remain untouched.
@@ -55,7 +62,9 @@ export function wrapTailwindPlugin(plugin: BunPlugin): BunPlugin {
         build.onLoad(constraints, async (args) => {
           const result = await callback(args);
           if (result?.loader !== "css" || !("contents" in result) || typeof result.contents !== "string") return result;
-          const contents = result.contents.replace(colorMixPolyfill, unwrapColorMix);
+          const contents = result.contents
+            .replace(colorMixPolyfill, unwrapColorMix)
+            .replace(propertyFallback, (match) => match.replace("margin-trim: inline", "margin-trim: block"));
           return contents === result.contents ? result : { ...result, contents };
         });
         return wrappedBuild;
