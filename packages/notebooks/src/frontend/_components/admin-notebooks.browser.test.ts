@@ -363,12 +363,15 @@ test("losing access while scrolling hides the notebooks and the open detail", as
     await page.route("**/api/notebooks/admin/activity?*", (route) => route.fulfill({ status: 403, json: {} }));
     const detail = page.locator('[data-k2-part="Pane"][data-detail]');
     await detail.waitFor();
-    // A user scroll interrupts the initial jump to the selected notebook, even during restoration.
-    await page.locator(".nb-admin").first().hover();
+    const list = page.locator(".nb-admin").first();
     const denied = page.waitForResponse(
       (response) => response.url().includes("/api/notebooks/admin/activity?") && response.status() === 403,
     );
-    await page.mouse.wheel(0, 6000);
+    // Send the gesture and its movement to the same scrollport while the detail pane opens.
+    await list.evaluate((node) => {
+      node.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: node.scrollHeight }));
+      node.scrollTop = node.scrollHeight;
+    });
     await denied;
     await page.getByText("Kein Zugriff auf die Notizbuch-Verwaltung.").waitFor();
     expect(await detail.count()).toBe(0);
