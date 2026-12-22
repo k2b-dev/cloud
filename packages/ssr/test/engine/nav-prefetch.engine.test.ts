@@ -154,6 +154,27 @@ const early = (page: Page, path: string) =>
 const answered = (page: Page, path: string) =>
   page.waitForResponse((response) => new URL(response.url()).pathname === path && response.request().headers().purpose === "prefetch");
 
+test(`${browserName}: a Link inherits the page's new window and can opt back into local navigation`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.evaluate(() => document.head.insertAdjacentHTML("beforeend", '<base target="_blank">'));
+    const owned = page.locator("#owned");
+    const [popup] = await Promise.all([page.waitForEvent("popup"), owned.click()]);
+    await popup.waitForURL(`${origin}/app/owned`);
+    expect(page.url()).toBe(`${origin}/app/a`);
+    await popup.close();
+    await owned.evaluate((anchor) => anchor.setAttribute("target", "_SELF"));
+    await owned.click();
+    await page.waitForURL(`${origin}/app/owned`);
+    expect(await page.locator("main h1").textContent()).toBe("a");
+    expect(seen).toEqual([{ path: "/app/owned", prefetch: false }]);
+  } finally {
+    await context.close();
+  }
+});
+
 test(`${browserName}: resting on a link fetches nothing; its press starts the click's request, and the click uses it`, async () => {
   const context = await browser.newContext();
   try {

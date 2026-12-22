@@ -16,7 +16,7 @@ import {
   pressMissedEditor,
 } from "@k2b/editor/markdown";
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
-import { listenPopState, navigate, onBeforeLeave, protectUnsavedInput, refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { linkClick, listenPopState, navigate, onBeforeLeave, protectUnsavedInput, refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { type DropdownItem, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
@@ -390,10 +390,9 @@ export default function NoteEditor(props: NoteEditorProps) {
     // Solid creates the editor and removes the preview in the same flush, before the next frame.
     document.getElementById(NOTE_PREVIEW_ID)?.remove();
     const onClick = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const anchor = (event.target as Element | null)?.closest("a[href]");
-      if (!(anchor instanceof HTMLAnchorElement) || anchor.target || anchor.hasAttribute("download")) return;
-      const href = anchor.getAttribute("href") ?? anchor.href;
+      const link = linkClick(event);
+      if (!link) return;
+      const href = link.href;
       const target = resolveSameNotebookNoteTarget(href, window.location.href, props.notebookId);
       if (!target) {
         // Keep an explicitly selected presentation mode on routes handled by the shell.

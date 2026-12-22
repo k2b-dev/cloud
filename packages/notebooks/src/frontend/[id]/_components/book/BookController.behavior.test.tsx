@@ -209,6 +209,18 @@ describe("Book controller", () => {
     }
   });
 
+  test.each(["data-nav-document", 'rel="help EXTERNAL"', 'target="_blank"'])("leaves a link with %s to the browser", async (attributes) => {
+    const app = await mount();
+    try {
+      app.article.innerHTML = `<a id="native" href="/app/notebooks/book01/notes/note02" ${attributes}><span id="label">Second</span></a>`;
+      expect(app.click("label").defaultPrevented).toBe(false);
+      await flush();
+      expect(app.requests).toHaveLength(0);
+    } finally {
+      app.cleanup();
+    }
+  });
+
   test("keeps TOC, modified clicks and mode switches native", async () => {
     const app = await mount();
     try {
@@ -319,6 +331,27 @@ describe("Book controller", () => {
       expect(location.pathname).toEndWith("/note01");
     } finally {
       while (dialogCore.isOpen()) dialogCore.close();
+      app.cleanup();
+    }
+  });
+
+  test.each([
+    ['target="_blank"', ""],
+    ["data-nav-document", ""],
+    ["", 'formmethod="post"'],
+    ["", 'formtarget="_blank"'],
+    ["", 'name="download"'],
+  ])("leaves a form with %s and a submitter with %s to the browser", async (attributes, overrides) => {
+    const app = await mount();
+    try {
+      app.article.innerHTML = `<form action="/app/notebooks/book01/notes/note02" ${attributes}><button ${overrides}>Second</button></form>`;
+      const form = app.article.querySelector("form")!;
+      const event = Object.assign(new Event("submit", { bubbles: true, cancelable: true }), { submitter: form.querySelector("button") });
+      form.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      await flush();
+      expect(app.requests).toHaveLength(0);
+    } finally {
       app.cleanup();
     }
   });

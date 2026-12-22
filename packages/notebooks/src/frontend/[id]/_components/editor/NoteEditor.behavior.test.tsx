@@ -29,6 +29,7 @@ type Attachments = InferResponseType<Api[":id"]["attachments"]["$get"], 200>;
 type PageTemplates = InferResponseType<Api[":id"]["page-templates"]["$get"], 200>;
 type Annotations = InferResponseType<Api["notes"][":noteId"]["annotations"]["$get"], 200>;
 type VersionBefore = InferResponseType<Api[":id"]["notes"][":noteId"]["version-before"]["$get"], 200>;
+type Preview = InferResponseType<Api[":id"]["notes"][":noteId"]["block-preview"]["$post"], 200>;
 /** The notebook API as the editor and its details read it for an empty notebook; each body has its route's response type. */
 const routes = (markdown: string): Array<[RegExp, () => Response]> => [
   [/\/api\/notebooks\/Book01\/tags$/, () => Response.json([] satisfies Tags)],
@@ -49,7 +50,7 @@ const routes = (markdown: string): Array<[RegExp, () => Response]> => [
   [/\/api\/notebooks\/Book01\/notes\/Note01\/version-before$/, () => Response.json({ version: null } satisfies VersionBefore)],
 ];
 
-const mount = async (markdown: string) => {
+const mount = async (markdown: string, preview?: Preview) => {
   const dom = createDomTestHarness();
   delegateEvents(["click", "mousedown"], dom.document);
   const previousBindings = new Map<string, PropertyDescriptor | undefined>();
@@ -65,6 +66,7 @@ const mount = async (markdown: string) => {
   // request outside the table or an error the editor only logs (a completion source that throws) fails the test.
   const unexpected: string[] = [];
   const answers = routes(markdown);
+  if (preview) answers.push([/\/api\/notebooks\/Book01\/notes\/Note01\/block-preview$/, () => Response.json(preview)]);
   const network = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: string | URL | Request) => {
@@ -204,6 +206,42 @@ describe("Notebook attachment and recovery surface integration", () => {
     test.skip("runs with browser export conditions", () => {});
     return;
   }
+
+  test("native destinations stay native while a note link can still open its heading in this editor", async () => {
+    await using app = await mount("# Notes", {
+      markdown: "# Notes",
+      blocks: [],
+      headings: [{ id: "heading-notes", line: 1 }],
+      diagnostics: [],
+    });
+    const anchor = document.createElement("a");
+    anchor.href = "/app/notebooks/Book01/notes/Note01#heading-notes";
+    app.dom.root.append(anchor);
+    // Let the editor see the real click and stop the native action afterwards so the test stays on this page.
+    const taken = () => {
+      let handled = false;
+      window.addEventListener(
+        "click",
+        (event) => {
+          handled = event.defaultPrevented;
+          event.preventDefault();
+        },
+        { once: true },
+      );
+      anchor.click();
+      return handled;
+    };
+    anchor.setAttribute("data-nav-document", "");
+    expect(taken()).toBe(false);
+    anchor.removeAttribute("data-nav-document");
+    document.head.insertAdjacentHTML("beforeend", '<base target="_blank">');
+    expect(taken()).toBe(false);
+    anchor.target = "_SELF";
+    anchor.href = "note://Note01#notes";
+    expect(taken()).toBe(true);
+    await Promise.resolve();
+    expect(location.hash).toBe("#heading-notes");
+  });
 
   test.each(["| Item | Cost |\n| --- | ---: |\n| Paper | 4 |", "Item | Cost\n--- | ---:\nPaper | 4"])(
     "the actual attachment event inserts after the table without changing its source (%s)",

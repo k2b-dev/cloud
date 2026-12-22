@@ -242,6 +242,13 @@ code SSR-safe, keep `Link` rendering a real `<a href>`, preserve native
 behavior for modifier keys, non-left clicks, downloads, and external targets,
 and keep island state reconciliation explicit through `listenPopState()`.
 
+Keep native link and form decisions in `src/nav-target.ts`. A press, a click,
+and an island listening to server-rendered controls must agree on the target.
+An explicit empty target overrides `<base target>`. A document load in this
+frame can need a leave guard even when it cannot swap. Check a form's action
+against the shell scope before collecting fields, since constructing
+`FormData` can dispatch a `formdata` event.
+
 `src/nav-intent.ts` coordinates pending navigation across island bundles.
 `createNavigation()` in `src/nav-query.ts` tracks the source of the visible
 result while the island's query loads. Back and Forward move history first.

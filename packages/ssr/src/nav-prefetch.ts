@@ -11,6 +11,8 @@
  * still has that value. A sign-in, sign-out or renewal in any tab changes the cookie together with the session.
  */
 
+import { linkClick } from "./nav-target";
+
 /** A fetched page as the swap needs it: the body only for a 200 HTML answer that stayed in scope. */
 export type LoadedPage = { status: number; url: string; type: string | undefined; text?: string; generation?: string };
 
@@ -167,11 +169,9 @@ export const installPrefetch = (
   };
   const press = (event: PointerEvent): void => {
     drop();
-    // A press with a modifier, or another button, opens a new tab or window: no swap follows it.
-    if (event.button !== 0 || !event.isPrimary || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    if (thriftyConnection()) return;
-    const anchor = event.composedPath().find((node) => node instanceof HTMLAnchorElement && node.hasAttribute("href"));
-    if (!(anchor instanceof HTMLAnchorElement)) return;
+    if (!event.isPrimary || thriftyConnection()) return;
+    const anchor = linkClick(event);
+    if (!anchor) return;
     const found = target(anchor);
     if (!found) return;
     const controller = new AbortController();

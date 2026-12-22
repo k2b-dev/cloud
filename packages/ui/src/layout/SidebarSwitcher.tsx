@@ -1,4 +1,4 @@
-import { swapPage } from "@k2b/ssr/nav";
+import { Link, type LinkNavigateEvent, linkClick, swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createMemo, createSignal, createUniqueId, For, type JSX, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -79,7 +79,6 @@ const tint = (color: string | undefined) => {
   const safe = cssColor(color);
   return safe ? { "--k2b-sidebar-switcher-color": safe } : undefined;
 };
-const plainClick = (event: MouseEvent) => event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
 
 /**
  * The current container at the top of a sidebar: its icon, name, and an optional fact, with a chevron that opens the
@@ -193,7 +192,7 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
   };
   // Server rendering cleans up too, where no window exists.
   onCleanup(() => isServer || listen(false));
-  /** Lets the host dismiss its menu first, then opens the link or runs the action unless the host cancels. */
+  /** The host dismisses its menu before an action. Links use the same callback in beforeNavigate. */
   const choose = (run: () => void) => {
     hide(false);
     if (!props.beforeSelect) return run();
@@ -201,12 +200,13 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
       if (allowed !== false) run();
     });
   };
-  const follow = (event: MouseEvent & { currentTarget: HTMLAnchorElement }) => {
-    if (!plainClick(event)) return;
-    if (!props.beforeSelect) return hide(false);
-    event.preventDefault();
-    const href = event.currentTarget.href;
-    choose(() => void swapPage(href));
+  const follow = ({ url }: LinkNavigateEvent) => swapPage(url.href);
+  const navigation = () => (props.beforeSelect ? follow : undefined);
+  const chooseLink = (event: MouseEvent, current = false) => {
+    if (!linkClick(event)) return;
+    // Choosing the open container only closes the switcher.
+    if (current) event.preventDefault();
+    hide(current);
   };
 
   const rows = () => (panel ? Array.from(panel.querySelectorAll<HTMLElement>("[data-switcher-row]:not([aria-disabled='true'])")) : []);
@@ -390,20 +390,16 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
                 const current = () => option.id === props.currentId;
                 return (
                   <li>
-                    <a
+                    <Link
                       href={option.href}
                       class="k2b-dropdown__item k2b-sidebar-switcher__option"
                       data-switcher-row
                       data-switcher-option
-                      data-nav-prefetch={current() || props.beforeSelect ? "off" : undefined}
+                      data-nav-prefetch={current() ? "off" : undefined}
                       aria-current={current() ? "true" : undefined}
-                      onClick={(event) => {
-                        // The open container is already here: choosing it only closes the panel.
-                        if (current() && plainClick(event)) {
-                          event.preventDefault();
-                          hide(true);
-                        } else follow(event);
-                      }}
+                      onClick={(event) => chooseLink(event, current())}
+                      beforeNavigate={props.beforeSelect}
+                      onNavigate={navigation()}
                     >
                       <span class="k2b-sidebar-switcher__option-icon" style={tint(option.color ?? props.color)} aria-hidden="true">
                         <i class={iconClass(option.icon ?? props.icon)} />
@@ -413,7 +409,7 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
                         {optionDescription(option)}
                       </span>
                       <i class="ti ti-check k2b-dropdown__check" data-hidden={current() ? undefined : "true"} aria-hidden="true" />
-                    </a>
+                    </Link>
                   </li>
                 );
               }}
@@ -426,7 +422,7 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
               {(item) => (
                 <li>
                   <Show
-                    when={item.href}
+                    when={!item.disabled && item.href}
                     fallback={
                       <button
                         type="button"
@@ -444,19 +440,19 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
                     }
                   >
                     {(href) => (
-                      <a
-                        href={item.disabled ? undefined : href()}
-                        data-nav-prefetch={props.beforeSelect ? "off" : undefined}
+                      <Link
+                        href={href()}
                         class="k2b-dropdown__item"
                         data-switcher-row
-                        aria-disabled={item.disabled ? "true" : undefined}
-                        onClick={(event) => item.disabled || follow(event)}
+                        onClick={(event) => chooseLink(event)}
+                        beforeNavigate={props.beforeSelect}
+                        onNavigate={navigation()}
                       >
                         <i class={iconClass(item.icon)} aria-hidden="true" />
                         <span class="k2b-dropdown__copy">
                           <span>{item.label}</span>
                         </span>
-                      </a>
+                      </Link>
                     )}
                   </Show>
                 </li>

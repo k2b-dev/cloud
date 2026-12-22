@@ -297,6 +297,22 @@ else {
     }
   });
 
+  test.each(["data-nav-document", 'rel="external"', "download"])("a trail link with %s uses its original destination", (attributes) => {
+    const tab = open();
+    const stop = installPageTrailRuntime(labels);
+    try {
+      tab.visit("/app/x", ["/app/things"]);
+      tab.dom.root.innerHTML = `<a data-k2b-page-trail-link href="/app/things" ${attributes}>Up</a>`;
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+      tab.dom.root.querySelector("a")!.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(tab.loads).toEqual([]);
+    } finally {
+      stop();
+      tab.close();
+    }
+  });
+
   test("a trail link the way up does not take stays a plain link", () => {
     const tab = open();
     const stop = installPageTrailRuntime(labels);

@@ -1,3 +1,4 @@
+import { linkClick } from "@k2b/ssr/nav";
 import {
   createContext,
   createEffect,
@@ -82,7 +83,7 @@ export type DropdownAction =
   | (DropdownActionBase & {
       href: string;
       external?: boolean;
-      /** Runs on a plain click instead of following the link; modified clicks, middle-click, and the link's menu keep it. */
+      /** Runs on a plain click in this frame. Other targets and modified clicks follow the link. */
       action?: () => void;
     })
   | (DropdownActionBase & {
@@ -238,7 +239,7 @@ export type DropdownItemProps = {
   variant?: "danger" | "accent";
   href?: string;
   external?: boolean;
-  /** Runs when the item is chosen. With `href`, a plain click runs it instead of following the link. */
+  /** Runs when chosen. With `href`, only a plain click in this frame calls it. */
   onSelect?: () => void;
   class?: string;
 };
@@ -373,12 +374,7 @@ export function DropdownItem(props: DropdownItemProps): JSX.Element {
           onClick={(event) => {
             // With `onSelect`, a plain click runs it in place of the link; a modified click keeps its browser meaning.
             const select = props.onSelect;
-            if (
-              select &&
-              !event.defaultPrevented &&
-              event.button === 0 &&
-              !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-            ) {
+            if (select && linkClick(event)) {
               event.preventDefault();
               menu?.close();
               select();
@@ -450,7 +446,7 @@ function DropdownChoiceRow(props: DropdownChoice): JSX.Element {
       data-selected={checked() ? "true" : undefined}
       disabled={props.disabled}
       onClick={(event: MouseEvent) => {
-        if (props.href && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
+        if (props.href && !linkClick(event)) {
           menu?.close(false);
           return;
         }

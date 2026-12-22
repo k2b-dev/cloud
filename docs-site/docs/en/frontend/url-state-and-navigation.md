@@ -226,6 +226,23 @@ Call `push()` or `replaceWith()` only after the island has loaded or applied the
 new state. Pass the link's `signal` to the request and check for abort before
 applying the result. A newer navigation takes ownership of history.
 
+Use `Link` for island links and `data-nav-replace` for a page search.
+When an island listens to existing HTML, use the same decisions as the
+page swap. A link or form inherits `<base target>` unless it has its own
+target. An empty target and `_self` both select the current frame.
+
+- `linkClick(event)` from `@k2b/ssr/nav` returns the anchor for a plain
+  click in the current frame. Check its origin and path before taking
+  the click. Leave the event alone on `undefined`. A leave guard can
+  pass `{ includeDocument: true }` to also see document links.
+- `getFormUrl(event, accepts?)` from the same module returns the URL
+  for a plain same-origin GET. The optional predicate checks the action
+  before the browser collects the fields. Leave other submissions to
+  the browser, including those with a named button or a submit override.
+
+Neither helper cancels the event. Call `event.preventDefault()` only
+after deciding to handle the destination.
+
 For a reactive query, bind its source, readiness and error directly. The
 query keeps its existing loader and owns the rows.
 

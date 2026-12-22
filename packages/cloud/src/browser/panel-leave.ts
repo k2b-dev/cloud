@@ -1,3 +1,5 @@
+import { linkClick } from "@k2b/ssr/nav";
+
 /** Internal same-origin collection; no composer content crosses the provider boundary. */
 const LEAVE = "cloud.panel.before-leave";
 const CHECK = "cloud.panel.has-leave-guard";
@@ -5,10 +7,15 @@ type LeaveDecision = { allowed: boolean };
 
 /** Ordinary same-origin links handled by the panel host; explicit browser actions stay native. */
 export function panelLinkDestination(event: MouseEvent): URL | undefined {
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
-  if (!anchor || (anchor.target && anchor.target !== "_self") || anchor.hasAttribute("download")) return;
-  const url = new URL(anchor.getAttribute("href")!, document.baseURI);
+  // A full document load also leaves the provider. Keep it under the host's guard.
+  const anchor = linkClick(event, { includeDocument: true });
+  if (!anchor) return;
+  let url: URL;
+  try {
+    url = new URL(anchor.getAttribute("href")!, document.baseURI);
+  } catch {
+    return;
+  }
   if (url.origin !== location.origin) return;
   if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
   return url;
