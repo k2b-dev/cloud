@@ -436,6 +436,21 @@ describe("v2 primitives keep the numbers of the mockup", () => {
         const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
         expect(layout.cut).toEqual([]);
         expect(layout.problems).toEqual([]);
+        const outline = () => describeV2Page(page, "[data-k2-workspace]");
+        expect(await outline()).not.toContain("cuts its label");
+        const back = page.getByRole("link", { name, exact: true });
+        await back.evaluate((link) => link.removeAttribute("title"));
+        expect(await outline()).toContain("cuts its label");
+        await back.evaluate((link, name) => link.setAttribute("title", name), name);
+        await back.locator(".k2-btn-label").evaluate((label) => {
+          label.style.textOverflow = "clip";
+        });
+        expect(await outline()).toContain("cuts its label");
+        await back.locator(".k2-btn-label").evaluate((label) => {
+          label.style.textOverflow = "ellipsis";
+          label.style.maxWidth = "1px";
+        });
+        expect(await outline()).toContain("cuts its label");
       } finally {
         await page.close();
       }
