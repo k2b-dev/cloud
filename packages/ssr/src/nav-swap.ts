@@ -12,7 +12,7 @@ import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
 import { cancelIntent, hasIntent } from "./nav-intent";
 import { installPrefetch, islandOwnsLink, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
-import { allowsLeave, guardedIslands, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
+import { allowsLeave, carriedPass, guardedIslands, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
 import { PROPS_COMMENT } from "./props-comment";
 import { composingField, composingIn, focusTypedField, swapField, typedField } from "./typed-fields";
 
@@ -999,6 +999,15 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
   }
   const controller = new AbortController();
   state.active = controller;
+  // Replaced by a newer navigation, not failed: a failed swap is no longer active and keeps the pass for its document load.
+  const endPass = carriedPass();
+  controller.signal.addEventListener(
+    "abort",
+    () => {
+      if (state.active === controller) endPass();
+    },
+    { once: true },
+  );
   // Hosts can show that the page is changing; the attribute stays while any swap is pending.
   if (!options.refresh) context.shell.setAttribute("data-nav-pending", "");
   // Mark the pressed link immediately, without claiming the destination is current.

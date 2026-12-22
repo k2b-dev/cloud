@@ -679,6 +679,11 @@ Declining keeps the page, its input and, for Back or Forward, the whole
 history: the entries before and after the current one stay. A `confirm` that
 throws or rejects counts as declined and is reported; the next way out asks again.
 
+Several unsaved inputs on one page, such as a form and its `UnsavedBar`, ask one
+after the other. Input that an earlier answer saved or discarded is not asked.
+The navigation runs once all of them agreed. When one declines, or another
+navigation takes over before the page changed, all of them stay protected.
+
 Back and Forward between entries of one page are not swaps. They reach
 `listenPopState()` unasked, because most of them keep the input: a tab, a
 filter, a closing dialog. When an address of the same page would replace the

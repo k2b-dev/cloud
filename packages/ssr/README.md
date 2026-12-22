@@ -640,6 +640,11 @@ the person was on, and the entries before and after it stay. Confirming repeats
 the same move. `leaves` is optional and needs an installed page swap; the
 island asks before its own links and actions itself.
 
+Several unsaved inputs on one page, such as a form and its save bar, ask one
+after the other. Input that an earlier answer saved or discarded is not asked.
+The navigation runs once all of them agreed; when one declines, all stay
+protected.
+
 For your own decision logic, call `onBeforeLeave()` while an island renders or in `onMount` to protect
 unsaved input before an in-scope link click, `swapPage()`, or a Back/Forward
 swap leaves its page:

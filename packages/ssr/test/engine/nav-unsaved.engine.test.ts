@@ -39,7 +39,7 @@ beforeAll(async () => {
         onCleanup(installPageSwap());
         document.documentElement.dataset.ready = "yes";
       });
-      return <nav><a id="A" href="/app/A">A</a><a id="B" href="/app/B">B</a><a id="fail" href="/app/fail">fail</a>
+      return <nav><a id="A" href="/app/A">A</a><a id="B" href="/app/B">B</a><a id="fail" href="/app/fail">fail</a><a id="slow" href="/app/slow">slow</a>
         <a id="other" href="/other">other</a></nav>;
     }`,
   );
@@ -62,6 +62,17 @@ beforeAll(async () => {
           if (d.dialog === "yes")
             return dialogCore.open((close) => <button id="leave" onClick={() => close(true)}>Leave</button>, { history: true, ariaLabel: "Leave" });
           return new Promise((resolve) => setTimeout(() => resolve(d.answer === "yes"), 10));
+        },
+      });
+      // A second unsaved input of the same page, as a form and its save bar are.
+      protectUnsavedInput({
+        dirty: () => d.second === "yes",
+        leaves: (url) => itemOf(url) !== item(),
+        confirm: () => {
+          d.secondAsked = String(Number(d.secondAsked ?? 0) + 1);
+          if (d.dialog === "yes")
+            return dialogCore.open((close) => <button id="leave-second" onClick={() => close(true)}>Leave</button>, { history: true, ariaLabel: "Leave" });
+          return new Promise((resolve) => setTimeout(() => resolve(d.secondAnswer === "yes"), 10));
         },
       });
       onMount(() => onCleanup(listenPopState(({ url }) => {
@@ -89,6 +100,8 @@ beforeAll(async () => {
           : new Response("missing", { status: 404 });
       }
       const document = request.headers.get("sec-fetch-dest") === "document";
+      // The browser cancels it when a newer navigation replaces the swap.
+      if (url.pathname === "/app/slow" && !document) await Bun.sleep(3_000);
       if (url.pathname === "/app/fail" && !document) return new Response("broken", { status: 500 });
       const label = url.pathname.split("/").at(-1)!;
       return new Response(html(label), { headers: { "content-type": "text/html" } });
@@ -229,6 +242,27 @@ test(`${browserName}: Back that is declined returns to the page with its input`,
   }
 });
 
+test(`${browserName}: a newer navigation within the page ends a confirmed swap and protects the input again`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await set(page, { dirty: "yes", answer: "yes" });
+    await page.click("#slow");
+    await page.waitForFunction(() => document.querySelector("[data-nav-pending]"));
+    expect(await asksBeforeUnload(page)).toBe(false);
+    await page.click("#panel");
+    await item(page, 0, "?item=0&panel=open");
+    expect(await asksBeforeUnload(page)).toBe(true);
+    await set(page, { answer: "no" });
+    await page.click("#slow");
+    await page.waitForFunction(() => document.documentElement.dataset.asked === "2");
+    expect(await page.evaluate(() => location.pathname)).toBe("/app/A");
+  } finally {
+    await context.close();
+  }
+});
+
 test(`${browserName}: a document load with unsaved input asks the browser, as before page swaps`, async () => {
   const context = await browser.newContext();
   try {
@@ -324,6 +358,42 @@ test.each([-1, 1])(`${browserName}: a confirmed move of %d within the page trave
     await item(page, 2);
     expect((await data(page)).asked).toBe("2");
     expect(documents).toEqual([]);
+  });
+});
+
+test(`${browserName}: two unsaved inputs ask once each and Back travels once; declining the second keeps the entry`, async () => {
+  await withItems(async (page, length) => {
+    await set(page, { dirty: "yes", answer: "yes", second: "yes", secondAnswer: "no" });
+    await page.evaluate(() => history.back());
+    await page.waitForFunction(() => document.documentElement.dataset.secondAsked === "1");
+    await page.waitForTimeout(150);
+    await item(page, 2);
+    expect(await data(page)).toMatchObject({ asked: "1", secondAsked: "1", arrivals: "" });
+    expect(await asksBeforeUnload(page)).toBe(true);
+    await set(page, { secondAnswer: "yes" });
+    await page.evaluate(() => history.back());
+    await item(page, 1);
+    await page.waitForTimeout(150);
+    expect(await data(page)).toMatchObject({ asked: "2", secondAsked: "2", arrivals: "?item=1" });
+    // Both inputs are still there, and the answers were for that one move.
+    expect(await asksBeforeUnload(page)).toBe(true);
+    await set(page, { dirty: "no", second: "no" });
+    await page.evaluate(() => history.go(2));
+    await item(page, 3);
+    expect(await page.evaluate(() => history.length)).toBe(length);
+  });
+});
+
+test(`${browserName}: Back travels once after two history-backed questions, one after the other`, async () => {
+  await withItems(async (page) => {
+    await set(page, { dirty: "yes", second: "yes", dialog: "yes" });
+    await page.evaluate(() => history.back());
+    await page.click("#leave");
+    await page.click("#leave-second");
+    await item(page, 1);
+    await page.waitForTimeout(150);
+    await item(page, 1);
+    expect(await data(page)).toMatchObject({ asked: "1", secondAsked: "1", arrivals: "?item=1" });
   });
 });
 

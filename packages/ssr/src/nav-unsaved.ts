@@ -1,6 +1,6 @@
 import { getOwner, onCleanup } from "solid-js";
 import { swapPage } from "./nav-swap";
-import { type BeforeLeaveEvent, registerLeaveCheck } from "./nav-veto";
+import { type InputCheck, type LeaveQuestion, leaveState, registerLeaveCheck } from "./nav-veto";
 
 export type UnsavedInputOptions = {
   /** Whether leaving now would lose input. Read on every way out. */
@@ -25,79 +25,84 @@ const entryAhead = (delta: number): string | null | undefined => {
   return navigation?.entries()[(navigation.currentEntry?.index ?? Number.NaN) + delta]?.url;
 };
 
+/** Asks every input that holds the navigation, one after the other. When all agreed, it is repeated once. */
+const ask = async (question: LeaveQuestion): Promise<void> => {
+  const state = leaveState();
+  for (;;) {
+    const { event } = question;
+    // Ask, and leave, only once history is back on this page.
+    await event.restored;
+    if (state.question !== question) return;
+    if (question.event !== event) continue;
+    const next = question.inputs.find((input) => state.checks.has(input) && !question.agreed.has(input) && input.input.dirty());
+    if (!next) break;
+    question.asking = next;
+    const leave = await next.input.confirm(new URL(event.url.href));
+    question.asking = undefined;
+    if (state.question !== question) return;
+    if (!leave) {
+      state.question = undefined;
+      return;
+    }
+    question.agreed.add(next);
+  }
+  state.question = undefined;
+  const { agreed, event } = question;
+  const { delta } = event;
+  const { href } = event.url;
+  if (delta !== undefined && (delta < 0 || entryAhead(delta) === href)) {
+    state.pass = { href, delta, agreed };
+    window.history.go(delta);
+  } else {
+    state.pass = { href, agreed };
+    void swapPage(href);
+  }
+};
+
 /**
  * Protects unsaved input on every way out of the calling island's page, so a page swap asks the same question as a
  * document load: `confirm` before a swap, the browser's `beforeunload` dialog before a document load.
  *
  * One question at a time: navigations while it is open stay vetoed, and the answer applies to the newest of them.
- * A confirmed navigation passes this guard once, also when it falls back to a document load. If another guard
- * vetoes it, or a newer navigation replaces it, the input is protected again. Nothing happens after disposal.
+ * Several unsaved inputs ask one after the other, and the navigation is repeated once all of them agreed. It passes
+ * them once, also when it falls back to a document load. If any check vetoes it, or a newer navigation replaces it,
+ * every input is protected again. Nothing happens after disposal.
  * A declined Back or Forward returns to the entry it left, so the history before and after it stays.
  * Call it while the island renders or in onMount; it ends with the island's owner or the returned function.
  */
 export function protectUnsavedInput(options: UnsavedInputOptions): () => void {
   if (typeof window === "undefined") return () => {};
-  let disposed = false;
-  /** The navigation the person confirmed, on its way out; `delta` only for a repeated Back or Forward. */
-  let passing: { href: string; delta?: number } | undefined;
-  /** The newest vetoed navigation while a question is open; the answer applies to it. */
-  let waiting: BeforeLeaveEvent | undefined;
-  const unload = (event: BeforeUnloadEvent) => {
-    if (!passing && options.dirty()) event.preventDefault();
-  };
-  window.addEventListener("beforeunload", unload);
-  const ask = async (): Promise<void> => {
-    // Ask once history is back on this page.
-    await waiting?.restored;
-    if (disposed || !waiting) return;
-    const leave = await options.confirm(new URL(waiting.url.href));
-    const chosen = waiting;
-    waiting = undefined;
-    if (disposed || !leave) return;
-    // A navigation vetoed while the question was open may still be rolling back.
-    await chosen.restored;
-    if (disposed || waiting) return;
-    const { delta } = chosen;
-    if (delta !== undefined && (delta < 0 || entryAhead(delta) === chosen.url.href)) {
-      passing = { href: chosen.url.href, delta };
-      window.history.go(delta);
-    } else {
-      passing = { href: chosen.url.href };
-      void swapPage(chosen.url.href);
-    }
-  };
-  const stopLeave = registerLeaveCheck(
-    (event, inPage) => {
-      const confirmed = passing;
-      passing = undefined;
-      if (confirmed?.href === event.url.href && confirmed.delta === event.delta) {
-        // The island outlives a traversal within its page, and so does its protection.
-        if (inPage) return;
-        // Let the confirmed navigation pass. `restored` resolves only when some guard vetoed it: protect again then.
-        passing = confirmed;
-        void event.restored.then(() => {
-          if (passing === confirmed) passing = undefined;
-        });
-        return;
-      }
+  const state = leaveState();
+  const input: InputCheck = {
+    input: options,
+    check(event, inPage) {
       if ((inPage && !options.leaves?.(event.url)) || !options.dirty()) return;
       event.preventDefault();
-      const open = waiting !== undefined;
-      waiting = event;
-      if (!open)
-        void ask().catch((error: unknown) => {
+      const { question } = state;
+      if (question?.event.restored === event.restored) question.inputs.push(input);
+      else if (question) Object.assign(question, { event, inputs: [input] });
+      else {
+        const opened: LeaveQuestion = { event, inputs: [input], agreed: state.pass?.agreed ?? new WeakSet() };
+        state.question = opened;
+        void ask(opened).catch((error: unknown) => {
           // A question that failed is no answer: the input stays, and the next way out asks again.
-          waiting = undefined;
+          if (state.question === opened) state.question = undefined;
           globalThis.reportError(error);
         });
+      }
     },
-    () => !disposed && options.dirty(),
-  );
+  };
+  const unload = (event: BeforeUnloadEvent) => {
+    if (!state.pass?.agreed.has(input) && options.dirty()) event.preventDefault();
+  };
+  window.addEventListener("beforeunload", unload);
+  const stopLeave = registerLeaveCheck(input);
   const dispose = () => {
-    disposed = true;
-    waiting = undefined;
     stopLeave();
     window.removeEventListener("beforeunload", unload);
+    // A dialog goes with its island, and a question with the last input it was about: the next way out asks afresh.
+    const { question } = state;
+    if (question && (question.asking === input || !question.inputs.some((held) => state.checks.has(held)))) state.question = undefined;
   };
   if (getOwner()) onCleanup(dispose);
   return dispose;

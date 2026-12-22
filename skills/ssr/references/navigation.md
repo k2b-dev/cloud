@@ -133,6 +133,7 @@ protectUnsavedInput({
 - nav asks before any `listenPopState()` handler runs; declining returns to the entry the person was on and keeps the entries before and after it, confirming repeats the same move
 - never undo a declined Back or Forward yourself: a push cuts off Forward, a replace overwrites the entry it leads to
 - `leaves` needs an installed page swap; ask before the island's own links and actions yourself
+- several unsaved inputs on one page (a form and its save bar) ask one after the other, only those still dirty; the navigation runs once when all agreed, and one that declines keeps all of them protected
 
 For your own decision logic, use `onBeforeLeave()` directly:
 
@@ -165,7 +166,7 @@ A check must not write history itself: open history-backed dialogs after
 document.
 
 - nav asks before an in-scope link click, `swapPage()`, and a Back/Forward that swaps to another server page; only islands inside the current `data-nav-root` are asked, shell islands are not; a check without an island owner applies until its returned disposer runs
-- checks run synchronously in registration order; the first `preventDefault()` wins and later checks are not asked; a throwing check allows and is reported through `reportError()`; promises and return values are ignored (`window.confirm()` works)
+- checks run synchronously in registration order; the first `preventDefault()` wins and later checks are not asked (only further `protectUnsavedInput()` inputs are, for their shared question); a throwing check allows and is reported through `reportError()`; promises and return values are ignored (`window.confirm()` works)
 - a vetoed click or `swapPage()` changes nothing: no fetch, no history entry, an older pending swap keeps running
 - a vetoed Back/Forward aborts a pending swap and rolls history back to the shown entry with `navigation.traverseTo()` (or `history.go()` using marker positions when the departure key is unavailable); listeners registered after nav and `ssr:nav-popstate` see neither popstate (listeners registered before nav, such as `@k2b/ui` dialog-core, still do), and traversals during a pending rollback are absorbed; a failed rollback reloads unless a newer swap committed meanwhile; an unknown or zero delta cannot be vetoed
 - document loads, island-owned navigation (`Link` with `onNavigate`, `navigate()`, same-page popstates), bfcache returns, and further traversals or fragment entries during a pending cross-page traversal are not asked
