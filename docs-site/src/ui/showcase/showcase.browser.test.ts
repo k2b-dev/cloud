@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
 import pwa from "../../../assets/pwa/catalog.json" with { type: "json" };
+import { showcaseMounted } from "./preview.browser-fixture";
 
 // The UI showcase from the real server, as in the approved mockup: the overview with its search, the Chart page with its
 // stage and code, the frame of every UI page ("On this page", breadcrumb), its navigation, the phone and dark.
@@ -39,6 +40,7 @@ const open = async (path: string, width = 1440, theme: "light" | "dark" = "light
   if (theme === "dark") await page.context().addCookies([{ name: "cloud_docs_theme", value: theme, url: origin }]);
   const errors = pageErrors(page);
   await page.goto(`${origin}${path}`, { waitUntil: "networkidle" });
+  await page.waitForFunction(showcaseMounted);
   await settled(page);
   return { page, errors };
 };
@@ -329,6 +331,7 @@ describe("navigation", () => {
       expect(await page.locator(".ui-subnav a").last().innerText()).toBe("Examples");
       await cards.first().click();
       await page.waitForURL("**/en/ui/v2/forms-and-input/input");
+      await page.waitForFunction(showcaseMounted);
       const preview = page.locator(".ui-form-demo");
       const control = preview.getByRole("textbox", { name: "Project name" });
       await control.fill("Southwind");
@@ -373,15 +376,6 @@ describe("navigation", () => {
         const panel = page.locator(".ui-preview").first();
         const stages = panel.locator(".ui-preview__stage");
         const devices = panel.getByRole("radiogroup", { name: "Preview device" });
-        // The large catalog can finish downloading before Solid replaces the server markup.
-        // Wait for the live article, after the island has consumed its serialized props comment.
-        if (pageName === "catalog") {
-          await page.waitForFunction(() => {
-            const island = document.querySelector(".ui-preview")?.closest("solid-island");
-            return island?.firstChild?.nodeType === Node.ELEMENT_NODE;
-          });
-        }
-        await settled(page);
         const actual = await panel.evaluate((element) => {
           const bar = getComputedStyle(element.querySelector(".ui-preview__bar")!);
           const style = getComputedStyle(element);
@@ -413,6 +407,7 @@ describe("navigation", () => {
       try {
         for (const path of ["v2/lists-and-tables", "charts/line", "charts/table", "v2/forms-and-input/input"]) {
           await page.goto(`${origin}/en/ui/${path}`, { waitUntil: "networkidle" });
+          await page.waitForFunction(showcaseMounted);
           if (path === "v2/lists-and-tables") {
             // The page can finish downloading before the examples replace their server markup.
             await page.waitForFunction(() => !document.querySelector(".ui-example:not([data-measured])"));
@@ -457,6 +452,7 @@ describe("navigation", () => {
     const page = await browser!.newPage({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
     try {
       await page.goto(origin + "/en/ui/v2/forms-and-input/code-input", { waitUntil: "networkidle" });
+      await page.waitForFunction(showcaseMounted);
       await settled(page);
       const input = page.getByRole("textbox", { name: "Verification code" });
       const last = await page.locator(".k2-code-box").last().boundingBox();
@@ -552,6 +548,7 @@ describe("navigation", () => {
       for (const href of hrefs) {
         await page.goto(href, { waitUntil: "domcontentloaded" });
         const demo = page.locator(".ui-form-demo");
+        await page.waitForFunction(showcaseMounted);
         await demo.locator(".ui-form-live > *").first().waitFor({ state: "attached" });
         await settled(page);
         expect(await overflow(page), href).toBeLessThanOrEqual(0);
@@ -581,6 +578,7 @@ describe("navigation", () => {
       expect(name!.width).toBeGreaterThan(80);
       expect(name!.y + name!.height).toBeLessThanOrEqual(box!.y);
       await page.goto(origin + "/en/ui/v2/forms-and-input/unsaved-bar");
+      await page.waitForFunction(showcaseMounted);
       const field = live.getByRole("textbox", { name: "Project" });
       await field.fill("Northwind Studio");
       const bar = live.locator('[data-k2-part="UnsavedBar"]');
@@ -856,6 +854,7 @@ describe.if(Boolean(shots))("pictures for the mockup comparison", () => {
             // Keep the development reload badge out of the comparison.
             await page.addInitScript(() => Object.defineProperty(window, "__ssr_reload", { value: true }));
             await page.goto(`${origin}${path}`, { waitUntil: "networkidle" });
+            await page.waitForFunction(showcaseMounted);
             await settled(page);
             await page.screenshot({ path: join(folder, `${name}-${theme}-${width}.png`) });
             await page.screenshot({ path: join(folder, `${name}-${theme}-${width}-full.png`), fullPage: true });

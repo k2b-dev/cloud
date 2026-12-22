@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Locator, Page, Route } from "playwright";
 import { publishedDetails } from "../../../../scripts/fixtures/panel-references";
 import { browserName, hoverInPlace, pageErrors, settled } from "../../../ui/test/browser";
@@ -2125,8 +2125,7 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // At 1024 px the views without room lead "Weitere", which counts them, and open in place like a tab.
-  test("at 1024 px the tabs that have room show, and the first view without room leads the Weitere menu and opens in place", async () => {
+  test("at 1024 px views under Weitere keep their links and open in place", async () => {
     const page = await open(MAIL_V2_PATH, 1024);
     try {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
@@ -2136,12 +2135,92 @@ describe("Mail on the v2", () => {
       const more = tabs.getByRole("button", { name: /Weitere/ });
       expect(await more.textContent()).toContain("+5");
       await more.click();
-      const first = page.getByRole("menuitem").first();
-      const view = await first.getAttribute("href");
-      await first.click();
-      await page.waitForURL((url) => url.search.includes(new URL(view ?? "", "http://x").searchParams.get("view") ?? "view="));
+      const entries = page.getByRole("menuitem");
+      await entries.first().waitFor();
+      expect(await entries.evaluateAll((items) => items.map((item) => item.getAttribute("href")))).toEqual([
+        `${MAIL_V2_PATH}?view=mine`,
+        `${MAIL_V2_PATH}?view=unassigned`,
+        `${MAIL_V2_PATH}?view=snoozed`,
+        `${MAIL_V2_PATH}?savedView=Saved1`,
+        `${MAIL_V2_PATH}?savedView=Saved2`,
+      ]);
+      await entries.first().click();
+      await page.waitForURL(/\?view=mine$/);
+      await settled(page);
+      expect(await tabs.locator('[aria-current="page"]').getAttribute("href")).toBe(`${MAIL_V2_PATH}?view=mine`);
+      await page.goBack();
+      await page.waitForURL(suite.server.url + MAIL_V2_PATH);
       await settled(page);
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a saved view chosen by keyboard leaves More and its tab takes only plain clicks", async () => {
+    const page = await open(MAIL_V2_PATH, 1920);
+    try {
+      const tabs = page.locator('[data-k2-workspace] [data-k2-part="Tabs"]');
+      const more = tabs.getByRole("button", { name: /Weitere/ });
+      const requests: string[] = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        // Until the live socket has caught up, a view change loads the full mailbox snapshot.
+        if (url.pathname.endsWith("/workspace-list") || url.pathname.endsWith("/workspace-route")) {
+          requests.push(url.searchParams.get("href") ?? "");
+        }
+      });
+      await more.press("Enter");
+      await page.getByRole("menuitem", { name: "Team", exact: true }).press("Enter");
+      await page.waitForURL(/\?savedView=Saved2$/);
+      const selected = tabs.getByRole("link", { name: "Team", exact: true });
+      await selected.waitFor({ state: "visible" });
+      expect(await selected.getAttribute("aria-current")).toBe("page");
+      expect(await selected.getAttribute("href")).toBe(`${MAIL_V2_PATH}?savedView=Saved2`);
+      await settled(page);
+      expect(await more.textContent()).toContain("+4");
+      await more.click();
+      await page.getByRole("menuitem").first().waitFor();
+      expect(await page.getByRole("menuitem").evaluateAll((items) => items.map((item) => item.getAttribute("href")))).toEqual([
+        `${MAIL_V2_PATH}?view=mine`,
+        `${MAIL_V2_PATH}?view=unassigned`,
+        `${MAIL_V2_PATH}?view=snoozed`,
+        `${MAIL_V2_PATH}?savedView=Saved1`,
+      ]);
+      await page.keyboard.press("Escape");
+      // Capture what Mail left to the browser, then suppress the actual second tab or download in this test.
+      const native = await selected.evaluate((link) => {
+        if (!(link instanceof HTMLAnchorElement)) return false;
+        const click = (element: Element, options: MouseEventInit) => {
+          let allowed = false;
+          document.addEventListener(
+            "click",
+            (event) => {
+              allowed = !event.defaultPrevented;
+              event.preventDefault();
+            },
+            { once: true },
+          );
+          element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...options }));
+          return allowed;
+        };
+        const other = document.createElement("a");
+        other.href = link.href;
+        document.body.append(other);
+        const unrelated = click(other, {});
+        other.remove();
+        const prevented = new MouseEvent("click", { bubbles: true, cancelable: true });
+        prevented.preventDefault();
+        link.dispatchEvent(prevented);
+        return (
+          unrelated &&
+          [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }].every((keys) => click(link, keys))
+        );
+      });
+      expect(native).toBe(true);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toContain("savedView=Saved2");
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -2570,8 +2649,24 @@ describe("Mailbox actions and settings", () => {
         return route.fulfill({ json: { ...context, mailbox: { ...context.mailbox, id: "Box001", name: "Kontakt" } } });
       });
       await page.route("**/Box001/health", (route) => route.fulfill({ json: { ...health, mailboxId: "Box001" } }));
-      await page.route("**/Box001/operations?*", (route) => route.fulfill({ json: { ...operations, mailboxId: "Box001" } }));
-      await page.route("**/Box001/commands", (route) => route.fulfill({ json: {} }));
+      const status = { ...operations, mailboxId: "Box001" };
+      await page.route("**/Box001/operations?*", (route) => route.fulfill({ json: status }));
+      await page.route("**/Box001/commands", (route) => {
+        status.recentCommands = [
+          {
+            id: "00000000-0000-4000-8000-000000000001",
+            kind: "sync_mailbox",
+            state: "queued",
+            errorCode: null,
+            attempt: 1,
+            providerEffectStarted: false,
+            createdAt: MAIL_V2_NOW,
+            updatedAt: MAIL_V2_NOW,
+            actions: [],
+          },
+        ];
+        return route.fulfill({ json: {} });
+      });
       await page.route("**/Box001/details", (route) =>
         route.fulfill({
           json: {
@@ -2632,11 +2727,23 @@ describe("Mailbox actions and settings", () => {
       const dialog = page.getByRole("dialog");
       await dialog.getByText("1 aktiver Link").waitFor();
       await dialog.getByRole("button", { name: "Status ansehen" }).click();
+      const recent = dialog.getByRole("list", { name: "Letzte Postfachaktivitäten" });
+      await recent.getByText("Postfach synchronisiert").waitFor();
+      expect(await recent.getAttribute("data-timeline")).toBe("");
       const request = page.waitForRequest("**/Box001/commands");
       const refreshed = page.waitForResponse("**/Box001/health");
       await dialog.getByRole("button", { name: "Jetzt abrufen", exact: true }).click();
       expect((await request).postDataJSON()).toMatchObject({ kind: "sync_mailbox" });
       await refreshed;
+      await recent.getByText("Postfachsynchronisierung", { exact: true }).waitFor();
+      expect(await visibleCount(recent.getByRole("listitem"))).toBe(1);
+      expect(await recent.textContent()).toContain("Eingeplant");
+      expect(await recent.locator("time").getAttribute("datetime")).toBe(MAIL_V2_NOW);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await settled(page);
+      expect(await visibleCount(recent.getByRole("listitem"))).toBe(1);
+      expect(await recent.evaluate((element) => element.clientWidth > 0 && element.scrollWidth <= element.clientWidth)).toBe(true);
+      await page.setViewportSize({ width: 1440, height: 900 });
       await dialog.getByRole("tab", { name: "Postfach", exact: true }).click();
       await dialog.getByRole("button", { name: "Verwalten", exact: true }).click();
       await dialog.getByText("Preisliste.pdf").waitFor();

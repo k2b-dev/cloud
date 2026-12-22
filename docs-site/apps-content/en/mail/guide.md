@@ -37,8 +37,12 @@ to you in **Assigned to me** and add the note there.
 ## Find a mailbox or conversation
 
 On a phone, open the mailbox title to switch mailboxes. On a larger screen, use
-the sidebar. Pinned mailboxes come first. **More** includes Archive, Trash, Junk,
-and saved views.
+the sidebar. Pinned mailboxes come first. **More** in the sidebar includes
+Archive, Trash and Junk.
+
+The **More** menu beside the tabs lists additional views, including saved
+views. Follow a link to switch views in place, or use your browser to open it
+in a new tab. The selected view moves to the tab row when space permits.
 
 | Task | Where to go |
 | --- | --- |
@@ -62,6 +66,11 @@ on the mailbox you chose, even if another inbox is open. Pin, unpin or hide
 the mailbox there. With access to the whole mailbox, open **Settings** to
 review the addresses, connection and access under **Mailbox**. Administrators
 can also check **Status**, start synchronization and manage **Shared attachments**.
+
+Under **Status**, **Recent activity** shows the latest synchronization, discovery,
+and repair jobs in a timeline. Each entry gives the time and outcome. When a job
+fails, look for its error code. If there are no recent jobs, Mail shows the last
+synchronization time when available.
 
 Use **Mailing lists** to review subscriptions and **External images** to
 change which senders can load images. Under **Email links**, choose

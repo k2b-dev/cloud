@@ -1,20 +1,22 @@
 import { type DateContext, dates, text } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
+import { Button, IconButton, InlineGuidance, NoticeCard, ProgressBar, toast, useLocale } from "@k2b/ui";
 import {
-  Button,
-  DataTable,
-  type DataTableColumn,
-  IconButton,
-  InlineGuidance,
-  NoticeCard,
-  Placeholder,
-  ProgressBar,
-  StatusBadge,
-  type StatusTone,
-  toast,
-  useLocale,
-} from "@k2b/ui";
-import { Button as ActionButton, Canvas, List, Menu, Row, Section, Text, VirtualList } from "@k2b/ui/v2";
+  Button as ActionButton,
+  type ActivityEntry,
+  Canvas,
+  Digest,
+  Empty,
+  Failed,
+  List,
+  Loading,
+  Menu,
+  Row,
+  Section,
+  type Status,
+  Text,
+  VirtualList,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
@@ -84,35 +86,51 @@ const activityLabel = (kind: RedactedOperatorCommand["kind"], messages: Messages
     verify_sender_identity: messages.senderVerification,
   })[kind];
 
-const activityState = (state: RedactedOperatorCommand["state"], messages: Messages): { label: string; icon: string; tone: StatusTone } => {
+const activityState = (state: RedactedOperatorCommand["state"], messages: Messages): { label: string; icon: string; tone?: Status } => {
   if (state === "confirmed" || state === "reconciled") {
-    return { label: messages.completed, icon: "ti-circle-check", tone: "ok" };
+    return { label: messages.completed, icon: "circle-check", tone: "ok" };
   }
   if (state === "failed") {
-    return { label: messages.failed, icon: "ti-alert-circle", tone: "error" };
+    return { label: messages.failed, icon: "alert-circle", tone: "bad" };
   }
   if (state === "ambiguous" || state === "needs_attention") {
-    return { label: messages.needsReview, icon: "ti-alert-triangle", tone: "warning" };
+    return { label: messages.needsReview, icon: "alert-triangle", tone: "warn" };
   }
   if (state === "executing") {
-    return { label: messages.inProgress, icon: "ti-loader-2 animate-spin", tone: "running" };
+    return { label: messages.inProgress, icon: "loader-2" };
   }
   if (state === "queued") {
-    return { label: messages.queued, icon: "ti-clock", tone: "neutral" };
+    return { label: messages.queued, icon: "clock" };
   }
-  return { label: messages.cancelled, icon: "ti-circle-minus", tone: "neutral" };
+  return { label: messages.cancelled, icon: "circle-minus" };
 };
 
-const recentActivityColumns = (messages: Messages): DataTableColumn<RedactedOperatorCommand>[] => [
-  { id: "activity", header: messages.activity, value: (row) => activityLabel(row.kind, messages) },
-  {
-    id: "detail",
-    header: messages.details,
-    value: (row) =>
-      row.errorCode ? messages.errorCode({ code: row.errorCode }) : row.attempt > 1 ? messages.attempt({ attempt: row.attempt }) : "",
-  },
-  { id: "updatedAt", header: messages.updated, value: "updatedAt", class: "w-36" },
-];
+/** Maintenance commands are redacted. There is no actor to attribute them to. */
+const recentActivity = (status: MailboxOperatorOperations, messages: Messages, dateConfig: DateContext): ActivityEntry[] => {
+  if (!status.recentCommands.length && status.sync.lastAt) {
+    const at = status.sync.lastAt;
+    return [
+      { icon: "circle-check", tone: "ok", text: messages.mailboxSynchronized, at, time: dates.formatDateTimeRelative(at, dateConfig) },
+    ];
+  }
+  return status.recentCommands.map((command) => {
+    const state = activityState(command.state, messages);
+    const detail = command.errorCode
+      ? messages.errorCode({ code: command.errorCode })
+      : command.attempt > 1
+        ? messages.attempt({ attempt: command.attempt })
+        : undefined;
+    return {
+      id: command.id,
+      icon: state.icon,
+      tone: state.tone,
+      text: activityLabel(command.kind, messages),
+      at: command.updatedAt,
+      time: dates.formatDateTimeRelative(command.updatedAt, dateConfig),
+      place: detail ? `${state.label} · ${detail}` : state.label,
+    };
+  });
+};
 
 export default function MailOperationalSettings(props: {
   mailbox: Mailbox;
@@ -167,6 +185,10 @@ export default function MailOperationalSettings(props: {
       attentionCommands: [...attention.values()],
       nextAttentionCursor: (rest.at(-1) ?? first).nextAttentionCursor,
     };
+  });
+  const activity = createMemo(() => {
+    const status = operatorStatus();
+    return status && recentActivity(status, messages(), props.dateConfig);
   });
   const updateSync = mutations.create<Mailbox, boolean>({
     mutation: async (syncEnabled, { abortSignal }) => {
@@ -504,77 +526,16 @@ export default function MailOperationalSettings(props: {
       <Section title={messages().recentActivity} summary={messages().recentActivityDescription}>
         <Canvas label={messages().recentMailboxActivity}>
           <Show when={operatorOperations.loading() && !operatorStatus()}>
-            <Placeholder state="loading" variant="panel" title={messages().loadingMailboxActivity} />
+            <Loading lead="timeline" lines={2} />
           </Show>
           <Show when={operatorOperations.error()}>
-            <Placeholder
-              state="error"
-              variant="panel"
-              title={messages().couldNotLoadMailboxActivity}
-              description={operatorOperations.error()?.message ?? messages().tryLoadMailboxStatusAgain}
-              action={
-                <Button variant="secondary" size="sm" type="button" onClick={() => void operatorOperations.refresh()}>
-                  <i class="ti ti-refresh" aria-hidden="true" />
-                  {messages().retry}
-                </Button>
-              }
-            />
+            {(error) => <Failed text={error().message} onRetry={() => void operatorOperations.refresh()} />}
           </Show>
-          <Show when={operatorStatus()}>
-            {(status) => (
-              <DataTable
-                rows={status().recentCommands}
-                columns={recentActivityColumns(messages())}
-                getRowId={(row) => row.id}
-                density="compact"
-                surface="paper"
-                stickyHeader={false}
-                ariaLabel={messages().recentMailboxActivity}
-                empty={
-                  status().sync.lastAt ? (
-                    <span class="inline-flex items-center gap-2">
-                      <i class="ti ti-circle-check" aria-hidden="true" />
-                      {messages().mailboxSynchronized}
-                      <time class="text-dimmed" datetime={status().sync.lastAt!}>
-                        {dates.formatDateTimeRelative(status().sync.lastAt!, props.dateConfig)}
-                      </time>
-                    </span>
-                  ) : (
-                    messages().noMaintenanceActivity
-                  )
-                }
-                renderCell={({ row, col, render }) => {
-                  if (col.id === "activity") {
-                    const state = activityState(row.state, messages());
-                    const completed = row.state === "confirmed" || row.state === "reconciled";
-                    return (
-                      <span class="flex min-w-0 items-center gap-2">
-                        <i class={`ti ${state.icon} shrink-0`} aria-hidden="true" />
-                        <span class="truncate font-medium text-primary">{activityLabel(row.kind, messages())}</span>
-                        <Show when={!completed}>
-                          <StatusBadge tone={state.tone} label={state.label} />
-                        </Show>
-                      </span>
-                    );
-                  }
-                  if (col.id === "detail") {
-                    const detail = row.errorCode
-                      ? messages().errorCode({ code: row.errorCode })
-                      : row.attempt > 1
-                        ? messages().attempt({ attempt: row.attempt })
-                        : null;
-                    return detail ? <span class="text-secondary">{detail}</span> : <span class="text-dimmed">—</span>;
-                  }
-                  if (col.id === "updatedAt") {
-                    return (
-                      <time class="whitespace-nowrap text-dimmed" datetime={row.updatedAt}>
-                        {dates.formatDateTimeRelative(row.updatedAt, props.dateConfig)}
-                      </time>
-                    );
-                  }
-                  return render(row.updatedAt);
-                }}
-              />
+          <Show when={activity()}>
+            {(entries) => (
+              <Show when={entries().length} fallback={<Empty icon="history" text={messages().noMaintenanceActivity} />}>
+                <Digest timeline label={messages().recentMailboxActivity} activity={entries()} />
+              </Show>
             )}
           </Show>
         </Canvas>
