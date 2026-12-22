@@ -492,6 +492,7 @@ describe("Mail folder settings", () => {
     const page = await load({ context: phone, locale: "de" });
     try {
       await trigger(page, "Important", 0).tap();
+      await layoutSettled(page);
       const menu = (await page.evaluate(`(${openMenu.toString()})()?.getBoundingClientRect().toJSON()`)) as DOMRect;
       expect(menu.left).toBeGreaterThanOrEqual(0);
       expect(menu.right).toBeLessThanOrEqual(390);
