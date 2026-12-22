@@ -632,6 +632,15 @@ describe("the account list on v2", () => {
       });
       const again = tab.getByRole("button", { name: "Erneut versuchen" });
       await again.waitFor();
+      await settled(tab);
+      // A retry can still be mounted below the fold if spacer replacement lost the scroll offset.
+      expect(
+        await again.evaluate((button) => {
+          const view = button.closest(".k2-table-scroll")!.getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          return box.top >= view.top && box.bottom <= view.bottom + 1;
+        }),
+      ).toBe(true);
       expect(await tab.locator('[data-virtual-index="99"]:visible').count()).toBe(1);
       expect(requests).toHaveLength(1);
       await again.click();

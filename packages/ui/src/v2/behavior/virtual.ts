@@ -966,7 +966,9 @@ export const useVirtualRows = (options: {
     if (scroller) scroller.scrollTop = offset;
     core?.refresh();
     read();
-    retainedOffset = scroller?.scrollTop;
+    // WebKit can clamp the live offset while the old spacers leave. Reapply the intended
+    // position after the keyed rows settle, when the scrollport knows its final height.
+    retainedOffset = offset;
     if (further) settleFrame = requestAnimationFrame(() => settle(place, now, still, left - 1));
   };
   // a place given up or replaced ends its steps (read first: `settling` is no signal, and the effect must follow `restore`)
