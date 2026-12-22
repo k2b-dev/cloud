@@ -15,6 +15,36 @@ afterAll(async () => {
   server?.stop();
 });
 
+for (const mode of ["source", "rich"]) {
+  test(`the real ${mode} editor opens and filters the slash menu on a new line`, async () => {
+    const page = await browser.newPage();
+    const errors = pageErrors(page);
+    try {
+      await page.goto(new URL("?" + mode, server.url).href);
+      await page.waitForFunction(() => window.offlineNotebook?.ready() && window.offlineNotebook.text() === "Saved\n");
+      await page.locator(".cm-content").click();
+      await page.keyboard.press("ControlOrMeta+End");
+      await page.keyboard.type("/");
+      const menu = page.locator(".cm-tooltip-autocomplete");
+      await menu.waitFor({ timeout: 3500 });
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden", timeout: 2500 });
+      await page.keyboard.press("Backspace");
+      await page.keyboard.type("/h2");
+      await menu
+        .locator('[aria-selected="true"]')
+        .filter({ hasText: /Heading 2/i })
+        .waitFor({ timeout: 3500 });
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.offlineNotebook.text() === "Saved\n## ", null, { timeout: 3000 });
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+}
+
 test("Notebook typing survives a discarded page and clears device input only after durable storage", async () => {
   const context = await browser.newContext();
   try {

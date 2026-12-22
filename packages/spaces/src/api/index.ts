@@ -38,7 +38,6 @@ import {
   CreateTaskChecklistEntrySchema,
   CreateWormholeSchema,
   ErrorResponseSchema,
-  EstimateSuggestionResultSchema,
   GrantAccessSchema,
   ItemFilterResponseSchema,
   ItemFilterSchema,
@@ -121,13 +120,12 @@ import { spacesService } from "../service";
 import { isSpaceResourceId, permissionFromScopes, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "../service/access";
 import { InvalidActivityCursorError, type SpaceActivityIdentity } from "../service/activity";
 import { presentActivityOrigins } from "../service/activity-origins";
-import { spaceActivityRow } from "../service/activity-timeline";
+import { itemActivityRow } from "../service/activity-timeline";
 import { authorizedSpace } from "../service/authorized-space";
 import { resolveByteRange } from "../service/byte-range";
 import { loadCalendarEvents, loadCalendarSources } from "../service/calendar-view";
 import type { BoardOrderEntry } from "../service/columns";
 import type { CommentAuthor } from "../service/comments";
-import { suggestEstimate } from "../service/estimate-suggestion";
 import { spacesLive } from "../service/live";
 import { spacesLiveChannels } from "../service/live-channels";
 import { isMailInvitationIntegrationAvailable } from "../service/mail-integration";
@@ -268,6 +266,8 @@ const SpaceActivityRowSchema = z.object({
   at: z.string(),
   icon: z.string(),
   sentence: z.string(),
+  by: z.string(),
+  summary: z.string(),
   count: z.number().int(),
   origin: z.object({ name: z.string(), href: z.string().nullable(), runHref: z.string().nullable() }).optional(),
 });
@@ -1100,46 +1100,6 @@ const app = new Hono<AuthContext>()
       if (!item.ok) return respond(c, item);
       if (item.data.startsAt || item.data.endsAt) return respond(c, fail(err.badInput("Item is not a task")));
       return respond(c, ok(await spacesService.item.checklist.list({ itemId: item.data.id })));
-    },
-  )
-  .post(
-    "/:id/items/:itemId/estimate-suggestion",
-    describeRoute({
-      tags: ["Spaces"],
-      summary: "Suggest a task estimate",
-      description:
-        "Asks the assistant for the task's duration from its title, description, and checklist, for the edit form to offer. Requires write access. The answer is a suggestion, never stored as the task's estimate; it costs the caller's assistant allowance once per task text and language.",
-      ...requiresAuth,
-      responses: {
-        200: jsonResponse(EstimateSuggestionResultSchema, "Suggestion, no suggestion, or why there is none"),
-        400: jsonResponse(ErrorResponseSchema, "Item is not a task"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "Item not found"),
-      },
-    }),
-    async (c) => {
-      const access = await checkSpaceAccess(c, c.req.param("id") ?? "", "write");
-      if (access.error) return access.error;
-      const item = await requireItemInSpace(access.internalId!, c.req.param("itemId") ?? "");
-      if (!item.ok) return respond(c, item);
-      if (item.data.startsAt || item.data.endsAt) return respond(c, fail(err.badInput("Item is not a task")));
-      const checklist = await spacesService.item.checklist.list({ itemId: item.data.id });
-      return respond(
-        c,
-        ok(
-          await suggestEstimate({
-            source: {
-              itemId: item.data.id,
-              title: item.data.title,
-              description: item.data.description,
-              checklist: checklist.map((entry) => entry.label),
-            },
-            subject: c.get("accessSubject"),
-            locale: getLocale(c),
-            signal: c.req.raw.signal,
-          }),
-        ),
-      );
     },
   )
   .post(
@@ -3107,7 +3067,7 @@ const app = new Hono<AuthContext>()
               ...event,
               space: { id: event.space.shortId, name: event.space.name, color: event.space.color },
               item: event.item ? { id: event.item.shortId, title: event.item.title } : null,
-              row: spaceActivityRow(event, {
+              row: itemActivityRow(event, {
                 viewer,
                 assigneeId,
                 locale,

@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { createRoot } from "solid-js";
-import { type SavedQuery, type SqlClient, SqlClientError, type SqlResult } from "./sql-client";
+import { type SqlClient, SqlClientError, type SqlResult } from "./sql-client";
 import { consoleSqlParameterNames, createSqlConsoleController, type SqlConsoleControllerOptions } from "./sql-console-controller";
-import { SQL_TEST_NOW, SQL_TEST_RUN_ID, sqlTestLimits, sqlTestQuery, sqlTestResult } from "./sql-test-fixtures";
+import { SQL_TEST_NOW, SQL_TEST_RUN_ID, sqlTestLimits, sqlTestResult } from "./sql-test-fixtures";
 
 const disposals: Array<() => void> = [];
 afterEach(() => {
@@ -34,20 +34,6 @@ const harness = (overrides: Partial<SqlConsoleControllerOptions> = {}, api: Part
       requests.push({ kind: "limits" });
       return sqlTestLimits;
     },
-    list: async () => ({ items: [], total: 0, nextOffset: null }),
-    get: async () => sqlTestQuery,
-    create: async (_base, input) => {
-      requests.push({ kind: "create", input });
-      return { ...sqlTestQuery, ...input, params: input.params ?? {} };
-    },
-    update: async (_base, _id, input) => {
-      requests.push({ kind: "update", input });
-      return { ...sqlTestQuery, ...input, params: input.params ?? {}, revision: input.expectedRevision + 1 };
-    },
-    delete: async () => {
-      requests.push({ kind: "delete" });
-      return { deleted: true };
-    },
     ...api,
   };
   const controller = createRoot((dispose) => {
@@ -57,7 +43,6 @@ const harness = (overrides: Partial<SqlConsoleControllerOptions> = {}, api: Part
       initial: { limits: sqlTestLimits },
       locale: () => "de",
       newRunId: () => SQL_TEST_RUN_ID,
-      newOperationId: () => SQL_TEST_RUN_ID,
       clock: {
         now: () => now,
         schedule: (run, delay) => {
@@ -202,13 +187,9 @@ test("cancel starts endpoint call before aborting fetch, and ignores a late succ
   expect(c.state()).toMatchObject({ code: "CANCELLED" });
   expect(c.lastResult()).toBeNull();
 });
-test("quota blocks run until exact reset time, survives edits and leaves saving enabled", async () => {
+test("quota blocks run until exact reset time, survives edits", async () => {
   let runs = 0;
-  const {
-    controller: c,
-    advance,
-    requests,
-  } = harness(
+  const { controller: c, advance } = harness(
     {},
     {
       run: async () => {
@@ -222,11 +203,8 @@ test("quota blocks run until exact reset time, survives edits and leaves saving 
   c.setSql("SELECT 2");
   expect(c.quotaBlocked()).toBe(true);
   expect(c.canRun()).toBe(false);
-  expect(c.canSave()).toBe(true);
   await c.run();
   expect(runs).toBe(1);
-  await c.saveAs("Query");
-  expect(requests.some((request) => request.kind === "create")).toBe(true);
   advance(9999);
   expect(c.canRun()).toBe(false);
   advance(1);
@@ -270,52 +248,6 @@ test("failed limits fetch offers retry, and a stale GET cannot replace run limit
   expect(c.limits()?.queriesUsed).toBe(12);
   expect(c.limitsError()).toBeNull();
 });
-test("load/save/revision conflict preserve edits, with explicit reload and save-as recovery", async () => {
-  let conflict = false;
-  const updates: unknown[] = [];
-  const { controller: c } = harness(
-    {},
-    {
-      update: async (_base, _id, input) => {
-        updates.push(input);
-        if (conflict) throw new SqlClientError("CONFLICT", "stale", 409);
-        return { ...sqlTestQuery, ...input, params: input.params ?? {}, revision: 3 };
-      },
-    },
-  );
-  c.loadSaved(sqlTestQuery);
-  expect(c.chosenQuery()).toEqual({ id: "Qry001", name: "CPU", revision: 2, dirty: false });
-  c.setParameter("host", "db-01");
-  expect(c.chosenQuery()?.dirty).toBe(true);
-  await c.save();
-  expect(updates[0]).toMatchObject({ expectedRevision: 2, params: { host: "db-01" } });
-  expect(c.chosenQuery()?.revision).toBe(3);
-  expect(c.chosenQuery()?.dirty).toBe(false);
-  conflict = true;
-  c.setSql("SELECT 42");
-  await c.save();
-  expect(c.saveError()?.code).toBe("CONFLICT");
-  expect(c.sql()).toBe("SELECT 42");
-  expect(c.chosenQuery()?.revision).toBe(3);
-  expect(c.statusBand().action?.kind).toBe("reload-saved");
-  await c.saveAs("Copy");
-  expect(c.chosenQuery()?.name).toBe("Copy");
-  expect(c.sql()).toBe("SELECT 42");
-  await c.delete();
-  expect(c.chosenQuery()).toBeNull();
-  expect(c.sql()).toBe("SELECT 42");
-});
-test("edits and selection changes during saves are preserved", async () => {
-  const saving = deferred<SavedQuery>();
-  const { controller: c } = harness({}, { update: () => saving.promise });
-  c.loadSaved(sqlTestQuery);
-  const pending = c.save();
-  c.setSql("SELECT 2");
-  saving.resolve({ ...sqlTestQuery, revision: 3 });
-  await pending;
-  expect(c.sql()).toBe("SELECT 2");
-  expect(c.chosenQuery()?.dirty).toBe(true);
-});
 test("assistant failure/retry uses the current SQL and values without ever changing them", async () => {
   const launches: unknown[] = [];
   const { controller: c } = harness({
@@ -324,7 +256,8 @@ test("assistant failure/retry uses the current SQL and values without ever chang
       throw new Error("offline");
     },
   });
-  c.loadSaved(sqlTestQuery);
+  c.setSql("SELECT :host");
+  c.setParameter("host", "web-01");
   await c.launchAssistant();
   expect(c.assistantState()).toBe("failed");
   expect(c.assistantBand()).toMatchObject({ kind: "error", message: "Der Assistant ließ sich nicht öffnen" });
@@ -332,8 +265,8 @@ test("assistant failure/retry uses the current SQL and values without ever chang
   expect(c.statusBand().action?.kind).toBe("retry-assistant");
   c.setParameter("host", "db-01");
   await c.retryAssistant();
-  expect(launches[1]).toMatchObject({ sql: sqlTestQuery.sql, params: { host: "db-01" }, queryName: "CPU", locale: "de" });
-  expect(c.sql()).toBe(sqlTestQuery.sql);
+  expect(launches[1]).toMatchObject({ sql: "SELECT :host", params: { host: "db-01" }, locale: "de" });
+  expect(c.sql()).toBe("SELECT :host");
 });
 test.each([
   [
@@ -438,18 +371,20 @@ test("successful last-budget run blocks the next run and preserves the result", 
 import { buildPulseWorkspaceHref, readWorkspacePathState } from "./routes";
 import { sqlConsoleInitialState } from "./sql-console-controller";
 
-test("SSR and browser derive identical initial SQL/query/values from a reloadable URL", () => {
+test("SSR and browser derive identical initial SQL and values from a reloadable URL", () => {
   const route = readWorkspacePathState(
-    buildPulseWorkspaceHref({ baseId: "Base01", state: { view: "sql", queryId: "Qry001", params: { host: "db-01" }, settings: "usage" } }),
+    buildPulseWorkspaceHref({
+      baseId: "Base01",
+      state: { view: "sql", sql: "SELECT :host", params: { host: "db-01" }, settings: "usage" },
+    }),
     "Base01",
   );
-  const initial = sqlConsoleInitialState(route, { query: sqlTestQuery, limits: sqlTestLimits, error: null });
+  const initial = sqlConsoleInitialState(route, { limits: sqlTestLimits, error: null });
   const { controller: c } = harness({ initial });
-  expect(c.sql()).toBe(sqlTestQuery.sql);
+  expect(c.sql()).toBe("SELECT :host");
   expect(c.parameterValues()).toEqual({ host: "db-01" });
-  expect(c.chosenQuery()).toMatchObject({ id: "Qry001", revision: 2, dirty: true });
   const empty = sqlConsoleInitialState(readWorkspacePathState("/app/pulse/Base01/sql", "Base01"));
-  expect(empty).toMatchObject({ sql: "", params: {}, query: null });
+  expect(empty).toMatchObject({ sql: "", params: {} });
 });
 
 test("SSR limits failures can be retried without running SQL", async () => {
@@ -476,67 +411,6 @@ test("a GET started during a run cannot overwrite its newer limits snapshot", as
   expect(c.limitsLoading()).toBe(false);
 });
 
-test("saved-query edits survive URL restoration including an intentionally empty draft", () => {
-  const routes: import("./routes").WorkspaceRouteState[] = [];
-  const { controller: c } = harness({
-    initial: { query: sqlTestQuery, limits: sqlTestLimits },
-    onRouteChange: (state) => routes.push(state),
-  });
-  c.setSql("SELECT 2");
-  expect(routes.at(-1)?.sql).toBe("SELECT 2");
-  c.setSql("");
-  expect(routes.at(-1)?.sql).toBe("");
-});
-
-test("a lost save response retries the same write receipt instead of creating another query", async () => {
-  const keys: Array<string | undefined> = [];
-  const { controller: c } = harness(
-    {},
-    {
-      create: async (_base, input, _signal, key) => {
-        keys.push(key);
-        if (keys.length === 1) throw new TypeError("Connection lost after write");
-        return { ...sqlTestQuery, ...input, params: input.params ?? {} };
-      },
-    },
-  );
-  c.setSql("SELECT 1");
-  expect(await c.saveAs("Answer")).toBeNull();
-  expect(c.statusBand().action?.kind).toBe("retry-save");
-  await c.statusBand().action?.run();
-  expect(keys).toEqual([SQL_TEST_RUN_ID, SQL_TEST_RUN_ID]);
-});
-
-test("delete retries retain the receipt and a reread revision requires a new operation", async () => {
-  const calls: Array<{ revision: number; key?: string }> = [];
-  let operation = 0;
-  const { controller: c } = harness(
-    { newOperationId: () => `delete-operation-${++operation}` },
-    {
-      get: async () => ({ ...sqlTestQuery, revision: 3, sql: "SELECT 3" }),
-      delete: async (_base, _id, revision, _signal, key) => {
-        calls.push({ revision, key });
-        if (calls.length === 1) throw new TypeError("Connection lost");
-        if (revision === 2) throw new SqlClientError("CONFLICT", "stale", 409);
-        return { deleted: true };
-      },
-    },
-  );
-  c.loadSaved(sqlTestQuery);
-  expect(await c.delete()).toBe(false);
-  expect(c.statusBand().action?.kind).toBe("retry-delete");
-  await c.statusBand().action?.run();
-  expect(c.statusBand().action?.kind).toBe("reload-saved");
-  await c.statusBand().action?.run();
-  expect(c.chosenQuery()?.revision).toBe(3);
-  expect(await c.delete()).toBe(true);
-  expect(calls).toEqual([
-    { revision: 2, key: "delete-operation-1" },
-    { revision: 2, key: "delete-operation-1" },
-    { revision: 3, key: "delete-operation-2" },
-  ]);
-});
-
 test("SQL errors expose the scrubbed cause next to their location", async () => {
   const { controller: c } = harness(
     {},
@@ -550,46 +424,6 @@ test("SQL errors expose the scrubbed cause next to their location", async () => 
   await c.run();
   expect(c.statusBand().message).toContain("Zeile 1");
   expect(c.statusBand().message).toContain("Unknown identifier missing_column");
-});
-
-test("save-as name conflicts request a new name rather than reloading an absent query", async () => {
-  let chooseName = 0;
-  const names: string[] = [];
-  const { controller: c } = harness(
-    {
-      onSaveAsRequested: () => {
-        chooseName++;
-      },
-    },
-    {
-      create: async (_base, input) => {
-        names.push(input.name);
-        if (input.name === "Taken") throw new SqlClientError("CONFLICT", "name exists", 409);
-        return { ...sqlTestQuery, ...input, params: input.params ?? {} };
-      },
-    },
-  );
-  c.setSql("SELECT 42");
-  await c.saveAs("Taken");
-  expect(c.statusBand().message).toContain("anderen Namen");
-  expect(c.statusBand().action?.kind).toBe("save-as");
-  await c.statusBand().action?.run();
-  expect(chooseName).toBe(1);
-  expect(names).toEqual(["Taken"]);
-  await c.saveAs("Free");
-  expect(c.chosenQuery()?.name).toBe("Free");
-  expect(c.sql()).toBe("SELECT 42");
-});
-
-test("draft protection covers new SQL and edits to a saved query or its parameters", () => {
-  const { controller: c } = harness();
-  expect(c.hasUnsavedChanges()).toBe(false);
-  c.setSql("SELECT 42");
-  expect(c.hasUnsavedChanges()).toBe(true);
-  c.loadSaved({ ...sqlTestQuery, sql: "SELECT :host", params: { host: "a" } });
-  expect(c.hasUnsavedChanges()).toBe(false);
-  c.setParameter("host", "b");
-  expect(c.hasUnsavedChanges()).toBe(true);
 });
 
 test("quota rejection refreshes the canonical usage without clearing its run block", async () => {
@@ -612,7 +446,6 @@ test("quota rejection refreshes the canonical usage without clearing its run blo
   expect(reads).toBe(1);
   expect(c.limits()?.queriesUsed).toBe(600);
   expect(c.canRun()).toBe(false);
-  expect(c.canSave()).toBe(true);
 });
 
 test("quota usage refresh failure stays visible and retry never unblocks SQL early", async () => {
@@ -657,22 +490,16 @@ test("input counters remain available alongside budgets and limits keep separate
   expect(c.inputParametersOverLimit()).toBe(true);
 });
 
-test("missing diagnosis and recovery survive simultaneous save and Assistant errors", async () => {
-  const save = deferred<SavedQuery>();
+test("missing diagnosis and recovery survive an Assistant error", async () => {
   let focused = "";
-  const { controller: c, requests } = harness(
-    {
-      focusParameter: (name) => {
-        focused = name;
-      },
-      launchAssistant: async () => {
-        throw new Error("Assistant unavailable");
-      },
+  const { controller: c, requests } = harness({
+    focusParameter: (name) => {
+      focused = name;
     },
-    { create: () => save.promise },
-  );
-  c.setSql("SELECT 1");
-  const saving = c.saveAs("Answer");
+    launchAssistant: async () => {
+      throw new Error("Assistant unavailable");
+    },
+  });
   c.setSql("SELECT :missing");
   await c.run();
   const diagnosis = {
@@ -681,13 +508,9 @@ test("missing diagnosis and recovery survive simultaneous save and Assistant err
       "Für :missing fehlt ein Wert. Jeder Parameter im SQL braucht einen Wert. Trag ihn unten im Editor ein. Pulse prüft das vor dem Start.",
   };
   expect(c.missingParameter()).toEqual(diagnosis);
-  save.reject(new Error("Save unavailable"));
-  await saving;
-  expect(c.saveErrorBand()?.action?.kind).toBe("retry-save");
   await c.launchAssistant();
   expect(c.statusBand().action?.kind).toBe("retry-assistant");
   expect(c.assistantBand()?.action?.kind).toBe("retry-assistant");
-  expect(c.saveErrorBand()?.action?.kind).toBe("retry-save");
   expect(c.missingParameter()).toEqual(diagnosis);
   expect(c.runErrorBand()?.message).toBe(":missing ohne Wert · nichts gerechnet");
   await c.runErrorBand()?.action?.run();
@@ -696,43 +519,7 @@ test("missing diagnosis and recovery survive simultaneous save and Assistant err
   c.setParameter("missing", "1");
   expect(c.missingParameter()).toBeNull();
   expect(c.runErrorBand()).toBeNull();
-  expect(c.saveErrorBand()?.action?.kind).toBe("retry-save");
   expect(c.assistantBand()?.action?.kind).toBe("retry-assistant");
-});
-
-test("running blocks save, save-as and an existing retry while quota still permits saving", async () => {
-  const pending = deferred<SqlResult>();
-  let creates = 0;
-  const { controller: c } = harness(
-    {},
-    {
-      run: () => pending.promise,
-      create: async (_base, input) => {
-        creates++;
-        if (creates === 1) throw new Error("Lost write response");
-        return { ...sqlTestQuery, ...input, params: input.params ?? {} };
-      },
-    },
-  );
-  c.setSql("SELECT 1");
-  await c.saveAs("Answer");
-  const retry = c.saveErrorBand()?.action;
-  expect(retry?.kind).toBe("retry-save");
-  const running = c.run();
-  expect(c.canSave()).toBe(false);
-  expect(await c.save()).toBeNull();
-  expect(await c.saveAs("Copy")).toBeNull();
-  await retry?.run();
-  expect(creates).toBe(1);
-  pending.resolve({ ...sqlTestResult, limits: { ...sqlTestLimits, queriesUsed: 600 } });
-  await running;
-  expect(c.quotaBlocked()).toBe(true);
-  expect(c.canRun()).toBe(false);
-  expect(c.canSave()).toBe(true);
-  expect(c.lastResult()?.rows).toEqual(sqlTestResult.rows);
-  await retry?.run();
-  expect(creates).toBe(2);
-  expect(c.chosenQuery()?.name).toBe("Answer");
 });
 
 test.each(["SQL_ERROR", "QUOTA"])("a delayed %s cannot attach to a programmatically edited run snapshot", async (code) => {
@@ -799,4 +586,58 @@ test("localized run failures separate short status from recovery without inventi
       }
     }
   }
+});
+
+test("history restores the executed SQL and its parameters without executing or keeping results", async () => {
+  let seq = 0;
+  const { controller: c, requests } = harness({ newRunId: () => String(++seq) });
+  c.setSql("SELECT :host");
+  await c.run();
+  expect(c.history()).toEqual([]);
+  c.setParameter("host", "web-01");
+  await c.run();
+  expect(c.hasDraft()).toBe(false);
+  const first = c.history()[0]!;
+  expect(first).toEqual({ id: "1", sql: "SELECT :host", at: SQL_TEST_NOW, params: { host: "web-01" }, status: "ok" });
+  c.setParameter("host", "web-02");
+  expect(c.hasDraft()).toBe(true);
+  c.setSql("SELECT 2");
+  expect(c.hasDraft()).toBe(true);
+  await c.run();
+  c.recall(first);
+  expect(c.sql()).toBe(first.sql);
+  expect(c.hasDraft()).toBe(false);
+  expect(c.lastResult()).toBeNull();
+  expect(c.parameterValues()).toEqual({ host: "web-01" });
+  expect(requests.filter((r) => r.kind === "run")).toHaveLength(2);
+  for (let i = 0; i < 20; i++) await c.run();
+  expect(c.history()).toHaveLength(20);
+  expect(c.history()[0]?.id).toBe("22");
+  c.setSql("SELECT 3");
+  c.recall(first);
+  expect(c.sql()).toBe("SELECT 3");
+  expect(harness({}).controller.history()).toEqual([]);
+});
+
+test("cancelled runs and server errors are distinct in history, including after a late response", async () => {
+  const running = deferred<SqlResult>();
+  let seq = 0;
+  const { controller: c } = harness(
+    { newRunId: () => String(++seq) },
+    {
+      run: async () => {
+        if (seq === 1) return running.promise;
+        throw new SqlClientError("SQL_ERROR", "failed", 400);
+      },
+    },
+  );
+  c.setSql("SELECT 1");
+  const pending = c.run();
+  expect(c.history()[0]?.status).toBe("running");
+  await c.cancel();
+  running.resolve(sqlTestResult);
+  await pending;
+  c.setSql("SELECT 2");
+  await c.run();
+  expect(c.history().map((e) => e.status)).toEqual(["error", "cancelled"]);
 });

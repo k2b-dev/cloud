@@ -3,9 +3,9 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import type { RailShortcut } from "@k2b/cloud/contracts";
 import { RailAccessSchema, type RailAdminEntry, RailAdminInputSchema, RailAdminSchema, type RailAdminState } from "@k2b/cloud/contracts";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
-import { IconInput, useLocale } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
@@ -13,6 +13,7 @@ import {
   Choice,
   Dialog,
   Field,
+  IconInput,
   Input,
   Menu,
   type NavProps,
@@ -25,7 +26,6 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
-import { leavePage } from "../../leave-page";
 import { adminToasts } from "../_area/toasts";
 import { railAdminMessages } from "./messages";
 
@@ -120,7 +120,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
       setError(null);
       try {
         setState(await persist(next, t(), abortSignal));
-        if (leave) return leavePage(() => navigateTo(NAVIGATION_PATH));
+        if (leave) return swapPage(NAVIGATION_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof Error ? failure.message : t().error);
@@ -261,12 +261,10 @@ export default function NavigationScreen(props: NavigationScreenProps) {
                     <Input type="url" value={link()?.href ?? ""} disabled={busy()} onInput={(href) => updateLink({ href })} />
                   </Field>
                   <Field name="icon" label={t().icon}>
-                    {/* k2b-ui gap: no icon picker in v2; the v1 picker stands in. */}
                     <IconInput
-                      aria-label={t().icon}
-                      value={() => link()?.icon ?? "ti ti-link"}
+                      value={link()?.icon ?? "ti ti-link"}
                       clearable={false}
-                      onValueChange={(value) => updateLink({ icon: value ?? "ti ti-link" })}
+                      onChange={(value) => updateLink({ icon: value ?? "ti ti-link" })}
                     />
                   </Field>
                 </>

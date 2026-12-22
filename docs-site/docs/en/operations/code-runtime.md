@@ -144,14 +144,12 @@ review the new Code, then enable its schedule. See
 
 The replacement starts a normal turn in the owner's chat. Required approvals
 wait there and the Code run ends promptly; this differs from routines that
-refuse approval-needed tools. Each provider call uses the owner's normal
-interactive AI budget and settles to actual usage. The existing Assistant USD
-budget rules, when enabled, supply the bound and reset window; no new count
-setting is added. Disabled Assistant budgets retain normal unlimited owner usage.
-The existing Code and Code-owner daily USD limits also count these actual
-costs. A turn never allocates the full Code attempt allowance, so several cheap
-turns can run without consuming the full allowance for `core.ai.generate` and
-`core.ai.decide`. The normal loop and step limits still bound each turn. See the
+refuse tools that require approval. Each provider call uses the owner's
+normal Assistant allowance and the daily limits for the Code and its owner.
+All amounts use the installation's accounting unit. A request can start with
+any positive balance. Calls in progress can exceed it. The next request
+checks the new total. The attempt limit for `core.ai.generate` and
+`core.ai.decide` is separate. Loop and step limits still apply. See the
 [capability contract](/en/docs/platform/capabilities#write-to-a-gustav-chat)
 for states, budget codes and a cost example. Bounded text tasks can keep
 `core.ai.generate` instead of starting a tool-using turn.

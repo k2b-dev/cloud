@@ -12,7 +12,6 @@ export const mailboxMenuOptions = (overrides: Partial<MailboxMenuOptions> = {}):
   canWrite: true,
   canAdmin: true,
   assignedOnly: false,
-  managementOpening: null,
   settingsOpening: false,
   detailsOpening: false,
   onOpenDetails: () => {},

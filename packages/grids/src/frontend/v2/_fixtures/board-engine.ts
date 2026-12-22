@@ -127,9 +127,9 @@ export const BOARD_BASES: Record<"aufgaben" | "deals", Base> = {
       {
         label: "",
         places: [
-          { id: "projekte", name: "Projekte", icon: "table", count: 3 },
-          { id: "aufgaben", name: "Aufgaben", icon: "table", count: 44 },
-          { id: "abhaengigkeiten", name: "Abhängigkeiten", icon: "table", count: 18 },
+          { id: "projekte", name: "Projekte", icon: "table" },
+          { id: "aufgaben", name: "Aufgaben", icon: "table" },
+          { id: "abhaengigkeiten", name: "Abhängigkeiten", icon: "table" },
         ],
       },
     ],
@@ -143,10 +143,10 @@ export const BOARD_BASES: Record<"aufgaben" | "deals", Base> = {
       {
         label: "",
         places: [
-          { id: "firmen", name: "Firmen", icon: "table", count: 86 },
-          { id: "kontakte", name: "Kontakte", icon: "table", count: 214 },
-          { id: "deals", name: "Deals", icon: "table", count: 45 },
-          { id: "aktivitaeten", name: "Aktivitäten", icon: "table", count: 612 },
+          { id: "firmen", name: "Firmen", icon: "table" },
+          { id: "kontakte", name: "Kontakte", icon: "table" },
+          { id: "deals", name: "Deals", icon: "table" },
+          { id: "aktivitaeten", name: "Aktivitäten", icon: "table" },
         ],
       },
     ],

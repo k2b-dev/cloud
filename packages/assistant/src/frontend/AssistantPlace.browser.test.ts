@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AiConversation, AiStoredMessage } from "@k2b/cloud/ai";
+import type { PanelPageContext } from "@k2b/cloud/contracts";
 import type { Browser, Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import type { AssistantPlaceView } from "./assistant-place";
@@ -340,7 +341,7 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
           `<script>window.harness = ${JSON.stringify(harness).replace(/</g, "\\u003c")};</script><script type="module" src="/harness.js"></script></body></html>`,
       });
     }
-    const place = /^\/api\/ai\/places\/kontakt\.conversation\/(\w+)$/.exec(url.pathname);
+    const place = /^\/api\/ai\/places\/(?:kontakt\.conversation|mail\.mailbox)\/(\w+)$/.exec(url.pathname);
     if (place) {
       const id = place[1]!;
       placeCalls.push(id);
@@ -419,22 +420,23 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
     : `/app/assistant/panel${scenario.conversationId ? `?conversation=${scenario.conversationId}` : ""}`;
   await page.goto(`${assets.url.origin}${path}`, { timeout: 30_000 });
   /** The host page moved: the panel receives the next context, as the shell's receiver delivers it. */
-  const navigateHost = (seq: number, id: string | null) =>
-    page.evaluate(
-      ([next]) => {
-        document.getElementById("cloud-panel-context")!.textContent = JSON.stringify(next);
-        window.dispatchEvent(new Event("cloud.panel.context.changed"));
-      },
-      [id ? { v: 1, seq, pageId, app: "kontakt", scope: placeRef(id) } : { v: 1, seq, pageId, app: "kontakt" }] as const,
-    );
+  const publishHostContext = (next: PanelPageContext | null) =>
+    page.evaluate((context) => {
+      document.getElementById("cloud-panel-context")!.textContent = JSON.stringify(context);
+      window.dispatchEvent(new Event("cloud.panel.context.changed"));
+    }, next);
+  const navigateHost = (seq: number, id: string | null, message?: string) =>
+    publishHostContext({
+      v: 1,
+      seq,
+      pageId,
+      app: "kontakt",
+      ...(id ? { scope: placeRef(id) } : {}),
+      ...(id && message ? { open: [{ type: "kontakt.message", id: message }] } : {}),
+    });
   const setAnswer = async (id: string, answer: AssistantPlaceView) => {
     scenario.answers[id] = answer;
   };
-  const withdrawContext = () =>
-    page.evaluate(() => {
-      document.getElementById("cloud-panel-context")!.textContent = "null";
-      window.dispatchEvent(new Event("cloud.panel.context.changed"));
-    });
   return {
     page,
     scenario,
@@ -450,7 +452,8 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
     holdChats,
     heldChats,
     navigateHost,
-    withdrawContext,
+    publishHostContext,
+    withdrawContext: () => publishHostContext(null),
     close: () => context.close(),
   };
 };
@@ -820,6 +823,98 @@ describe("Gustav at a place", () => {
       await h.close();
     }
   }, 60_000);
+
+  for (const withdraw of [false, true])
+    test(`an in-progress message keeps its first detail across host navigation (withdraw: ${withdraw})`, async () => {
+      const h = await open(panel, { place: "u_marta", initial: true, answers: { u_marta: available("u_marta", null) } });
+      try {
+        const composer = h.page.getByRole("textbox").last();
+        await h.page.getByRole("heading", { name: "Frag Gustav zu Marta Beispiel" }).waitFor();
+        await h.navigateHost(2, "u_marta", "first");
+        await composer.click();
+        await h.page.keyboard.type("Bitte einen Entwurf");
+        const target = h.page.locator("[data-view-target]");
+        await target.waitFor();
+        await h.navigateHost(3, "u_marta", "second");
+        await target.getByRole("button", { name: "Aktuelle Ansicht verwenden" }).waitFor();
+        if (withdraw) {
+          await h.withdrawContext();
+          await target.waitFor({ state: "detached" });
+          await h.navigateHost(4, "u_marta", "third");
+          await target.getByRole("button", { name: "Aktuelle Ansicht verwenden" }).waitFor();
+        }
+        const sent = h.page.waitForRequest((request) => request.url().endsWith("/turns") && request.method() === "POST");
+        await composer.press("Enter");
+        const body = (await sent).postDataJSON();
+        if (withdraw) expect(body).not.toHaveProperty("currentView");
+        else
+          expect(body.currentView).toEqual({
+            app: "kontakt",
+            scope: placeRef("u_marta"),
+            open: [{ type: "kontakt.message", id: "first" }],
+          });
+        expect(h.errors).toEqual([]);
+      } finally {
+        await h.close();
+      }
+    }, 60_000);
+
+  for (const view of [panel, phone])
+    for (const action of ["keep", "switch", "withdraw"] as const)
+      test(`Mail at ${view.name}: ${action} the reply target when the reader moves on`, async () => {
+        const scope = { type: "mail.mailbox", id: "Box001" };
+        const reader = (key: string) => ({
+          app: "mail",
+          scope,
+          open: [
+            { type: "mail.message", id: `Message${key}` },
+            { type: "mail.conversation", id: `Thread${key}` },
+          ],
+        });
+        const h = await open(view, { conversationId: "Steu42", answers: { Box001: { state: "none", ref: scope } } });
+        try {
+          await h.page.getByText("Hier ist eine Checkliste für 2026").waitFor();
+          const resolved: string[] = [];
+          await h.page.route("**/api/resources/resolve", async (route) => {
+            const href = route.request().postDataJSON().url;
+            resolved.push(href);
+            const key = href === "/open/mail.message/~MessageA" ? "A" : "B";
+            return route.fulfill({ json: { href, ref: reader(key).open[0], title: `Anfrage ${key}` } });
+          });
+          await h.publishHostContext({ v: 1, pageId, seq: 1, ...reader("A") });
+          await h.page.getByRole("button", { name: "Aktuelle Ansicht anhängen" }).waitFor();
+          expect(resolved).toEqual([]);
+          const composer = h.page.getByRole("textbox").last();
+          await composer.click();
+          await h.page.keyboard.type("Bitte einen Antwortentwurf");
+          const target = h.page.locator("[data-view-target]");
+          await target.getByText("Anfrage A", { exact: true }).waitFor();
+          await h.publishHostContext({ v: 1, pageId, seq: 2, ...reader("B") });
+          const replace = target.getByRole("button", { name: "Aktuelle Ansicht verwenden" });
+          await replace.waitFor();
+          expect(await target.locator("strong").textContent()).toBe("Anfrage A");
+          expect(resolved).toEqual(["/open/mail.message/~MessageA"]);
+          if (action === "switch") {
+            await replace.click();
+            await target.getByText("Anfrage B", { exact: true }).waitFor();
+            expect(resolved).toEqual(["/open/mail.message/~MessageA", "/open/mail.message/~MessageB"]);
+          } else if (action === "withdraw") {
+            await h.withdrawContext();
+            await target.waitFor({ state: "detached" });
+            await h.publishHostContext({ v: 1, pageId, seq: 3, ...reader("B") });
+            await replace.waitFor();
+          }
+          expect(h.turns).toEqual([]);
+          const sent = h.page.waitForRequest((request) => request.url().endsWith("/turns") && request.method() === "POST");
+          await composer.press("Enter");
+          const body = (await sent).postDataJSON();
+          if (action === "withdraw") expect(body).not.toHaveProperty("currentView");
+          else expect(body.currentView).toEqual(reader(action === "switch" ? "B" : "A"));
+          expect(h.errors).toEqual([]);
+        } finally {
+          await h.close();
+        }
+      }, 60_000);
 
   test("text typed at an empty place is kept: the panel stays and offers the switch", async () => {
     const h = await open(panel, {

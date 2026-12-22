@@ -7,7 +7,7 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-button-ai.client";
 import { describeV2Page } from "./testing";
 
-// `Button variant="ai"` (test/v2-button-ai.client.tsx): the assistant's deed is filled plum with white words in light and
+// `Button variant="ai"` (test/v2-button-ai.client.tsx): the assistant's deed uses a plum tint in light and
 // dark, readable, also when its toggle is on and in an app's floating toolbar, and it is no primary action, so it
 // stands beside the page's one primary without a finding. Its words are the verb alone: "Assistent" is its description.
 
@@ -30,7 +30,7 @@ const look = (button: Locator) =>
     const style = getComputedStyle(element);
     const luminance = (color: string) => {
       const [r, g, b] = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map((value) => {
-        const c = Number(value) / 255;
+        const c = Number(value) / (color.startsWith("color(srgb") ? 1 : 255);
         return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
       });
       return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
@@ -44,7 +44,7 @@ const look = (button: Locator) =>
       contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
     };
   });
-const plum = "rgb(142, 27, 111)";
+const solid = "rgb(119, 41, 188)";
 const white = "rgb(255, 255, 255)";
 
 for (const theme of ["light", "dark"] as const)
@@ -78,19 +78,22 @@ for (const theme of ["light", "dark"] as const)
         await settled(page);
         expect(await look(secondary)).toMatchObject({ fill: hover, edge: hover });
         const plain = await look(ai);
-        expect(plain).toEqual({ fill: plum, edge: plum, words: white, sign: white, contrast: expect.any(Number) });
+        const tone = theme === "dark" ? "rgb(220, 173, 255)" : "rgb(113, 36, 184)";
+        expect(plain.words).toBe(tone);
+        expect(plain.sign).toBe(tone);
+        expect(plain.fill).not.toBe(plain.edge);
         expect(plain.contrast).toBeGreaterThanOrEqual(4.5);
-        // on: a darker plum under the same white words, never the toggle's ochre words on plum
+        // A pressed assistant action uses the solid colour.
         const on = await look(page.getByRole("button", { name: "Vorschläge", exact: true }));
-        expect(on).toEqual({ fill: "rgb(92, 17, 72)", edge: "rgb(92, 17, 72)", words: white, sign: white, contrast: expect.any(Number) });
+        expect(on).toEqual({ fill: solid, edge: solid, words: white, sign: white, contrast: expect.any(Number) });
         expect(on.contrast).toBeGreaterThanOrEqual(4.5);
         // in an app's floating toolbar it keeps its look, also under the pointer
         const floating = page.locator(".k2-floatbar").getByRole("button", { name: "Fragen", exact: true });
         const resting = await look(floating);
-        expect(resting).toEqual({ fill: plum, edge: plum, words: white, sign: white, contrast: expect.any(Number) });
+        expect(resting).toEqual(plain);
         await floating.hover();
         await settled(page);
-        expect((await look(floating)).fill).toBe(plum);
+        expect(await look(floating)).toEqual(on);
         // the head's primary stays the page's one primary action: the plum deeds beside it are no second
         expect(await describeV2Page(page, "#root")).not.toContain("primary buttons");
         expect(errors).toEqual([]);

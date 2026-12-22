@@ -26,7 +26,7 @@ The workspace decides from its own width, on the server's page too, so nothing j
 
 - **Narrow window:** where the sidebar at its default width does not fit beside every column at its minimum, it becomes a drawer behind a button at the start of the head, or stands as its rail with `collapsible={navRail}`. A workspace without a head draws no row for that button: it stands at the start of the first column's head or status row, which moves its content past it. A declared `detail` counts also while it is closed, so the sidebar does not jump when an entry opens.
 - **Context column:** in a split of one main column and a `Pane side` after it, the context stands beside only where the split holds both at their default widths. The split asks its own width, so a host's rail or the sidebar beside it counts. Write both columns in a `Pane.Split`: without one, `side` does nothing, the context column stands under the main column at every width and leaves it a sliver. With less it gives way to the end of the main column at its full width, and the split scrolls in one piece: the main column is never squeezed, and nothing hides. `side={{ from: 1400 }}` asks for a large screen (a table that needs its room). It needs no room of the workspace, so the sidebar never becomes a drawer for it. A list, its reader and an info column stay beside each other as before. Put `side` on the inner column only: an outer `Pane detail` with `side` becomes the list's context column and moves under the list. A split with no measuring place above it (in a dialog, a sidebar, outside a `Workspace`) never gives way.
-- **Context column as a drawer:** a context column that does not belong under a long list, such as the figures beside a list of receipts, gives way to a `Button opensSide` in the main column's head or status row. While the split stacks the column, the column is not there and the button is. The button opens the column as a drawer from the end of the window, as wide as the column, and on the phone as a sheet. Escape, a press beside it, or the split getting its room back closes it, and the column stands where it stood. Beside, the button is not there. The stylesheet decides from the split's own room, so the server's page and the live page show the same. What stands in the split can read how it stands: wrapped, the split sets `--k2-stacked: 1` (on the phone every split does).
+- **Context column as a drawer:** a context column that does not belong under a long list, such as the figures beside a list of receipts, gives way to a `Button opensSide` in the main column's head or status row. While the split stacks the column, the column is not there and the button is. The button opens the column as a drawer from the end of the window, as wide as the column, and on the phone as a sheet. The same head, tabs, search, status, content and foot move into the overlay together. Its close button, Escape, a press outside or a wider split closes it. To close after a successful choice, call `closeSide(event.currentTarget)` from the row or pass a ref inside the side pane. A ref to the main pane has no effect. The field values and scroll position survive the move. A visible column stays open. Beside, the button is not there. The stylesheet decides from the split's own room, so the server's page and the live page show the same. What stands in the split can read how it stands: wrapped, the split sets `--k2-stacked: 1` (on the phone every split does).
 - **A split inside a column:** a column whose content is a split (a list of folders beside the files) asks the workspace for what the panes of that split need beside each other, so the sidebar becomes a drawer before the split runs past the window. Where the split still cannot hold every pane at its minimum (a pane without a width at 400 px) with the lines between them, also from 1024 px on, its panes stand one under the other at the full width and the split scrolls in one piece: the split asks its own width, not the window's. A split that holds a detail, and one in a dialog, keep their panes beside each other. A detail in it counts through the workspace's `detail`, open or closed (Files: `detail={320}`), so the sidebar does not jump when it opens. What stands in a dialog or a popover asks the workspace behind it for no room. Where the split is all the column holds, such as a record's document beside its facts under the record's head, each of its columns scrolls on its own from 1024 px: the head and the other column stay where they are. A `scrollKey` for its place goes on the pane inside the split; one on the column around it keeps the phone's page. With anything else in the column (cells before the split, a head that scrolls away, a foot) the column scrolls in one piece, and on the phone the page scrolls as one.
 - **Across list and detail:** `top` holds what belongs to the page as a whole, such as the figure of a mirror with its last sync and its exceptions. It stands under the head and spans every column, so it keeps its place and its width when an entry opens beside the list; a line parts it from the columns. On the phone it scrolls away with the list and gives way while an open entry is the page.
 - **A detail that grows:** the same part inside a `Pane detail`, under its one head: what it is on the left, who and what happened in a `Pane side` on the right. From a window of ~1680 px beside a list of 640 px it stands in two columns, below that in reading order.
@@ -97,6 +97,12 @@ With `accent={pageAccent(color)}` the page speaks in a colour from data instead 
 
 <Props of="Workspace" />
 
+### WorkspaceLayout
+
+Cloud’s `Layout ui="v2"` supplies this wrapper. In a standalone host, pass the saved `sidebarCollapsed` value on the server so the sidebar starts in the same state after hydration.
+
+<Props of="WorkspaceLayout" />
+
 ### Pane
 
 A column that scrolls, with no padding: a head, a status that stays, a `width` inside a split, and `detail`, `back` (on a wide screen too with `wideBack`) and `side`.
@@ -112,6 +118,30 @@ A pane's `head` and its toolbar (a `StatusRow` or `FilterBar` as its `status`) a
 `wideOnly` makes a pane a task for a computer, such as setting up a table: on the phone its content gives way under its head to one sentence beside a screen in the app's mark, or to a note with a `title`, the sentence and a way out (`action`, such as "Zur Tabelle") in the middle of the column. Server and phone draw the same, so nothing moves when the page comes alive.
 
 <Props of="Pane" />
+
+### Seam
+
+Use a `Seam` between two columns in a custom layout inside `Canvas`. A `Pane.Split` already supplies its own divider.
+
+<Props of="Seam" />
+
+In this excerpt the preview follows the divider. Give the preview column the width from `width()` in pixels and reserve 1 px for the divider. Set `after` so dragging left widens the preview.
+
+```tsx
+const [width, setWidth] = createSignal(360);
+
+<Seam
+  label="Preview width"
+  after
+  value={width()}
+  onChange={setWidth}
+  min={240}
+  reset={360}
+  max={(row) => row.clientWidth * 0.6}
+/>;
+```
+
+Focus the divider and use the arrow keys to resize. Press Enter or double-click to restore the default width, subject to the 60% maximum. Switch to a single column when the two minimum widths no longer fit.
 
 ### Board
 
@@ -131,6 +161,18 @@ To keep a list title beside its views, put `<Text type="lead">` and `Tabs` toget
 
 <Props of="Bar" />
 
+### Path
+
+Put the breadcrumb trail in `Bar start`. Set `href` on each parent and finish with the current page’s label.
+
+<Props of="Path" />
+
+### HeadSearch
+
+Put the page search in the head’s `Bar end`. Pass `label`, `value` and `onInput`. Outside fields and overlays, **/** focuses the first visible head search. Escape leaves the query in place.
+
+<Props of="HeadSearch" />
+
 ### Nav
 
 The app's places in the sidebar: groups with a heading and a deed, counts, dots, folding entries and a foot. It is compact on every app: entries 32 px high and 2 px apart, a 16 px symbol, each level 16 px further in, counts in the entry's own size (4 px apart where the pointer is coarse). A `search` stands under the app's name, across the column. A `switcher` holds the container the page works in, such as a base with its way to switch: it stands under the app's name, over the first group, as a `Menu switches`, which ends in the up and down sign (⇕) instead of the chevron of a menu of deeds. The `primary` action, such as "Neuer Chat", is an icon button at the end of the name's row, its label its name and tooltip; on the phone it floats as the `Workspace` `primary`. A `list` holds the app's own rows after the groups, such as Chat's conversations: they reach the column's edges, part with a line from their text on, and scroll on their own above the foot. With `phone: "page"` the list with its search is the phone's page.
@@ -142,6 +184,12 @@ Use `navTree({ label, items, current, stickyRoots: true })` for a long tree whos
 An entry with `items` starts open for a current descendant at any depth, including on the server; `open: true` also starts it open without one, for folds a person works in every day. A manual close lasts through model refreshes until another descendant becomes current, while unrelated folds keep their visit state.
 
 Set an entry's `hint` to a short explanation under its label, including on a folding entry. The quiet meta text wraps in full and stays visible while the fold is closed; entries without a hint keep their usual height. The hint uses the full row width beneath counts and status marks. It hides with the sidebar and shows in the drawer. Assistive technology reads the hint as the entry's description through `aria-describedby`; `spokenLabel` still supplies only the entry's name, so leave the hint out of it.
+
+### NavQuota
+
+Show usage in the `quota` slot of `Nav`. Use the same unit for `value` and `of`, then include that unit in the visible text, as in `<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />`.
+
+<Props of="NavQuota" />
 
 ### Tabs
 
@@ -170,7 +218,7 @@ Until they are fixed, use the nearest part and write `// k2b-ui gap: …` at tha
 
 ### Do
 
-- Put the app's places in `Nav` and its views in `Tabs`. The main actions follow one rule: creating something new is `Nav primary` (with `Workspace primary` for the phone), never a button in the workspace's head. Only where the sidebar is shared by many lists does it end the one list pane's title row with `floats` (see "No head without a reason"). An open object's main deed is the one filled button in its head with `floats` (and `Workspace primary` while it is the phone's page).
+- Put the app's places in `Nav` and its views in `Tabs`. Use `Nav primary` to create an entry. If several lists share a sidebar, place the create button at the end of the list pane's title row with `floats` (see "No head without a reason"). An open record has one tinted primary button in its header with `floats`. Pass the current action to `Workspace primary` for the phone.
 - Render the detail only while the address names an entry, and give its `back` the list's address.
 - Declare `detail` on the workspace when a detail opens beside the list. While nothing is open, the workspace shows "Nichts ausgewählt" in that place by itself ([Nothing selected](/en/ui/v2/states-and-notices)); pass no `detailEmpty` text or icon. `detailEmpty` may carry a `hero`: a picture of the place as a whole, such as a [`Heat`](/en/ui/v2/content) of the mails received per day with a line that sums it up. With `detailEmpty={{ widen: true }}` nothing stands there: while nothing is open, the list takes the free width and its rows of three lines stand on one line of 44 px, like a table (a mailbox). When an entry opens, the list takes its own width again. The sidebar does not move, and the phone does not change.
 - Give a long list a `scrollKey`, so back and forward return to where it was.
@@ -184,4 +232,4 @@ Until they are fixed, use the nearest part and write `// k2b-ui gap: …` at tha
 
 ## Next
 
-[Lists and tables](/en/ui/v2/lists-and-tables)
+[Dialogs and overlays](/en/ui/v2/dialogs-and-overlays)

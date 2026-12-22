@@ -97,9 +97,8 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
       sql: await measure("/app/pulse/:baseId/sql", `/app/pulse/${base}/sql`, loadPulseWorkspacePageData),
       settings: await measure("/app/pulse/:baseId/settings", `/app/pulse/${base}/settings`, (c) => loadPulseSettingsPageData(c, "general")),
     };
-    // the statements of one load with warm caches (29.11.2026: SQL reads the saved queries beside the console, a page
-    // and its total); a new read per row or a repeated read shows up here
-    const pinned: Record<keyof typeof pages, number> = { sources: 21, open: 29, push: 30, sql: 12, settings: 9 };
+    // Warm loads. SQL needs only its limit snapshot and no list of queries or authors.
+    const pinned: Record<keyof typeof pages, number> = { sources: 21, open: 29, push: 30, sql: 10, settings: 9 };
     for (const [name, page] of Object.entries(pages)) {
       expect({ name, kind: (page.result as { kind?: string } | undefined)?.kind ?? "ok" }).toEqual({ name, kind: "ok" });
       if (page.statements.length !== pinned[name as keyof typeof pages])

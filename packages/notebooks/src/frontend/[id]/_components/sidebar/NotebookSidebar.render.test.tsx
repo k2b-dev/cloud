@@ -78,6 +78,26 @@ describe("Notebook workspace container head", () => {
     }
   });
 
+  test("the closed Tags menu sends its trigger without a row for each tag", async () => {
+    const html = renderSidebar();
+    expect(await selectHtml(html, ".notebook-sidebar-views .notebook-sidebar-tag-menu")).toHaveLength(1);
+    expect(await selectHtml(html, '.notebook-sidebar-views [role="menuitemradio"]')).toHaveLength(0);
+  });
+
+  test("the phone snapshot keeps the current tag and all destinations without copying inactive tag actions", async () => {
+    const tags = Array.from({ length: 100 }, (_, i) => ({ tag: `topic${i}`, count: 1 }));
+    for (const active of [false, true]) {
+      const html = renderSidebar({ ...ctx(), tags, sidebarFilter: active ? { view: "tag", tag: "topic99" } : {} });
+      const snapshot = (await selectHtml(html, "script[data-cloud-workspace-navigation]"))[0]!.text;
+      const { items }: { items: NavigationItem[] } = JSON.parse(snapshot);
+      const group = items.find((item) => item.id === "filter:tags");
+      expect(group?.children?.map((row) => row.id)).toEqual(active ? ["filter:tag:topic99"] : []);
+      if (active) expect(group?.children?.[0]?.active).toBe(true);
+      else expect(group?.disabled).toBe(true);
+      for (const id of ["all-notes", "attachments", "graph"]) expect(items.find((row) => row.id === id)?.href).toBeTruthy();
+    }
+  });
+
   test("Tags shows only while the notebook has tags or one is chosen, and names the chosen tag", async () => {
     const labels = async (value: NotebookContext) =>
       (await selectHtml(renderSidebar(value), ".notebook-sidebar-views .k2b-app-workspace__sidebar-item-label-text")).map((label) =>
@@ -184,6 +204,11 @@ describe("Notebook workspace container head", () => {
     });
     expect(await selectHtml(html, '[role="tree"] [role="treeitem"]')).toHaveLength(101);
     expect((await selectHtml(html, '[data-k2b-nav-tree-id="more:"]'))[0]?.text).toContain("4,900 more notes");
+    const snapshot = (await selectHtml(html, "script[data-cloud-workspace-navigation]"))[0]!.text;
+    const navigation: { items: NavigationItem[] } = JSON.parse(snapshot);
+    const links = navigation.items.find((item) => item.id === "notes")?.children?.filter((item) => item.href);
+    expect(links?.map((link) => link.href)).toEqual(items.map((note) => `/app/notebooks/Book01/notes/${note.id}`));
+    expect(links?.every((link) => link.actions === undefined)).toBe(true);
     // A page with a huge notebook stays the size of a page with a small one.
     expect(html.length).toBeLessThan(400_000);
   });

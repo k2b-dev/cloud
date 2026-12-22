@@ -1,20 +1,85 @@
 import { createSignal, type JSX, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import type { LightboxProps as FileLightboxProps } from "../content/Lightbox";
+import type { FileViewContent } from "../content/FileView";
+import type { FileViewFile } from "../content/file-view-preview";
 import type { LightboxRenderers } from "../content/lightbox-renderer-loader";
 import { Button } from "./button";
 import { Failed } from "./failed";
 import { useLightboxShellMessages } from "./lightbox-messages";
 
-export type { LightboxAction, LightboxItem } from "../content/Lightbox";
 export type { LightboxRenderers } from "../content/lightbox-renderer-loader";
 
-export type LightboxProps = FileLightboxProps & {
+/** One more command for the shown file, before Download. Give it a short label and a Tabler icon class. */
+export type LightboxAction = { label: string; icon: string; onClick: () => void };
+
+/**
+ * A file or an existing view. Use `src` for files the browser can read directly and `load` for
+ * content the caller supplies. Use `preview` for a converted PDF. Pass `file` when the name
+ * alone does not identify the format.
+ */
+export type LightboxItem = {
+  /** The name in the header and in the dialog's accessible name. It never wraps. */
+  name: string;
+  /** Quiet facts after the name, such as "PDF · 5.1 MB". */
+  meta?: string;
+  /** Path, media type and size help choose the renderer. The name supplies the default path. */
+  file?: FileViewFile;
   /**
-   * Loads the text view for text, Markdown and code: `lightboxRenderers` of `@k2b/ui`, on a page with its full
-   * stylesheet (as every Cloud page with the shell has). `null` on a page with `v2.css` alone; there, as without the
-   * stylesheet, such a file shows its icon, facts and Download. Pictures, PDFs, video, audio and content need none. A
-   * choice every caller makes, so a Lightbox moved from @k2b/ui does not lose its text view unnoticed.
+   * An address for an image, video, audio file, PDF or spreadsheet. A function resolves the address
+   * when the file opens. A retry or an expired video address requests a fresh one. Loaders receive
+   * a signal that aborts when the person changes files or closes the viewer.
+   */
+  src?: string | ((signal: AbortSignal) => Promise<string>);
+  /** Loads text, Markdown, code, or the original bytes of a PDF or spreadsheet. */
+  load?: (signal: AbortSignal) => Promise<FileViewContent>;
+  /** Loads a preview PDF, such as one converted from an Office file. A rejection shows "Preview not possible". */
+  preview?: (signal: AbortSignal) => Promise<Blob>;
+  /** A small image for the film strip; without it the strip shows the file's type icon. */
+  thumbnail?: string;
+  /** Adds Download to the header. */
+  downloadUrl?: string;
+  /** Adds Download for a file the app hands out itself, such as through a short-lived lease. */
+  onDownload?: () => void;
+  /** Adds an Open action. The caller chooses where it leads. */
+  open?: { label?: string; onOpen: () => void };
+  /** More commands for this file, before Download. */
+  actions?: readonly LightboxAction[];
+  /**
+   * Anything else shown large, such as a chart or table the page already holds: drawn on a surface on the stage,
+   * instead of a file. The caller passes what it already has, so nothing loads again.
+   */
+  content?: () => JSX.Element;
+};
+
+type Overlay = {
+  embedded?: false;
+  /** The caller owns the position so it can also update a selection behind the viewer. */
+  index: number;
+  onIndexChange: (index: number) => void;
+  onClose: () => void;
+};
+
+type Embedded = {
+  /** The parent supplies a height. The file stays mounted across expansion and restoration. */
+  embedded: true;
+  /** Omit both index props to let the embedded view manage its own position. */
+  index?: number;
+  onIndexChange?: (index: number) => void;
+  onClose?: never;
+};
+
+export type LightboxProps = (Overlay | Embedded) & {
+  items: readonly LightboxItem[];
+  /** A control after Open, such as a Select button in a file chooser. */
+  actions?: (item: LightboxItem) => JSX.Element;
+  /** Show PDF thumbnails at first. The default opens them for wide, full-screen documents with several pages. */
+  initialPages?: "auto" | "closed" | "open";
+  /** The initial PDF scale. Without a choice it fits the widest page up to actual size. */
+  initialFit?: "page" | "width";
+  /**
+   * For text, Markdown and code, pass `lightboxRenderers` from `@k2b/ui` with its full stylesheet.
+   * With only `v2.css`, pass `null`. These files then show their details and a download action.
+   * Pictures, PDFs, media, spreadsheets and existing content work with either choice.
    */
   renderers: (() => Promise<LightboxRenderers>) | null;
 };
@@ -32,19 +97,14 @@ const loadFrame = () =>
   }));
 
 /**
- * The one large view of a file: a picture, video, audio file, PDF, text, Markdown, code, a document through its preview
- * PDF, or content the page already holds; anything else shows its icon, facts and Download. The caller mounts it to
- * open it and removes it in `onClose`; it owns `index`, so it can follow a selection behind the Lightbox.
+ * Preview files in place or over the whole screen. For an overlay, mount the component to open it and
+ * remove it in `onClose`. Inside a pane, use `embedded` and give the parent a height. The same viewer
+ * expands from there and returns without reopening the document.
  *
- * The file has the whole screen. The controls float above it: the name at the top left; Open (when the item has a
- * target), the caller's commands, the item's own commands, Download and Close at the top right; zoom and the page at
- * the bottom; from two files on the previous and next buttons at the sides and the film strip. ← and → step, + and −
- * zoom, Escape, Close, a press beside the file or a swipe down closes, and the focus returns to the opener. On the
- * phone a swipe steps and the item's own commands stand in a "…" menu.
- *
- * PDFs and preview PDFs draw with pages of their own that load with the first one (#6153). Text files are drawn by the
- * text view of `@k2b/ui` that `renderers` loads, which needs its full stylesheet; without them they show their icon,
- * facts and Download instead (#6121).
+ * Pass a stable item per file so returning to it restores the PDF position, zoom and rotation. Use `src`
+ * for pictures, media, PDF or original CSV, TSV and XLSX bytes. Use `load` for text or in-memory bytes
+ * and `preview` for a converted PDF. Pass each loader's abort signal through to the underlying request.
+ * `content` displays an existing view. Other files show details and any download action.
  */
 export const Lightbox = (props: LightboxProps): JSX.Element => {
   const t = useLightboxShellMessages();
@@ -62,9 +122,12 @@ export const Lightbox = (props: LightboxProps): JSX.Element => {
   };
   onMount(load);
   return (
-    <>
+    <div class="k2-ui" style={{ display: "contents" }}>
       <Show when={loaded()}>{(Frame) => <Dynamic component={Frame()} {...props} />}</Show>
-      <Show when={failed()}>
+      <Show when={failed() && props.embedded}>
+        <Failed text={t().failed} onRetry={load} />
+      </Show>
+      <Show when={failed() && !props.embedded}>
         <dialog
           ref={(element) => {
             notice = element;
@@ -74,7 +137,7 @@ export const Lightbox = (props: LightboxProps): JSX.Element => {
           onCancel={(event) => {
             event.preventDefault();
             notice?.close();
-            props.onClose();
+            if (!props.embedded) props.onClose();
           }}
         >
           <Failed text={t().failed} onRetry={load} />
@@ -82,13 +145,13 @@ export const Lightbox = (props: LightboxProps): JSX.Element => {
             variant="ghost"
             onClick={() => {
               notice?.close();
-              props.onClose();
+              if (!props.embedded) props.onClose();
             }}
           >
             {t().close}
           </Button>
         </dialog>
       </Show>
-    </>
+    </div>
   );
 };

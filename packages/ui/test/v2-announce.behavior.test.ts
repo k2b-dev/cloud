@@ -11,7 +11,7 @@ test.skipIf(isServer)("closing a document cancels news still waiting in its anno
   announce("Older runs loaded.");
   await dom.cleanup();
   await settle();
-  expect(dom.document.querySelector('[data-k2-part="Announcer"]')).toBeNull();
+  expect(dom.document.querySelector("[data-k2-news] > div")).toBeNull();
 });
 
 test.skipIf(isServer)("pending news belongs to its original document and never reaches the next one", async () => {
@@ -21,7 +21,7 @@ test.skipIf(isServer)("pending news belongs to its original document and never r
   const next = createDomTestHarness();
   try {
     await settle();
-    expect(next.document.querySelector('[data-k2-part="Announcer"]')).toBeNull();
+    expect(next.document.querySelector("[data-k2-news]")).toBeNull();
     announce("New document's news.");
     await settle();
     expect(next.document.querySelector('[data-k2-news="polite"]')?.textContent).toBe("New document's news.");

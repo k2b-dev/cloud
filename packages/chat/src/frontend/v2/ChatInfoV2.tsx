@@ -7,6 +7,7 @@ import {
   Empty,
   Failed,
   Field,
+  Illustration,
   Inline,
   Input,
   List,
@@ -183,13 +184,16 @@ function SharedV2(props: ChatSharedSectionProps): JSX.Element {
         </Notice>
       </Show>
       <Show when={shared.status() === "failed"}>
-        <Failed text={t().sharedFailed} onRetry={() => shared.refresh()} />
+        <Failed illustration={<Illustration name="error" />} text={t().sharedFailed} onRetry={() => shared.refresh()} />
       </Show>
       <Show when={shared.status() === "loading"}>
         <Loading rows={3} lines={2} />
       </Show>
       <Show when={shared.status() === "ready" && shared.items().length === 0 && !shared.incomplete()}>
-        <Empty icon="share" text={shared.kind() === "all" && shared.thread() === "all" ? t().nothingShared : t().nothingForFilter} />
+        <Empty
+          illustration={<Illustration name={shared.kind() === "all" && shared.thread() === "all" ? "folder" : "filter"} />}
+          text={shared.kind() === "all" && shared.thread() === "all" ? t().nothingShared : t().nothingForFilter}
+        />
       </Show>
       <Show when={shared.status() !== "loading" && shared.items().length > 0}>
         {/* k2b-ui gap (DP Tiles media): images show as rows with a symbol until tiles can show a picture. */}
@@ -329,13 +333,13 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
             onInput={members.setInput}
           />
           <Show when={members.status() === "error"}>
-            <Failed text={t().membersFailed} onRetry={() => void members.load()} />
+            <Failed illustration={<Illustration name="error" />} text={t().membersFailed} onRetry={() => void members.load()} />
           </Show>
           <Show when={members.status() === "loading" && members.rows.length === 0}>
             <Loading rows={4} lines={2} />
           </Show>
           <Show when={members.status() === "ready" && members.rows.length === 0 && members.query()}>
-            <Empty icon="users" text={t().noMemberMatches({ q: members.query() })} />
+            <Empty illustration={<Illustration name="search" />} text={t().noMemberMatches({ q: members.query() })} />
           </Show>
           <List label={t().membersTitle}>
             <For each={members.rows}>

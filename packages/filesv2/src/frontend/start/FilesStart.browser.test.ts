@@ -229,7 +229,6 @@ const expectations: Record<string, (page: Page) => Promise<void>> = {
     const phone = (page.viewportSize()?.width ?? 0) < 600;
     if (phone) await page.getByText("geöffnet · 10:02 · Küche Lindqvist").first().waitFor({ state: "visible" });
     else await page.locator(".fz-what", { hasText: "bearbeitet" }).first().waitFor({ state: "visible" });
-    if (!phone) await page.locator(".fz-strip").getByText("+3").waitFor({ state: "visible" });
   },
   leer: async (page) => {
     await page.getByText("Noch keine Favoriten").filter({ visible: true }).first().waitFor({ state: "visible" });
@@ -255,8 +254,12 @@ for (const state of Object.keys(expectations))
         await shoot(page, `start-${state}`, width);
         const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
-        // the column of what others changed gives way on a narrow page, and the list keeps its width
-        await page.locator(".fz-side").waitFor({ state: width >= 1280 ? "visible" : "hidden" });
+        expect(await page.locator(".fz-side").count()).toBe(0);
+        expect(
+          await page
+            .locator(".fz-gh")
+            .evaluateAll((headings) => headings.every((heading) => getComputedStyle(heading).borderTopWidth === "0px")),
+        ).toBe(true);
         // the first row beside "Alle 9 anzeigen" shows two rows of two on the phone; all favorites show every one,
         // also the one that stands alone in its row
         const tiles = page.locator(".fz-tile");
@@ -266,7 +269,7 @@ for (const state of Object.keys(expectations))
         expect(shown).toBe(firstRow && width < 600 ? 4 : held);
         if (state === "alle") expect({ firstRow, held, shown }).toEqual({ firstRow: false, held: 9, shown: 9 });
         if (state === "zuletzt") expect(firstRow).toBe(true);
-        const list = await page.locator(".fz-page > .fz").first().boundingBox();
+        const list = await page.locator(".fz").first().boundingBox();
         expect(list!.width).toBeGreaterThan(width < 600 ? 340 : 700);
         // nothing reaches past the screen's edge
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

@@ -918,12 +918,16 @@ for (const notebook of ["hand01", "big001"])
 test(`${browserName}: isolated and filter-hidden centres offer a way out`, async () => {
   const page = await open(graphPath("hand01", `&display=neighborhood&note=${HANDBOOK_IDS.rampe}`));
   try {
-    expect(await page.getByText("“Alte Rampenzeiten” is not linked yet", { exact: true }).isVisible()).toBe(true);
+    const empty = page.locator('[data-k2-part="Empty"]');
+    expect(await empty.locator(".k2-state-text").textContent()).toBe(
+      "“Alte Rampenzeiten” has no links yet. You can explore the whole notebook.",
+    );
+    expect(await empty.locator('[data-name="welcome"]').isVisible()).toBe(true);
     expect(await head(page).getByRole("link", { name: "Close graph", exact: true }).getAttribute("href")).toBe(
       `/app/notebooks/hand01/notes/${HANDBOOK_IDS.rampe}?mode=book`,
     );
     // Keyboard activation: the button disappears with the empty state, so focus moves to the centre in the network.
-    await page.getByRole("button", { name: "Show whole notebook", exact: true }).focus();
+    await empty.getByRole("button", { name: "explore the whole notebook", exact: true }).focus();
     await page.keyboard.press("Enter");
     await labelsPlaced(page);
     expect(search(page).get("display")).toBe("network");
@@ -934,7 +938,11 @@ test(`${browserName}: isolated and filter-hidden centres offer a way out`, async
   }
   const hidden = await open(graphPath("hand01", "&display=neighborhood&links=unlinked"));
   try {
-    expect(await hidden.getByText("No link of “Wareneingang” matches the filters", { exact: true }).isVisible()).toBe(true);
+    const empty = hidden.locator('[data-k2-part="Empty"]');
+    expect(await empty.locator(".k2-state-text").textContent()).toBe(
+      "The filters hide every link to “Wareneingang”. Reset filters to see them.",
+    );
+    expect(await empty.locator('[data-name="filter"]').isVisible()).toBe(true);
     await hidden.getByRole("button", { name: "Reset filters", exact: true }).focus();
     await hidden.keyboard.press("Enter");
     await labelsPlaced(hidden);
@@ -951,7 +959,7 @@ test(`${browserName}: recentring onto a note whose links the filters hide focuse
   try {
     await page.locator('[data-node="tor000"]').focus();
     await page.keyboard.press("Space");
-    await page.getByText("No link of “Torbelegung” matches the filters", { exact: true }).waitFor();
+    await page.getByText("The filters hide every link to “Torbelegung”. Reset filters to see them.", { exact: true }).waitFor();
     expect(search(page).get("note")).toBe("tor000");
     await page.waitForFunction(() => document.activeElement?.textContent === "Reset filters");
     expect(await page.locator("[data-centred-announcement]").textContent()).toContain("“Torbelegung” is now in the center");

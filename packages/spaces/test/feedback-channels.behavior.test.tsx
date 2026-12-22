@@ -263,7 +263,7 @@ describe("Spaces feedback channels", () => {
       { spaceId: "SpaceA", title: "Order name labels" },
       { spaceId: "SpaceA", title: "Order name labels" },
     ]);
-    expect(assign).toHaveBeenCalledWith("/app/mail/inbox");
+    expect(assign).toHaveBeenCalledWith(new URL("/app/mail/inbox", dom.window.location.href).href);
     expect(dom.document.querySelector('[data-k2-part="Toast"]')?.textContent).toContain("Task created");
 
     dispose();
@@ -473,9 +473,7 @@ describe("Spaces feedback channels", () => {
       dom.root,
     );
     await writeMarkdownField(dom, "Add comment", "Can we move this to Friday?");
-    Array.from(dom.root.querySelectorAll("button"))
-      .find((button) => button.textContent?.trim() === "Post comment")!
-      .click();
+    buttonNamed(dom, "Post comment")!.click();
     for (let attempt = 0; attempt < 20 && !dom.root.textContent?.includes("Comments are closed"); attempt++) await flush();
 
     expect(dom.root.textContent).toContain("Comments are closed for this item");

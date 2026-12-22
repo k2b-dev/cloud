@@ -499,7 +499,7 @@ export const streamAssistantTurn = async (input: {
       return null;
     }
 
-    if (event.turnId !== targetTurnId) return null;
+    if (event.type === "next_message" || event.turnId !== targetTurnId) return null;
     if (event.type === "turn_started") {
       if (event.blocks) {
         blocks.clear();

@@ -106,6 +106,13 @@ describe("VirtualFeed", () => {
     // The highlight tints the row; it never adds a border, outline, or padding that would move content.
     const highlight = declarations(".k2b-ui .k2b-virtual-feed__item[data-highlighted]");
     expect([...highlight.keys()].sort()).toEqual(["background", "transition"]);
+    // A passage can start in the item's own text or in a child. A global highlight makes the browser resolve
+    // another pseudo-element on every unrelated row when a virtual list changes.
+    const passage = "::highlight(k2b-virtual-feed-passage)";
+    expect(rules.filter(({ selector }) => selector.includes(passage)).map(({ selector }) => selector)).toEqual([
+      `.k2b-ui .k2b-virtual-feed__item${passage}`,
+      `.k2b-ui .k2b-virtual-feed__item ${passage}`,
+    ]);
     expect(declarations(".k2b-ui .k2b-virtual-feed__item", "@media (prefers-reduced-motion: reduce)").get("transition")).toEqual(["none"]);
   });
 });

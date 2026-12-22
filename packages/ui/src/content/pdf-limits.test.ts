@@ -15,10 +15,11 @@ describe("pageImageWidth", () => {
     // A wide page meets the width limit first, a portrait page the pixel limit.
     expect(pageImageWidth(5000, 2, 0.5)).toBe(PDF_LIMITS.maxImageWidth);
     expect(pageImageWidth(5000, 2, 1.414)).toBe(Math.floor(Math.sqrt(PDF_LIMITS.maxCanvasPixels / 1.414)));
-    for (const ratio of [1.414, 10, 1000, 100_000]) {
-      const width = pageImageWidth(1200, 2, ratio);
+    for (const ratio of [612 / 595, 1.414, 10, 1000, 100_000]) {
+      const width = pageImageWidth(5000, 2, ratio);
       expect(width).toBeGreaterThanOrEqual(1);
       expect(width * width * ratio).toBeLessThanOrEqual(PDF_LIMITS.maxCanvasPixels);
+      expect(width * Math.round(width * ratio)).toBeLessThanOrEqual(PDF_LIMITS.maxCanvasPixels);
     }
   });
 });

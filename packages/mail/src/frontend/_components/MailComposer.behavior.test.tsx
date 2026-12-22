@@ -342,15 +342,15 @@ describe("MailComposer signature choice", () => {
     expect(localStorage.getItem(`cloud:user:Usr001:mail:cloud:mail:draft:Box001:${initialSeed.id}`)).toContain("Local recovery text");
   });
 
-  test("the page composer distinguishes device storage from confirmed server storage during autosave", async () => {
+  test("autosave stays silent while the page composer tracks local and confirmed storage", async () => {
     delegateEvents(["click", "input"]);
     await mount();
-    expect(dom.root.querySelector("[data-mail-save-status]")?.textContent).toContain("Saved");
+    expect(dom.root.querySelector("[data-mail-save-status]")?.textContent).toBe("");
     const subject = dom.root.querySelector<HTMLInputElement>('input[aria-label="Subject"]')!;
     subject.value = "Changed before autosave";
     subject.dispatchEvent(new Event("input", { bubbles: true }));
     await waitFor(() => dom.root.querySelector("[data-mail-save-status]")?.getAttribute("data-mail-save-status") === "local");
-    expect(dom.root.querySelector("[data-mail-save-status]")?.textContent).toContain("Saving …");
+    expect(dom.root.querySelector("[data-mail-save-status]")?.textContent).toBe("");
     await waitFor(() => dom.root.querySelector("[data-mail-save-status]")?.getAttribute("data-mail-save-status") === "saved");
     expect(saves.at(-1)?.subject).toBe("Changed before autosave");
   });
@@ -843,6 +843,8 @@ describe("MailComposer signature choice", () => {
     choose("Keine Signatur");
     expect(trigger().textContent).toContain("Keine");
     expect(trigger().getAttribute("aria-label")).toBe("Signatur: Keine");
+    // Let this choice reach its own draft before the next test opens another person's signature.
+    await waitFor(() => saves.some((content) => content.signatureTemplateId === null));
   });
 
   test("preserves an unavailable private signature on a shared draft", async () => {
@@ -1257,12 +1259,17 @@ describe("MailComposer robustness", () => {
 
   // Lesson 2026-11-14: a popout's close check outlived the composer and read `window` after the test had torn it down.
   test("a popout that unmounts right after sending runs no close check afterwards", async () => {
-    const close = spyOn(dom.window, "close").mockImplementation(() => undefined);
+    const closed = Promise.withResolvers<void>();
+    const close = spyOn(dom.window, "close").mockImplementation(() => {
+      // Start the clock immediately before the fallback check. Earlier announcements use their own timers.
+      jest.useFakeTimers();
+      closed.resolve();
+    });
     let closedReads = 0;
     try {
       await mount({ popout: true });
       sendButton().click();
-      await waitFor(() => close.mock.calls.length > 0);
+      await closed.promise;
       dispose();
       dispose = () => {};
       Object.defineProperty(dom.window, "closed", {
@@ -1272,10 +1279,10 @@ describe("MailComposer robustness", () => {
           return false;
         },
       });
-      // fixed wait: longer than the 100 ms after which a popout checks whether it closed.
-      await Bun.sleep(200);
+      jest.advanceTimersByTime(200);
       expect(closedReads).toBe(0);
     } finally {
+      jest.useRealTimers();
       close.mockRestore();
       Reflect.deleteProperty(dom.window, "closed");
     }
@@ -1785,7 +1792,7 @@ describe("MailComposer robustness", () => {
 
   test("discarding a new message that was never saved asks first when it holds input", async () => {
     const nav = await import("@k2b/ssr/nav");
-    const navigate = spyOn(nav, "navigateTo").mockImplementation(() => undefined as never);
+    const navigate = spyOn(nav, "swapPage").mockImplementation(() => undefined as never);
     try {
       await mount({ seed: { ...initialSeed, content: { ...initialSeed.content, body: "" } }, ready: false });
       const composerView = await waitForEditor(dom.root);
@@ -1800,7 +1807,7 @@ describe("MailComposer robustness", () => {
 
   test("discarding a new message asks first when only a recipient field holds typed text", async () => {
     const nav = await import("@k2b/ssr/nav");
-    const navigate = spyOn(nav, "navigateTo").mockImplementation(() => undefined as never);
+    const navigate = spyOn(nav, "swapPage").mockImplementation(() => undefined as never);
     try {
       await mount({ seed: initialSeed, ready: false });
       type(recipientInput(), "Bernd");
@@ -1814,7 +1821,7 @@ describe("MailComposer robustness", () => {
 
   test("a popout closes its window after Send instead of loading the mailbox into it", async () => {
     const nav = await import("@k2b/ssr/nav");
-    const navigate = spyOn(nav, "navigateTo").mockImplementation(() => undefined as never);
+    const navigate = spyOn(nav, "swapPage").mockImplementation(() => undefined as never);
     const close = spyOn(dom.window, "close").mockImplementation(() => undefined);
     try {
       await mount({ popout: true });

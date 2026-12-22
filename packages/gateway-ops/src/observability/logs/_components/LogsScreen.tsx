@@ -1,4 +1,5 @@
 import type { AdminAreaGroup } from "@k2b/cloud/ssr";
+import { createNavigation } from "@k2b/ssr/nav";
 import { mutation, query as readQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -10,6 +11,7 @@ import {
   Failed,
   Field,
   FilterBar,
+  Illustration,
   Input,
   ListOrder,
   Loading,
@@ -25,7 +27,6 @@ import {
   Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
-import { isServer } from "solid-js/web";
 import { ListSearch } from "../../_components/ListSearch";
 import { apiClient } from "../api-client";
 import type { LogEntry, LogLevel } from "../contracts";
@@ -120,8 +121,25 @@ export default function LogsScreen(props: LogsScreenProps) {
   const [source, setSource] = createSignal(sourceFor(props.state, props.page));
   // A mode describes why we read, not whether a request is running. The query owns that lifecycle.
   const [readMode, setReadMode] = createSignal<"replace" | "quiet">("replace");
+  const navigation = createNavigation({
+    source: () => ({ state: state(), page: page(), liveOff: liveOff() }),
+    setSource: (next) => {
+      setReadMode("replace");
+      setState(next.state);
+      setPage(next.page);
+      setLiveOff(next.liveOff);
+      setSource(sourceFor(next.state, next.page));
+    },
+    href: (next) => logsHref(query(), next.state, { page: next.page, entry: props.entry, liveOff: next.liveOff }),
+    ready: (): boolean => snapshot.data()?.source === source(),
+    error: (): Error | null => snapshot.error(),
+  });
+  navigation.follow((url) => parseLogsAddress(query(), url.searchParams));
   const snapshot = readQuery.create({
     source,
+    // A failed navigation restores the address and filters. Keep the last rows for the retry
+    // without starting another read for the restored source behind the error.
+    enabled: () => !navigation.failed(),
     initial: { source: source(), data: { source: source(), value: props.data, error: props.error } },
     load: async (source, { abortSignal }) => {
       const response = await apiClient.index.$get(
@@ -134,7 +152,7 @@ export default function LogsScreen(props: LogsScreenProps) {
     },
   });
   const data = () => snapshot.data()?.value;
-  const sameSource = () => snapshot.data()?.source === source();
+  const sameSource = () => !navigation.failed() && snapshot.data()?.source === source();
   // A row that a read brings back unchanged keeps its object, so its cells stay mounted and a focused control in them too.
   const rows = createMemo<LogRow[]>((before) => {
     const known = new Map(before.map((row) => [row.id, row]));
@@ -145,12 +163,19 @@ export default function LogsScreen(props: LogsScreenProps) {
     });
   }, []);
   const active = () => snapshot.loading() || snapshot.refreshing();
-  const readFailed = createMemo<boolean>((failed) => Boolean(snapshot.error()) || (snapshot.refreshing() && failed), false);
+  const readFailed = createMemo<boolean>(
+    (failed) => !!navigation.failed() || !!snapshot.error() || (failed && (!sameSource() || snapshot.refreshing())),
+    false,
+  );
   // The failure stays true through its retry, so old summaries return only with the new result.
   const failedSource = () => readFailed() && !sameSource();
   const refreshing = () =>
-    readMode() === "replace" && (!readFailed() || !sameSource()) && (active() || (!snapshot.error() && !sameSource()));
-  const error = () => (!data() && (snapshot.data()?.error || readFailed())) || (!sameSource() && readFailed() && !active());
+    !navigation.failed() &&
+    readMode() === "replace" &&
+    (!readFailed() || !sameSource()) &&
+    (active() || (!snapshot.error() && !sameSource()));
+  const error = () =>
+    !!navigation.failed() || (!data() && (snapshot.data()?.error || readFailed())) || (!sameSource() && readFailed() && !active());
   const liveFailed = () => sameSource() && Boolean(data()) && readMode() === "quiet" && readFailed();
   const load = async (next: LogsState, quiet = false): Promise<boolean> => {
     // A timer never interrupts a person's read, and a failed SSR read waits for their retry.
@@ -167,65 +192,39 @@ export default function LogsScreen(props: LogsScreenProps) {
     query()
       .serialize({ ...value, group: undefined })
       .toString();
-  /** The whole address after a history step (back or forward), read before the bar reports the step. */
-  let restoring: ReturnType<typeof parseLogsAddress> | undefined;
-
-  /**
-   * A new state from the bar, the search or the order. A history step restores the whole address, page and live
-   * included. A new filter starts at page 1; a pure group change keeps the page and its rows.
-   */
-  const change = (next: LogsState) => {
-    const before = state();
-    setState(next);
-    const restored = restoring;
-    restoring = undefined;
-    if (restored) {
-      setPage(restored.page);
-      setLiveOff(restored.liveOff);
+  // Page and live state belong to the same entry as the filters.
+  const change = (next: LogsState) =>
+    navigation.navigate(
+      {
+        state: next,
+        page: rowsOf(next) === rowsOf(state()) ? page() : 1,
+        liveOff: liveOff(),
+      },
+      { replace: true },
+    );
+  const search = (text: string) => {
+    const next = { ...state(), search: text.trim() || undefined };
+    if (!navigation.failed() && sourceFor(next, 1) === source()) {
       void load(next);
       return;
     }
-    if (rowsOf(next) === rowsOf(before)) return;
-    if (page() !== 1 && !isServer) {
-      setPage(1);
-      const params = new URLSearchParams(location.search);
-      params.delete("page");
-      history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
-    }
-    void load(next);
-  };
-
-  /** A new state the list itself chose (search, a request): one history entry, then the list loads it. */
-  const apply = (next: LogsState) => {
-    const params = query().serialize(next, location.search);
-    history.pushState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
     change(next);
   };
-
-  const search = (text: string) => apply({ ...state(), search: text.trim() || undefined });
 
   /** Only the entries of one request: the request filter through the declaration, as the filter bar would set it. */
   const showRequest = (id: string) => {
     if (!fitsRequestFilter(id)) return;
     const next = query().set(state(), "request", id);
-    if (next) apply(next);
+    if (next) change(next);
   };
 
   let poll: { stop: () => void; wake: () => void } | undefined;
   const setLive = (on: boolean) => {
-    setLiveOff(!on);
-    const params = new URLSearchParams(location.search);
-    if (on) params.delete("live");
-    else params.set("live", "off");
-    history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
+    navigation.navigate({ state: state(), page: page(), liveOff: !on }, { replace: true });
     if (on) poll?.wake();
   };
 
   onMount(() => {
-    // capture: this runs before the bar's own listener reports the step through `change`
-    const step = () => {
-      restoring = parseLogsAddress(query(), new URLSearchParams(location.search));
-    };
     const visible = () => {
       if (document.visibilityState === "visible") poll?.wake();
     };
@@ -233,7 +232,6 @@ export default function LogsScreen(props: LogsScreenProps) {
       setOnline(navigator.onLine);
       if (navigator.onLine) poll?.wake();
     };
-    addEventListener("popstate", step, { capture: true });
     document.addEventListener("visibilitychange", visible);
     addEventListener("online", connection);
     addEventListener("offline", connection);
@@ -241,12 +239,11 @@ export default function LogsScreen(props: LogsScreenProps) {
     poll = startLivePoll({
       interval: LIVE_INTERVAL_MS,
       maxDelay: LIVE_MAX_DELAY_MS,
-      ready: () => live() && online() && document.visibilityState === "visible",
+      ready: () => !navigation.failed() && live() && online() && document.visibilityState === "visible",
       poll: () => load(state(), true),
     });
     onCleanup(() => {
       poll?.stop();
-      removeEventListener("popstate", step, { capture: true });
       document.removeEventListener("visibilitychange", visible);
       removeEventListener("online", connection);
       removeEventListener("offline", connection);
@@ -354,7 +351,8 @@ export default function LogsScreen(props: LogsScreenProps) {
           status={
             <>
               <FilterBar
-                history="push"
+                history="manual"
+                statements="below"
                 search={<ListSearch label={t().search} placeholder={t().searchShort} href={href({ page: 1 })} onSearch={search} />}
                 query={query()}
                 state={state()}
@@ -380,7 +378,7 @@ export default function LogsScreen(props: LogsScreenProps) {
                 filters={
                   <>
                     <Check switch label={liveLabel()} checked={live()} disabled={!endsNow(state()) || page() > 1} onChange={setLive} />
-                    <ListOrder history="push" query={query()} state={state()} onChange={change} />
+                    <ListOrder history="manual" query={query()} state={state()} onChange={change} />
                   </>
                 }
               />
@@ -399,7 +397,16 @@ export default function LogsScreen(props: LogsScreenProps) {
               {t().storeUnavailable}
             </Notice>
           </Show>
-          <Show when={!error()} fallback={<Failed text={t().storeUnavailable} onRetry={() => void load(state())} />}>
+          <Show
+            when={!error()}
+            fallback={
+              <Failed
+                illustration={<Illustration name="error" />}
+                text={t().storeUnavailable}
+                onRetry={() => (navigation.failed() ? navigation.failed()?.retry() : void load(state()))}
+              />
+            }
+          >
             <Show when={!(readFailed() && !sameSource() && active() && rows().length === 0)} fallback={<Loading />}>
               <Table
                 label={t().logs}
@@ -413,9 +420,13 @@ export default function LogsScreen(props: LogsScreenProps) {
                 empty={
                   changed()
                     ? {
-                        icon: "filter-off",
+                        illustration: <Illustration name="filter" />,
                         text: t().noMatches,
-                        action: { label: t().resetFilters, icon: "filter-off", href: logsHref(query(), base()) },
+                        inlineAction: {
+                          label: t().resetFilters,
+                          href: logsHref(query(), base(), { entry: props.entry, liveOff: liveOff() }),
+                          onNavigate: () => change(base()),
+                        },
                       }
                     : { icon: "list-search", text: t().noEntries }
                 }

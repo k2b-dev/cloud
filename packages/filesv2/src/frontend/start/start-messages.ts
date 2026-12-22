@@ -31,40 +31,6 @@ export const startMessages = i18n.define({
       freeipaUnavailable: "Your FreeIPA storage could not be reached; it is missing below.",
       today: "Today",
       yesterday: "Yesterday",
-      newFromOthers: "New from others",
-      sinceYesterday: "since yesterday",
-      allActivity: "Activity",
-      noNews: "Nobody else changed anything in your storage since yesterday.",
-      newsFailed: "What others changed could not be loaded.",
-      someone: "Someone",
-      visitor: "A link visitor",
-      system: "Files",
-      /** The words before the thing's name, such as "overwrote". */
-      did: (action: string) =>
-        (
-          ({
-            "file.create": "created",
-            "folder.create": "created",
-            "file.upload": "uploaded",
-            "file.overwrite": "overwrote",
-            "file.edit": "edited",
-            "item.rename": "renamed",
-            "item.move": "moved",
-            "item.copy": "copied",
-            "item.trash": "moved",
-            "item.restore": "restored",
-            "share.create": "shared",
-            "share.revoke": "revoked the link to",
-            "version.restore": "restored a version of",
-          }) as Record<string, string>
-        )[action] ?? "changed",
-      /** The words after the thing, where the language puts some there. */
-      didAfter: (action: string): string => (action === "item.trash" ? "to the trash" : ""),
-      /** Several uploads into one folder, before the folder's name. */
-      uploadedMany: (upload: { count: number; photos: boolean }) => `uploaded ${upload.count} ${upload.photos ? "photos" : "files"} to`,
-      uploadedManyAfter: "",
-      morePictures: (count: number) => `and ${count} more`,
-      /** What this person did with a thing of their list, in its row. */
       what: (action: string) =>
         (
           ({
@@ -110,54 +76,6 @@ export const startMessages = i18n.define({
       freeipaUnavailable: "Deine FreeIPA-Ablagen sind gerade nicht erreichbar und fehlen unten.",
       today: "Heute",
       yesterday: "Gestern",
-      newFromOthers: "Neu von anderen",
-      sinceYesterday: "seit gestern",
-      allActivity: "Aktivität",
-      noNews: "Seit gestern hat niemand sonst etwas in deinen Ablagen geändert.",
-      newsFailed: "Was andere geändert haben, ließ sich nicht laden.",
-      someone: "Jemand",
-      visitor: "Ein Besucher eines Links",
-      system: "Dateien",
-      did: (action: string) =>
-        (
-          ({
-            "file.create": "hat",
-            "folder.create": "hat",
-            "file.upload": "hat",
-            "file.overwrite": "hat",
-            "file.edit": "hat",
-            "item.rename": "hat",
-            "item.move": "hat",
-            "item.copy": "hat",
-            "item.trash": "hat",
-            "item.restore": "hat",
-            "share.create": "hat",
-            "share.revoke": "hat den Link zu",
-            "version.restore": "hat eine Version von",
-          }) as Record<string, string>
-        )[action] ?? "hat",
-      /** The words after the thing, where the language puts some there. */
-      didAfter: (action: string) =>
-        (
-          ({
-            "file.create": "angelegt",
-            "folder.create": "angelegt",
-            "file.upload": "hochgeladen",
-            "file.overwrite": "überschrieben",
-            "file.edit": "bearbeitet",
-            "item.rename": "umbenannt",
-            "item.move": "verschoben",
-            "item.copy": "kopiert",
-            "item.trash": "in den Papierkorb gelegt",
-            "item.restore": "wiederhergestellt",
-            "share.create": "geteilt",
-            "share.revoke": "widerrufen",
-            "version.restore": "wiederhergestellt",
-          }) as Record<string, string>
-        )[action] ?? "geändert",
-      uploadedMany: (upload: { count: number; photos: boolean }) => `hat ${upload.count} ${upload.photos ? "Fotos" : "Dateien"} in`,
-      uploadedManyAfter: "hochgeladen",
-      morePictures: (count: number) => `und ${count} weitere`,
       what: (action: string) =>
         (
           ({

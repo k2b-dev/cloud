@@ -1,10 +1,11 @@
 import { reloadOnce } from "@k2b/cloud/browser/reload";
-import { documentNavigate, listenPopState, navigate } from "@k2b/ssr/nav";
+import { listenPopState, navigate, swapPage, trackNavigation } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { batch, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { batch, createEffect, createSignal, onCleanup, onMount, useContext } from "solid-js";
 import { useSpaceMessages } from "../../messages";
 import { parseFilterFromUrl } from "../filter/types";
+import { ActiveView } from "./view-navigation";
 import { loadSpacesViewSnapshot, SpacesViewUnavailableError } from "./view-query";
 import {
   reconcileSpacesDetailRoute,
@@ -46,6 +47,7 @@ export const useSpacesRouteQuery = <T extends object>(props: {
   /** Live domains that reload the whole snapshot; finer-grained queries inside the view may cover the rest. */
   domains: SpacesDataDomain[];
 }) => {
+  const active = useContext(ActiveView);
   const locale = useLocale();
   const t = useSpaceMessages();
   const initialSource = routeViewSource(props.initialSource);
@@ -59,6 +61,7 @@ export const useSpacesRouteQuery = <T extends object>(props: {
   });
   const view = query.create({
     source,
+    enabled: active.enabled,
     initial: { source: initialSource, data: { ...props.initialData, source: initialSource } },
     load: async (href, { abortSignal }) => {
       const data = props.read(await loadSpacesViewSnapshot(href, abortSignal, locale()));
@@ -80,6 +83,7 @@ export const useSpacesRouteQuery = <T extends object>(props: {
         }
       }),
   });
+  trackNavigation(() => pending() !== null && !view.error());
   const current = () => view.data()!;
 
   createEffect(() => {
@@ -115,12 +119,14 @@ export const useSpacesRouteQuery = <T extends object>(props: {
   const open = (href: string, history: "replace" | "push" | "popstate" = "replace") => {
     const target = new URL(href, window.location.origin);
     const initial = new URL(props.initialSource, window.location.origin);
+    if (!active.owns(new URL(window.location.href))) return;
+    if (history !== "popstate") active.cancel();
     if (
       target.origin !== initial.origin ||
       target.pathname !== initial.pathname ||
       (target.searchParams.get("view") ?? props.currentView) !== props.currentView
     ) {
-      documentNavigate(href, { replace: true });
+      void swapPage(href, { replace: true });
       return;
     }
     const next = routeViewSource(href);

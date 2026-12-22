@@ -2,7 +2,7 @@ import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import type { NavigationController } from "@k2b/ui";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, Input, Menu, Pane, Tabs, Text, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, Illustration, Input, Menu, Pane, Tabs, Text, Workspace } from "@k2b/ui/v2";
 import { type JSX, Match, Show, Switch } from "solid-js";
 import type { NoteGraph } from "../../../../service/links";
 import { notebookWorkspaceMessages } from "../../messages";
@@ -54,9 +54,9 @@ export default function GraphFrame(props: GraphFrameProps) {
           <Workspace sidebar={props.shell.sidebar}>
             <Pane label={t().graphTitle}>
               <Empty
-                icon="affiliate"
+                illustration={<Illustration name="error" />}
                 text={t().graphUnavailable}
-                action={{ label: t().graphBackToNote, icon: "arrow-left", href: props.backHref ?? `/app/notebooks/${props.notebookId}` }}
+                inlineAction={{ label: t().graphBackToNote, href: props.backHref ?? `/app/notebooks/${props.notebookId}` }}
               />
             </Pane>
           </Workspace>
@@ -95,20 +95,17 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
     return scope ? t().graphListCountScoped({ notes, total: scope.total }) : t().graphListCount({ notes });
   };
   // Umgebung around a note whose links the filters hide, or that has none: the display gives way to a way out.
-  // k2b-ui gap: Empty takes one sentence and one way out. Its second way (Ganzes Notizbuch zeigen when the filters hide
-  // the links) and the `/note` hint wait for an Empty with a secondary action (lane DP); the Network tab and the head's ×
-  // stay as the other ways meanwhile.
   const localEmpty = () => {
     const current = g.current();
     if (g.state().list || g.display() !== "neighborhood" || !current) return null;
     if (g.notes().some((note) => current.neighbours.has(note.id))) return null;
     const title = current.title || t().untitled;
     return current.deg > 0
-      ? { icon: "filter", text: t().graphLocalFilteredTitle({ title }), action: { label: t().graphResetFilters, onClick: g.resetFilters } }
+      ? { filtered: true, text: t().graphLocalFilteredTitle({ title }), action: { label: t().graphResetFilters, onClick: g.resetFilters } }
       : {
-          icon: "topology-star-3",
+          filtered: false,
           text: t().graphLocalEmpty({ title }),
-          action: { label: t().graphShowWholeNotebook, icon: "affiliate", onClick: () => g.leaveEmpty({ display: "network" }) },
+          action: { label: t().graphShowWholeNotebook, onClick: () => g.leaveEmpty({ display: "network" }) },
         };
   };
   // A new centre whose links the filters hide replaces the display with its way out, which takes the focus.
@@ -258,11 +255,15 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
       <Pane label={t().graphTitle}>
         <Switch>
           <Match when={g.model.notes.length === 0}>
-            <Empty icon="affiliate" text={t().graphNoNotes} action={{ label: t().closeGraph, icon: "x", href: g.closeHref() }} />
+            <Empty
+              illustration={<Illustration name="welcome" />}
+              text={t().graphNoNotes}
+              inlineAction={{ label: t().closeGraph, href: g.closeHref() }}
+            />
           </Match>
           <Match when={g.notes().length === 0}>
             <Empty
-              icon="filter"
+              illustration={<Illustration name="filter" />}
               text={
                 g.model.areas.every((area) => area.count === 0 || g.state().hide.includes(area.key))
                   ? t().graphFilterAllHidden
@@ -270,7 +271,7 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                     ? t().graphFilterAllLinked
                     : t().graphFilterNoneLinked
               }
-              action={{ label: t().graphResetFilters, onClick: g.resetFilters }}
+              inlineAction={{ label: t().graphResetFilters, onClick: g.resetFilters }}
             />
           </Match>
           <Match when={g.state().list}>
@@ -285,7 +286,15 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                 focusEmpty={focusEmpty}
                 // Umgebung keeps its announcement while its way out stands in the drawing's place
                 neighborhoodEmpty={
-                  <Show when={localEmpty()}>{(empty) => <Empty icon={empty().icon} text={empty().text} action={empty().action} />}</Show>
+                  <Show when={localEmpty()}>
+                    {(empty) => (
+                      <Empty
+                        illustration={<Illustration name={empty().filtered ? "filter" : "welcome"} />}
+                        text={empty().text}
+                        inlineAction={empty().action}
+                      />
+                    )}
+                  </Show>
                 }
               />
             </Canvas>

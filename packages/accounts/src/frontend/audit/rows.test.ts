@@ -17,6 +17,7 @@ test("the day after a short Sunday, yesterday still names Sunday and the clock s
     today: "Today",
     yesterday: "Yesterday",
   });
+  expect(rows.map((row) => row.at)).toEqual(events.map((event) => event.createdAt));
   expect(rows.map(({ day, time }) => [day, time])).toEqual([
     ["Today", "00:00"],
     ["Yesterday", "03:15"],

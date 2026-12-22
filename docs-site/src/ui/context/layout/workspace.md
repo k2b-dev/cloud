@@ -7,10 +7,10 @@ The application owns the content and which regions are open.
 For browser printing, mark the complete readable content with `data-print-region`, or provide an export hint through Cloud Layout `printHint`. See [Browser printing](/en/ui/layout/print) for the region and fallback contract.
 
 The sidebar and `Main` share one base surface, white in the light theme. A
-Detail column is part of that surface, with no fill or frame. From 64 rem, every
-column boundary (after the sidebar, between panes and levels, and before
-Detail) has the same quiet shadow and no line. The bottom drawer uses the
-subtle surface.
+Detail column is part of that surface, with no fill or frame. From 64 rem, a
+quiet shadow follows the sidebar and separates panes and levels. A 1 px line
+marks the full height of the docked Detail column. The bottom drawer uses
+the subtle surface.
 Keep region wrappers transparent. A view that fills `Main`—a canvas, graph,
 editor, or empty state—is `Main`'s surface and draws no radius or border of its
 own. Placeholders in `Main` draw no box, and new views add no inset cards or
@@ -276,23 +276,26 @@ applications need nothing.
 
 ### Column boundaries
 
-From 64 rem, every boundary between two columns has the same quiet shadow: after
-the sidebar, between MainPanes, between shown levels, and before a Detail
-column. The column on the right lies slightly higher, so the shadow lies on the
+From 64 rem, a docked Detail has a single 1 px line at its leading edge.
+It reaches both inner edges of the workspace and stays in place as either
+side scrolls. When Detail is resizable, drag anywhere along the line with a
+mouse or touch, or focus the separator and use the arrow keys. Hover, focus
+and drag highlight the line. A Detail opened as a drawer keeps its drawer
+shadow. On a phone only one column shows at a time.
+
+The other boundaries share a quiet shadow after the sidebar, between
+MainPanes and between shown levels. The column on the right lies slightly higher, so the shadow lies on the
 column before the boundary. It is 24 px wide, darkest at the boundary
 (`--k2b-shadow-column-edge`, through `--k2b-shadow-column-mid`), and becomes
-lighter over the final 96 px. No line, fill, or frame separates the columns.
-The shadow is paint only: it does not move content, take pointer input, or
-scroll with a column. A waiting Detail keeps its stronger drawer shadow, and a
-phone, which shows one column at a time, has none.
+lighter over the final 96 px. The shadow leaves the layout in place, lets
+pointer input through and stays still as either side scrolls.
 
 The boundary's resize handle uses this same shadow. On hover, keyboard focus,
 and drag, the shadow darkens to `--k2b-shadow-column-active-edge` (through
 `--k2b-shadow-column-active-mid`) and keeps its top, bottom, width, and side,
 so an edge never shows a second strip.
 
-Because the shadow marks both edges of a column, a column keeps the same space
-inside both side edges, as the sidebar does. A level body and a
+A column keeps the same space inside both side edges, as the sidebar does. A level body and a
 `surface="navigation"` pane keep 0.5 rem on each side: a row's fill, hover, and
 selection stop 0.5 rem before either edge, and a group title and row text line
 up with the level head's 1 rem. With a mouse, the end space is the column's
@@ -472,7 +475,9 @@ A resize starts from the widths on screen. When the window is too narrow for
 the stored widths, the shown levels give way; the first step on a separator
 then stores the widths they show, so the step moves by exactly its size and a
 reload shows the same columns. Their wider widths from a larger window are
-replaced.
+replaced. Press Escape during a drag to restore the previous sizes, including
+the wider preferences of any levels that had to shrink. A canceled drag does
+not save a new layout.
 
 Persist the full state from `onLayoutChange`. Restore it through `layoutState`
 or `AppWorkspace.LayoutStateProvider`, and apply `appWorkspaceLayoutStyle`
@@ -564,8 +569,11 @@ defaults' sum within Main's room: the controller fits crowding panes only
 after it attaches, which moves them once after the server frame.
 
 Waiting depends on the width of the content region beside the sidebar at
-every host width and with every input device. Column fit requires Main's
-minimum plus the Detail width token plus an 8 px inset:
+every host width and with every input device. Reserve Main's minimum, the
+larger of the Detail width token and its `minWidth`, and an 8 px inset.
+For example, `width="md"` with `minWidth={520}` needs 848 px beside the
+sidebar when Main needs 320 px. The following thresholds apply with the
+default minimum.
 
 | Detail width | Fits with the default 320 px Main |
 | --- | --- |
@@ -580,9 +588,9 @@ panel, continuing around that corner in light and dark. The drawer size and
 Main stay unchanged.
 
 The column shares the workspace surface without its own fill, frame, or radius.
-Its boundary has the workspace's column shadow, from the workspace's top to its
-bottom (see [Column boundaries](#column-boundaries)). The panel content keeps
-its 8 px top, right, and bottom inset. The shadow disappears when Detail closes
+Its 1 px line spans the full height of the workspace
+(see [Column boundaries](#column-boundaries)). The panel content keeps
+its 8 px top, right, and bottom inset. The line disappears when Detail closes
 or becomes a drawer or phone sheet.
 
 A waiting Detail stays mounted and `open` stays true. Its **Details** button
@@ -1650,10 +1658,10 @@ The package exports parse, normalize, serialize, and style helpers for layout st
 
 From 64 rem, 12 px of space separates adjacent MainPanes. The last pane has no
 trailing gap. Every resize handle (sidebar, panes, Detail, and drawer) shows the
-same short grip during hover, keyboard focus, and drag. The sidebar, pane, and
-Detail handles darken the column shadow of their boundary; the drawer, which
-has no column shadow, shows a soft shadow on the region it resizes. Keyboard
-focus gives the grip the focus color. Only the drawer also draws its edge line.
+same short grip during hover, keyboard focus, and drag. The sidebar and pane
+handles darken the column shadow. The Detail handle highlights its full-height
+line. The drawer shows a soft shadow along its edge line. Keyboard focus gives
+the grip the focus color.
 These cues move no content, and their transitions stop under reduced motion.
 Set `resizeShadow={false}` on `Sidebar` or `MainPane` to keep its column shadow
 at rest during these states.

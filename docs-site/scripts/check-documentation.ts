@@ -2,6 +2,8 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { lessonPrefix, lessonsSlug, renderLessons } from "../src/docs/lessons";
 import { catalogContextFiles, standaloneUiContextFiles } from "../src/ui/context";
+import { topicFiles, topicIndex } from "../src/ui/topics/topic-files";
+import { splitTopicSections } from "../src/ui/topics/topic-sections";
 import {
   conventionCatalogErrors,
   conventionCoverageErrors,
@@ -99,6 +101,18 @@ const routeFor = (docsRoot: string, absolutePath: string): string => {
   return `/en/docs/${relative}`;
 };
 
+/** TopicPage turns some headings into labels, cards or navigation, without fragment IDs. */
+const topicHeadingIds = (markdown: string) => {
+  const { head, sections } = splitTopicSections(markdown.split("\n"));
+  const rendered = [...head];
+  for (const section of sections) {
+    if (section.kind === "next" || section.kind === "missing") continue;
+    rendered.push(`## ${section.heading}`, ...section.lines);
+    for (const part of section.subsections) rendered.push(...part.lines);
+  }
+  return uiHeadingIds(rendered.join("\n"));
+};
+
 export const checkDocumentation = async ({
   docsRoot = path.join(siteRoot, "docs", "en"),
   requestedPaths = [],
@@ -159,6 +173,9 @@ export const checkDocumentation = async ({
   ];
   for (const { route, file } of uiContextRoutes) {
     uiPages.set(route, uiHeadingIds(await Bun.file(path.join(siteRoot, "src", "ui", "context", file)).text()));
+  }
+  for (const [index, { href }] of topicIndex.entries()) {
+    uiPages.set(href, topicHeadingIds(topicFiles[index][1]));
   }
 
   const selectedPages = [...pages.values()].filter((page) => {

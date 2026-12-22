@@ -20,15 +20,15 @@ import { openInPlace } from "./open-in-place";
 
 /** A Tabler class as v1 stores it ("ti ti-folder") as the v2 name ("folder"). */
 /**
- * A chat's state as one mark at the end of its row (mockup v2-assistant v2): a run that goes on turns, a question that
+ * A chat's state as one mark at the end of its row (mockup v2-assistant v2): a question that
  * waits, a run that failed, a new answer in a chat that is not the open one. The chat keeps its own sign at the start.
  */
 export const chatDot = (
   conversation: Pick<AssistantSidebarChat, "id" | "runStatus" | "unreadCompletion">,
   openChatId: string | null | undefined,
-): Status | "running" | undefined =>
+): Status | undefined =>
   ["running", "queued", "waiting_for_browser"].includes(conversation.runStatus)
-    ? "running"
+    ? undefined
     : conversation.runStatus === "needs_attention"
       ? "warn"
       : conversation.runStatus === "failed"
@@ -160,8 +160,8 @@ export function createAssistantNav(options: AssistantNavOptions) {
   };
 
   const chatMenu = (conversation: AssistantSidebarChat): MenuEntry[] => {
-    const busy = isConversationBusy(conversation);
     const blocker = options.archiveBlocker(conversation);
+    const busy = blocker !== null || isConversationBusy(conversation);
     const open = options.openContext && conversation.id === options.activeConversationId() ? options.openContext : null;
     return [
       ...(open ? [{ label: v2().inThisChat, icon: "layout-list", onClick: () => open() }, "separator" as const] : []),
@@ -180,7 +180,7 @@ export function createAssistantNav(options: AssistantNavOptions) {
             conversation.isDone
               ? { label: text("Reopen chat"), icon: "arrow-back-up", onClick: () => setDone(conversation, false) }
               : {
-                  label: busy ? text("Stop the response before marking it done") : text("Mark chat done"),
+                  label: text("Mark chat done"),
                   icon: "check",
                   disabled: busy,
                   onClick: () => setDone(conversation, true),
@@ -192,7 +192,7 @@ export function createAssistantNav(options: AssistantNavOptions) {
         icon: "archive",
         danger: true,
         disabled: blocker !== null,
-        meta: blocker === "waiting" ? t().decideBeforeArchive : blocker === "running" ? t().stopBeforeArchive : undefined,
+        description: blocker === "waiting" ? t().decideBeforeArchive : blocker === "running" ? t().stopBeforeArchive : undefined,
         onClick: () => options.archiveConversation(conversation),
       },
     ];

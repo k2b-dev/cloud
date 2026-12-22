@@ -1,6 +1,21 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Chip, FilterBar, ListOrder, type NavProps, Notice, Pane, Section, StatusRow, Table, Text } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Chip,
+  FilterBar,
+  Illustration,
+  ListOrder,
+  type NavProps,
+  Notice,
+  Pane,
+  Section,
+  StatusRow,
+  Table,
+  Text,
+} from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { InfrastructureTabs } from "../../_components/InfrastructureTabs";
@@ -61,13 +76,9 @@ export default function PostgresScreen(props: PostgresScreenProps) {
   const locale = useLocale();
   const t = () => gatewayOpsMessages.resolve([locale()]).t;
   const query = createMemo(() => postgresQuery(locale(), props.schemas, props.state.filters.schema));
-  const go = (next: PostgresState, replace = false) => {
-    const href = postgresHref(query(), next);
-    if (replace) location.replace(href);
-    else location.assign(href);
-  };
+  const go = (next: PostgresState) => void swapPage(postgresHref(query(), next), { replace: true });
   const change = (next: Pick<PostgresState, "filters" | "search" | "sort">) =>
-    go({ ...props.state, filters: next.filters, search: next.search, sort: next.sort }, true);
+    go({ ...props.state, filters: next.filters, search: next.search, sort: next.sort });
   const search = (text: string) => go({ ...props.state, search: text.trim() || undefined });
   const filtered = () => Boolean(props.state.filters.schema || props.state.search);
   return (
@@ -86,6 +97,8 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         status={
           <>
             <FilterBar
+              history="manual"
+              statements="below"
               search={<ListSearch label={t().searchTables} href={postgresHref(query(), props.state)} onSearch={search} />}
               query={query()}
               state={props.state}
@@ -94,7 +107,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             />
             <StatusRow
               lead={t().tablesOf({ count: String(props.tables.length), total: props.tablesTotal })}
-              filters={<ListOrder query={query()} state={props.state} onChange={change} />}
+              filters={<ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
             />
           </>
         }
@@ -124,9 +137,9 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             empty={
               filtered()
                 ? {
-                    icon: "filter-off",
+                    illustration: <Illustration name="filter" />,
                     text: t().noMatchingTables,
-                    action: { label: t().clear, icon: "filter-off", href: POSTGRES_PATH },
+                    inlineAction: { label: t().clear, href: POSTGRES_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
                   }
                 : { icon: "table-off", text: t().noMatchingTables }
             }

@@ -1,6 +1,6 @@
 import { ResourceApiKeys } from "@k2b/cloud/access/v2";
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
-import { navigateTo } from "@k2b/ssr/nav";
+import { replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { dates, text } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
@@ -267,7 +267,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
     on(
       queries.base.error,
       (error) => {
-        if (error instanceof BaseGone) navigateTo("/app/pulse");
+        if (error instanceof BaseGone) void swapPage("/app/pulse");
       },
       { defer: true },
     ),
@@ -278,7 +278,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
     setAssistantPending(true);
     try {
       const result = await start();
-      if (!disposed) navigateTo(result.href);
+      if (!disposed) void swapPage(result.href);
     } catch {
       if (!disposed) toast(t().assistantRetry, { status: "bad" });
     } finally {
@@ -316,7 +316,9 @@ export default function SourcesScreen(props: SourcesScreenProps) {
     setLoading,
     selectedSourceId,
     navigate: (state) =>
-      navigateTo(state.sourceId ? buildPulseWorkspaceHref({ baseId, state: { view: "sources", sourceId: state.sourceId } }) : listHref()),
+      void swapPage(
+        state.sourceId ? buildPulseWorkspaceHref({ baseId, state: { view: "sources", sourceId: state.sourceId } }) : listHref(),
+      ),
     writeBlocked,
     refreshBaseData: async () => {
       await Promise.all([queries.baseData.invalidate(), queries.figures.invalidate()]);
@@ -339,13 +341,13 @@ export default function SourcesScreen(props: SourcesScreenProps) {
     else url.searchParams.delete("q");
     // a new search starts on its first page
     url.searchParams.delete("offset");
-    history.replaceState(history.state, "", `${url.pathname}${url.search}`);
+    replaceUrl(`${url.pathname}${url.search}`);
   };
   const dismissRemovedNotice = () => {
     setRemovedNotice(false);
     const url = new URL(location.href);
     url.searchParams.delete("notice");
-    history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    replaceUrl(`${url.pathname}${url.search}${url.hash}`);
   };
   const openAdd = (kind?: SourceCreateKind) => {
     if (!controller.requireWritable()) return;
@@ -658,7 +660,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
         baseName={baseName()}
         timezone={base()?.timezone ?? "UTC"}
         create={controller.createSource}
-        inspect={() => navigateTo(listHref())}
+        inspect={() => void swapPage(listHref())}
         kind={addKind()}
       />
       <EditSourceDialog

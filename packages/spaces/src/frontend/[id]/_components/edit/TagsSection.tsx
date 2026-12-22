@@ -1,5 +1,5 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, confirm, Empty, Menu, Row, useToast } from "@k2b/ui/v2";
+import { Button, confirm, Empty, Illustration, Menu, Row, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceTag } from "@/contracts";
@@ -97,7 +97,7 @@ export function TagsSection(props: {
         </Button>
       }
     >
-      <Show when={props.tags.length > 0} fallback={<Empty icon="tags" text={m.noTags} />}>
+      <Show when={props.tags.length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={m.noTags} />}>
         <For each={props.tags}>
           {(tag) => (
             <Row

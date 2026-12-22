@@ -147,9 +147,11 @@ phone. Use it only on a page whose content is built with `@k2b/ui/v2`.
 ```
 
 Links stay in the panel only below the declared panel path. A same-origin link
-outside it opens in the app window, so the panel never shows a second Cloud
-shell. Links with a `target`, a `download` attribute, or modifier keys keep
-their browser behavior, and a click handler that calls `preventDefault()` wins.
+outside it goes through the host's ordinary page navigation. A page in the
+current app can keep the panel, its unfinished input, and its pending work.
+Changing apps loads a new document. Links with a target other than `_self`,
+a `download` attribute or modifier keys keep their browser behavior. A click
+handler that calls `preventDefault()` wins.
 Navigation by script or form submission is the provider's own: keep it below
 the panel path.
 
@@ -263,6 +265,9 @@ the stored width.
 Dragging below a raw 16 rem width shows **Release to close the panel**, while
 the visible width stays at least 20 rem. Release closes it and keeps the width committed before
 that drag. Moving back above the threshold cancels the close intent.
+During a drag, Escape restores the previous width and keeps the panel open.
+Release Escape and press it again to close the panel. Keys used for text
+composition stay with the input method.
 
 From 1024 px, `cloud_panel` remembers only open state, provider ID, and optional
 width in rem for one year (`Path=/`, `SameSite=Lax`, `Secure` on HTTPS).
@@ -348,22 +353,33 @@ so they do not move the app.
 
 ## Page context
 
-A page reports its place through `Layout context={{ scope }}`. The v1 context
-contains only the current place:
+The place is the workspace or container. A detail is what the person has
+opened inside it. The same page context reaches each allowed provider. For
+example, a mail conversation can change while its mailbox stays open.
 
 ```ts
 type PanelPageContext = {
   v: 1;
-  seq: number;       // Nonnegative safe integer, increases on place or page changes.
-  pageId: string;    // New UUID for each host document; stays across page swaps.
+  seq: number;       // Increases when the place, detail or page changes.
+  pageId: string;    // One UUID for the document, including its page swaps.
   app: string;       // Host application ID.
   scope?: { type: string; id: string };
+  open?: { type: string; id: string }[];
 };
 ```
 
-It carries no focus, selection, titles, text, credentials, or grants. Later
-fields are additive. Resource refs use the shared
-[reference contract](/en/docs/platform/resource-references).
+`open` holds one or two distinct [resource references](/en/docs/platform/resource-references)
+owned by the current app. The most specific detail comes first, for example
+a record followed by its table. The property is absent on an overview. Never
+include focus, selected rows, titles, text, credentials, or grants.
+
+Cloud matches an authenticated, successful page against its app's declared
+resource pages with readers. An unambiguous match supplies a detail when it
+differs from the place. No extra resource read runs during render. Use
+`Layout context={{ scope, open }}` when the address alone cannot describe
+the view. Always supply the detail from loaded data when a page can render
+successfully with a missing or refused item. Pass `open: []` to suppress
+inference, including on an error displayed inside a successful page.
 
 Providers served by Core, which need no consent, also receive the page's
 conflict-free keyboard shortcuts next to the context: ID, title, optional
@@ -373,11 +389,13 @@ at most 24 entries, with length limits on each string. Providers that need
 consent never receive shortcuts, including their titles, even after approval.
 
 Only the visible provider receives context, and only from its current tab.
-For navigation inside one document, use
-`publishPageContext` from `@k2b/cloud/browser/panel` in a reactive effect.
-Publish `scope: null` on an overview to clear the server's resource scope;
-dispose each publication when it changes or unmounts. See
-[Layout and navigation](/en/docs/frontend/layout-and-navigation) for the pattern.
+For changes within an island, pass an accessor to
+`publishPageContext` from `@k2b/cloud/browser/panel`. Publish after the
+view commits. A pending link cannot supply a new target. For each of
+`scope` and `open`, the latest active source providing that field wins.
+`scope: null` clears the place and `open: []` clears the detail.
+Changing the place also clears any inferred detail from the previous place.
+See [Layout and navigation](/en/docs/frontend/layout-and-navigation).
 
 `Layout context={false}` disables sharing for that page, including live
 publishers. An invalid scope is omitted. Without a current app or a panel
@@ -471,13 +489,13 @@ The platform sends `{ type: "cloud.panel.context", v: 1, context }` to
 `location.origin`. The embedded receiver accepts only its parent window at
 that origin and the exact message schema. Once it knows a `pageId`, it drops
 other page IDs and lower `seq` values; equal sequence values are idempotent.
-An effective place change or in-app page swap increments `seq`, keeping the
+An effective place or detail change or an in-app page swap increments `seq`, keeping the
 document's `pageId`. With `defineApp({ pageSwap: true, ... })`, the slot and
 provider document stay mounted. The context takes the arriving page's app,
-and scope. A page with `context={false}` clears sharing; a later page
+place, and details. A page with `context={false}` clears sharing; a later page
 continues with the same document id and a higher sequence.
 Switching, closing, or withdrawing sharing sends `context: null` before the
-old frame is removed or further sharing stops. Null clears the place while
+old frame is removed or further sharing stops. Null clears the place and details while
 preserving the receiver's page ID and sequence ordering.
 
 ### Refs never grant access

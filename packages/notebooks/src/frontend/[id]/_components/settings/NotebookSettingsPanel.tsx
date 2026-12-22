@@ -21,7 +21,6 @@ export function NotebookSettingsBody(props: NotebookSettingsProps & { close: () 
     <SettingsDialog
       settings={settings}
       title={t().settings}
-      icon="notebook"
       meta={notebook().name}
       initialTab={props.initialTab}
       onClose={props.close}

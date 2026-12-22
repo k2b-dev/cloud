@@ -1,6 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { type AiQuotaBalance, type AiQuotaReportQuery, type AiQuotaReportRow, aiQuotaHref, formatDateTime } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   Avatar,
@@ -28,7 +29,6 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { leavePage } from "../../leave-page";
 import StateWord from "../_area/StateWord";
 import { quotaMessages } from "../settings/_components/ai-quota-messages";
 import { AI_COLOR, aiAreaLink, aiSectionLabel } from "./frame";
@@ -62,10 +62,10 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
   const state = createMemo(() => peopleState(query(), q()));
   const change = (next: PeopleListState) => {
     const target = peopleHref(q(), next);
-    if (target !== href({ page: 1, identity: undefined })) window.location.replace(target);
+    if (target !== href({ page: 1, identity: undefined })) void swapPage(target, { replace: true });
   };
   const searchTarget = createMemo(() => new URL(href({ page: 1, identity: undefined }), "http://core.local"));
-  const search = (value: string) => window.location.assign(href({ search: value.trim(), page: 1, identity: undefined }));
+  const search = (value: string) => void swapPage(href({ search: value.trim(), page: 1, identity: undefined }), { replace: true });
 
   const selected = () => (q().identity ? report().selected : null);
   const closed = () => href({ identity: undefined });
@@ -146,7 +146,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
           throw new Error(typeof message === "string" ? message : t().error);
         }
         toast(t().resetDone, { status: "ok" });
-        return leavePage(() => window.location.reload());
+        await refreshCurrentPath();
       } catch (error) {
         if (abortSignal.aborted) throw error;
         setFailure(error instanceof Error ? error.message : t().error);
@@ -199,10 +199,17 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
               ]}
             />
           }
+          end={
+            <Button variant="ghost" icon="refresh" href={href({ until: undefined })}>
+              {t().refresh}
+            </Button>
+          }
         />
       }
       top={
         <FilterBar
+          history="manual"
+          statements="below"
           search={
             <Input
               type="search"
@@ -213,11 +220,6 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
               name="search"
               send={{ action: searchTarget().pathname, params: searchTarget().searchParams, clearOnEscape: true, onSearch: search }}
             />
-          }
-          end={
-            <Button variant="ghost" icon="refresh" href={href({ until: undefined })}>
-              {t().refresh}
-            </Button>
           }
           query={query()}
           state={state()}
@@ -370,7 +372,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
               <Show
                 when={props.data.balance}
                 fallback={
-                  <Notice tone="bad" title={t().error} primary={{ label: t().reload, onClick: () => window.location.reload() }}>
+                  <Notice tone="bad" title={t().error} primary={{ label: t().reload, onClick: () => void refreshCurrentPath() }}>
                     {t().balanceFailed}
                   </Notice>
                 }

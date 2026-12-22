@@ -113,7 +113,7 @@ suiteFor("database")("Code usage of one resource (K1)", () => {
     await call("c_useinput", "query", "pulse.sql.run", null, { baseId: "Base01", sql: "SELECT 1" }, "succeeded", hoursAgo(3));
     // None of these read the base.
     await call("c_usemiss", "query", "pulse.base.sql.run", base, { sql: "x" }, "failed", hoursAgo(1));
-    await call("c_usemiss", "action", "pulse.saved_query.save", base, { name: "n", sql: "x" }, "succeeded", hoursAgo(1));
+    await call("c_usemiss", "action", "pulse.alert.save", base, { name: "n", sql: "x" }, "succeeded", hoursAgo(1));
     await call("c_usemiss", "query", "pulse.base.sql.run", base, { sql: "x" }, "running", hoursAgo(1));
     await call("c_usemiss", "query", "pulse.base.sql.run", { type: "pulse.base", id: "Base02" }, { sql: "x" }, "succeeded", hoursAgo(1));
     await call("c_usemiss", "query", "pulse.base.list", null, { query: "Base01" }, "succeeded", hoursAgo(1));

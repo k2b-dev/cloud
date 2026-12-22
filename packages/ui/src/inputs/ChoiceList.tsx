@@ -41,7 +41,7 @@ export type ChoiceListProps<T extends string = string> = Omit<ValueFieldProps<T 
  * A labeled single choice shown as cards or compact framed rows, each with a radio and a label.
  * Cards explain consequences below the label; `list` puts short additions beside it. `details`
  * opens under the chosen card's row, or below the whole list frame. Use `ChoiceChips` for quick picks
- * without explanation, `RichSelect` for longer lists in a dropdown, and `ChoiceTiles` when a preview decides.
+ * without explanation, `RichSelect` for longer lists in a dropdown, and `TileButton` from v2 for a choice with a preview.
  */
 export function ChoiceList<T extends string = string>(props: ChoiceListProps<T>): JSX.Element {
   const meta = createFieldMeta(props.id);

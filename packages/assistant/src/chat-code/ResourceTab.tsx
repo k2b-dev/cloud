@@ -3,7 +3,7 @@ import { onPanelBeforeLeave } from "@k2b/cloud/browser/panel";
 import { createPanelFrameHost } from "@k2b/cloud/browser/panel-frame";
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import type { CloudResourceRef } from "@k2b/cloud/contracts/resource-reference";
-import { onBeforeLeave } from "@k2b/ssr/nav";
+import { onBeforeLeave, swapPage } from "@k2b/ssr/nav";
 import { Button, ButtonLink, Placeholder, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { readPresentedResource } from "./read-presented-resource";
@@ -54,7 +54,10 @@ export function ResourceTab(props: {
       onClose: props.onClose,
       // Resource pages have no registered panel subtree; navigation opens the provider's full application.
       canNavigate: () => true,
-      onNavigate: (url) => window.top?.location.assign(url.href),
+      onNavigate: (url) => {
+        if (window.parent !== window) window.parent.postMessage({ type: "cloud.panel.navigate", v: 1, href: url.href }, location.origin);
+        else void swapPage(url.href);
+      },
       onSearch: () => {
         if (window.parent !== window) window.parent.postMessage({ type: "cloud.panel.search", v: 1 }, location.origin);
         else openGlobalSearch();

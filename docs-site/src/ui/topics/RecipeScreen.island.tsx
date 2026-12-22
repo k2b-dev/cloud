@@ -1,6 +1,5 @@
-import { LocaleProvider } from "@k2b/ui";
 import { onMount, Show } from "solid-js";
-import { isRecipeName, type RecipeTable, recipeLocale, resolveRecipeState } from "./recipes";
+import { isRecipeName, RecipeLocaleProvider, type RecipeTable, recipeLocale, resolveRecipeState } from "./recipes";
 
 /** How long a press waits for its button or menu item to appear, such as a menu that opens after a frame. */
 const PRESS_TIMEOUT_MS = 3000;
@@ -88,6 +87,8 @@ async function openEdit(root: HTMLElement, state: string) {
  */
 export default function RecipeScreen(props: { name: string; state?: string; table?: RecipeTable }) {
   const resolved = () => (isRecipeName(props.name) ? resolveRecipeState(props.name, props.state) : undefined);
+  // A toast can read the locale from a click handler. A conditional in the JSX getter would create a memo on each such read.
+  const locale = () => (isRecipeName(props.name) ? recipeLocale(props.name) : "en");
   let root: HTMLElement | undefined;
   onMount(async () => {
     const missing = (name: string) => {
@@ -109,9 +110,7 @@ export default function RecipeScreen(props: { name: string; state?: string; tabl
   return (
     <main class="k2-ui ui-v2-recipe" ref={root} data-recipe="hydrating">
       <Show when={resolved()} fallback={<p>No such recipe state.</p>}>
-        {(state) => (
-          <LocaleProvider locale={isRecipeName(props.name) ? recipeLocale(props.name) : "en"}>{state().render(props.table)}</LocaleProvider>
-        )}
+        {(state) => <RecipeLocaleProvider locale={locale()}>{state().render(props.table)}</RecipeLocaleProvider>}
       </Show>
     </main>
   );

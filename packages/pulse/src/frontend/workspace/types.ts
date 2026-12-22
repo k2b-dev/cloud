@@ -12,10 +12,8 @@ import type {
   SourceFigures,
 } from "../../contracts";
 import type { BaseAttention } from "../../service/base-attention";
-import type { SavedQueriesPage } from "../../service/saved-queries";
-import type { QueryAuthor } from "../screens/SavedQueries";
 import type { WorkspaceRouteState } from "./routes";
-import type { SavedQuery, SqlClientError, SqlLimits } from "./sql-client";
+import type { SqlClientError, SqlLimits } from "./sql-client";
 
 export type { WorkspaceView } from "./routes";
 export type SourceCreateKind = "metrics" | "http_ingest";
@@ -44,9 +42,7 @@ export type PulseWorkspaceProps = {
   initialPermissions?: { write: boolean; admin: boolean };
   /** On Sources: fired alerts and the data store state, read on the server. */
   initialAttention?: BaseAttention;
-  initialSql?: { limits: SqlLimits | null; query: SavedQuery | null; error: { code: string; details: SqlClientError["details"] } | null };
-  /** On SQL: the page of saved queries beside the console (null when it could not be read) and who changed them. */
-  initialSaved?: { page: SavedQueriesPage | null; offset: number; authors: Record<string, QueryAuthor>; timeZone: string };
+  initialSql?: { limits: SqlLimits | null; error: { code: string; details: SqlClientError["details"] } | null };
   initialSourceScrapes: Record<string, PulseSourceScrape[]>;
   /** The open metrics source's last hour per minute, read on the server. */
   initialSourceMinutes?: Record<string, FetchMinute[]>;

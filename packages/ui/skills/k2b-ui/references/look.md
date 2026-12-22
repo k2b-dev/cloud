@@ -360,9 +360,9 @@ lines and shows the full text in its tooltip.
 - a problem stands right there in red: its icon, one line in weight 500
   and a 12px/16px reason under it ("Liefert seit 10:40 keine Werte ·
   Zeitüberschreitung nach 15 s");
-- its deeds at the right of the name, 6 px apart: one filled button for
-  the object's main deed, a quiet "…" for the others, the close ×.
-  The filled deed floats on the phone (`Button floats`, `Workspace primary`);
+- its actions to the right of the name, 6 px apart. Use one tinted primary
+  button, a quiet "…" for the other actions and the close ×.
+  The primary floats on the phone (`Button floats`, `Workspace primary`).
   `Pane back` supplies the way back and the close × (`closes`) gives way.
 
 ### 6. Two line weights
@@ -599,9 +599,10 @@ page even when every value is right.
 - **Value choices are a segmented control.** A day or a period is
   `SegmentedControl`, never a row of coloured text links; switching views
   or panels stays `Tabs`.
-- **Framed buttons are rare.** Beside the page's one primary, deeds are
-  `ghost` or `text`. A head never shows a row of neutral (`secondary`)
-  buttons.
+- **Give the primary action a light tint.** Mix 8% of its text colour into
+  the surface for the background and 23% for the border. The button fills
+  on hover or press. Use `ghost` or `text` for nearby actions in a header.
+  A secondary button has a soft neutral background.
 - **Editable values look like values.** A category or owner that can be
   changed in place is the plain value with a quiet selector sign; hover
   gives it a ground. Underlines belong to references (content links),

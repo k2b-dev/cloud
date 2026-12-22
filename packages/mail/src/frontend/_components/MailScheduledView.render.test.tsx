@@ -48,6 +48,7 @@ const render = (items: ScheduledSend[], locale = "en") =>
           canWrite: true,
           loading: false,
           onNavigate: () => undefined,
+          onRetry: () => undefined,
           onRefresh: async () => undefined,
         });
       },

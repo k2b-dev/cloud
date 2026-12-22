@@ -242,7 +242,7 @@
   vertical-align: middle;
   padding-block: 10px;
 }
-:is(.ca-list, .ca-all, .ca-history) th {
+:is(.ca-list, .ca-all) th {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -435,13 +435,6 @@
 .ca-switch .ca-explain {
   margin-left: auto;
 }
-.ca-history {
-  padding: 20px var(--ca-gap);
-}
-.ca-history td:last-child {
-  text-align: right;
-}
-
 .ca-subject {
   flex: 1;
   min-width: 0;
@@ -709,11 +702,6 @@
   margin-block: 20px 4px;
   line-height: 1.55;
   max-width: 76ch;
-}
-.ca-history small {
-  display: block;
-  color: var(--k2-muted);
-  font: var(--k2-t-meta);
 }
 .ca-reason {
   position: absolute;

@@ -4,7 +4,7 @@ import BookCharts from "./BookCharts.island";
 import BookController from "./BookController.island";
 import BookMermaid from "./BookMermaid.island";
 import BookPager from "./BookPager.island";
-import type { BookMetadata, BookPagerDetail } from "./book-state";
+import type { BookInitial, BookPagerDetail } from "./book-state";
 import { bookMessages } from "./messages";
 
 export type BookReaderProps = {
@@ -13,7 +13,7 @@ export type BookReaderProps = {
   html: string | null;
   fullWidth: boolean;
   /** What the controller starts from; later notes arrive as snapshots without a new page. */
-  initial: BookMetadata;
+  initial: BookInitial;
   /** The page's place in the reading order on arrival; the navigation sends it again as the reader moves. */
   pager: BookPagerDetail;
 };
@@ -33,7 +33,10 @@ export default function BookReader(props: BookReaderProps) {
     <div class="notebook-document-surface notebook-book-document nb-book" data-full-width={props.fullWidth ? "" : undefined}>
       <div class="notebook-book-main" data-scroll-preserve="notebook-book">
         {/* the live refresh says here when it fails, above the note */}
-        <BookController notebookId={props.notebookId} initial={props.initial} />
+        <BookController
+          notebookId={props.notebookId}
+          initial={{ href: props.initial.href, selectedNoteId: props.initial.selectedNoteId }}
+        />
         <div
           id="notebook-book-history-warning"
           hidden={!props.initial.historyIncomplete}

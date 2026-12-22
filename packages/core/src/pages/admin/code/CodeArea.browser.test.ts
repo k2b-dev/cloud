@@ -4,7 +4,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 import { paneStartsAtTop } from "../head-rule.test-fixture";
 import { codeAreaBrowserFixture } from "./CodeArea.browser-fixture";
-import { FIXTURE_NOW, FIXTURE_VERSIONS, fixtureApprovalDetail } from "./CodeArea.fixture-data";
+import { FIXTURE_NOW, FIXTURE_VERSIONS, fixtureApprovalDetail, fixtureHistory } from "./CodeArea.fixture-data";
 
 // Administration › Code on v2: every section keeps the layout rules at every width with the worst case included, the
 // sections stand nested in the admin bar, a review is decided with its dialogs and recoveries, comments are written at
@@ -119,14 +119,16 @@ test("one automation list searches, sorts, filters reports and opens the right v
   await reload();
   await tab("Versionen").click();
   await reload();
-  const history = main().locator(".ca-history");
+  const history = main().getByRole("region", { name: /^(Versionen|Aufrufe)$/ });
+  await history.getByRole("button", { name: "Suchen" }).click();
   await history.getByRole("searchbox").fill("Version 2");
-  expect(await history.locator("tbody tr").count()).toBe(1);
+  expect(await history.getByRole("listitem").filter({ visible: true }).count()).toBe(1);
   expect(await history.getByRole("link").getAttribute("href")).toContain(FIXTURE_VERSIONS.rechnungen2);
   await tab("Aufrufe").click();
   await reload();
+  await history.getByRole("button", { name: "Suchen" }).click();
   await history.getByRole("searchbox").fill("Fehlgeschlagen");
-  expect(await history.locator("tbody tr").count()).toBe(1);
+  expect(await history.getByRole("listitem").filter({ visible: true }).count()).toBe(1);
   await tab("Freigabe").click();
   await reload();
   expect(new URL(page.url()).searchParams.get("id")).toBe(FIXTURE_VERSIONS.rechnungen2);
@@ -135,6 +137,31 @@ test("one automation list searches, sorts, filters reports and opens the right v
   await page.waitForURL(/tab=code/);
   expect(new URL(page.url()).searchParams.get("view")).toBe("reports");
 });
+
+test("automation version and run histories keep their links, dates and searchable exceptions on the phone", async () => {
+  for (const kind of ["versions", "runs"]) {
+    await goto(`sec=code&id=c_rechn&tab=${kind}`, { width: 390, height: 844 });
+    const versions = kind === "versions";
+    const history = main().getByRole("region", { name: versions ? "Versionen" : "Aufrufe", exact: true });
+    const events = history.getByRole("listitem").filter({ visible: true });
+    expect(await events.count()).toBe(2);
+    expect(await events.first().locator("time").getAttribute("datetime")).toBe(
+      versions ? "2026-10-31T15:42:00.000Z" : "2026-11-01T07:42:00.000Z",
+    );
+    expect(await events.evaluateAll((rows) => rows.every((row) => row.clientWidth && row.scrollWidth <= row.clientWidth))).toBe(true);
+    await history.getByRole("button", { name: "Suchen" }).click();
+    const search = history.getByRole("searchbox");
+    await search.fill("kein Treffer 12345");
+    expect(await events.count()).toBe(0);
+    await search.fill(versions ? "Version 2" : "Fehlgeschlagen");
+    expect(await events.count()).toBe(1);
+    if (versions) expect(await history.getByRole("link").getAttribute("href")).toContain(FIXTURE_VERSIONS.rechnungen2);
+    else expect(await events.first().innerText()).toContain("Fehlgeschlagen");
+    await search.press("Escape");
+    expect(await events.count()).toBe(2);
+    expect(await history.getByRole("button", { name: "Suchen" }).evaluate((node) => node === document.activeElement)).toBe(true);
+  }
+}, 60_000);
 
 test("switching between version and automation details preserves the selected row in either list", async () => {
   await goto("sec=code");
@@ -376,6 +403,30 @@ test("a review opens as its own page on the phone, with the way back to the list
     .waitFor();
 });
 
+test("the policy preview and full history keep the same author and dates while the full history shows every change", async () => {
+  for (const width of [1440, 390]) {
+    for (const section of ["policy", "history"]) {
+      await goto(`sec=${section}`, { width, height: 900 });
+      const entries = main().locator('[data-k2-part="Digest.Entry"]');
+      const times = await entries.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
+      expect(times).toEqual(fixtureHistory().map((entry) => entry.at));
+      const first = await entries.first().innerText();
+      expect(first.match(/Jana Probe/g)).toHaveLength(1);
+      expect(first).toContain("Sendet (Praktikum)");
+      if (section === "policy") {
+        expect(first).toContain("2 Änderungen");
+        const more = main().getByRole("region", { name: "Zuletzt geändert", exact: true }).getByRole("link", { name: "Verlauf" }).first();
+        await more.scrollIntoViewIfNeeded();
+        await more.click({ trial: true });
+        expect(await more.getAttribute("href")).toBe("/admin/code?sec=history");
+      } else expect(first).toContain("wie Standard");
+      expect(await entries.evaluateAll((rows) => rows.every((row) => row.clientWidth > 0 && row.scrollWidth <= row.clientWidth))).toBe(
+        true,
+      );
+    }
+  }
+}, 60_000);
+
 test("a policy change names what changes and what pauses before saving, and saves at the read revision", async () => {
   await goto("sec=policy");
   await settled(page);
@@ -584,12 +635,26 @@ test("the automation detail starts at the top and gives its title room above and
   }
 }, 60000);
 
-test("empty admin panes center a single sign and message in their free space", async () => {
+test("empty admin panes center one illustration and sentence in their free space", async () => {
+  const illustrations = {
+    cleanup: "done",
+    databases: "done",
+    groups: "welcome",
+    effective: "search",
+    history: "folder",
+    approvals: "done",
+    code: "welcome",
+  };
   for (const width of [390, 1440]) {
-    for (const sec of ["cleanup", "databases", "groups", "effective", "history", "approvals", "code"]) {
+    for (const [sec, name] of Object.entries(illustrations)) {
       await goto("sec=" + sec + "&state=empty", { width, height: 840 });
       const empty = main().locator('[data-k2-part="Empty"]');
       await empty.waitFor();
+      expect(await empty.locator('[data-k2-part="Illustration"]').getAttribute("data-name")).toBe(name);
+      if (["groups", "effective", "approvals", "code"].includes(sec)) {
+        const action = empty.locator("a, button");
+        expect(await action.evaluate((el) => getComputedStyle(el).textDecorationLine)).toContain("underline");
+      }
       const position = await empty.evaluate((state) => {
         const pane = state.closest('[data-k2-part="Pane"]')!;
         const box = (state.closest(".k2-scroll") ?? pane).getBoundingClientRect();

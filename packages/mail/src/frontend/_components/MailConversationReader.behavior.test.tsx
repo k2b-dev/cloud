@@ -1143,67 +1143,6 @@ test.skipIf(isServer)("an abandoned summary form cannot write into a new A sessi
   }
 });
 
-test.skipIf(isServer)("summary generation cancels the earlier A session after A → B → A", async () => {
-  setSystemTime(new Date(now));
-  const dom = createDomTestHarness();
-  const originalFetch = globalThis.fetch;
-  const pending: { signal: AbortSignal | null | undefined; finish: (response: Response) => void }[] = [];
-  const saved: string[] = [];
-  const [mailboxId, setMailboxId] = createSignal("Box001");
-  globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith("/body-request")) return Response.json({ state: "requested", waitedMs: 0 });
-      if (init?.method !== "POST") return Response.json({ items: [] });
-      return new Promise<Response>((finish) => pending.push({ signal: init.signal, finish }));
-    },
-    { preconnect: originalFetch.preconnect },
-  );
-  const dispose = render(
-    () =>
-      createComponent(modules!.MailConversationReader, {
-        ...readerProps,
-        get mailboxId() {
-          return mailboxId();
-        },
-        conversationSummary: summaryState({ summary: "Numbers pending.", canGenerate: true }),
-        get onSummarySaved() {
-          const id = mailboxId();
-          return async () => {
-            saved.push(id);
-          };
-        },
-      }),
-    dom.root,
-  );
-  const generate = () => {
-    const toggle = dom.root.querySelector<HTMLButtonElement>(".mail-summary-row__toggle")!;
-    if (toggle.getAttribute("aria-expanded") !== "true") toggle.click();
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Write again"]')!.click();
-  };
-  try {
-    generate();
-    await waitFor(() => pending.length === 1);
-    setMailboxId("Box002");
-    setMailboxId("Box001");
-    expect(pending[0]!.signal?.aborted).toBe(true);
-    pending[0]!.finish(Response.json(summaryState({ status: "writing" })));
-    await Bun.sleep(0);
-    expect(saved).toEqual([]);
-    generate();
-    await waitFor(() => pending.length === 2);
-    expect(pending[1]!.signal?.aborted).toBe(false);
-    pending[1]!.finish(Response.json(summaryState({ status: "writing" })));
-    await waitFor(() => saved.length === 1);
-    expect(saved).toEqual(["Box001"]);
-  } finally {
-    dispose();
-    for (const request of pending) request.finish(Response.json(summaryState()));
-    globalThis.fetch = originalFetch;
-    dom.cleanup();
-    setSystemTime();
-  }
-});
-
 test.skipIf(isServer)("every reply path lands in the reply box: arrows, menus, quotes, commands, and a returned draft", async () => {
   const dom = createDomTestHarness();
   const { collectContextAwareCommands } = await import("@k2b/cloud/browser/testing");

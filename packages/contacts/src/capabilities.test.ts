@@ -805,11 +805,13 @@ describe("contacts capabilities", () => {
       total: 0,
       hasNext: false,
     });
+    const preview = spyOn(contacts, "searchPreview").mockResolvedValue([]);
     expect((await contactsCapabilities.queries["contact.suggest"].run({ query: "Ada", limit: 20 }, context)).ok).toBeTrue();
     const result = await contactsCapabilities.queries["contact.search"].run({ query: "Ada", tags: [], limit: 20 }, context);
     expect(result).toEqual({ ok: true, data: { data: [] } });
-    expect(search).toHaveBeenCalledTimes(2);
-    for (const [options] of search.mock.calls) {
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(preview).toHaveBeenCalledTimes(1);
+    for (const [options] of [...search.mock.calls, ...preview.mock.calls]) {
       expect(options.subject).toEqual(context.accessSubject);
       expect(options).not.toHaveProperty("bypassAccess");
     }
@@ -863,13 +865,7 @@ describe("contacts capabilities", () => {
       total: 1,
       hasNext: false,
     });
-    const search = spyOn(contacts, "search").mockResolvedValue({
-      items: [contact],
-      page: 1,
-      perPage: 20,
-      total: 1,
-      hasNext: false,
-    });
+    const search = spyOn(contacts, "searchPreview").mockResolvedValue([{ ...contact, id: publicContactId, bookId: publicBookId }]);
     const bookList = contactsCapabilities.queries["book.list"];
     const contactRead = contactsCapabilities.queries["contact.read"];
 

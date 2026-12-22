@@ -78,7 +78,7 @@ export const aiModelRequestFor = (models: AiPeopleModels, optionId: string): AiM
 };
 
 /**
- * The model in a composer: a chip of fixed width with the model's icon and the class (or the model's short name), and
+ * The model in a composer: a chip sized to fit the model's icon and the class (or the model's short name), and
  * a card with the slider over the assigned classes. The model's name in the card opens the list of every model in the
  * same panel. A person's choice is a class whenever the model belongs to one, so it follows the administration.
  */
@@ -285,7 +285,7 @@ export function AiModelChooser(props: {
       <button
         ref={chip}
         type="button"
-        class="ai-model-chip group inline-flex h-8 w-[148px] flex-none items-center border-0 bg-transparent p-0 outline-none"
+        class="ai-model-chip group inline-flex h-8 w-fit max-w-[148px] flex-none items-center border-0 bg-transparent p-0 outline-none"
         aria-haspopup={single() || noModel() ? undefined : "dialog"}
         aria-expanded={single() || noModel() ? undefined : anchor() !== null}
         aria-disabled={noModel() ? "true" : undefined}
@@ -299,7 +299,7 @@ export function AiModelChooser(props: {
           if (!noModel()) setAnchor(anchor() ? null : event.currentTarget);
         }}
       >
-        {/* Flush left at a fixed width: the level indicator always starts at the same x, whatever the label says. */}
+        {/* The chip ends beside Dictate or Send. Only a long model name needs the full width. */}
         <span
           class="relative inline-flex h-8 w-full min-w-0 items-center gap-[7px] rounded-[9px] px-1.5 text-[13px] text-(--k2b-text-secondary) group-hover:bg-(--k2b-surface-muted) group-hover:text-(--k2b-text) group-focus-visible:outline-2 group-focus-visible:outline-offset-1 group-focus-visible:outline-(--k2b-focus-ring) group-aria-expanded:bg-(--k2b-surface-muted) group-disabled:opacity-55 group-disabled:group-hover:bg-transparent"
           classList={{ "opacity-100!": (single() && Boolean(current())) || noModel() }}

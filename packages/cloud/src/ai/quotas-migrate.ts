@@ -13,6 +13,20 @@ export const AI_INFERENCE_TURN_INDEX: ConcurrentIndex = {
   definition: "(turn_id)",
 };
 
+// These indexes optimize budget reads only. Building them must not block ongoing inference.
+export const AI_AUTOMATION_INDEXES: ConcurrentIndex[] = [
+  {
+    name: "inference_calls_automation_owner",
+    table: "ai.inference_calls",
+    definition: "(automation_owner,started_at) WHERE automation_owner IS NOT NULL",
+  },
+  {
+    name: "inference_calls_automation_attempt",
+    table: "ai.inference_calls",
+    definition: "(automation_attempt) WHERE automation_attempt IS NOT NULL",
+  },
+];
+
 /** Builds the turn index now; true once it is valid. Startup never awaits it (`buildConcurrentIndexesInBackground`). */
 export const ensureAiInferenceTurnIndex = async (db: SQL = sql): Promise<boolean> => {
   const outcome = await ensureConcurrentIndexes([AI_INFERENCE_TURN_INDEX], { db, log, purpose: "inference turn" });
@@ -40,9 +54,9 @@ export async function migrateAiQuotas() {
       finished_at TIMESTAMPTZ, input BIGINT, output BIGINT,
       kind TEXT NOT NULL CHECK(kind IN ('chat','background','live-transcription')), task TEXT NOT NULL,
       provider_model TEXT NOT NULL, app_id TEXT, conversation_id UUID, workflow_run_id UUID,
-      step_key TEXT, trace_id TEXT, workflow_id UUID, workflow_name TEXT, workflow_version INTEGER, pricing JSONB, cost NUMERIC(30,12), reserved NUMERIC(30,12) NOT NULL DEFAULT 0,
+      step_key TEXT, trace_id TEXT, workflow_id UUID, workflow_name TEXT, workflow_version INTEGER, pricing JSONB, cost NUMERIC(30,12),
       lease_expires_at TIMESTAMPTZ NOT NULL, status TEXT NOT NULL DEFAULT 'running', error_code TEXT,
-      CHECK(cost IS NULL OR cost>=0), CHECK(reserved>=0),
+      CHECK(cost IS NULL OR cost>=0),
       CHECK(input IS NULL OR input>=0), CHECK(output IS NULL OR output>=0)
     )`;
     await db`DO $$ BEGIN
@@ -54,10 +68,15 @@ export async function migrateAiQuotas() {
     END $$`;
     // A background build may hold this table (`AI_INFERENCE_TURN_INDEX`); only what is missing takes a lock.
     await addColumns(db, "ai.inference_calls", {
+      // Pre-hook calls keep their own IDs and price snapshots.
+      request_id: "TEXT",
+      reported_cost: "NUMERIC CHECK(reported_cost IS NULL OR reported_cost>=0)",
+      reported_currency: "TEXT",
       audio_ms: "INTEGER",
       credential_id: "UUID",
       estimated: "BOOLEAN NOT NULL DEFAULT false",
       cache_read: "BIGINT CHECK(cache_read IS NULL OR (cache_read>=0 AND cache_read<=input))",
+      cache_write: "BIGINT CHECK(cache_write IS NULL OR (cache_write>=0 AND cache_write+COALESCE(cache_read,0)<=input))",
       error: "TEXT",
       cancelled: "BOOLEAN NOT NULL DEFAULT false",
       request_started_at: "TIMESTAMPTZ",
@@ -66,8 +85,11 @@ export async function migrateAiQuotas() {
       first_block_ms: "INTEGER",
       // Stable Code attribution survives chat, turn and Code deletion; no Code schema dependency.
       code_id: "TEXT",
+      automation_owner: "TEXT",
+      automation_attempt: "TEXT",
     });
     await createIndexes(db, "ai.inference_calls", [
+      { name: "inference_calls_request", unique: true, definition: "(request_id) WHERE request_id IS NOT NULL" },
       { name: "inference_calls_workflow", definition: "(workflow_run_id,started_at)" },
       { name: "inference_calls_started", definition: "(started_at)" },
       { name: "inference_calls_turn", definition: "(turn_id,started_at,id) WHERE kind='chat'" },

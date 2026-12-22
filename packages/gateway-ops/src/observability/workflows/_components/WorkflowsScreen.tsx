@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { swapPage } from "@k2b/ssr/nav";
 import { Chart, useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -150,9 +151,9 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
     return { workflow: params.get("workflow") ?? "", parent: params.get("parent") ?? "" };
   };
   const goRuns = (next: Pick<RunsState, "filters">) =>
-    location.replace(workflowsHref(runs().serialize({ ...props.runsState, filters: next.filters }), keep()));
+    void swapPage(workflowsHref(runs().serialize({ ...props.runsState, filters: next.filters }), keep()), { replace: true });
   const goFindings = (next: Pick<FindingsState, "filters">) =>
-    location.replace(workflowsHref(findings().serialize({ ...props.findingsState, filters: next.filters })));
+    void swapPage(workflowsHref(findings().serialize({ ...props.findingsState, filters: next.filters })), { replace: true });
   const list = () => props.list;
   /** Times on the timeline's axis: days only when the window is longer than one. */
   const timelineFormat = (value: number) => {
@@ -211,9 +212,18 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
             <>
               <Show
                 when={props.view === "runs"}
-                fallback={<FilterBar query={findings()} state={props.findingsState} onChange={goFindings} icons={{ app: "apps" }} />}
+                fallback={
+                  <FilterBar
+                    history="manual"
+                    query={findings()}
+                    state={props.findingsState}
+                    onChange={goFindings}
+                    icons={{ app: "apps" }}
+                  />
+                }
               >
                 <FilterBar
+                  history="manual"
                   query={runs()}
                   state={props.runsState}
                   onChange={goRuns}

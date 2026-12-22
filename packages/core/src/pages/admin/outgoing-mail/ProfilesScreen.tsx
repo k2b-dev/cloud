@@ -1,6 +1,6 @@
 import type { AdminMailProfile } from "@k2b/cloud/contracts";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -109,7 +109,7 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
   const [testing, setTesting] = createSignal<AdminMailProfile | null>(null);
   const opened = () => (props.open && props.open !== "new" ? props.profiles.find((profile) => profile.key === props.open) : undefined);
   const creating = () => props.open === "new";
-  const refresh = () => navigateTo(PATH);
+  const refresh = () => swapPage(PATH);
 
   const makeDefault = async (profile: AdminMailProfile) => {
     if (
@@ -122,7 +122,7 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
       return;
     const response = await api.profiles[":key"].default.$post({ param: { key: profile.key } });
     if (!response.ok) return void toast((await failure(response, t().defaultFailed, t())).message, { status: "bad" });
-    navigateTo(`${PATH}?profile=${profile.key}`);
+    void swapPage(`${PATH}?profile=${profile.key}`);
   };
   const remove = async (profile: AdminMailProfile) => {
     // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).

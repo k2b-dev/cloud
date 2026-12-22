@@ -107,7 +107,7 @@ test("the mailboxes render on v2 with their figures, health, access and the cont
   expect(html).toContain("Verwaltung");
   expect(html).toContain("Ohne Verwaltung");
   expect(html).toContain("Kontakte");
-  expect(html).toContain('href="/admin/mail?q=Ver&amp;cursor=next-1"');
+  expect(html).not.toContain('href="/admin/mail?q=Ver&amp;cursor=next-1"');
   expect(html).toMatch(/<a [^>]*aria-current="page" data-level="2" href="\/admin\/mail"/);
   expect(html).not.toContain("k2b-view-tabs");
   expect(html).not.toContain('aria-busy="true"');

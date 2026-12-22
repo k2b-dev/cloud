@@ -1,0 +1,105 @@
+/* Konto V5, Benachrichtigungen (5-noti). Untokenized values are the mockup's
+   channel widths, gaps, insets, font weight and narrow layout breakpoints. */
+.me-notifications {
+  min-width: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.me-notifications .topic-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px var(--k2-edge);
+  border-bottom: var(--k2-hairline);
+}
+.me-notifications .topic-search > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.me-notifications .topic-app {
+  min-width: 92px;
+  max-width: 42%;
+}
+.me-notifications .topic-group {
+  padding-bottom: 8px;
+  border-bottom: var(--k2-hairline);
+}
+.me-notifications .topic-group:last-child {
+  border-bottom: 0;
+}
+.me-notifications .topic-row,
+.me-notifications .topic-head,
+.me-notifications .side-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--k2-h-row2);
+  padding: 8px var(--k2-edge);
+}
+.me-notifications .topic-row {
+  border-top: var(--k2-hairline-subtle);
+}
+.me-notifications .topic-head {
+  padding-bottom: 0;
+}
+.me-notifications .topic-copy,
+.me-notifications .topic-head h2 {
+  flex: 1;
+  min-width: 0;
+}
+.me-notifications h2 {
+  margin: 0;
+  font: var(--k2-t-body);
+  font-weight: 600;
+}
+.me-notifications .topic-description,
+.me-notifications .topic-channel {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.me-notifications .topic-channel {
+  width: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+}
+.me-notifications .extra-channels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+}
+.me-notifications .extra-channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.me-notifications .side-heading {
+  display: flex;
+  align-items: center;
+  min-height: var(--k2-h-status);
+  gap: 8px;
+  padding: 8px var(--k2-edge) 0;
+}
+.me-notifications .side-content {
+  margin: 4px var(--k2-edge) 8px;
+}
+.me-notifications .side-action {
+  margin: 4px var(--k2-edge) 8px;
+}
+@container (max-width: 520px) {
+  .me-notifications .topic-channel {
+    width: 52px;
+  }
+  .me-notifications .topic-channel:last-child {
+    width: 44px;
+  }
+  .me-notifications .topic-symbol {
+    display: none;
+  }
+}

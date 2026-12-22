@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../ui/test/browser";
-import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // "Später" and "Erinnere mich" of Mail's v2 reader: each opens a submenu of times (today at 17:00 while that is ahead,
@@ -10,23 +10,6 @@ import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 // fixture's clock is Friday, 10:00, in UTC, so the next week is "Montag".
 setSystemTime(new Date(MAIL_V2_NOW));
 const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-server");
-
-/** Pins only the page's Date to the server's frozen instant, so SSR and hydration name the same day (timers run). */
-const pinPageClock = (at: number) => {
-  const RealDate = Date;
-  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
-  class PinnedDate extends RealDate {
-    constructor(...args: ConstructorParameters<DateConstructor> | []) {
-      if (args.length === 0)
-        super(RealDate.now() + offset); // real clock: flows from the pinned instant
-      else super(...(args as ConstructorParameters<DateConstructor>));
-    }
-    static override now() {
-      return RealDate.now() + offset; // real clock: flows from the pinned instant
-    }
-  }
-  globalThis.Date = PinnedDate as DateConstructor;
-};
 
 let server: Awaited<ReturnType<typeof startMailV2Server>>;
 let browser: Browser;
@@ -384,7 +367,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("on the phone the calendar's sheet names its step and leads back to the times", async () => {
     const { page, errors } = await open(390);
     try {
-      await reminder(page).tap();
+      await head(page).getByRole("button", { name: "Weitere Aktionen" }).tap();
       await sheetAtRest(page);
       await page.getByRole("menuitem", { name: "Erinnere mich" }).tap();
       await page.getByRole("menuitem", { name: /^Montag, 8:00/ }).waitFor();
@@ -402,11 +385,13 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await panel(page).waitFor({ state: "detached" });
       await sheetAtRest(page);
       expect(await page.getByRole("menuitem", { name: /^Montag, 8:00/ }).isVisible()).toBe(true);
-      // The bell remains accessible from the reader head on a phone.
+      // After backing out of both steps, the same menu must reopen from the phone bar.
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await openMenus(page, 0);
-      await reminder(page).waitFor({ state: "visible" });
+      await head(page).getByRole("button", { name: "Weitere Aktionen" }).tap();
+      await sheetAtRest(page);
+      await page.getByRole("menuitem", { name: "Erinnere mich" }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -449,7 +434,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("on the phone the times are the sheet's next step, and one sets the reminder", async () => {
     const { page, errors, sent } = await open(390);
     try {
-      await reminder(page).tap();
+      await head(page).getByRole("button", { name: "Weitere Aktionen" }).tap();
       const sheet = page.locator('.k2-menu[role="menu"]:not([data-nested])');
       await sheet.waitFor();
       expect(await sheet.getAttribute("data-presentation")).toBe("sheet");
@@ -487,7 +472,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await calls(sent, 1);
       expect(sent[0]).toMatchObject({ method: "PUT", body: { dueAt: "2026-11-30T08:00:00.000Z", expectedRevision: null } });
       // the reminder is set: the menu offers to change and remove it
-      await reminder(page).tap();
+      await head(page).getByRole("button", { name: "Weitere Aktionen" }).tap();
       await page.getByRole("menuitem", { name: "Erinnerung ändern" }).waitFor();
       await sheetAtRest(page);
       await page.getByRole("menuitem", { name: "Erinnerung entfernen" }).waitFor();

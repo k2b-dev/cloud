@@ -17,7 +17,7 @@ Chats stay in Cloud, where you can continue them on the web.
 
 The local folder rules are the same as in the terminal: local tools, AGENTS.md,
 Skills, folder trust, and file access follow
-[Work with a local folder in cld](/en/apps/assistant#work-with-a-local-folder-in-cld).
+[Work with a local folder in cld](/en/apps/assistant/automation#work-with-a-local-folder-in-cld).
 An editor with form support asks whether to trust the folder through a form.
 Without form support, the editor can load the folder's instructions only for
 the current session, because it can answer permission prompts automatically.
@@ -195,7 +195,7 @@ running alongside the new version does not share this protection.
 
 Undelivered local results can contain command output. They stay in your local
 state folder until Cloud accepts them or confirms that the call has ended.
-See [Local folder rules](/en/apps/assistant#work-with-a-local-folder-in-cld)
+See [Local folder rules](/en/apps/assistant/automation#work-with-a-local-folder-in-cld)
 for the storage location and access rules.
 
 ## Limits

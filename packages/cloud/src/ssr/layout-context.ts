@@ -1,4 +1,5 @@
 import type { AppAppearance } from "../contracts/app";
+import type { CloudResourceRef } from "../contracts/capabilities";
 import type { PanelConsentSnapshot } from "../contracts/panel-context";
 import type { RailSnapshot } from "../contracts/rail-preferences";
 import type { ScreenPreferences } from "../contracts/screen-preferences";
@@ -18,10 +19,11 @@ export type LayoutContext = {
     pwa?: { name: string };
     pwaAddress?: string;
     pwaOwner?: string;
+    openResource?: CloudResourceRef;
     /** The current app's accent, which colours the page's body as that app's scope. */
     appAccent?: string;
-    /** The page's content is built with `@k2b/ui/v2`: the body carries the app's v2 inks beside its accent. */
-    appUi?: "v2";
+    /** The document hosts a v2 column now or can receive one on a page swap. */
+    appUi?: "v2" | "swap";
     /** A v2 page without the Cloud shell: the page links Core's `v2.css` in place of `global.css`. */
     stylesheets?: "v2";
     appPrimary?: AppAppearance["primary"];

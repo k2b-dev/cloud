@@ -84,7 +84,6 @@ describe("@k2b/ui focus and color contract", () => {
       ".k2b-app-workspace",
       ".k2b-scroll-area",
       ".k2b-detail-panel",
-      ".k2b-settings",
       ".k2b-dialog",
       ".k2b-table-shell",
       ".k2b-widget",

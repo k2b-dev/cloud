@@ -1,6 +1,6 @@
 import type { ResourceApiKey } from "@k2b/cloud/access/ui";
 import type { AccessEntry } from "@k2b/cloud/contracts";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { Dialog, Failed, Loading, openDialog, useLocale } from "@k2b/ui/v2";
 import { Show } from "solid-js";
@@ -28,6 +28,7 @@ export type BookSettingsDialogResult = {
 function BookSettingsDialog(props: {
   bookId: string;
   initialTab?: string;
+  protectDraft?: boolean;
   close: (outcome?: BookSettingsDialogOutcome) => void;
   onWorkspaceChange: () => void;
 }) {
@@ -69,6 +70,7 @@ function BookSettingsDialog(props: {
         <BookSettingsForm
           context={context}
           initialTab={props.initialTab}
+          protectDraft={props.protectDraft}
           onWorkspaceChange={props.onWorkspaceChange}
           onReconcile={() => settings.invalidate()}
           onClose={() => props.close()}
@@ -79,7 +81,12 @@ function BookSettingsDialog(props: {
   );
 }
 
-export const openBookSettingsDialog = async (params: { bookId: string; initialTab?: string }): Promise<BookSettingsDialogResult> => {
+export const openBookSettingsDialog = async (params: {
+  bookId: string;
+  initialTab?: string;
+  protectDraft?: boolean;
+  local?: boolean;
+}): Promise<BookSettingsDialogResult> => {
   let workspaceChanged = false;
   const outcome = await openDialog<BookSettingsDialogOutcome | undefined>((close) => (
     <BookSettingsDialog
@@ -91,6 +98,6 @@ export const openBookSettingsDialog = async (params: { bookId: string; initialTa
     />
   ));
   const deleted = outcome?.deleted === true;
-  if (deleted) navigateTo("/app/contacts");
+  if (deleted && !params.local) void swapPage("/app/contacts");
   return { deleted, workspaceChanged };
 };

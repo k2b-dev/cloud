@@ -24,8 +24,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width, height: 800 } });
+const withPage = async (width: number, run: (page: Page) => Promise<void>, hasTouch = false) => {
+  const page = await browser.newPage({ hasTouch, viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
@@ -156,5 +156,69 @@ test("disabled segment links keep their names and selection but cannot open an a
     await settled(page);
     expect(await links.last().getAttribute("href")).toBe("?method=freeipa");
     expect(await group.getByRole("link", { disabled: true }).count()).toBe(0);
+  });
+});
+
+for (const touch of [false, true])
+  test(`compact segments keep the radio and link tracks at 32 px on ${touch ? "touch" : "desktop"}`, async () => {
+    await withPage(
+      touch ? 390 : 1440,
+      async (page) => {
+        const radio = page.getByRole("radiogroup", { name: "Format" });
+        const links = page.getByRole("navigation", { name: "Kontoart" });
+        await page.evaluate(() => window.__compactSegments(true));
+        await settled(page);
+        for (const group of [radio, links]) {
+          const size = await group.evaluate((track) => ({
+            track: track.clientHeight,
+            item: track.querySelector(".k2-seg-item")?.clientHeight,
+            fits: track.scrollWidth <= track.clientWidth,
+          }));
+          expect(size).toEqual({ track: 32, item: 28, fits: true });
+          if (touch) {
+            const targets = await group.locator(".k2-seg-item").evaluateAll((items) =>
+              items.map((item) => {
+                const { x, y, width, height } = item.getBoundingClientRect();
+                // Each value owns the first and last pixel of its 44 px tap area.
+                return [-21.5, 21.5].every((dy) => item.contains(document.elementFromPoint(x + width / 2, y + height / 2 + dy)));
+              }),
+            );
+            expect(targets).toEqual(radio === group ? [true, true, true] : [true, true]);
+          }
+        }
+        const option = radio.getByRole("radio", { name: "PNG" });
+        if (touch) {
+          const box = (await option.boundingBox())!;
+          // The extra area above the visible track must still belong to this option.
+          await page.touchscreen.tap(box.x + box.width / 2, box.y - 6);
+        } else {
+          await radio.getByRole("radio", { name: "WebP" }).focus();
+          await page.keyboard.press("ArrowLeft");
+        }
+        expect(await option.getAttribute("aria-checked")).toBe("true");
+        expect(await links.getByRole("link", { name: "Cloud-Konto" }).getAttribute("aria-current")).toBe("true");
+        await page.evaluate(() => window.__compactSegments(false));
+        await settled(page);
+        expect(await radio.evaluate((track) => track.clientHeight)).toBe(36);
+        expect(await option.getAttribute("aria-checked")).toBe("true");
+      },
+      touch,
+    );
+  });
+
+test("an icon-only option keeps its accessible name and hint for radios and links", async () => {
+  await withPage(390, async (page) => {
+    await page.evaluate(() => window.__compactSegments(true));
+    const words = page.getByRole("link", { name: "Cloud-Konto", exact: true });
+    expect(await words.textContent()).toBe("Cloud-Konto");
+    expect(await words.getAttribute("title")).toBeNull();
+    for (const [role, name] of [
+      ["radio", "Prozent"],
+      ["link", "FreeIPA"],
+    ] as const) {
+      const target = page.getByRole(role, { name, exact: true });
+      expect(await target.getAttribute("title")).toBe(name);
+      expect(await target.textContent()).toBe("");
+    }
   });
 });

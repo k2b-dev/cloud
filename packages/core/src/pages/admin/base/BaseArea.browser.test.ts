@@ -52,6 +52,24 @@ test("the sections stand under their entry in the admin bar, and the page keeps 
   expect(errors).toEqual([]);
 }, 60_000);
 
+test("the settings history names the author and keeps the original dates in newest-first order", async () => {
+  for (const width of [1440, 390]) {
+    await goto("/admin/base", width);
+    const entries = page.locator('[data-k2-part="Digest.Entry"]');
+    expect(await entries.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")))).toEqual([
+      "2026-11-18T14:47:00.000Z",
+      "2026-10-27T08:00:00.000Z",
+      "2026-10-26T16:05:00.000Z",
+      "2026-10-20T07:45:00.000Z",
+    ]);
+    const first = await entries.first().innerText();
+    expect(first).toContain("Ada Renz");
+    expect(first).toContain("Copyright");
+    expect(await entries.getByRole("button").count()).toBe(0);
+  }
+  expect(errors).toEqual([]);
+}, 60_000);
+
 test("the purpose stands apart from the head and the first section; logo and favicon show their picture or the default", async () => {
   await goto("/admin/base");
   await settled(page);

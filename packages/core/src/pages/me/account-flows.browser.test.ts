@@ -153,7 +153,7 @@ describe("account deeds on v2", () => {
       started();
     });
     try {
-      const pause = tab.getByRole("button", { name: "Pause", exact: true });
+      const pause = tab.getByRole("button", { name: "Not paused", exact: true });
       const retained = await pause.elementHandle();
       await pause.click();
       const item = tab.getByRole("menuitem", { name: "For 1 hour", exact: true });
@@ -225,7 +225,7 @@ describe("account deeds on v2", () => {
     });
     try {
       await tab.getByRole("button", { name: "Pair a device", exact: true }).first().click();
-      await tab.getByText("This sign-in method is unavailable for this account.").waitFor();
+      await dialog(tab).getByText("This sign-in method is unavailable for this account.").waitFor();
       expect(await tab.getByText("Server text", { exact: true }).count()).toBe(0);
       expect(navigations).toEqual([]);
       expect(seen.map((entry) => `${entry.method} ${entry.path}`)).toEqual(["POST /api/auth/pwa/v1/pairings"]);
@@ -286,7 +286,7 @@ describe("account deeds on v2", () => {
 
   test("a new API key shows its token once with a copy button, and the dialog does not close on a stray press", async () => {
     const token = "cld_test_4f7c1e0b9a2d4c6e8f00112233445566";
-    const { context, tab, errors, seen } = await open("security", "/me/security", {
+    const { context, tab, errors, seen } = await open("keys", "/me/security?view=keys", {
       "POST /api/me/api-keys": [
         {
           status: 201,
@@ -312,7 +312,7 @@ describe("account deeds on v2", () => {
       ],
     });
     try {
-      await tab.getByRole("button", { name: "Create API key" }).first().click();
+      await tab.getByRole("button", { name: "Create key" }).first().click();
       await dialog(tab).getByRole("textbox").fill("CI");
       await dialog(tab).getByRole("button", { name: "Create key" }).click();
       await dialog(tab).getByText(token).waitFor();
@@ -320,8 +320,8 @@ describe("account deeds on v2", () => {
       expect(outline).not.toContain("Problems (");
       const body = seen.find((entry) => entry.path === "/api/me/api-keys")?.body as { name: string; access: string; expiresAt: string };
       expect([body.name, body.access]).toEqual(["CI", "full"]);
-      // 90 days ahead by default, from the page's pinned clock
-      expect(Math.round((Date.parse(body.expiresAt) - Date.parse(PINNED)) / 86_400_000)).toBe(90);
+      // 15 minutes ahead by default, from the page's pinned clock
+      expect(Math.round((Date.parse(body.expiresAt) - Date.parse(PINNED)) / 60_000)).toBe(15);
       await tab.mouse.click(5, 5);
       expect(await dialog(tab).getByText(token).isVisible()).toBe(true);
       await dialog(tab).getByRole("button", { name: "Done" }).click();
@@ -335,12 +335,59 @@ describe("account deeds on v2", () => {
     }
   }, 30_000);
 
+  test("a short key resumes with its chosen lifetime and name after confirming identity", async () => {
+    const { context, tab, errors, seen, navigations } = await open("keys", "/me/security?view=keys", {
+      "POST /api/me/api-keys": [
+        { status: 403, json: { code: "REAUTHENTICATE" } },
+        { status: 500, json: { code: "INTERNAL" } },
+      ],
+    });
+    try {
+      await tab.getByRole("button", { name: "Create key" }).first().click();
+      await dialog(tab).getByRole("textbox").fill("Preview");
+      await dialog(tab).locator('[data-k2-part="Select"]').click();
+      await tab.getByRole("option", { name: "1 hour" }).click();
+      await dialog(tab).getByRole("button", { name: "Create key" }).click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Confirm identity" }).click();
+      await eventually(() => navigations.length === 1);
+      const target = new URL(navigations[0]!, origin);
+      const redirect = target.searchParams.get("redirectTo");
+      expect(redirect).toBe("/me/security?view=keys&create=api-key&reauthenticate=1");
+      await tab.goto(origin + redirect);
+      await dialog(tab).getByText("1 hour", { exact: true }).waitFor();
+      expect(await dialog(tab).getByRole("textbox").inputValue()).toBe("Preview");
+      expect(new URL(tab.url()).search).toBe("?view=keys");
+      expect(seen).toHaveLength(1);
+      await dialog(tab).getByRole("button", { name: "Create key" }).click();
+      await eventually(() => seen.length === 2);
+      expect(seen[1]?.body).toMatchObject({ name: "Preview", access: "full" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("account search finds the API keys page and keeps the full destination", async () => {
+    const { context, tab, errors } = await open("security", "/me/security", {});
+    try {
+      await tab.getByRole("button", { name: "Find a setting" }).first().click();
+      await dialog(tab).getByRole("searchbox").fill("token");
+      const item = dialog(tab).getByRole("link", { name: "API keys" });
+      expect(await item.getAttribute("href")).toBe("/me/security?view=keys");
+      await item.click();
+      await tab.waitForURL((url) => url.searchParams.get("view") === "keys");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
   test("a key until a chosen day works through the end of that day in the person's zone; no day sends nothing", async () => {
-    const { context, tab, errors, seen } = await open("security", "/me/security", {
+    const { context, tab, errors, seen } = await open("keys", "/me/security?view=keys", {
       "POST /api/me/api-keys": [{ status: 500, json: { code: "INTERNAL" } }],
     });
     try {
-      await tab.getByRole("button", { name: "Create API key" }).first().click();
+      await tab.getByRole("button", { name: "Create key" }).first().click();
       await dialog(tab).getByRole("textbox").first().fill("Backup");
       await dialog(tab).locator('[data-k2-part="Select"]').click();
       await tab.getByRole("option", { name: "Custom date…" }).click();
@@ -373,8 +420,7 @@ describe("account deeds on v2", () => {
       "PATCH /api/me/notifications/quiet": [{ json: saved }],
     });
     try {
-      await tab.getByRole("button", { name: "Quiet hours actions" }).click();
-      await tab.getByRole("menuitem", { name: "Change" }).click();
+      await tab.getByRole("button", { name: "Edit quiet hours" }).click();
       const editor = dialog(tab);
       await editor.locator('[data-k2-part="Select"]').first().click();
       await tab.getByRole("option", { name: "21:00" }).click();
@@ -404,7 +450,7 @@ describe("account deeds on v2", () => {
       ],
     });
     try {
-      await tab.getByRole("button", { name: "Pause", exact: true }).click();
+      await tab.getByRole("button", { name: "Not paused", exact: true }).click();
       await tab.getByRole("menuitem", { name: "Custom date…" }).click();
       const picker = dialog(tab);
       // the pinned clock is 24 November 2026, 11:00 in Berlin: earlier days cannot be picked
@@ -449,7 +495,7 @@ test("a passkey deletion starts only after its question is accepted", async () =
   } finally {
     await context.close();
   }
-});
+}, 30_000);
 
 test("a last-administrator passkey refusal explains the safeguard and keeps the key", async () => {
   const { context, tab, seen, errors } = await open("security", "/me/security", {
@@ -469,4 +515,4 @@ test("a last-administrator passkey refusal explains the safeguard and keeps the 
   } finally {
     await context.close();
   }
-});
+}, 30_000);

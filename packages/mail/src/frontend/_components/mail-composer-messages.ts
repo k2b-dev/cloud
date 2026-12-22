@@ -4,6 +4,7 @@ export const mailComposerMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      saveBeforeLeaving: "Save or close the draft before leaving Mail.",
       reply: "Reply",
       replyAll: "Reply all",
       forward: "Forward",
@@ -333,7 +334,6 @@ export const mailComposerMessages = i18n.define({
       formatLink: "Insert link",
       showPreview: "Preview: how the mail arrives",
       hidePreview: "Back to the text",
-      draftSaved: "Saved",
       draftSavedOffline: "Offline · kept here",
       draftActions: "Draft actions",
       inOwnWindow: "In its own window",
@@ -358,6 +358,7 @@ export const mailComposerMessages = i18n.define({
         count === 1 ? `${names} is writing too` : `${names} are writing too`,
     },
     de: {
+      saveBeforeLeaving: "Speichere oder schließe den Entwurf vor dem Seitenwechsel.",
       reply: "Antworten",
       replyAll: "Allen antworten",
       forward: "Weiterleiten",
@@ -691,7 +692,6 @@ export const mailComposerMessages = i18n.define({
       formatLink: "Link einfügen",
       showPreview: "Vorschau: so kommt die Mail an",
       hidePreview: "Zurück zum Text",
-      draftSaved: "Gespeichert",
       draftSavedOffline: "Offline · hier gesichert",
       draftActions: "Entwurf",
       inOwnWindow: "In eigenem Fenster",

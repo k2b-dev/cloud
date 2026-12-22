@@ -55,7 +55,6 @@ if (!isServer) {
                 canAdmin: false,
                 assignedOnly: false,
                 needsConnection: false,
-                managementOpening: null,
                 settingsOpening: false,
                 detailsOpening: false,
                 onOpenDetails: () => {},

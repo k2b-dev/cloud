@@ -92,6 +92,9 @@ describe("compact activity rows", () => {
       },
     };
   };
+  const event = '[data-k2-part="Digest.Entry"]';
+  const events = () => [...dom.root.querySelectorAll<HTMLElement>(event)];
+  const disclosure = () => dom.root.querySelector<HTMLButtonElement>(event + " button[aria-expanded]");
   const links = () => [...dom.root.querySelectorAll<HTMLAnchorElement>(".filesv2-history-target")];
 
   test("a current file is a link into its folder, its folders open, and a vanished one is plain with a hint", async () => {
@@ -104,21 +107,18 @@ describe("compact activity rows", () => {
       }),
       entry({ action: "file.upload", before: hidden, after: gone("vertrieb/Inbox/Alt.pdf", { directory: false }) }),
     ]);
-    const rows = [...dom.root.querySelectorAll("article.filesv2-history-row")];
-    expect(rows.map((row) => row.getAttribute("data-variant"))).toEqual(["compact", "compact"]);
+    const rows = events();
+    expect(rows.map((row) => row.getAttribute("role"))).toEqual(["listitem", "listitem"]);
     expect(links().map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["A.pdf", "/app/filesv2?base=cloud%3Agroups%3Avertrieb&path=Buchhaltung&file=Buchhaltung%2FA.pdf"],
       ["Team Vertrieb", "/app/filesv2?base=cloud%3Agroups%3Avertrieb"],
       ["Buchhaltung", "/app/filesv2?base=cloud%3Agroups%3Avertrieb&path=Buchhaltung"],
     ]);
-    expect(rows[1]!.querySelector(".filesv2-history-row__actor")?.textContent).toBe("Lukas Pohl");
-    expect(rows[1]!.querySelector(".filesv2-history-row__sentence")?.textContent).toBe(
-      "Alt.pdf (nicht mehr verfügbar) hochgeladen in Team Vertrieb › Inbox",
-    );
+    expect(rows[1]!.textContent).toContain("Alt.pdf (nicht mehr verfügbar) hochgeladen in Team Vertrieb › Inbox");
     expect(rows[1]!.querySelector("a")).toBeNull();
-    // Time and channel sit at the end of the line, the channel as a small tag.
-    expect(rows[0]!.querySelector(".filesv2-history-row__facts time")?.textContent).toBe("14:12");
-    expect(rows[1]!.querySelector(".filesv2-history-row__facts .k2b-tag")?.textContent).toBe("Web");
+    // The second line keeps the actor, time and channel together.
+    expect(rows[0]!.querySelector("time")?.textContent).toBe("14:12");
+    expect(rows[1]!.querySelector("time")?.parentElement?.textContent).toBe("Lukas Pohl · 14:12 · Web");
   });
 
   test("links come only from current sides the reader returned; a hidden side adds no name, folder or address", async () => {
@@ -128,13 +128,13 @@ describe("compact activity rows", () => {
       // A stored snapshot names the place but never leads there.
       entry({ action: "item.move", before: hidden, after: snapshot("vertrieb/Privat/Notiz.pdf", { directory: false }) }),
     ]);
-    const rows = [...dom.root.querySelectorAll("article.filesv2-history-row")];
+    const rows = events();
     expect(rows[0]!.textContent).toContain(
       "Lukas Pohl hat Bericht.pdf (nicht mehr verfügbar) verschoben, an einen Ort, den du nicht sehen kannst",
     );
     expect(rows[0]!.querySelector("a")).toBeNull();
     // A hidden source is simply not named in the note.
-    expect(rows[1]!.querySelector(".filesv2-history-row__sentence")?.textContent).toBe("Kopie.pdf kopiert nach Team Vertrieb › Archiv");
+    expect(rows[1]!.textContent).toContain("Kopie.pdf kopiert nach Team Vertrieb › Archiv");
     expect(rows[2]!.querySelector("a")).toBeNull();
     expect(links().map((link) => link.textContent)).toEqual(["Kopie.pdf", "Team Vertrieb", "Archiv"]);
     expect(links().every((link) => !link.getAttribute("href")!.includes("Kunden") && !link.getAttribute("href")!.includes("Privat"))).toBe(
@@ -144,55 +144,46 @@ describe("compact activity rows", () => {
 
   test("a bulk rename and move reads as one expandable line; opening keeps focus, survives coming back, and leaves the line in place", async () => {
     const page = await view(bulk(12));
-    const toggle = dom.root.querySelector<HTMLButtonElement>("button.filesv2-history-run__toggle")!;
-    expect(toggle.querySelector(".filesv2-history-row__actor")?.textContent).toBe("Valentin Kolb");
-    expect(toggle.querySelector(".filesv2-history-row__sentence")?.textContent).toBe(
-      "12 Dateien umbenannt und verschoben nach Team Vertrieb › Buchhaltung › ebay",
-    );
-    expect(toggle.querySelector(".filesv2-history-run__count")?.textContent).toBe("12");
-    expect(toggle.querySelector(".k2b-tag")?.textContent).toBe("API");
-    expect(toggle.querySelector("time")?.textContent).toBe("12:54");
+    const toggle = disclosure()!;
+    const title = document.getElementById(toggle.getAttribute("aria-labelledby")!)!;
+    const label = "12 Dateien umbenannt und verschoben nach Team Vertrieb › Buchhaltung › ebay";
+    expect(title.textContent).toBe(label);
+    const line = events()[0]!;
+    expect(document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent).toBe("Valentin Kolb · 12:54 · API");
+    expect(line.querySelector("time")?.textContent).toBe("12:54");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    const rows = dom.root.querySelector<HTMLUListElement>(`#${toggle.getAttribute("aria-controls")}`)!;
-    expect(rows.hidden).toBe(true);
-    expect(rows.querySelectorAll("article")).toHaveLength(12);
-    const before = toggle.outerHTML.replace(/ aria-expanded="false"/, "");
+    expect(toggle.hasAttribute("aria-controls")).toBe(false);
+    expect(events()).toHaveLength(1);
     toggle.focus();
     toggle.click();
     await flush();
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(rows.hidden).toBe(false);
+    const rows = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+    expect(rows.querySelectorAll(event)).toHaveLength(12);
     expect(document.activeElement).toBe(toggle);
-    // The line itself does not change: only its state attribute and the rows below it.
-    expect(toggle.outerHTML.replace(/ aria-expanded="true"/, "")).toBe(before);
-    const first = rows.querySelector("article")!;
-    // The run names the actor and the destination; its lines name only the new and the old name.
-    expect(first.querySelector(".filesv2-history-row__sentence")?.textContent).toBe("Rechnung-1.pdf, vorher scan-1.pdf");
-    // Rows inside a run leave the repeated avatar out and keep the actor for screen readers only.
-    expect(first.querySelector(".filesv2-history-row__who[data-repeat]")).not.toBeNull();
-    expect(first.querySelector(".filesv2-history-row__actor[data-repeat]")?.textContent).toBe("Valentin Kolb");
+    expect(document.getElementById(toggle.getAttribute("aria-labelledby")!)).toBe(title);
+    expect(title.textContent).toBe(label);
+    const first = rows.querySelector(event)!;
+    expect(first.textContent).toContain("Rechnung-1.pdf, vorher scan-1.pdf");
+    expect(rows.textContent).not.toContain("Valentin Kolb");
+    expect(rows.textContent).not.toContain("Team Vertrieb");
     expect(first.querySelector("a.filesv2-history-target--name")?.getAttribute("href")).toContain(
       "file=Buchhaltung%2Febay%2FRechnung-1.pdf",
     );
     // Coming back from an opened file shows the run as it was left.
     await page.remount();
-    expect(dom.root.querySelector("button.filesv2-history-run__toggle")?.getAttribute("aria-expanded")).toBe("true");
-    dom.root.querySelector<HTMLButtonElement>("button.filesv2-history-run__toggle")!.click();
+    expect(disclosure()?.getAttribute("aria-expanded")).toBe("true");
+    disclosure()!.click();
     await flush();
-    expect(dom.root.querySelector("button.filesv2-history-run__toggle")?.getAttribute("aria-expanded")).toBe("false");
+    expect(disclosure()?.getAttribute("aria-expanded")).toBe("false");
   });
 
-  test("four merged changes stay single lines, and a repeated actor shows its avatar once", async () => {
+  test("four merged changes stay single lines, and the actor is named once", async () => {
     await view(bulk(4));
-    expect(dom.root.querySelector(".filesv2-history-run__toggle")).toBeNull();
-    const rows = [...dom.root.querySelectorAll("article.filesv2-history-row")];
+    expect(disclosure()).toBeNull();
+    const rows = events();
     expect(rows).toHaveLength(4);
-    expect(rows.map((row) => row.querySelector(".filesv2-history-row__who")?.hasAttribute("data-repeat"))).toEqual([
-      false,
-      true,
-      true,
-      true,
-    ]);
+    expect(rows.map((row) => row.textContent?.includes("Valentin Kolb"))).toEqual([true, false, false, false]);
   });
 
   const openedFile = (path: string, markedAt: string): MarkedEntry => ({
@@ -210,14 +201,13 @@ describe("compact activity rows", () => {
       ],
       { filters: { actor: "me" }, opened: [openedFile("Grafik/Logo.svg", at(20))] },
     );
-    const rows = [...dom.root.querySelectorAll<HTMLElement>("article.filesv2-history-row")];
-    expect(rows.map((row) => row.getAttribute("data-mode"))).toEqual(["me", "me", "me"]);
-    expect(dom.root.querySelector(".filesv2-history-row__actor, .filesv2-history-row__who")).toBeNull();
-    expect(rows.map((row) => row.querySelector(".filesv2-history-row__sentence")?.textContent)).toEqual([
-      "Angebot.pdf hochgeladen in Team Vertrieb › Kampagnen",
-      "Logo.svg geöffnet in Team Vertrieb › Grafik",
-      "Budget.xlsx bearbeitet in Team Vertrieb › Planung",
+    const rows = events();
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("Angebot.pdf hochgeladen in Team Vertrieb › Kampagnen"),
+      expect.stringContaining("Logo.svg geöffnet in Team Vertrieb › Grafik"),
+      expect.stringContaining("Budget.xlsx bearbeitet in Team Vertrieb › Planung"),
     ]);
+    for (const row of rows) expect(row.textContent).not.toContain("Valentin Kolb");
     expect(rows[1]!.querySelector("a.filesv2-history-target--name")?.getAttribute("href")).toBe(
       "/app/filesv2?base=cloud%3Agroups%3Avertrieb&path=Grafik&file=Grafik%2FLogo.svg",
     );

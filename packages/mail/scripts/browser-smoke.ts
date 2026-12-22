@@ -14,6 +14,7 @@ import { type BrowserContext, chromium, type Locator, type Page } from "playwrig
 import { newShortId } from "../src/lib/short-id";
 import type { ConnectorEnvelope } from "../src/service/connectors";
 import { hydrateMessageFromSource } from "../src/service/message-hydration";
+import { seedSummary } from "../src/service/summary-fixture";
 import { ingestEnvelope } from "../src/service/sync-runtime";
 
 const { values: options } = parseArgs({
@@ -292,11 +293,7 @@ const createFixture = async (): Promise<Fixture> => {
     "",
     "The summary intentionally spans several paragraphs so its expanded state exercises the reader's height and overflow behavior.",
   ].join("\n");
-  await sql`
-    UPDATE mail.conversations
-    SET summary = ${summary}, summary_revision = 2, revision = revision + 1, updated_at = now()
-    WHERE id = ${conversation.id}::uuid
-  `;
+  await seedSummary(sql, mailbox.id, conversation.id, summary);
   ok("fixture created");
   return {
     sessionToken,
@@ -647,7 +644,7 @@ const runSmoke = async (fixture: Fixture) => {
     if ((await messageCard.getAttribute("data-mail-direction")) !== "incoming") fail("incoming message direction is not exposed");
     const readerScroll = page.locator(`[data-scroll-preserve="mail-reader-${fixture.conversationId}"]`);
     const summary = readerScroll.locator("[data-mail-conversation-summary]");
-    await summary.getByRole("heading", { name: "Conversation summary", exact: true }).waitFor();
+    await summary.locator(".mail-summary-row__toggle[aria-expanded=false]").click();
     const summaryLayout = await summary.evaluate((element) => {
       const messages = element.parentElement?.querySelector<HTMLElement>("[data-mail-conversation-messages]");
       const style = getComputedStyle(element);
@@ -683,7 +680,10 @@ const runSmoke = async (fixture: Fixture) => {
     )
       fail(`long message did not follow its conversation summary: ${JSON.stringify(readerState)}`);
     if (readerState.nestedVerticalScroll) fail("long message body introduced a nested vertical scrollbar");
-    await summary.getByText("The summary intentionally spans several paragraphs", { exact: false }).waitFor();
+    await summary
+      .locator("[data-mail-conversation-summary-body]")
+      .getByText("The summary intentionally spans several paragraphs", { exact: false })
+      .waitFor();
     await assertWheelScroll(page, readerScroll, summary, "conversation summary");
     await readerScroll.evaluate((element) => {
       element.scrollTop = 0;

@@ -6,9 +6,12 @@ import {
   Button,
   Canvas,
   Dialog,
+  Digest,
   Empty,
+  Failed,
   HeadSearch,
   Icon,
+  Illustration,
   Menu,
   type MenuEntry,
   Notice,
@@ -90,7 +93,8 @@ export type GroupScreenProps = {
   /** The relations view (administrators, tab `relations`): its state, the relations, and the list context it keeps. */
   relations?: { state: RecordRelationsState; data: GroupRelations | "none" | null; context: string };
   /** The last changes, for administrators; empty for everyone else or when there are none. */
-  activity: GroupActivity[];
+  /** Only a failed read returns null. A viewer without audit access gets no history. */
+  activity: GroupActivity[] | null;
 };
 
 const TAB_ICONS: Record<GroupTab, string> = {
@@ -151,7 +155,7 @@ export default function GroupScreen(props: GroupScreenProps) {
   const search = (text: string) => {
     const url = new URL(props.links.search, window.location.origin);
     if (text.trim()) url.searchParams.set("search", text.trim());
-    void openPage(`${url.pathname}${url.search}`);
+    void openPage(`${url.pathname}${url.search}`, { replace: true });
   };
 
   const kindWord = (member: GroupMember) =>
@@ -351,7 +355,7 @@ export default function GroupScreen(props: GroupScreenProps) {
   };
   const tabHref = (tab: GroupTab) => props.tabs.find((entry) => entry.tab === tab)?.href;
   const mark = () => (props.group.owner ? personalGroupMark : groupMark);
-  /** One change as a sentence: the actor in bold, the verb, and whom it concerned (a group with its mark). */
+  /** The verb and whom the change concerned. The history supplies the actor. */
   const sentence = (entry: GroupActivity) => {
     const words = {
       create: t().activityCreate,
@@ -365,7 +369,7 @@ export default function GroupScreen(props: GroupScreenProps) {
     const [before, after = ""] = words.split("{subject}");
     return (
       <>
-        <b>{entry.actor.name}</b> {before}
+        {before}
         <Show when={words.includes("{subject}")}>
           <b>{entry.subject?.name ?? t().someone}</b>
           {after}
@@ -384,7 +388,7 @@ export default function GroupScreen(props: GroupScreenProps) {
       canEdit() && props.group.gid === null && props.group.provider === "local" && !props.linuxEnabled ? a().localPosixUnavailable : null,
     ].filter((part): part is string => Boolean(part));
   /** When the group last changed, from its newest change (administrators read them). */
-  const changed = () => props.activity[0]?.time;
+  const changed = () => props.activity?.[0]?.time;
   const tabsItems = () =>
     props.tabs.map((entry) => ({
       label: tabLabel(entry.tab),
@@ -591,9 +595,17 @@ export default function GroupScreen(props: GroupScreenProps) {
                       when={props.total > 0}
                       fallback={
                         <Empty
-                          icon={props.search ? "search-off" : TAB_ICONS[props.tab]}
+                          illustration={<Illustration name={props.search ? "search" : "folder"} />}
                           text={emptyText()}
-                          action={props.search ? { label: t().clearSearch, icon: "x", href: props.links.clearSearch } : add()}
+                          inlineAction={
+                            props.search
+                              ? {
+                                  label: t().clearSearch,
+                                  href: props.links.clearSearch,
+                                  onNavigate: ({ href }) => openPage(href, { replace: true }),
+                                }
+                              : add()
+                          }
                         />
                       }
                     >
@@ -705,22 +717,25 @@ export default function GroupScreen(props: GroupScreenProps) {
                         <dd>{props.canMutate ? a().available : a().unavailableWithoutIpa}</dd>
                       </dl>
                     </section>
-                    <Show when={props.activity.length > 0}>
+                    <Show when={props.activity === null || props.activity.length > 0}>
                       <section class="gr-sec">
                         <h3>{t().activity}</h3>
-                        <ul class="gr-tl" aria-label={t().activity}>
-                          <For each={props.activity}>
-                            {(entry) => (
-                              <li class="gr-tli">
-                                <Avatar name={entry.actor.name} image={entry.actor.image} decorative />
-                                <div>
-                                  <p>{sentence(entry)}</p>
-                                  <small>{entry.time}</small>
-                                </div>
-                              </li>
-                            )}
-                          </For>
-                        </ul>
+                        <Show when={props.activity} fallback={<Failed text={t().activityFailed} onRetry={() => void showChanges()} />}>
+                          {(entries) => (
+                            <Digest
+                              timeline
+                              label={t().activity}
+                              activity={entries().map((entry) => ({
+                                id: entry.id,
+                                person: entry.actor,
+                                actor: entry.actor.name,
+                                text: sentence(entry),
+                                at: entry.at,
+                                time: entry.time,
+                              }))}
+                            />
+                          )}
+                        </Show>
                       </section>
                     </Show>
                   </aside>

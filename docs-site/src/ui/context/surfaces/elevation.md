@@ -14,7 +14,7 @@ shadow; everything else is flat.
 
 | Layer | What lies there | Shadow |
 | --- | --- | --- |
-| 0 Workspace | The app card and its columns: sidebar, main content, docked detail panel | The app card: `--k2b-shadow-frame`. Columns: the quiet column shadow. Inside: flat. |
+| 0 Workspace | The app card, sidebar, main content and docked detail panel | The app card uses `--k2b-shadow-frame`. A full-height 1 px line separates docked Detail from Main. Other column boundaries keep the quiet shadow. The interior stays flat. |
 | 1 Islands | Content cards in the main content: `Paper`, a framed `Section`, `LinkCard`, `ResourceCard`, `DashboardFrame`, `DashboardPanel`, a `StatCell` tile, a Kanban card | `--k2b-shadow-raised` with a light 1 px edge. Dark mode: a lighter surface instead. |
 | 2 Overlaying | Surfaces that cover content: a drawer, a sheet, a `PanelDialog`, the detail panel as a sheet on a phone | `--k2b-shadow-side`, `--k2b-shadow-sheet`. Inside: flat. |
 | 3 Floating | Menus, popovers, dialogs, tooltips, hover previews, toasts, drag previews; floating pills and toolbars | `--k2b-shadow-float`, `--k2b-shadow-toast`; pills and toolbars `--k2b-shadow-toolbar`. Inside: flat. |

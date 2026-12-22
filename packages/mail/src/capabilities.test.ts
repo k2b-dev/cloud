@@ -368,7 +368,7 @@ describe("mail capabilities", () => {
     const mailboxActions = manifest.actions.filter(
       (action) => !action.localId.startsWith("code.access.") && action.localId !== "message-draft.create",
     );
-    expect(mailboxActions).toHaveLength(35);
+    expect(mailboxActions).toHaveLength(34);
     for (const action of mailboxActions) {
       expect(action.target).toBe("mailbox");
       expect(action.inputSchema.properties).not.toHaveProperty("mailboxId");
@@ -571,7 +571,7 @@ describe("mail capabilities", () => {
     await check(mailCapabilities.actions["conversation.snooze"], { expectedRevision: 3, snoozedUntil: null });
     await check(mailCapabilities.actions["conversation.reminder.set"], { expectedRevision: null, dueAt: timestamp });
     await check(mailCapabilities.actions["conversation.reminder.cancel"], { expectedRevision: 3 });
-    await check(mailCapabilities.actions["conversation.comment.create"], { body: "Internal context" });
+    await check(mailCapabilities.actions["conversation.note.create"], { text: "Internal context" });
     for (const id of [commentId, "NoCmnt"]) {
       await check(mailCapabilities.actions["conversation.comment.update"], { commentId: id, expectedRevision: 3, body: "Updated comment" });
       await check(mailCapabilities.actions["conversation.comment.delete"], { commentId: id, expectedRevision: 3 });
@@ -1094,10 +1094,10 @@ describe("mail capabilities", () => {
     expect(rememberable).toEqual([
       "conversation.assign",
       "conversation.assign.batch",
-      "conversation.comment.create",
       "conversation.keep",
       "conversation.mark",
       "conversation.move",
+      "conversation.note.create",
       "conversation.reference.ensure",
       "conversation.reminder.cancel",
       "conversation.reminder.set",
@@ -1106,7 +1106,6 @@ describe("mail capabilities", () => {
       "conversation.status.set.batch",
       "conversation.status.update",
       "conversation.status.update.batch",
-      "conversation.summary.write",
       "conversation.tag.update",
       "draft.attachment.add",
       "draft.attachment.import.v1",
@@ -1186,13 +1185,13 @@ describe("mail capabilities", () => {
     expect(Object.keys(mailCapabilities.actions).sort()).toEqual([
       "conversation.assign",
       "conversation.assign.batch",
-      "conversation.comment.create",
       "conversation.comment.delete",
       "conversation.comment.update",
       "conversation.keep",
       "conversation.keep.release",
       "conversation.mark",
       "conversation.move",
+      "conversation.note.create",
       "conversation.reference.ensure",
       "conversation.reminder.cancel",
       "conversation.reminder.set",
@@ -1201,7 +1200,6 @@ describe("mail capabilities", () => {
       "conversation.status.set.batch",
       "conversation.status.update",
       "conversation.status.update.batch",
-      "conversation.summary.write",
       "conversation.tag.update",
       "delivery.cancel",
       "draft.attachment.add",
@@ -1229,13 +1227,13 @@ describe("mail capabilities", () => {
     ).toEqual([
       "conversation.assign",
       "conversation.assign.batch",
-      "conversation.comment.create",
       "conversation.comment.delete",
       "conversation.comment.update",
       "conversation.keep",
       "conversation.keep.release",
       "conversation.mark",
       "conversation.move",
+      "conversation.note.create",
       "conversation.reference.ensure",
       "conversation.reminder.cancel",
       "conversation.reminder.set",
@@ -1244,7 +1242,6 @@ describe("mail capabilities", () => {
       "conversation.status.set.batch",
       "conversation.status.update",
       "conversation.status.update.batch",
-      "conversation.summary.write",
       "conversation.tag.update",
       "delivery.cancel",
       "draft.attachment.add",
@@ -1977,10 +1974,7 @@ describe("mail capabilities", () => {
       },
     });
     const results = [
-      await mailCapabilities.actions["conversation.summary.write"].review(
-        { conversationId, expectedRevision: 4, expectedSummaryRevision: 2, summary: "Prepared summary" },
-        context,
-      ),
+      await mailCapabilities.actions["conversation.note.create"].review({ conversationId, text: "Internal context" }, context),
       await mailCapabilities.actions["conversation.reference.ensure"].review({ conversationId }, context),
 
       await mailCapabilities.actions["draft.consolidation.acknowledge"].review({ draftId }, context),
@@ -2044,7 +2038,6 @@ describe("mail capabilities", () => {
         context,
       ),
       await mailCapabilities.actions["conversation.reminder.cancel"].review({ conversationId, expectedRevision: 2 }, context),
-      await mailCapabilities.actions["conversation.comment.create"].review({ conversationId, body: "Internal context" }, context),
       await mailCapabilities.actions["folder.display.set"].review({ folderId, display: "hidden" }, context),
       await mailCapabilities.actions["mailbox.tag.create"].review({ name: "customer", color: "#336699" }, context),
       await mailCapabilities.actions["mailbox.tag.update"].review({ tagId, expectedRevision: 1, name: "Updated" }, context),
@@ -2266,13 +2259,10 @@ describe("mail capabilities", () => {
     const idempotentContext = { ...context, idempotencyKey: "mail-summary-test" };
     const results = [
       {
-        localId: "conversation.summary.write",
-        action: mailCapabilities.actions["conversation.summary.write"],
+        localId: "conversation.note.create",
+        action: mailCapabilities.actions["conversation.note.create"],
         run: () =>
-          mailCapabilities.actions["conversation.summary.write"].run(
-            { conversationId, expectedRevision: 4, expectedSummaryRevision: 2, summary: "Prepared summary" },
-            idempotentContext,
-          ),
+          mailCapabilities.actions["conversation.note.create"].run({ conversationId, text: "Internal context" }, idempotentContext),
       },
       {
         localId: "conversation.reference.ensure",
@@ -2461,15 +2451,6 @@ describe("mail capabilities", () => {
         localId: "conversation.reminder.cancel",
         action: mailCapabilities.actions["conversation.reminder.cancel"],
         run: () => mailCapabilities.actions["conversation.reminder.cancel"].run({ conversationId, expectedRevision: 2 }, context),
-      },
-      {
-        localId: "conversation.comment.create",
-        action: mailCapabilities.actions["conversation.comment.create"],
-        run: () =>
-          mailCapabilities.actions["conversation.comment.create"].run(
-            { conversationId, body: "Internal context", referencedMessageId: null },
-            context,
-          ),
       },
       {
         localId: "conversation.comment.update",
@@ -4482,9 +4463,36 @@ const automationMessageFixture = {
 };
 
 describe("Mail safe unattended actions", () => {
+  test("internal notes reject missing keys and mixed summary and comment fields before reading or writing", async () => {
+    const action = mailCapabilities.actions["conversation.note.create"];
+    const ordinary = { conversationId, text: "Internal context" };
+    const summary = { ...ordinary, summary: true, expectedRevision: 4, expectedSummaryRevision: 2 };
+    expect(action.input.parse({ ...ordinary, text: "  Internal context  " })).toEqual(ordinary);
+    expect(action.input.parse(summary)).toEqual(summary);
+    const write = spyOn(conversationSummaries, "writeAutomatedConversationSummary");
+    const comment = spyOn(collaboration, "createConversationComment");
+    for (const input of [ordinary, summary]) expect((await action.run(input, context)).ok).toBeFalse();
+    for (const input of [
+      { ...ordinary, text: "    " },
+      { ...ordinary, expectedRevision: 1 },
+      { ...ordinary, summary: false, expectedSummaryRevision: 1 },
+      { ...summary, expectedRevision: undefined },
+      { ...summary, expectedSummaryRevision: undefined },
+      { ...summary, referencedMessageId: messageId },
+      { ...summary, expectedRevision: 0 },
+    ]) {
+      expect(action.input.safeParse(input).success).toBeFalse();
+      for (const phase of ["review", "run"] as const) {
+        expect((await action[phase](input, { ...context, idempotencyKey: "note" })).ok).toBeFalse();
+      }
+    }
+    expect(write).not.toHaveBeenCalled();
+    expect(comment).not.toHaveBeenCalled();
+  });
+
   test("automated summary requires an idempotency key and exposes a person-edit skip", async () => {
-    const action = mailCapabilities.actions["conversation.summary.write"];
-    const input = { conversationId, expectedRevision: 4, expectedSummaryRevision: 2, summary: "Prepared text" };
+    const action = mailCapabilities.actions["conversation.note.create"];
+    const input = { conversationId, expectedRevision: 4, expectedSummaryRevision: 2, summary: true, text: "Prepared text" };
     const write = spyOn(conversationSummaries, "writeAutomatedConversationSummary").mockResolvedValue({
       ok: true,
       data: {
@@ -4515,12 +4523,13 @@ describe("Mail safe unattended actions", () => {
     });
     const summary = `${"Prepared summary 📨\n".repeat(2000)}Final decision`;
     for (const locale of ["de", "en"]) {
-      const result = await mailCapabilities.actions["conversation.summary.write"].review(
+      const result = await mailCapabilities.actions["conversation.note.create"].review(
         {
           conversationId,
           expectedRevision: 4,
           expectedSummaryRevision: 2,
-          summary,
+          summary: true,
+          text: summary,
         },
         { ...context, locale },
       );

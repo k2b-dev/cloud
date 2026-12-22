@@ -31,12 +31,8 @@ export default function PanelRuntime(props: { renderedTimeZone?: string; provide
       if (!url) return;
       const scope = props.scope?.replace(/\/$/, "");
       const internal = scope !== undefined && (url.pathname === scope || url.pathname.startsWith(`${scope}/`));
-      if (!hasPanelLeaveGuard()) {
-        if (internal) return;
-        event.preventDefault();
-        window.parent.location.assign(url.href);
-        return;
-      }
+      // Only the host knows whether a destination can keep the current shell and its open panel.
+      if (internal && !hasPanelLeaveGuard()) return;
       event.preventDefault();
       window.parent.postMessage({ type: "cloud.panel.navigate", v: 1, href: url.href }, location.origin);
     };

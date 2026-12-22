@@ -293,6 +293,13 @@ describe("a group's record on v2", () => {
           await expectClean(tab);
           // the record is a ported canvas, which the outline does not read: its words are checked on the page
           const text = (await tab.locator("#root").textContent()) ?? "";
+          if (name === "members") {
+            const changes = tab.locator('[data-k2-part="Digest.Entry"]');
+            expect(await changes.count()).toBe(5);
+            expect(await changes.first().locator(".k2-row-l1").textContent()).toBe("added Ida Sørensen");
+            expect(await changes.first().locator(".k2-row-l2").textContent()).toBe("Ada Renz · vor 12 Min.");
+            expect(await changes.first().locator("time").getAttribute("datetime")).toBe("2026-11-20T08:42:00.000Z");
+          }
           if (name === "empty") expect(text).toContain(a.noMatchingMembers);
           if (name === "worst") expect(text).toContain("Page 1 of 2");
           expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

@@ -4,7 +4,7 @@ import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { AccessMember } from "@k2b/cloud/contracts";
 import type { GeoAvailabilityData } from "@k2b/cloud/contracts/geo";
-import { documentNavigate, refreshCurrentPath } from "@k2b/ssr/nav";
+import { listenPopState, refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import type { Paginated } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
 import {
@@ -16,6 +16,7 @@ import {
   DetailPanel,
   Format,
   IconButton,
+  Illustration,
   InlineGuidance,
   Placeholder,
   Section,
@@ -50,6 +51,7 @@ import {
 import { detailMessages } from "./detail-messages";
 
 type Props = {
+  onShown?: (id: string | null) => void;
   initialContact: Contact | null;
   initialContactId: string | null;
   initialBookId: string | null;
@@ -200,6 +202,8 @@ export default function ContactDetailPanel(props: Props) {
     return selected && isCurrentQuerySnapshot(loaded, selected.source) ? loaded : null;
   });
   const contact = createMemo(() => detailSnapshot()?.contact ?? null);
+  createEffect(() => props.onShown?.(contact()?.id ?? null));
+  onCleanup(() => props.onShown?.(null));
   let addressReturnFocus: { addressId: string; contactId: string; bookId: string } | undefined;
   createEffect(() => {
     const current = contact();
@@ -332,7 +336,7 @@ export default function ContactDetailPanel(props: Props) {
     });
 
     window.addEventListener(CONTACT_DETAIL_EVENT, handleSelect);
-    window.addEventListener("popstate", handlePopState);
+    const stopFollowing = listenPopState(handlePopState);
     const stopLiveInvalidations = listenForContactsLiveInvalidation("detail", (event) => {
       const selectedContactId = contactId();
       const selectedBookId = bookId();
@@ -350,7 +354,7 @@ export default function ContactDetailPanel(props: Props) {
       stopLiveInvalidations();
       stopFavoriteChanges();
       window.removeEventListener(CONTACT_DETAIL_EVENT, handleSelect);
-      window.removeEventListener("popstate", handlePopState);
+      stopFollowing();
     });
   });
 
@@ -422,11 +426,8 @@ export default function ContactDetailPanel(props: Props) {
               class="h-full min-h-0 justify-center"
               title={t().couldNotLoadContact}
               description={error().message}
-              action={
-                <Button variant="secondary" size="sm" onClick={retrySelectedContact}>
-                  {t().tryAgain}
-                </Button>
-              }
+              illustration={<Illustration name="error" />}
+              inlineAction={{ label: t().tryAgain, onClick: retrySelectedContact }}
             />
           )}
         </Show>
@@ -982,7 +983,7 @@ export default function ContactDetailPanel(props: Props) {
                       onReload={() => {
                         const url = new URL(window.location.href);
                         url.searchParams.delete("address");
-                        documentNavigate(`${url.pathname}${url.search}`, { replace: true });
+                        void swapPage(`${url.pathname}${url.search}`, { replace: true });
                       }}
                     />
                   )}

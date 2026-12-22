@@ -1,4 +1,5 @@
 import { isSafeMarkdownUrl } from "@k2b/editor/markdown/urls";
+import { text } from "@k2b/stdlib";
 
 export { isSafeMarkdownUrl } from "@k2b/editor/markdown/urls";
 
@@ -11,6 +12,21 @@ export { isSafeMarkdownUrl } from "@k2b/editor/markdown/urls";
  */
 import { prompts } from "@k2b/ui";
 import { notebookWorkspaceMessages } from "../../[id]/messages";
+
+export type AttachmentRef = {
+  id: string;
+  kind: "image" | "file";
+  filename: string;
+};
+
+/** Markdown form for inserting an attachment reference. Image vs file.
+ *  Uses the short-id `attach://` scheme — see `service/attachments.ts`
+ *  for why we picked `attach://` over `file://`. */
+export const attachmentMarkdown = (att: AttachmentRef): string =>
+  att.kind === "image" ? `![${att.filename}](attach://${att.id})` : `[${att.filename}](attach://${att.id})`;
+
+/** A size in the locale of the request, in decimal units ("1,83 MB" in German), from stdlib. */
+export const formatBytes = (bytes: number, locale: string): string => text.pprintBytes(bytes, { mode: "si", locale });
 
 const ATTACHMENT_URL_RE = /^attach:\/\/([0-9a-zA-Z]{6})$/;
 const ATTACHMENT_REF_RE_GLOBAL = /attach:\/\/([0-9a-zA-Z]{6})/g;

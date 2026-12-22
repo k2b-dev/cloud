@@ -56,7 +56,6 @@ export async function auditPrimaryColors(input: string | { selector: string; foc
     ".k2b-file-type-icon",
     ".k2b-avatar[data-tint]",
     ".k2b-choice-dot",
-    ".k2b-choice-tiles__visual",
     ".k2b-color-choices__swatch",
     ".k2b-dropdown__color",
     ".k2b-detail-presence__activity",

@@ -392,19 +392,24 @@ describe("the access dialog on v2", () => {
         const { context, tab, dialog, errors } = await open(view, "?embedded&" + theme);
         try {
           const name = dialog.getByRole("textbox", { name: "Name" });
-          const access = dialog.getByRole("tab", { name: "Access" });
+          const picker = dialog.getByRole("combobox", { name: "Notebook settings sections" });
           const general = dialog.getByRole("tab", { name: "General" });
           await name.fill("New name");
-          await access.click();
+          if (view.touch) await picker.selectOption("access");
+          else await dialog.getByRole("tab", { name: "Access" }).click();
           await levelButton(dialog, "Jonas Weber").click();
           await tab.getByRole("menuitem", { name: /Remove/ }).click();
-          await general.click();
+          if (view.touch) await picker.selectOption("general");
+          else await general.click();
           expect(await name.inputValue()).toBe("New name");
           await dialog.getByRole("button", { name: "Discard" }).click();
           expect(await name.inputValue()).toBe("Lager Nord");
           await name.fill("New name");
-          await general.focus();
-          await general.press("ArrowRight");
+          if (view.touch) await picker.selectOption("access");
+          else {
+            await general.focus();
+            await general.press("ArrowDown");
+          }
           await levelButton(dialog, "Jonas Weber").click();
           await tab.getByRole("menuitem", { name: /Remove/ }).click();
           if (shots) await tab.screenshot({ path: join(shots, `settings-${theme}-${view.name}.png`) });
@@ -416,7 +421,7 @@ describe("the access dialog on v2", () => {
           await settled(tab);
           for (const locator of [
             dialog.getByText("Remove access?", { exact: true }),
-            dialog.getByRole("heading", { name: "Notebook settings" }),
+            dialog.getByRole("button", { name: "Close", exact: true }),
           ]) {
             expect(
               await locator.evaluate((el) => {
@@ -430,7 +435,7 @@ describe("the access dialog on v2", () => {
             .getByRole("button", { name: /Remove/ })
             .last()
             .click();
-          await dialog.getByRole("button", { name: "Close", exact: true }).last().waitFor();
+          await dialog.getByRole("button", { name: "Save", exact: true }).waitFor({ state: "detached" });
           expect(await calls(tab)).toEqual([{ name: "New name" }, { revoke: expect.any(String) }]);
           expect(errors).toEqual([]);
         } finally {
@@ -469,17 +474,17 @@ describe("the access dialog on v2", () => {
   test("embedded settings restore the position in a long list when returning to Access", async () => {
     const { context, tab, dialog } = await open(views[2]!, "?embedded&long");
     try {
-      const access = dialog.getByRole("tab", { name: "Access" });
-      await access.click();
+      const picker = dialog.getByRole("combobox", { name: "Notebook settings sections" });
+      await picker.selectOption("access");
       await dialog.getByRole("button", { name: "Show all 52" }).click();
-      const panel = dialog.getByRole("tabpanel", { name: "Access" });
+      const panel = dialog.getByRole("region", { name: "Access", exact: true });
       const top = await panel.evaluate((element) => {
         element.scrollTop = 500;
         return element.scrollTop;
       });
       expect(top).toBeGreaterThan(0);
-      await dialog.getByRole("tab", { name: "General" }).click();
-      await access.click();
+      await picker.selectOption("general");
+      await picker.selectOption("access");
       await settled(tab);
       expect(await panel.evaluate((element) => element.scrollTop)).toBe(top);
     } finally {
@@ -522,7 +527,12 @@ describe("the access dialog on v2", () => {
     test("embedded settings keeps keys separate and shows group members at " + view.name, async () => {
       const { context, tab, dialog, errors } = await open(view, "?embedded&keys");
       try {
-        await dialog.getByRole("tab", { name: "Access" }).click();
+        const picker = dialog.getByRole("combobox", { name: "Notebook settings sections" });
+        const changeSection = async (label: string) => {
+          if (view.width < 1024) await picker.selectOption({ label });
+          else await dialog.getByRole("tab", { name: label }).click();
+        };
+        await changeSection("Access");
         await settled(tab);
         const group = row(dialog, "Logistik");
         const lines = await group.getByText("Logistik", { exact: true }).evaluate((el) => {
@@ -535,9 +545,9 @@ describe("the access dialog on v2", () => {
         expect(await left("Logistik")).toBe(await left("Jonas Weber"));
         await group.getByRole("button", { name: "Members" }).click();
         await dialog.getByRole("list", { name: "Members of Logistik" }).getByText("Noah Becker").waitFor();
-        await dialog.getByRole("tab", { name: "General" }).click();
+        await changeSection("General");
         await dialog.getByRole("textbox", { name: "Name" }).fill("New name");
-        await dialog.getByRole("tab", { name: "Keys" }).click();
+        await changeSection("Keys");
         const add = dialog.getByRole("button", { name: "Add", exact: true });
         expect(await add.isDisabled()).toBe(true);
         await dialog.getByRole("button", { name: "Discard" }).click();
@@ -553,7 +563,7 @@ describe("the access dialog on v2", () => {
         await dialog.getByText("k2b_Zx9-invented-token-for-the-test").waitFor();
         expect(await tab.getByRole("dialog").count()).toBe(1);
         expect(await calls(tab)).toEqual([{ createKey: "Nachtlauf", permission: "write", expires: false }]);
-        expect(await dialog.getByRole("tab", { name: "General" }).isDisabled()).toBe(true);
+        expect(await (view.width < 1024 ? picker : dialog.getByRole("tab", { name: "General" })).isDisabled()).toBe(true);
         await dialog.getByRole("button", { name: "Done" }).click();
         expect(await dialog.getByText("k2b_Zx9-invented-token-for-the-test").count()).toBe(0);
         expect(errors).toEqual([]);

@@ -5,6 +5,9 @@ export const mailWorkspaceMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      livePaused: "Live updates paused",
+      liveInterrupted: "Reload to see the latest messages.",
+      reload: "Reload",
       selectConversationActivity: "Select a conversation to load its activity",
       refreshActivityFailed: "Conversation activity could not be refreshed",
       loadViewFailed: "Could not load mailbox view",
@@ -163,6 +166,9 @@ export const mailWorkspaceMessages = i18n.define({
       startMessageFailed: "Could not start message",
     },
     de: {
+      livePaused: "Live-Aktualisierungen pausiert",
+      liveInterrupted: "Lade die Seite neu, um die neuesten Nachrichten zu sehen.",
+      reload: "Neu laden",
       selectConversationActivity: "Wähle eine Unterhaltung aus, um ihre Aktivitäten zu laden",
       refreshActivityFailed: "Die Aktivitäten der Unterhaltung konnten nicht aktualisiert werden",
       loadViewFailed: "Die Postfachansicht konnte nicht geladen werden",

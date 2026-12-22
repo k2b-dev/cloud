@@ -303,6 +303,8 @@ export const Group = (props: GroupProps) => {
 };
 
 export type DisclosureProps = {
+  /** Place the chevron next to a short heading, for optional groups in a form. */
+  inline?: boolean;
   /** The question or the name of what is hidden; it is the button that opens and closes it. */
   title: string;
   /** Whether it is open. With `onOpenChange` the caller holds it; without, it starts so and keeps its own state. */
@@ -325,7 +327,7 @@ export const Disclosure = (incoming: DisclosureProps) => {
     onOpenChange: (open: boolean) => props.onOpenChange?.(open),
   }));
   return (
-    <parts.Root class="k2-disc" data-k2-part="Disclosure">
+    <parts.Root class="k2-disc" data-inline={props.inline ? "" : undefined} data-k2-part="Disclosure">
       <parts.Trigger class="k2-disc-head">
         <span class="k2-disc-title">{props.title}</span>
         <Icon name="chevron-down" />

@@ -1,48 +1,45 @@
 import { saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
-import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
 import { dates, fileIcons } from "@k2b/stdlib";
-import { clipboard, isComposingKey } from "@k2b/stdlib/browser";
+import { clipboard } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
+  Canvas,
   confirm,
   Empty,
+  Illustration,
   Input,
-  List,
+  Mark,
   type MarkProps,
   Menu,
   type MenuEntry,
   Pane,
-  Row,
   StatusRow,
+  Tabs,
   Text,
   useToast,
-  Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
+import type { AttachmentFilter, ListedAttachment } from "../../../service/attachments";
 import type { AttachmentFigures } from "../../../service/notebook-figures";
 import { openAttachment } from "../../lib/attachment-preview";
-import {
-  type Attachment,
-  attachmentMarkdown,
-  buildAttachmentContentUrl,
-  confirmAndDownload,
-  formatBytes,
-} from "../_components/editor/attachments-client";
-import NotebookSidebarBody from "../_components/sidebar/NotebookSidebarBody";
-import { useNotebookSidebar } from "../_components/sidebar/notebook-sidebar-state";
+import { attachmentMarkdown, buildAttachmentContentUrl, confirmAndDownload, formatBytes } from "../../lib/editor/attachment-url";
+import { usePageSwap } from "../../lib/page-swap";
+import { buildNoteUrl } from "../../params";
+import type { Attachment } from "../_components/editor/attachments-client";
+import type { useNotebookSidebar } from "../_components/sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "../_components/sidebar/types";
 import { notebookWorkspaceMessages } from "../messages";
 import { withoutAttachment } from "./attachment-figures";
 import { attachmentsPageMessages } from "./messages";
 
 export type AttachmentsScreenProps = {
-  ctx: NotebookContext;
-  attachments: Attachment[];
+  kind: "attachments";
+  attachments: (Attachment & Pick<ListedAttachment, "source">)[];
+  fileType?: AttachmentFilter;
   total: number;
   /** The notebook's attachment figures, independent of the search: count, bytes, uploads per day. */
   figures: AttachmentFigures;
@@ -80,22 +77,25 @@ const markOf = (attachment: Attachment): MarkProps => {
 };
 
 /**
- * The notebook's attachments on v2: one row per file with its kind and size, newest first as the server sends them.
- * A row opens the preview (or offers the download); its "…" downloads, saves to Cloud, copies the Markdown or deletes.
+ * The notebook's attachments on v2: one tile per file with its kind and size, newest first as the server sends them.
+ * A tile opens the preview (or offers the download); its "…" downloads, saves to Cloud, copies the Markdown or deletes.
  */
-export default function AttachmentsScreen(props: AttachmentsScreenProps) {
+export default function AttachmentsScreen(
+  props: AttachmentsScreenProps & { ctx: NotebookContext; sidebar: ReturnType<typeof useNotebookSidebar> },
+) {
   const locale = useLocale();
   const t = createMemo(() => notebookWorkspaceMessages.resolve([locale()]).t);
   const words = createMemo(() => attachmentsPageMessages.resolve([locale()]).t);
   // the head's figures follow a delete here, so the count, the bytes and the uploads never wait for a reload
   const [figures, setFigures] = createSignal(props.figures);
   const toast = useToast();
-  const sidebar = useNotebookSidebar({ ctx: props.ctx, current: "attachments", graphBack: props.graphBack });
+  const sidebar = props.sidebar;
   const notebookId = () => props.ctx.notebook.id;
   const [items, setItems] = createSignal(props.attachments);
-  const href = (search: string, page = 1) => {
+  const href = (search: string, page = 1, type: AttachmentFilter | "all" = props.fileType ?? "all") => {
     const url = new URL(props.baseHref, "https://notebooks.invalid");
     if (search) url.searchParams.set("search", search);
+    if (type !== "all") url.searchParams.set("type", type);
     if (page > 1) url.searchParams.set("page", String(page));
     return `${url.pathname}${url.search}`;
   };
@@ -171,106 +171,145 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
     ];
   };
 
-  const search = (text: string) => void navigateTo(href(text.trim()));
+  const { showChanges } = usePageSwap();
+  const search = (text: string) => void showChanges(href(text.trim()));
 
   return (
-    <>
-      {/* k2b-ui gap: Nav tree – the phone menu keeps the v1 navigation with the whole tree and its note menus. */}
-      <WorkspaceNavigationProvider navigation={sidebar.mobileNavigation} label={props.ctx.notebook.name} />
-      <Workspace
-        // k2b-ui gap: Nav tree (link + fold, lazy levels, drag and drop) – the v1 sidebar body stands in the slot.
-        sidebar={<NotebookSidebarBody sidebar={sidebar} current="attachments" />}
-      >
-        <Pane
-          label={t().attachments}
-          scrollKey={`notebooks-attachments-${notebookId()}`}
-          // no head row of actions alone: the search ends the list's title row ("14 Anhänge · 3 MB … search"); no title,
-          // the sidebar's current entry names the page
-          head={
-            <Bar
-              end={
-                <Input
-                  type="search"
-                  icon="search"
-                  label={t().searchAttachmentsLabel}
-                  placeholder={words().search}
-                  value={props.search}
-                  onKeyDown={(event) => {
-                    if (isComposingKey(event)) return;
-                    const input = event.currentTarget as HTMLInputElement;
-                    if (event.key === "Enter") search(input.value);
-                    if (event.key === "Escape" && input.value) search("");
-                  }}
-                />
-              }
-            />
-          }
-          status={
-            <>
-              {/* one quiet line, no chart (notebooks-v2-mockup): what a search found, or all attachments and their size */}
-              <StatusRow
-                loading={remove.status() === "pending" || remove.loading()}
-                lead={
-                  props.search
-                    ? t().attachmentCount({ count: props.total })
-                    : `${t().attachmentCount({ count: figures().count })} · ${formatBytes(figures().bytes, locale())}`
-                }
+    <Pane
+      label={t().attachments}
+      scrollKey={`notebooks-attachments-${notebookId()}`}
+      head={
+        <>
+          <Bar
+            start={
+              <Input
+                type="search"
+                icon="search"
+                name="search"
+                label={t().searchAttachmentsLabel}
+                placeholder={words().search}
+                value={props.search}
+                send={{
+                  action: props.baseHref.split("?")[0]!,
+                  params: new URL(href(props.search), "https://notebooks.invalid").searchParams,
+                  clearOnEscape: true,
+                  onSearch: search,
+                }}
               />
+            }
+          />
+          <Bar
+            start={
+              <Tabs
+                label={t().attachments}
+                items={(
+                  [
+                    ["all", words().all],
+                    ["image", words().images],
+                    ["pdf", "PDF"],
+                    ["sheet", words().sheets],
+                  ] as const
+                ).map(([type, label]) => ({ label, href: href(props.search, 1, type), current: type === (props.fileType ?? "all") }))}
+              />
+            }
+          />
+        </>
+      }
+      status={
+        <>
+          {/* one quiet line, no chart (notebooks-v2-mockup): what a search found, or all attachments and their size */}
+          <StatusRow
+            loading={remove.status() === "pending" || remove.loading()}
+            lead={
+              props.search || props.fileType
+                ? t().attachmentCount({ count: props.total - (props.attachments.length - items().length) })
+                : `${t().attachmentCount({ count: figures().count })} · ${formatBytes(figures().bytes, locale())}`
+            }
+          />
+        </>
+      }
+    >
+      <Show
+        when={items().length > 0}
+        fallback={
+          props.search || props.fileType ? (
+            <Empty
+              illustration={<Illustration name="search" />}
+              text={props.search ? t().noMatchingAttachments({ query: props.search }) : words().noMatches}
+              inlineAction={{ label: t().clearSearch, href: href("", 1, "all"), onNavigate: () => showChanges(href("", 1, "all")) }}
+            />
+          ) : (
+            <Empty illustration={<Illustration name="upload" />} text={`${t().noAttachments} ${t().noAttachmentsDescription}`} />
+          )
+        }
+      >
+        {/* k2b-ui gap: media Tiles cannot offer a second, independent link to a note and a file menu. */}
+        <Canvas label={t().attachments}>
+          <ul class="nb-files">
+            <For each={items()}>
+              {(attachment) => (
+                <li>
+                  <Menu.Context items={menu(attachment)}>
+                    <div class="nb-file">
+                      <button
+                        type="button"
+                        class="nb-preview"
+                        title={attachment.filename}
+                        onClick={() => openAttachment(notebookId(), attachment, items())}
+                      >
+                        <span class="nb-thumb">
+                          <Mark {...markOf(attachment)} />
+                          <Show when={attachment.kind === "image"}>
+                            <img
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              src={buildAttachmentContentUrl(notebookId(), attachment.id)}
+                              onError={(event) => {
+                                event.currentTarget.hidden = true;
+                              }}
+                            />
+                          </Show>
+                        </span>
+                        <span class="nb-filename">{attachment.filename}</span>
+                      </button>
+                      <div class="nb-file-meta">
+                        <Show when={attachment.source} fallback={<span>{words().unlinked}</span>}>
+                          {(source) => (
+                            <a href={buildNoteUrl(notebookId(), source().id, props.ctx.presentationMode)} title={source().title}>
+                              <i class="ti ti-file-text" aria-hidden="true" /> {source().title || t().untitled}
+                            </a>
+                          )}
+                        </Show>
+                        <span title={when(attachment.createdAt)}>{formatBytes(attachment.sizeBytes, locale())}</span>
+                      </div>
+                      <div class="nb-file-menu">
+                        <Menu label={t().attachmentActions({ filename: attachment.filename })} items={menu(attachment)} />
+                      </div>
+                    </div>
+                  </Menu.Context>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Canvas>
+      </Show>
+      {/* The pages stay reachable also when this page shows none (a deletion, an old link). */}
+      <Show when={props.pages > 1}>
+        <Bar
+          start={<Text type="meta">{t().pageOf({ page: props.page, pages: props.pages })}</Text>}
+          end={
+            <>
+              <Button icon="chevron-left" href={href(props.search, props.page - 1)} disabled={props.page <= 1}>
+                {t().previousPage}
+              </Button>
+              <Button href={href(props.search, props.page + 1)} disabled={props.page >= props.pages} forward>
+                {t().nextPage}
+              </Button>
             </>
           }
-        >
-          <Show
-            when={items().length > 0}
-            fallback={
-              props.search ? (
-                <Empty
-                  icon="filter-off"
-                  text={t().noMatchingAttachments({ query: props.search })}
-                  action={{ label: t().clearSearch, icon: "x", href: href("") }}
-                />
-              ) : (
-                <Empty icon="paperclip" text={`${t().noAttachments} ${t().noAttachmentsDescription}`} />
-              )
-            }
-          >
-            {/* k2b-ui gap: Mark loads its picture at once (no lazy loading) and Notebooks has no thumbnails, so an image
-                shows its kind's mark, not its picture, and opens its preview. */}
-            <List label={t().attachments}>
-              <For each={items()}>
-                {(attachment) => (
-                  <Menu.Context items={menu(attachment)}>
-                    <Row
-                      mark={markOf(attachment)}
-                      // k2b-ui gap: a Row of one line draws its time and its end (the "…") in one place and keeps its
-                      // note beside the title on the phone, so the rows keep two lines (name; size · date) until Row has
-                      // B's one line on the desktop and two on the phone (B rule 4).
-                      lines={[attachment.filename, `${formatBytes(attachment.sizeBytes, locale())} · ${when(attachment.createdAt)}`]}
-                      onOpen={() => openAttachment(notebookId(), attachment, items())}
-                      end={<Menu label={t().attachmentActions({ filename: attachment.filename })} items={menu(attachment)} />}
-                    />
-                  </Menu.Context>
-                )}
-              </For>
-            </List>
-          </Show>
-          {/* The pages stay reachable also when this page shows none (a deletion, an old link). */}
-          <Show when={props.pages > 1}>
-            <Bar
-              start={<Text type="meta">{t().pageOf({ page: props.page, pages: props.pages })}</Text>}
-              end={
-                <>
-                  <Button icon="chevron-left" href={href(props.search, props.page - 1)} disabled={props.page <= 1}>
-                    {t().previousPage}
-                  </Button>
-                  <Button href={href(props.search, props.page + 1)} disabled={props.page >= props.pages} forward>
-                    {t().nextPage}
-                  </Button>
-                </>
-              }
-            />
-          </Show>
-        </Pane>
-      </Workspace>
-    </>
+        />
+      </Show>
+    </Pane>
   );
 }

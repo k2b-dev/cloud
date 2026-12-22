@@ -515,6 +515,10 @@ suite("Mail workspace conversation detail", () => {
 
   test("complete row state includes older messages and all live placements beyond the 100-body page", async () => {
     const long = await createConversation("Long thread", 101, 1000);
+    // A branch, a References-only reply, and a parent beyond the visible page.
+    await sql`UPDATE mail.message_contents SET in_reply_to = ${`<${long.shortId}-5@example.test>`} WHERE short_id = ${long.messageShortIds[100]}`;
+    await sql`UPDATE mail.message_contents SET reference_ids = ARRAY['absent', ${`<${long.shortId}-5@example.test>`}] WHERE short_id = ${long.messageShortIds[99]}`;
+    await sql`UPDATE mail.message_contents SET in_reply_to = ${`<${long.shortId}-0@example.test>`} WHERE short_id = ${long.messageShortIds[98]}`;
     await sql`INSERT INTO mail.conversation_assignees (conversation_id, user_id, assigned_at)
       VALUES (${long.id}::uuid, ${reader.id}::uuid, ${anchor})`;
     await sql`UPDATE mail.message_placements mp SET flags = ARRAY['\\Seen']::text[]
@@ -531,6 +535,11 @@ suite("Mail workspace conversation detail", () => {
     expect(response.status).toBe(200);
     const detail: MailConversationDetailData = await response.json();
     expect(detail.detailMessages).toHaveLength(100);
+    expect(detail.detailMessages.slice(-3).map((message) => message.parentMessageId)).toEqual([
+      undefined,
+      detail.detailMessages[4]!.messageId!,
+      detail.detailMessages[4]!.messageId!,
+    ]);
     expect(detail.detailMessages.some((message) => message.id === long.messageShortIds[0])).toBe(false);
     expect(detail.detailMessages.every((message) => message.flags.includes("\\Seen"))).toBe(true);
     expect(detail.conversationRowState).toMatchObject({

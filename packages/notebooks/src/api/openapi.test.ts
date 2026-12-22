@@ -60,6 +60,7 @@ test("the note tree is its own component, and Book's snapshot carries no tree", 
   expect(responseSchema(spec, "/{id}/tree/levels")?.properties?.levels?.items?.properties?.items?.items?.$ref).toBe(
     "#/components/schemas/SidebarNote",
   );
+  expect(schemas.SidebarNote?.properties?.favorite?.type).toBe("boolean");
   expect(Object.keys(schemas.NoteTreeNode?.properties ?? {})).toContain("notebookId");
   expect(schemas.NoteTreeNode?.properties?.children?.items?.$ref).toBe(noteTree);
 
@@ -75,6 +76,29 @@ test("a notebook created from a template documents the same fields as every othe
   const notebook = fields(responseSchema(spec, "/{id}"));
   expect(notebook).toContain("noteDeletePermission");
   expect(fields(responseSchema(spec, "/templates/{templateId}", "post", "201"))).toEqual(notebook);
+});
+
+test("the notes table documents the continuation and the public row fields", async () => {
+  const spec = (await generateSpecs(app)) as Spec;
+  const response = responseSchema(spec, "/{id}/note-list");
+  expect(Object.keys(response?.properties ?? {}).sort()).toEqual(["hasMore", "items", "page"]);
+  const item = response?.properties?.items?.items;
+  const row = item?.$ref ? spec.components?.schemas?.[item.$ref.split("/").at(-1)!] : item;
+  expect(Object.keys(row?.properties ?? {}).sort()).toEqual([
+    "attachmentCount",
+    "createdAt",
+    "editors",
+    "favorite",
+    "hasChildren",
+    "icon",
+    "id",
+    "lockedAt",
+    "parentId",
+    "preview",
+    "tags",
+    "title",
+    "updatedAt",
+  ]);
 });
 
 test("alphabetical reset and outline positions are documented", async () => {

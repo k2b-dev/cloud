@@ -2,6 +2,8 @@ import { lazySync, sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
 
+import { cleanPhotos } from "./service/photos";
+
 const log = logger("contacts:capability-retention");
 const RETENTION_DAYS = 30;
 const DELETE_BATCH_SIZE = 10_000;
@@ -46,6 +48,7 @@ export const capabilityRetention = {
           await context.heartbeat();
         }
         context.signal.throwIfAborted();
+        await cleanPhotos(context.signal);
       },
     });
     worker = await retentionScheduler().process();

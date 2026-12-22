@@ -2,7 +2,7 @@
    `.plist` rows): a base's home, the tinted head with what waits in the base, the tables by group and the last changes,
    ported nearly 1:1. Every value maps to an @k2b/ui v2 token where one exists; the rest keep the mockup's number. The
    menus, the buttons and the faces come from @k2b/ui. Only tokens are read; no v2 class is named.
-   Scope: `.bh-home`, inside the base home's Canvas (frontend/v2/bases/BaseHome.port.tsx).
+   Scope: `.bh-home`, inside the base home's Canvas (frontend/v2/bases/BaseHomePane.tsx).
 
    Token map: --n950 → --k2-text; --n700/--n600 → --k2-text-2; --n500 → --k2-muted; --n400 → --k2-n400;
    --n50 → --k2-n50; --line → --k2-line; --hair → --k2-line-subtle; --tint → --k2-app-tint; --app → --k2-app;
@@ -10,13 +10,6 @@
 
 .bh-home {
   container: bh-home / inline-size;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  /* a container query cannot style its container: the root scrolls itself, which it needs once the parts below stack
-     (under 880 px); while they stand side by side, each scrolls on its own and the root has nothing to scroll */
-  overflow: auto;
   font: var(--k2-t-row);
   color: var(--k2-text-2);
 }
@@ -182,23 +175,6 @@
 }
 
 /* ── the tables beside the last changes ── */
-.bh {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  flex: 1;
-  min-height: 0;
-}
-.bh.bh-solo {
-  grid-template-columns: minmax(0, 1fr);
-}
-.bh-list {
-  overflow: auto;
-  min-width: 0;
-  border-right: 1px solid var(--k2-line);
-}
-.bh-solo .bh-list {
-  border-right: 0;
-}
 .bh-list table {
   width: 100%;
   border-collapse: collapse;
@@ -307,43 +283,29 @@
   color: var(--k2-text-2);
 }
 
-/* ── the last changes (mockup .bh-feed) ── */
+/* Grids · Zuletzt geändert. Digest supplies the inset for the events. */
 .bh-feed {
-  padding: 16px 22px;
-  overflow: auto;
+  padding-block: 16px;
   min-width: 0;
+}
+.bh-feed header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  padding-inline: 12px;
+  margin-bottom: 10px;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+  overflow-wrap: anywhere;
 }
 .bh-feed h2 {
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
   color: var(--k2-text);
-  margin-bottom: 12px;
-}
-.bh-feed .it {
-  display: grid;
-  grid-template-columns: 26px 1fr;
-  gap: 10px;
-  margin-bottom: 14px;
-  font-size: 13px;
-  line-height: 1.4;
-}
-.bh-feed p {
-  color: var(--k2-text-2);
-  overflow-wrap: anywhere;
-}
-.bh-feed p :is(b, a) {
-  font-weight: 600;
-  color: var(--k2-text);
-}
-.bh-feed p a:hover {
-  text-decoration: underline;
-}
-.bh-feed small {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--k2-muted);
+  margin: 0;
 }
 
 /* ── an empty base: what a table is for, and the one way to make it ── */
@@ -367,22 +329,6 @@
   margin: 4px 0 16px;
   max-width: 360px;
   color: var(--k2-text-2);
-}
-
-/* ── under 1180 px (a pane of about 880): the last changes move under the tables, and the page scrolls as one ── */
-@container bh-home (max-width: 880px) {
-  .bh {
-    display: block;
-    flex: none;
-  }
-  .bh-list {
-    overflow: visible;
-    border-right: 0;
-  }
-  .bh-feed {
-    overflow: visible;
-    border-top: 1px solid var(--k2-line);
-  }
 }
 
 /* ── the phone: what waits in its first words, the tables as rows of two lines with their count at the end ── */
@@ -503,8 +449,5 @@
   /* the second line names who changed it in words; the face stays the wide table's */
   .bh-who > .bh-face {
     display: none;
-  }
-  .bh-feed {
-    padding: 16px;
   }
 }

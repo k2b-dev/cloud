@@ -10,6 +10,7 @@ export type WebhookNetwork = {
   failReads: boolean;
   failEndpoints: boolean;
   reads: number;
+  sends: number;
   answered: number;
   hold: () => void;
   release: () => void;
@@ -34,6 +35,7 @@ export const webhookHarness = () => {
     failReads: fixture === "error",
     failEndpoints: false,
     reads: 0,
+    sends: 0,
     answered: 0,
     hold: () => {
       held = new Promise((resolve) => {
@@ -88,6 +90,7 @@ export const webhookHarness = () => {
     if (path === "/incoming-logs") return Response.json({ items: selectLogs(store.logs, "incoming", filters, store.limit) });
     if (path === "/outgoing-logs") return Response.json({ items: selectLogs(store.logs, "outgoing", filters, store.limit) });
     if (path === "/send" && method === "POST") {
+      network.sends++;
       const intent = JSON.parse(String(init?.body)) as { url: string; method: string; headers: Record<string, string>; body: string };
       const target = new URL(intent.url);
       const log: WebhookLog = {

@@ -31,11 +31,9 @@ export const aiWakeupWords = /* @__PURE__ */ i18n.define({
         `The model's context or output limits are missing. ${admin ? "Enter the limits in model management." : "Ask your administrator to enter the limits in model management."}`,
       code_ai_turn_exceeds_daily_budget:
         "This model's maximum turn cost exceeds the daily budget for alarms and Code. Choose a less expensive model or ask your administrator to adjust the budget.",
-      code_ai_daily_budget_limit:
-        "The daily budget for alarms and Code is spent or reserved by running work. Try again after the work finishes or the budget resets.",
-      code_ai_owner_daily_budget_limit:
-        "Your daily budget for alarms and Code is spent or reserved by running work. Try again after the work finishes or the budget resets.",
-      code_ai_budget_changed: "The model or its price changed. Try again with the current model settings.",
+      code_ai_daily_budget_limit: "The daily budget for alarms and Code is spent. Try again when the budget resets.",
+      code_ai_owner_daily_budget_limit: "Your daily budget for alarms and Code is spent. Try again when the budget resets.",
+      code_ai_budget_changed: "The model or its technical limits changed. Try again with the current model settings.",
       code_ai_budget_settled: "This alarm response has already ended. Set another time if needed.",
       queue_full: "Too many messages were already waiting in this chat.",
       delivery: "Cloud could not deliver it.",
@@ -71,11 +69,11 @@ export const aiWakeupWords = /* @__PURE__ */ i18n.define({
         `Für das Modell fehlen Kontext- oder Ausgabegrenzen. ${admin ? "Trage die Grenzen in der Modellverwaltung ein." : "Bitte die Administration, die Grenzen in der Modellverwaltung einzutragen."}`,
       code_ai_turn_exceeds_daily_budget:
         "Der Höchstbetrag dieses Modells übersteigt das Tagesbudget für Wecker und Code. Wähle ein günstigeres Modell oder bitte die Administration, das Budget anzupassen.",
-      code_ai_daily_budget_limit:
-        "Das Tagesbudget für Wecker und Code ist verbraucht oder durch laufende Arbeit reserviert. Versuche es nach deren Abschluss oder mit dem nächsten Tagesbudget erneut.",
+      code_ai_daily_budget_limit: "Das Tagesbudget für Wecker und Code ist verbraucht. Versuche es mit dem nächsten Tagesbudget erneut.",
       code_ai_owner_daily_budget_limit:
-        "Dein Tagesbudget für Wecker und Code ist verbraucht oder durch laufende Arbeit reserviert. Versuche es nach deren Abschluss oder mit dem nächsten Tagesbudget erneut.",
-      code_ai_budget_changed: "Das Modell oder sein Preis hat sich geändert. Versuche es mit den aktuellen Modelleinstellungen erneut.",
+        "Dein Tagesbudget für Wecker und Code ist verbraucht. Versuche es mit dem nächsten Tagesbudget erneut.",
+      code_ai_budget_changed:
+        "Das Modell oder seine technischen Grenzen haben sich geändert. Versuche es mit den aktuellen Modelleinstellungen erneut.",
       code_ai_budget_settled: "Diese Wecker-Antwort ist bereits beendet. Stelle bei Bedarf eine neue Zeit ein.",
       queue_full: "In diesem Chat warteten schon zu viele Nachrichten.",
       delivery: "Cloud konnte ihn nicht zustellen.",

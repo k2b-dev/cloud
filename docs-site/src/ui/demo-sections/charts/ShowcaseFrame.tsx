@@ -24,8 +24,6 @@ export type ShowcaseFrameProps = {
   state: ShowcaseState;
   /** Content height: pixels, or a CSS length such as a variable the dashboard grid sets per width. */
   height: number | string;
-  view?: "chart" | "table";
-  onViewChange?: (view: "chart" | "table") => void;
   onRetry?: () => void;
   empty?: string;
   /** What a slot stands for, such as "Sankey". */
@@ -47,8 +45,6 @@ export function ShowcaseFrame(props: ShowcaseFrameProps): JSX.Element {
       subtitle={props.subtitle}
       state={props.state === "data" ? "ready" : props.state}
       height={props.height}
-      view={props.view}
-      onViewChange={props.onViewChange}
       onRetry={props.onRetry}
       empty={props.empty}
       asOf={AS_OF}

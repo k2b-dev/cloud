@@ -36,14 +36,27 @@ const lists = async (tab: Page) => {
         })
       : Promise.resolve();
   await tab.route("**/api/filesv2/bases/demo/search?**", async (route) => {
-    const query = new URL(route.request().url()).searchParams.get("q") ?? "";
+    const params = new URL(route.request().url()).searchParams;
+    const query = params.get("q") ?? "";
+    const path = params.get("path") ?? "";
+    const directory = demoDirectory();
+    if (query === "angebot" && !path) {
+      directory.items[0] = { ...directory.items[0]!, name: "Angebote", path: "Angebote", directory: true };
+    }
     await wait();
     await route
-      .fulfill({ json: { ...demoDirectory(), next: null, query, scope: "tree", total: 3, truncated: false } })
+      .fulfill({ json: { ...directory, path, next: null, query, scope: "tree", total: 3, truncated: false } })
       .catch(() => undefined);
   });
   await tab.route("**/api/filesv2/bases/demo/entries?**", async (route) => {
-    if (new URL(route.request().url()).searchParams.get("type") !== "directories") await wait();
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("type") !== "directories") {
+      await wait();
+      if (params.get("path") === "Angebote") {
+        await route.fulfill({ json: { ...demoDirectory(), path: "Angebote", next: null } }).catch(() => undefined);
+        return;
+      }
+    }
     await route
       .fetch()
       .then((response) => route.fulfill({ response }))
@@ -120,7 +133,10 @@ for (const [device, options] of devices) {
         route.fulfill({ json: { ...demoDirectory(), items: [], next: null, query, scope: "tree", total: 0, truncated: false } }),
       );
       await search(tab, query);
-      const empty = tab.locator(".filesv2-history-placeholder");
+      const empty = tab.locator('.k2b-placeholder[data-state="no-results"]');
+      await empty.locator('svg[data-name="search"]').waitFor();
+      const history = empty.getByRole("button", { name: "Im Verlauf suchen" });
+      expect(await history.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe("underline");
       const title = empty.locator(".k2b-placeholder__title");
       await title.waitFor();
       expect(await title.textContent()).toContain(query);
@@ -178,10 +194,17 @@ for (const [device, options] of devices) {
   test(`${device}: Back while a sent search is on its way shows Back's own words`, async () => {
     const { context, tab, errors, answers } = await open(options);
     try {
+      const length = await tab.evaluate(() => history.length);
       await search(tab, "angebot");
+      expect(await tab.evaluate(() => history.length)).toBe(length);
+      // A folder opens a new history entry. Changing the words within it replaces just that entry.
+      await tab.locator(".filesv2-list__row").filter({ hasText: "Angebote" }).first().press("Enter");
+      await tab.waitForURL((url) => url.searchParams.get("path") === "Angebote");
+      expect(await tab.evaluate(() => history.length)).toBe(length + 1);
       await search(tab, "rechnung");
+      expect(await tab.evaluate(() => history.length)).toBe(length + 1);
       answers.hold();
-      // "angebot" again from "rechnung": its address is the one Back leads to
+      // The same search words as the previous entry, but in the new folder.
       const typed = await send(tab, "angebot");
       await answers.arrived();
       await typeKeys(tab, typed, " neu");
@@ -190,6 +213,11 @@ for (const [device, options] of devices) {
       answers.release();
       await tab.waitForFunction((selector) => document.querySelector<HTMLInputElement>(selector)?.value === "angebot", FIELD);
       expect(new URL(tab.url()).searchParams.get("q")).toBe("angebot");
+      expect(new URL(tab.url()).searchParams.get("path") ?? "").toBe("");
+      await tab.goForward();
+      await tab.waitForFunction((selector) => document.querySelector<HTMLInputElement>(selector)?.value === "rechnung", FIELD);
+      expect(new URL(tab.url()).searchParams.get("path")).toBe("Angebote");
+      expect(new URL(tab.url()).searchParams.get("q")).toBe("rechnung");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

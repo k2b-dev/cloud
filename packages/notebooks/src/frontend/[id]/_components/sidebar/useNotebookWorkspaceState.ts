@@ -11,7 +11,7 @@ import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "./workspace-events";
 
 type WorkspaceState = {
   notebook: Notebook;
-  favoriteNoteIds: string[];
+  favoriteNoteIds: string[] | null;
   tags: TagSummary[];
   attachmentCount: number;
   pageTemplates: PageTemplateSummary[];
@@ -43,7 +43,7 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
         source: ctx.notebook.id,
         state: {
           notebook: ctx.notebook,
-          favoriteNoteIds: ctx.favoriteNoteIds,
+          favoriteNoteIds: null,
           tags: ctx.tags,
           attachmentCount: ctx.attachmentCount,
           pageTemplates: ctx.pageTemplates,
@@ -63,7 +63,12 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
     return loaded?.source === source() ? loaded.state : null;
   });
   const notebook = createMemo(() => current()?.notebook ?? ctx.notebook);
-  const favoriteNoteIds = createMemo(() => new Set(current()?.favoriteNoteIds ?? ctx.favoriteNoteIds));
+  // Listings start with just the visible stars. A live workspace snapshot covers every note
+  // and supersedes the flags on rows from older windows, including stars since removed.
+  const favoriteSnapshot = createMemo(() => {
+    const ids = current()?.favoriteNoteIds;
+    return { ids: new Set(ids ?? ctx.favoriteNoteIds), complete: ids != null };
+  });
   const tags = createMemo(() => current()?.tags ?? ctx.tags);
   const attachmentCount = createMemo(() => current()?.attachmentCount ?? ctx.attachmentCount);
   const pageTemplates = createMemo(() => current()?.pageTemplates ?? ctx.pageTemplates);
@@ -154,7 +159,7 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
     tree,
     list,
     titleOf,
-    favoriteNoteIds,
+    favoriteSnapshot,
     selectedNoteId,
     tags,
     attachmentCount,

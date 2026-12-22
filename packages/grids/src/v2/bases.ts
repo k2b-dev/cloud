@@ -172,8 +172,8 @@ export const fileSweepStart = async (slot: Date, signal?: AbortSignal) => {
 /** Current objects in a bounded keyset range; `through` ends the wraparound at the starting anchor. */
 export const fileSweepBasePage = (after?: string, signal?: AbortSignal, through?: string) =>
   fileSweepQuery(
-    sql<{ id: string; object: string }[]>`
-    SELECT id::text, coalesce(object, id::text) AS object FROM grids.bases
+    sql<{ id: string; object: string; migrate?: boolean }[]>`
+    SELECT id::text, coalesce(object, id::text) AS object, NOT attachments_external AS migrate FROM grids.bases
     WHERE id > ${after ?? "00000000-0000-0000-0000-000000000000"}::uuid
       ${through ? sql`AND id <= ${through}::uuid` : sql``}
     ORDER BY id LIMIT ${PAGE}`,
@@ -455,9 +455,9 @@ export const createBase = async (
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
       return fail(err.forbidden("This account cannot create bases."));
     const [row] = await tx<{ id: string }[]>`
-      INSERT INTO grids.bases (name, icon, color, created_by, initializing_at)
+      INSERT INTO grids.bases (name, icon, color, created_by, initializing_at, attachments_external)
       VALUES (${name.data}, ${template?.sign.icon ?? "database"}, ${template?.sign.color ?? "blue"}, ${userFromActor(caller.actor)?.id ?? null},
-        CASE WHEN ${template !== undefined} THEN now() END) RETURNING id`;
+        CASE WHEN ${template !== undefined} THEN now() END,true) RETURNING id`;
     return template ? ok({ id: row!.id }) : publish(row!.id, tx);
   });
   if (!created.ok) return created;
@@ -977,8 +977,10 @@ export const baseStorage = async (id: string): Promise<{ used: number; limit: nu
     if (!store) return null;
     const { used, quota } = await baseUsage(store.name);
     // Published, hash-deduplicated headers only: never load file chunks or count an unfinished upload.
-    const [files] = await store.query("SELECT coalesce(sum(size), 0) AS bytes FROM grids_files");
-    return { used, limit: quota > 0 ? quota : null, files: Number(files!.bytes) };
+    const [summary] = await store.query(`SELECT coalesce(sum(size), 0) AS bytes,
+      (SELECT value FROM grids_meta WHERE key='files') AS layout FROM grids_files`);
+    const files = Number(summary!.bytes);
+    return { used: used + (summary!.layout === "4" ? files : 0), limit: quota > 0 ? quota : null, files };
   } catch (error) {
     if (!(error instanceof GridsDbError)) throw error;
     log.warn("The base's storage could not be read", { baseId: id, code: error.code });

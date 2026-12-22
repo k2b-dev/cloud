@@ -5,6 +5,7 @@ import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testin
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../ui/test/browser";
+import { pinPageClock } from "../pin-page-clock.browser-fixture";
 import type { DetailPanelHarness } from "./detail-panel.browser-harness";
 
 // Each fixture types its browser window locally; other harnesses use the same property.
@@ -60,6 +61,11 @@ for (const width of [1440, 390]) {
       await settle(page);
       const shapes = await backlinkShapes(links.locator(".k2-virtual-item a.nb-rw"));
       expect(shapes.length).toBe(3);
+      const topGap = await page.locator('.nb-ix button[data-view="linkedBy"]').evaluate((button) => {
+        const first = document.querySelector(".nb-links a.nb-rw")!;
+        return first.getBoundingClientRect().top - button.getBoundingClientRect().bottom;
+      });
+      expect(Math.abs(topGap)).toBeLessThanOrEqual(1);
       for (const shape of shapes) {
         expect(shape.height).toBe(width === 390 ? 40 : 32);
         expect(shape.borderTop).toBe("0px");
@@ -204,7 +210,7 @@ for (const width of [1440, 390]) {
       await loading.waitFor();
       await settle(page);
       const geometry = await activity.evaluate((element) => ({
-        rows: [...element.querySelectorAll(".k2-virtual-item > .k2-row")].map((row) => row.getBoundingClientRect().height),
+        rows: [...element.querySelectorAll(".k2-virtual-item > .k2-event > .k2-row")].map((row) => row.getBoundingClientRect().height),
         loading: [...element.querySelectorAll('.k2-virtual-end [data-k2-part="Loading"] .k2-row')].map(
           (row) => row.getBoundingClientRect().height,
         ),
@@ -212,13 +218,13 @@ for (const width of [1440, 390]) {
           (line) => line.getBoundingClientRect().width,
         ),
         // the shape of a real row (#5101): the avatar in its place, the title where a real title starts
-        shape: [".k2-virtual-item > .k2-row", '.k2-virtual-end [data-k2-part="Loading"] .k2-row'].map((selector) => {
+        shape: [".k2-virtual-item > .k2-event > .k2-row", '.k2-virtual-end [data-k2-part="Loading"] .k2-row'].map((selector) => {
           const row = element.querySelector(selector);
           const lead = row?.querySelector(".k2-row-lead")?.getBoundingClientRect();
           return {
             avatar: row?.hasAttribute("data-avatar") === true || row?.querySelector(".k2-row-lead .k2-av") !== null,
             lead: lead && { left: lead.left, width: lead.width, height: lead.height },
-            title: row?.querySelector(".k2-row-title")?.getBoundingClientRect().left,
+            title: row?.querySelector(".k2-row-l1")?.getBoundingClientRect().left,
           };
         }),
       }));
@@ -305,7 +311,7 @@ beforeAll(async () => {
       // further backlinks of the "linked" note, a page at a time, as the API answers (#4417)
       if (path === "/api/notebooks/book01/notes/note01/backlinks") {
         const query = new URL(request.url).searchParams;
-        return Response.json(backlinksPage(Number(query.get("page")), Number(query.get("per_page")), 0, query.get("q") ?? ""));
+        return Response.json(backlinksPage(Number(query.get("page")), Number(query.get("per_page"))));
       }
       // the text of a day ago: none, unless a test serves one (direction B's dots)
       if (path === "/api/notebooks/book01/notes/note01/version-before") return Response.json({ version: null });
@@ -332,22 +338,6 @@ afterAll(async () => {
 
 /** The fixture's "now": the harness dates its edits and versions from it. */
 const FIXTURE_NOW = Date.parse("2026-10-16T19:30:00.000Z");
-/** Pins only the page's Date to the fixture's instant and lets it flow from there; timers and frames stay real. */
-const pinPageClock = (at: number) => {
-  const RealDate = Date;
-  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
-  class PinnedDate extends RealDate {
-    constructor(...args: ConstructorParameters<DateConstructor> | []) {
-      if (args.length === 0)
-        super(RealDate.now() + offset); // real clock: flows from the pinned instant
-      else super(...(args as ConstructorParameters<DateConstructor>));
-    }
-    static override now() {
-      return RealDate.now() + offset; // real clock: flows from the pinned instant
-    }
-  }
-  globalThis.Date = PinnedDate as DateConstructor;
-};
 const settle = async (page: Page) => {
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -430,16 +420,14 @@ const readLinksOn = async (page: Page, done: () => Promise<boolean>) => {
     await page.waitForTimeout(100);
   }
 };
-/** How many entries the whole list holds, a notebook's header too, once all are loaded; -1 while more follow. */
+/** How many entries the whole list holds, once all are loaded; -1 while more follow. */
 const linksSize = async (page: Page) => Number(await page.locator(".nb-links .k2-virtual-item").first().getAttribute("aria-setsize"));
 /**
  * Answers the panel's backlinks request like the API: one page of the 250 "Lieferschein" notes of one notebook,
- * `shift` moving them, `q` keeping the titles that contain it.
+ * optionally moving the first row to the previous page.
  */
-function backlinksPage(page: number, perPage: number, shift = 0, q = "") {
-  const all = Array.from({ length: 250 }, (_, index) => index + 1).filter((number) =>
-    `Lieferschein ${number}`.toLowerCase().includes(q.toLowerCase()),
-  );
+function backlinksPage(page: number, perPage: number, shift = 0) {
+  const all = Array.from({ length: 250 }, (_, index) => index + 1);
   const first = (page - 1) * perPage - shift;
   const data = all.slice(Math.max(0, first), Math.max(0, first + perPage)).map((number) => ({
     noteId: `l${String(number).padStart(4, "0")}`,
@@ -474,13 +462,13 @@ test("Verlinkt von expands inline and loads all pages as the reader scrolls", as
     await openList(page, "linkedBy");
     expect(await page.locator(".nb-dhead h2").textContent()).toBe("Wareneingang");
     expect(await page.locator('.nb-dhead button[aria-label="Zurück"]').count()).toBe(0);
-    // grouped by notebook, with the group's count
-    expect(await page.locator(".nb-links .nb-grp").allTextContents()).toEqual(["Handbuch Logistik250"]);
+    expect(await page.locator(".nb-links .nb-grp").count()).toBe(0);
+    expect(await page.locator(".nb-links").getByRole("searchbox").count()).toBe(0);
     // the first page came with the note; no button asks for more, the end of the list loads the rest as it comes
     expect(await page.locator(".nb-links").getByRole("button").count()).toBe(0);
     expect(asked).toEqual([]);
     const last = page.locator(".nb-links").getByText("Lieferschein 250", { exact: true });
-    await readLinksOn(page, async () => (await linksSize(page)) === 251 && (await last.count()) > 0);
+    await readLinksOn(page, async () => (await linksSize(page)) === 250 && (await last.count()) > 0);
     expect(asked).toEqual(["2", "3"]);
     expect(await last.count()).toBe(1);
     expect(await linksEnd(page).count()).toBe(0);
@@ -492,72 +480,6 @@ test("Verlinkt von expands inline and loads all pages as the reader scrolls", as
   }
 }, 60_000);
 
-test("the search of Verlinkt von asks the server after a pause in typing and pages its results", async () => {
-  const { page } = await open(1440, false, "linked");
-  const asked: string[] = [];
-  try {
-    page.on("request", (request) => {
-      const url = new URL(request.url());
-      if (url.pathname.endsWith("/backlinks")) asked.push(`${url.searchParams.get("q") ?? ""}:${url.searchParams.get("page")}`);
-    });
-    await openList(page, "linkedBy");
-    const search = page.getByRole("searchbox", { name: "Notizen durchsuchen, die hierher verlinken" });
-    expect(await search.getAttribute("placeholder")).toBe("In 250 Notizen suchen");
-    await search.pressSequentially("1", { delay: 20 });
-    await page.waitForFunction(() => document.querySelector(".nb-links .nb-grp em")?.textContent === "133");
-    // one request for the typed words, not one per key
-    expect(asked).toEqual(["1:1"]);
-    expect(await page.locator(".nb-links .nb-grp").textContent()).toBe("Handbuch Logistik133");
-    // reading on to the end loads the search's next page
-    await readLinksOn(page, async () => (await linksSize(page)) === 134);
-    expect(asked).toEqual(["1:1", "1:2"]);
-    // nothing found says so; an emptied search shows all again
-    await search.fill("xyz");
-    await page.locator(".nb-links").getByText("Keine Notiz passt.").waitFor();
-    await search.fill("");
-    await page.waitForFunction(() => document.querySelector(".nb-links .nb-grp em")?.textContent === "250");
-    // the first page of all links came with the note, so showing all again asks nothing
-    expect(asked).toEqual(["1:1", "1:2", "xyz:1"]);
-  } finally {
-    await page.close();
-  }
-}, 60_000);
-
-test("another search waits in rows of the answer, and one that fails says so in their place with Retry", async () => {
-  const { page } = await open(1440, false, "linked");
-  let release = () => {};
-  const gate = new Promise<void>((done) => {
-    release = done;
-  });
-  let attempt = 0;
-  try {
-    await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", async (route) => {
-      if (++attempt === 1) {
-        await gate;
-        return route.fulfill({ status: 503, json: { error: { message: "Fixture unavailable" } } });
-      }
-      await route.fulfill({ json: backlinksPage(1, 100, 0, "1") });
-    });
-    const links = await openLinks(page);
-    await links.getByRole("searchbox").fill("1");
-    // none of the old rows stands under the new search; as many wait as stood there, at most a page
-    await links.locator(".nb-backlinks-loading").waitFor();
-    expect(await links.locator("a.nb-rw").count()).toBe(0);
-    expect(await visibleCount(links.locator(".nb-backlinks-loading .nb-rw"))).toBe(100);
-    release();
-    const failed = links.locator("[data-k2-part=Failed]");
-    await failed.waitFor();
-    expect(await failed.textContent()).toContain("Die Suche lädt nicht.");
-    expect(await links.locator("a.nb-rw").count()).toBe(0);
-    await failed.getByRole("button", { name: "Erneut versuchen" }).click();
-    await links.locator(".k2-virtual-item a.nb-rw").first().waitFor();
-    expect(attempt).toBe(2);
-    expect(await links.locator(".nb-grp").textContent()).toBe("Handbuch Logistik133");
-  } finally {
-    release();
-    await page.close();
-  }
-}, 60_000);
 test("a backlink that moves between pages while reading neither repeats nor stops the loading", async () => {
   const { page } = await open(1440, false, "linked");
   const asked: number[] = [];
@@ -578,9 +500,9 @@ test("a backlink that moves between pages while reading neither repeats nor stop
     await readLinksOn(page, async () => asked.includes(3));
     await linksEnd(page).locator(".nb-rw").first().waitFor();
     release();
-    // the next page was page 3, not page 2 again; every backlink is there once, a header and 250 rows, and the
+    // the next page was page 3, not page 2 again; every backlink is there once, 250 rows, and the
     // server's has_next ends the loading
-    await readLinksOn(page, async () => (await linksSize(page)) === 251);
+    await readLinksOn(page, async () => (await linksSize(page)) === 250);
     expect(asked).toEqual([2, 3]);
     expect(await linksEnd(page).count()).toBe(0);
   } finally {
@@ -688,6 +610,7 @@ test("the outline carries the panel: rings, faces and dots arrive in place, and 
     ]);
     const below = await box(page, ".nb-ix");
     const titles = await page.locator(".nb-tree .nb-nm").evaluateAll((names) => names.map((name) => name.getBoundingClientRect().left));
+    expect(titles[0]).toBeCloseTo((await box(page, ".nb-ix .nb-rw .nb-nm")).x, 0);
     // the text of a day ago arrives after the first picture, read once for the day before now
     release();
     await page.locator(".nb-tree .nb-chg").first().waitFor();
@@ -870,6 +793,43 @@ test("readers and writers see the same flat details without access or general co
     }
   }
 }, 60000);
+
+test("version history opens independently of properties and links to the selected snapshot", async () => {
+  const { page } = await open(1440);
+  try {
+    const history = page.locator(section("Versionsverlauf"));
+    const properties = page.locator(section("Eigenschaften"));
+    expect(await properties.locator("button[data-fold]").getAttribute("aria-expanded")).toBe("false");
+    let reads = 0;
+    await page.route("**/notes/*/versions?*", async (route) => {
+      reads++;
+      await route.fulfill({
+        json: {
+          data: [
+            { id: "old", createdAt: "2026-10-14T11:00:00Z", contributors: [{ displayName: "Ada Renz" }, { displayName: "Max Wolf" }] },
+            { id: "older", createdAt: "2026-10-13T11:00:00Z", contributors: [] },
+          ],
+          pagination: { total: 2 },
+        },
+      });
+    });
+    await history.locator("button[data-fold]").click();
+    const rows = history.locator('[data-k2-part="Digest.Entry"][data-timeline]');
+    await rows.nth(1).waitFor();
+    const first = rows.first();
+    const link = first.getByRole("link", { name: "Version gespeichert" });
+    expect(await link.getAttribute("href")).toEndWith("?mode=versions&version=old");
+    expect(await first.locator(".k2-event-time").textContent()).toContain("Ada Renz, Max Wolf · ");
+    expect(await first.locator(".k2-event-time").getAttribute("id")).toBe(await link.getAttribute("aria-describedby"));
+    expect(await first.getAttribute("data-connected")).not.toBeNull();
+    expect(await rows.nth(1).getAttribute("data-connected")).toBeNull();
+    expect(await rows.nth(1).locator("time").getAttribute("datetime")).toBe("2026-10-13T11:00:00Z");
+    expect(await properties.locator("button[data-fold]").getAttribute("aria-expanded")).toBe("false");
+    expect(reads).toBe(1);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 test("server activity is visible without a hydration request, including an explicit server failure", async () => {
   for (const activity of ["loaded", "error"]) {

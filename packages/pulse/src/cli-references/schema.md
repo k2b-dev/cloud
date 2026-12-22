@@ -48,6 +48,6 @@ a new cache. A read without `--kind` uses no hourly question quota; a read with
 wait for a free query slot like SQL.
 
 The CLI writes `CODE: message` to stderr and uses the exit codes of
-[SQL and saved queries](sql.md): `BAD_INPUT` 2, `TIME_LIMIT`, `MEMORY_LIMIT`,
+[SQL](sql.md): `BAD_INPUT` 2, `TIME_LIMIT`, `MEMORY_LIMIT`,
 and `RESULT_TOO_LARGE` 4, `BUSY`, `QUEUE_FULL`, and `QUOTA` 5,
 `NO_READ_ACCESS` 6, `STORE_UNAVAILABLE` 7, `CANCELLED` 130.

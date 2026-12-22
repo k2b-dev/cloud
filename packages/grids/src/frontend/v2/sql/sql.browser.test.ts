@@ -14,6 +14,7 @@ import {
   axeViolations,
   buildV2Browser,
   expectClean,
+  expectResizableColumn,
   openV2,
   origin,
   phone,
@@ -112,6 +113,18 @@ const editor = (tab: Page) => tab.getByRole("textbox", { name: "SQL-Abfrage", ex
 const runButton = (tab: Page) => tab.getByRole("button", { name: /^Ausführen/ }).first();
 
 describe("Grids v2 SQL console", () => {
+  test("the context column has a full-height draggable separator", async () => {
+    const { context, tab, errors } = await openConsole(wide, CONSOLE, async (tab) => {
+      await serve(tab);
+    });
+    try {
+      await expectResizableColumn(tab, ".sq-side");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("the first render is whole: the open saved query, the tables, no loading and no call", async () => {
     for (const view of [wide, phone]) {
       let calls: Call[] = [];
@@ -435,7 +448,9 @@ describe("Grids v2 SQL console", () => {
       expect(await tab.locator(".sq-side .h.sv").filter({ hasText: "Umsatz je Kunde" }).count()).toBe(0);
 
       await tab.locator(".sq-seg").getByText("Verlauf", { exact: true }).click();
-      await tab.locator(".sq-side .h").nth(1).click();
+      const previous = tab.locator('.sq-side [data-k2-part="Digest.Entry"]').nth(1);
+      expect(await previous.locator("time").getAttribute("datetime")).toBeTruthy();
+      await previous.getByRole("button").click();
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
       expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
       await shoot(tab, "sql-history-1440");

@@ -1217,6 +1217,8 @@ test("Toolbar inherits the More label and shortcut tooltip locale without transl
 });
 
 describe("workspace head navigation", () => {
+  const currentLinks = (html: string) =>
+    [...html.matchAll(/<a\b[^>]*\saria-current="page"[^>]*>/g)].map(([link]) => link.match(/\shref="([^"]*)"/)?.[1]);
   const items = Array.from({ length: 8 }, (_, index) => ({
     id: String(index + 1),
     label: `View ${index + 1}`,
@@ -1251,7 +1253,7 @@ describe("workspace head navigation", () => {
     expect([...html.matchAll(/data-view-tab="([^"]+)"/g)].map((match) => match[1])).toEqual(["1", "2", "3", "4", "5", "8"]);
     expect(html.indexOf('data-view-tab="8"')).toBeGreaterThan(html.indexOf("k2b-view-tabs__more"));
     expect(html).toMatch(/class="k2b-view-tabs__badge"[^>]*>New</);
-    expect(html).toMatch(/href="\?view=8" aria-current="page"/);
+    expect(currentLinks(html)).toEqual(["?view=8"]);
   });
   test("SSR renders ordinary view links and both CSS overflow levels", () => {
     const html = renderToString(() => createComponent(ViewTabs, { label: "Views", items, current: "7", class: "custom" }));
@@ -1265,7 +1267,7 @@ describe("workspace head navigation", () => {
     const moreCount = (level: string) => html.split(`data-level="${level}">`)[1]?.split("</span>")[0];
     expect(moreCount("wide")).toEndWith("+3");
     expect(moreCount("compact")).toEndWith("+5");
-    expect(html).toMatch(/href="\?view=7" aria-current="page"/);
+    expect(currentLinks(html)).toEqual(["?view=7"]);
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html.match(/<a /g)).toHaveLength(5);
     expect(html).not.toContain('role="tab');

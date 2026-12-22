@@ -1,4 +1,4 @@
-import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { refreshCurrentPath, replaceUrl } from "@k2b/ssr/nav";
 import { text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -83,7 +83,7 @@ export default function FilesShares(props: FilesSharesProps) {
     const url = new URL(window.location.href);
     if (value) url.searchParams.set("q", value);
     else url.searchParams.delete("q");
-    window.history.replaceState(window.history.state, "", url);
+    replaceUrl(url);
   };
   const matches = (share: ShareView) => {
     const words = search().trim().toLocaleLowerCase(locale());

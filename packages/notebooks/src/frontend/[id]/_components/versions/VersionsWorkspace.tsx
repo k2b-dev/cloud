@@ -1,5 +1,5 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { listenPopState, swapPage, trackNavigation } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -9,8 +9,10 @@ import {
   Button,
   Canvas,
   Chip,
+  Digest,
   Empty,
   Failed,
+  Illustration,
   Inline,
   Loading,
   Mark,
@@ -75,8 +77,6 @@ export type VersionsWorkspaceProps = {
 };
 
 const PER_PAGE = 20;
-/** A version row of the port: 46 px, the line above it included. */
-const VERSION_ROW = 46;
 /** The versions the comparison offers, as v1's version search did: the newest 100, one request. */
 const COMPARISON_LIMIT = 100;
 /** The live note, as the other side of a comparison. */
@@ -94,7 +94,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   const toast = useToast();
   const notebookId = () => props.ctx.notebook.id;
   const listUrl = () => buildVersionsUrl(notebookId(), props.noteId);
-  const versionUrl = (id: string) => `${listUrl()}&${VERSION_PARAM}=${encodeURIComponent(id)}`;
+  const versionUrl = (id: string) => buildVersionsUrl(notebookId(), props.noteId, id);
   const sidebar = useNotebookSidebar({
     ctx: props.ctx,
     graphBack: props.initialVersionId ? versionUrl(props.initialVersionId) : listUrl(),
@@ -173,6 +173,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   });
   const contentLoading = () => selectedVersion.loading() || selectedVersion.refreshing();
   const changesLoading = () => contentLoading() || comparisonVersion.loading() || comparisonVersion.refreshing();
+  trackNavigation(() => !!selectedVersionId() && !selectedVersionData() && contentLoading());
   const changesFailed = () => !!selectedVersion.error() || !!comparisonVersion.error();
 
   // ── The open version, in the address ──
@@ -184,8 +185,8 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   onMount(() => {
     // Back and forward move between open versions; the address says which.
     const onPop = () => open(new URLSearchParams(window.location.search).get(VERSION_PARAM));
-    window.addEventListener("popstate", onPop);
-    onCleanup(() => window.removeEventListener("popstate", onPop));
+    const stopFollowing = listenPopState(onPop);
+    onCleanup(() => stopFollowing());
   });
 
   const formatDate = (iso: string) => dates.formatDateTime(iso, props.dateConfig);
@@ -289,7 +290,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
     onSuccess: ({ previousVersionId }) => {
       rememberRestoredVersion(props.noteId, previousVersionId);
       // Write mode shows the restore live and lets Undo arrive the same way; Book and Read-only would show neither.
-      navigateTo(buildNoteUrl(notebookId(), props.noteId, "write"));
+      swapPage(buildNoteUrl(notebookId(), props.noteId, "write"));
     },
     onError: (error) => void toast(error.message, { status: "bad" }),
   });
@@ -301,7 +302,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
       if (!response.ok) throw new Error(await readErrorMessage(response, t().restoreFailed));
       return response.json();
     },
-    onSuccess: (copy) => navigateTo(buildNoteUrl(notebookId(), copy.id)),
+    onSuccess: (copy) => swapPage(buildNoteUrl(notebookId(), copy.id)),
     onError: (error) => void toast(error.message, { status: "bad" }),
   });
   const working = () => restoreMut.loading() || restoreAsCopyMut.loading();
@@ -429,19 +430,23 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                 <Show
                   when={versionPages.error()}
                   fallback={
-                    <Show when={versionPages.loading()} fallback={<Empty icon="history" text={t().noVersions} />}>
-                      <Loading rows={6} lines={2} />
+                    <Show
+                      when={versionPages.loading()}
+                      fallback={<Empty illustration={<Illustration name="folder" />} text={t().noVersions} />}
+                    >
+                      <Loading rows={6} lines={2} lead="timeline" />
                     </Show>
                   }
                 >
-                  <Failed text={t().versionsCouldNotLoad} onRetry={() => void versionPages.refresh()} />
+                  <Failed
+                    illustration={<Illustration name="error" />}
+                    text={t().versionsCouldNotLoad}
+                    onRetry={() => void versionPages.refresh()}
+                  />
                 </Show>
               }
             >
-              {/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 3 (versions.port.css): the versions by day, a day head
-                  with its count, then a row per version with the first person's face, the time in bold and who changed
-                  the note. A plain click opens a version in place and puts it in the address. A note keeps every save, so
-                  the list draws only the rows in view and loads the next page before its end (#5064). */}
+              {/* The day groups keep their counts and paging. Each event links to one version. */}
               <Canvas label={t().savedVersions}>
                 <div class="nb-versions">
                   <VirtualList
@@ -449,45 +454,41 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                     rowKey={(version) => version.id}
                     label={t().savedVersions}
                     restoreKey={`notebook-versions:${notebookId()}:${props.noteId}`}
-                    rowHeight={VERSION_ROW}
+                    lines={2}
+                    loadingShape={{ lead: "timeline" }}
                     group={(version) => {
                       const day = dayOf(version);
                       return { key: day, label: day, count: dayCounts().get(day) };
                     }}
                     paging={versionPages}
-                    loadingRow={() => (
-                      <div class="nb-vr nb-vr-loading">
-                        <span class="nb-vface" />
-                        <span class="nb-vt">
-                          <span class="nb-vbar">00:00</span>
-                        </span>
-                        <span class="nb-vm">
-                          <span class="nb-vbar" />
-                        </span>
-                      </div>
-                    )}
-                    row={(version, index) => (
-                      <a
-                        class="nb-vr"
-                        classList={{ "nb-vfirst": dayOf(versions()[index() - 1] ?? version()) !== dayOf(version()) || index() === 0 }}
-                        href={versionUrl(version().id)}
-                        aria-current={selectedVersionId() === version().id ? "true" : undefined}
-                        onClick={(event) => {
-                          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-                          event.preventDefault();
-                          open(version().id);
-                          window.history.pushState({}, "", versionUrl(version().id));
-                        }}
-                      >
-                        <Show when={version().contributors?.[0]} fallback={<i class="ti ti-history nb-vicon" aria-hidden="true" />}>
-                          {(person) => <Avatar {...contributor(person())} decorative />}
-                        </Show>
-                        <span class="nb-vt">{dates.formatTime(version().createdAt, props.dateConfig)}</span>
-                        <span class="nb-vm">
-                          {contributorNames(version()) || dates.formatDateTimeRelative(version().createdAt, props.dateConfig)}
-                        </span>
-                      </a>
-                    )}
+                    row={(version, index) => {
+                      const author = () => version().contributors?.[0];
+                      const next = () => versions()[index() + 1];
+                      return (
+                        <Digest.Event
+                          virtual
+                          timeline
+                          connected={!!next() && dayOf(next()!) === dayOf(version())}
+                          entry={{
+                            id: version().id,
+                            person: author() ? contributor(author()!) : undefined,
+                            icon: "history",
+                            text: t().versionSaved,
+                            actor: contributorNames(version()) || null,
+                            at: version().createdAt,
+                            time: dates.formatTime(version().createdAt, props.dateConfig),
+                            href: versionUrl(version().id),
+                            current: selectedVersionId() === version().id,
+                            selected: selectedVersionId() === version().id,
+                            onNavigate: ({ push }) => {
+                              if (selectedVersionId() === version().id) return;
+                              open(version().id);
+                              push(undefined, { scroll: "manual" });
+                            },
+                          }}
+                        />
+                      );
+                    }}
                   />
                 </div>
               </Canvas>
@@ -605,10 +606,19 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                   <Show when={!contentLoading()} fallback={<Loading rows={8} lines={1} />}>
                     <Show
                       when={selectedVersionData()}
-                      fallback={<Failed text={t().versionRequestFailed} onRetry={() => void selectedVersion.refresh()} />}
+                      fallback={
+                        <Failed
+                          illustration={<Illustration name="error" />}
+                          text={t().versionRequestFailed}
+                          onRetry={() => void selectedVersion.refresh()}
+                        />
+                      }
                     >
                       {(data) => (
-                        <Show when={data().contentMd?.trim()} fallback={<Empty icon="file-off" text={t().emptyVersionDescription} />}>
+                        <Show
+                          when={data().contentMd?.trim()}
+                          fallback={<Empty illustration={<Illustration name="preview" />} text={t().emptyVersionDescription} />}
+                        >
                           <Canvas label={selectedVersionMeta() ? formatDate(selectedVersionMeta()!.createdAt) : t().versionPreview}>
                             <VersionContent html={selectedContentHtml()} />
                           </Canvas>
@@ -645,12 +655,16 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                     when={!changesFailed()}
                     fallback={
                       <Failed
+                        illustration={<Illustration name="error" />}
                         text={t().comparisonRequestFailed}
                         onRetry={() => void Promise.allSettled([selectedVersion.refresh(), comparisonVersion.refresh()])}
                       />
                     }
                   >
-                    <Show when={diffSummary().hasChanges} fallback={<Empty icon="check" text={t().noDifferencesDescription} />}>
+                    <Show
+                      when={diffSummary().hasChanges}
+                      fallback={<Empty illustration={<Illustration name="done" />} text={t().noDifferencesDescription} />}
+                    >
                       <Canvas label={t().changes}>
                         <VersionDiff rows={diffRows()} />
                       </Canvas>

@@ -87,6 +87,9 @@ const files: Record<string, Classification> = {
   list: base(),
   search: base(),
   lookupEntries: read,
+  tags: read,
+  // Tags live in Postgres. Resolving the write target can provision a missing home like setFavorite.
+  setTag: base(),
   folder: base(),
   folderSearch: base(),
   publiclyShared: base(),

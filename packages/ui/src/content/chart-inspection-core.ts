@@ -29,7 +29,7 @@ export type ChartInspectionNavigation = {
   keepScroll?: boolean;
 };
 
-type Entry = { element: SVGGraphicsElement; datum: ChartDatum };
+type Entry = { element: SVGGraphicsElement; datum: ChartDatum; title?: Element };
 
 /** Adds or removes only the tooltip id, keeping descriptions the host put on the container. */
 const describe = (container: HTMLElement, id: string, on: boolean) => {
@@ -100,7 +100,7 @@ export function createChartInspector(options: {
     }
     return entries;
   };
-  const highlightColor = (item: Entry): string => {
+  const highlightColor = (item: Entry, inspecting = false): string => {
     // Read the actual paint before applying inspection styles, including
     // custom series and threshold colors. Invisible points use their line.
     const point = item.element.querySelector(".stdlib-chart-inspection-point");
@@ -115,9 +115,14 @@ export function createChartInspector(options: {
       : (item.element.querySelector(".stdlib-chart-bar-gauge-fill, .stdlib-chart-gauge-fill, .stdlib-chart-stat-value") ??
         item.element.querySelector(":is(rect, path, circle):not(.k2b-chart-category-band)"));
     const paint = source ? source.ownerDocument.defaultView?.getComputedStyle(source) : undefined;
-    const color =
-      (point || item.element.hasAttribute("data-chart-reference") ? paint?.stroke : paint?.fill) ||
-      `var(--stdlib-chart-c${((item.datum.seriesIndex ?? 0) % 8) + 1})`;
+    const color = point || item.element.hasAttribute("data-chart-reference") ? paint?.stroke : paint?.fill;
+    if (!color || color === "none" || color.startsWith("url(")) return "var(--k2b-focus-ring)";
+    // Keep the series hue even when a tile uses a pale tint. Only the outline
+    // needs a stronger colour, never the underlying value.
+    if (inspecting) {
+      const tone = (lightness: number) => `oklch(from ${color} ${lightness}% min(0.2, c * 1.8) h)`;
+      return `light-dark(${tone(48)}, ${tone(80)})`;
+    }
     return `color-mix(in srgb, ${color} 72%, var(--k2b-chart-highlight-mix))`;
   };
   const selectData = (selected: readonly ChartDatumRef[]) => {
@@ -178,8 +183,14 @@ export function createChartInspector(options: {
   };
   const clearHighlight = () => {
     for (const entry of highlighted) {
+      if (entry.title) {
+        entry.element.prepend(entry.title);
+        entry.element.removeAttribute("aria-label");
+        entry.title = undefined;
+      }
       entry.element.removeAttribute("data-inspected");
       entry.element.style.removeProperty("--k2b-chart-inspection-color");
+      entry.element.style.removeProperty("--k2b-chart-inspection-opacity");
       if (!entry.element.getAttribute("style")) entry.element.removeAttribute("style");
     }
     highlighted = [];
@@ -243,7 +254,19 @@ export function createChartInspector(options: {
     active = entry;
     highlighted = groupedSeriesChart() ? records().filter((candidate) => category(candidate) === category(entry)) : [entry];
     for (const item of highlighted) {
-      item.element.style.setProperty("--k2b-chart-inspection-color", highlightColor(item));
+      // The SVG title is a no-script fallback. Keep its accessible name while
+      // the custom tooltip is open without also asking for a browser tooltip.
+      const title = item.element.firstElementChild;
+      if (title?.localName === "title" && !item.element.hasAttribute("aria-label")) {
+        item.title = title;
+        item.element.setAttribute("aria-label", title.textContent ?? "");
+        title.remove();
+      }
+      const heat = item.element.querySelector(".stdlib-chart-heatmap-cell")?.getAttribute("opacity");
+      if (heat) item.element.style.setProperty("--k2b-chart-inspection-opacity", heat);
+      const color = highlightColor(item, true);
+      item.element.style.setProperty("--k2b-chart-inspection-color", color);
+      if (item === entry) tooltip.style.setProperty("--k2b-chart-inspection-color", color);
       item.element.setAttribute("data-inspected", hover ? "hover" : "true");
     }
     updateLegend(highlighted);

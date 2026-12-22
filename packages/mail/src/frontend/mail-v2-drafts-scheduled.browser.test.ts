@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
-import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // Drafts and the Outbox of Mail's v2: their own entries in rows, with v1's deeds from each row's menu. A draft
@@ -9,23 +9,6 @@ import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 // becomes of it. The fixture's drafts and sends are in mail-v2.browser-fixture.tsx (`v2Drafts`, `v2Scheduled`).
 setSystemTime(new Date(MAIL_V2_NOW));
 const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-server");
-
-/** Pins only the page's Date to the server's frozen instant, so SSR and hydration name the same day (timers run). */
-const pinPageClock = (at: number) => {
-  const RealDate = Date;
-  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
-  class PinnedDate extends RealDate {
-    constructor(...args: ConstructorParameters<DateConstructor> | []) {
-      if (args.length === 0)
-        super(RealDate.now() + offset); // real clock: flows from the pinned instant
-      else super(...(args as ConstructorParameters<DateConstructor>));
-    }
-    static override now() {
-      return RealDate.now() + offset; // real clock: flows from the pinned instant
-    }
-  }
-  globalThis.Date = PinnedDate as DateConstructor;
-};
 
 let server: Awaited<ReturnType<typeof startMailV2Server>>;
 let browser: Browser;

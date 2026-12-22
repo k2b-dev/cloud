@@ -158,3 +158,16 @@ or a failed inventory read cannot authorize destruction. This inventory
 is the input to retention decisions; it does not itself erase audit images
 or implement retention jobs. The [trash contract](./grids-trash.md) describes
 permissions, guard installation and retry behavior.
+
+## References in the side panel
+
+The workspace is a `grids.base`. An open table uses `grids.base-table`
+with `<base UUID>:<table UUID>`. A saved record adds its number to that
+ID and uses `grids.base-record`. The record comes first in the panel's
+`open` list, followed by its table. A new unsaved row shares just its table.
+
+`base-table.read` and `base-record.read` check the current grant and
+table incarnation. They resolve the coordinates for `record.read` without
+returning cell values. References to removed tables stay unavailable when
+the same name is reused. The old `grids.table` and `grids.record` types
+remain retired.

@@ -1,3 +1,4 @@
+import { swapPage } from "@k2b/ssr/nav";
 import { Button, NoticeCard, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
@@ -31,7 +32,7 @@ export default function BookGraphLive(props: Props) {
       const response = await apiClient[":id"].book.$get({ param: { id: props.notebookId }, query: { href } });
       if (href !== bookHref()) return;
       if ([401, 403, 404].includes(response.status)) {
-        window.location.assign(window.location.href);
+        void swapPage(window.location.href);
         return;
       }
       if (!response.ok) throw new Error(`Book navigation could not be loaded (${response.status})`);

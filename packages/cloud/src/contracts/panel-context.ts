@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PANEL_OPEN_LIMIT } from "./panel-context-plain";
 
 export {
   isPanelContextMessage,
@@ -16,6 +17,13 @@ import {
   CloudResourceRefSchema,
 } from "./capabilities";
 
+/** A view is an ordered pair at most. A selection of rows is never page context. */
+export const PanelOpenSchema = z
+  .array(CloudResourceRefSchema)
+  .min(1)
+  .max(PANEL_OPEN_LIMIT)
+  .refine((refs) => refs.length < 2 || refs[0]?.type !== refs[1]?.type || refs[0]?.id !== refs[1]?.id);
+
 export const PanelPageContextSchema = z
   .object({
     v: z.literal(1),
@@ -23,17 +31,21 @@ export const PanelPageContextSchema = z
     pageId: z.uuid(),
     app: CapabilityAppIdSchema,
     scope: CloudResourceRefSchema.optional(),
+    open: PanelOpenSchema.optional(),
   })
-  .strict();
-/** v1 carries only the current place. Later fields are additive; never infer authority from a ref. */
+  .strict()
+  .refine((value) => !value.open || value.open.every((ref) => ref.type.startsWith(value.app + ".")));
+/** The primary detail is first. A ref identifies a resource and conveys no access. */
 export type PanelPageContext = z.infer<typeof PanelPageContextSchema>;
 export type PanelConsentSnapshot = { provider: string; allowed: boolean | null; revision: number };
 
-// 128 chars cover JSON keys/punctuation, version and a 16-digit safe seq; add UUID (36), app (80),
-// ref type (180) and ref id (512).
-// Only ref ids allow JSON escapes: each UTF-16 unit can expand to six characters (\uXXXX).
+// Include JSON keys, the UUID, version, sequence and app, then one place and up to two
+// open resources. Only the ID can use six characters per UTF-16 unit (\uXXXX).
 export const PANEL_CONTEXT_PARAM_MAX_LENGTH =
-  128 + 36 + CAPABILITY_APP_ID_MAX_LENGTH + CAPABILITY_QUALIFIED_ID_MAX_LENGTH + 6 * CLOUD_RESOURCE_ID_MAX_LENGTH;
+  128 +
+  36 +
+  CAPABILITY_APP_ID_MAX_LENGTH +
+  (1 + PANEL_OPEN_LIMIT) * (24 + CAPABILITY_QUALIFIED_ID_MAX_LENGTH + 6 * CLOUD_RESOURCE_ID_MAX_LENGTH);
 
 export const encodePanelContextParam = (context: PanelPageContext): string => JSON.stringify(PanelPageContextSchema.parse(context));
 

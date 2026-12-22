@@ -1,7 +1,7 @@
 /* MOCKUP PORT (30.11.): Administration › Code › Richtlinie and Gruppen from the approved mockup cloud-dev/code-admin v13
    (`#policy`, `#policy-save`, `#group`; mock `.sec`, `.presets`, `.prow`, `.choice`, `.grp`, `.fixed`, `.unsaved`,
-   `.ctx`, `.hist`, `.bar`, `.lrow`), ported nearly 1:1. Values map to @k2b/ui v2 tokens where one exists; the rest keep
-   the mockup's number: 320 px context column, 4 preset columns, 28 px choice segments, 14 px row padding, 620 px
+   `.bar`, `.lrow`), ported nearly 1:1. Values map to @k2b/ui v2 tokens where one exists; the rest keep
+   the mockup's number: 4 preset columns, 28 px choice segments, 14 px row padding, 620 px
    sentence measure. It reads tokens only and never names a v2 class. Scope: `.cpo` inside the screen's Canvas. */
 
 .cpo {
@@ -39,7 +39,7 @@
   text-underline-offset: 2px;
 }
 
-/* ── the page: the policy scrolls in its column, the recent changes stand beside it (mock `.cols`, `.ctx`) ── */
+/* ── the page: the policy scrolls in its column ── */
 .cpo-main {
   flex: 1;
   min-width: 0;
@@ -47,21 +47,12 @@
   display: flex;
   flex-direction: column;
 }
-.cpo-ctx {
-  width: 320px;
-  flex: none;
-  border-left: 1px solid var(--k2-line);
-  overflow: auto;
-}
 .cpo-sec {
   padding: 20px 24px;
   border-bottom: 1px solid var(--k2-line);
 }
 .cpo-sec:last-of-type {
   border-bottom: 0;
-}
-.cpo-ctx .cpo-sec {
-  padding: 18px 20px;
 }
 .cpo-sec h2 {
   font-size: 14px;
@@ -344,29 +335,6 @@
   margin-top: 2px;
 }
 
-/* ── recent changes: who changed which row from what to what (mock `.hist`) ── */
-.cpo-ctx h2 {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.cpo-hist {
-  display: flex;
-  gap: 10px;
-  padding: 8px 0;
-  align-items: flex-start;
-}
-.cpo-hist .cpo-b {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.cpo-hist .cpo-w {
-  color: var(--k2-n500);
-  font-size: 12px;
-  line-height: 16px;
-}
-
 /* ── groups: the list with its bar, the open group's rows beside it (mock `.bar`, `.lrow`) ── */
 .cpo-list {
   display: block;
@@ -420,11 +388,6 @@ a.cpo-lrow:hover {
   line-height: inherit;
 }
 
-@container (max-width: 1080px) {
-  .cpo-ctx {
-    display: none;
-  }
-}
 @container (max-width: 600px) {
   .cpo-presets {
     grid-template-columns: repeat(2, minmax(0, 1fr));

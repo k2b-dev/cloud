@@ -128,7 +128,7 @@ suiteFor(
   });
 
   for (const cold of ["all", "budget", "warm"] as const) {
-    test(`${cold} settings cache completes a real AI reservation on one connection`, async () => {
+    test(`${cold} settings cache checks AI allowance on one connection`, async () => {
       await invalidateSettingsCache(keys);
       if (cold !== "all") for (const key of receiptKeys) await codeSettings.get(key);
       if (cold === "warm") {
@@ -147,11 +147,8 @@ suiteFor(
         const response = await createCodeBridgeHost({ checkRate: async () => ({ limited: false }) }).withCall(
           { claims, kind: "query", call: { capability: "core.ai.generate", target: null, refs: {}, input: {} } },
           async () => {
-            // Observe the actual reservation, without invoking an external model.
-            const [reserved] = await sql<
-              { reserved: string }[]
-            >`SELECT ai_reserved_cost::text AS reserved FROM code.runs WHERE id=${claims.runId}::uuid`;
-            expect(Number(reserved!.reserved)).toBeGreaterThan(0);
+            // Authorization sees the balance without a hold or any model call.
+            expect(await sql`SELECT 1 FROM code.ai_daily_budget`).toHaveLength(0);
             issued = true;
             return Response.json({ ok: false, error: { code: "decision_not_configured" } });
           },
@@ -161,8 +158,8 @@ suiteFor(
       expect(issued).toBe(true);
       const settingsReads = statements.filter((statement) => statement.includes("FROM settings.entries"));
       expect(settingsReads).toHaveLength(cold === "all" ? 8 : cold === "budget" ? 4 : 0);
-      // Pin the complete bridge path, including BEGIN/COMMIT and budget settlement.
-      expect(statements).toHaveLength(cold === "all" ? 40 : cold === "budget" ? 36 : 32);
+      // Pin the complete bridge path, including BEGIN/COMMIT and the read-only budget check.
+      expect(statements).toHaveLength(cold === "all" ? 24 : cold === "budget" ? 20 : 16);
       const [settled] = await sql<
         { ai_budget_call: number | null; cost: string }[]
       >`SELECT ai_budget_call,ai_reference_cost::text AS cost FROM code.runs WHERE id=${claims.runId}::uuid`;

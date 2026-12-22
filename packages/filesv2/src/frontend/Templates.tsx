@@ -7,6 +7,7 @@ import {
   FileDropzone,
   Format,
   IconButton,
+  Illustration,
   InlineGuidance,
   NoticeCard,
   PanelDialog,
@@ -157,10 +158,14 @@ export function TemplateList(props: { admin?: boolean; onSelect?: (template: Fil
                 title={t().failed}
                 description={list.error()?.message}
                 action={<Button onClick={() => void list.refresh()}>{t().retry}</Button>}
+                illustration={<Illustration name="error" />}
               />
             }
           >
-            <Show when={list.data()?.items.length} fallback={<Placeholder title={t().empty} description={t().emptyDetail} />}>
+            <Show
+              when={list.data()?.items.length}
+              fallback={<Placeholder title={t().empty} description={t().emptyDetail} illustration={<Illustration name="welcome" />} />}
+            >
               <DataTable
                 rows={list.data()?.items ?? []}
                 getRowId={(row) => row.id}

@@ -1,11 +1,63 @@
-import { type MenuEntry, type NavGroup, type NavItem, type NavTreeNode, navTree, type OnNavigate } from "@k2b/ui/v2";
+import { type MenuEntry, type NavGroup, type NavItem, type NavTreeNode, navTree, type OnNavigate, useLocale } from "@k2b/ui/v2";
+import { createMemo } from "solid-js";
 import { mailFolderNames } from "../../../folder-names";
 import type { MailFolderTreeNode } from "../../../folder-tree";
 import type { MailFolderView } from "../../../service/messages";
+import { mailOverviewMessages } from "../../mail-overview-messages";
+import type { MailSidebarData } from "../../mail-sidebar-data";
 import type { MailSidebarMailbox } from "../../mail-sidebar-types";
+import { mailEventsMessages } from "../mail-events-messages";
 import { buildVisibleMailFolderTree, excludeMailFolderTreeRoles, flattenMailFolderTree } from "../mail-folder-tree";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { orderMailboxes } from "../mail-mailbox-preferences";
+import { mailSidebarMessages } from "../mail-sidebar-messages";
+import { mailboxEventsEntry } from "../mail-view-tabs";
+
+/** The head, the tree (including Code), and hidden mailboxes all act on the target row.
+ * Only the open mailbox may use the live workspace's access and event badge. */
+export function createMailboxActions(input: {
+  preferences: MailboxPreferences;
+  mailboxes: MailSidebarData["mailboxes"];
+  openId: () => string;
+  assignedOnly: () => boolean;
+  eventsBadge?: () => string | undefined;
+  openMailbox?: OnNavigate;
+  settings: (id: string) => void;
+}) {
+  const locale = useLocale();
+  const labels = createMemo(() => mailOverviewMessages.resolve([locale()]).t);
+  const events = createMemo(() => mailEventsMessages.resolve([locale()]).t);
+  const sidebar = createMemo(() => mailSidebarMessages.resolve([locale()]).t);
+  const scopes = new Map(input.mailboxes.map((box) => [box.id, box.accessScope]));
+  const preferences = input.preferences;
+  return (id: string, name: string): MenuEntry[] => {
+    const pinned = preferences.isPinned(id);
+    const entries: MenuEntry[] = preferences.isHidden(id)
+      ? [{ label: labels().showMailbox({ name }), icon: "eye", onClick: () => preferences.change(id, "hidden", false) }]
+      : [
+          {
+            label: pinned ? labels().unpinMailbox({ name }) : labels().pinMailbox({ name }),
+            icon: pinned ? "flag-off" : "flag",
+            onClick: () => preferences.change(id, "pinned", !pinned),
+          },
+          { label: labels().hideMailbox({ name }), icon: "eye-off", onClick: () => preferences.change(id, "hidden", true) },
+        ];
+    const active = id === input.openId();
+    const log = mailboxEventsEntry({
+      mailboxId: id,
+      assignedOnly: active ? input.assignedOnly() : scopes.get(id) !== "mailbox",
+      label: events().events,
+      badge: active ? input.eventsBadge?.() : undefined,
+    });
+    if (log)
+      entries.push(
+        "separator",
+        { label: log.label, icon: "history", href: log.href, onNavigate: input.openMailbox, meta: log.badge },
+        { label: sidebar().settings, icon: "settings", onClick: () => input.settings(id) },
+      );
+    return entries;
+  };
+}
 
 const PRIMARY_ROLES = ["inbox", "drafts", "sent"] as const;
 const SECONDARY_ROLES = new Set(["archive", "trash", "junk"]);
@@ -120,7 +172,7 @@ export const mailV2NavGroups = (input: {
     menu: input.rowMenu(id, name),
     ...(id === open.id ? { children: places(id, open.folders) } : { branch: true }),
   });
-  const boxes = visible.map(box);
+  const boxes = visible.map((item) => box(item.id === open.id ? open : item));
   if (!boxes.some((item) => item.key === open.id)) boxes.push(box(open));
   const phone: NavGroup[] = [{ ...input.heading, tree: navTree({ label: input.heading.label, items: boxes, current }) }];
   return { phone, boxes, current, openId: open.id, heading: input.heading, places };

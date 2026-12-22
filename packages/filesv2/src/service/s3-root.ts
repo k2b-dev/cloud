@@ -227,6 +227,14 @@ const node = (root: string, row: EntryRow): Node => ({
   gid: 0,
   ...(row.revision_id ? { revision: row.revision_id } : {}),
 });
+/** Resolve one bounded page of stable IDs together, including the path used for authorization. */
+export async function resolveS3Nodes(ids: string[]): Promise<Map<string, Node>> {
+  if (!ids.length) return new Map();
+  const rows = await sql<EntryRow[]>`
+    SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
+    WHERE root=${S3_ROOT} AND id=ANY(${ids}::uuid[])`;
+  return new Map(rows.map((row) => [row.id, node(S3_ROOT, row)]));
+}
 const rootNode = (root: string): Node => ({
   root,
   path: "",

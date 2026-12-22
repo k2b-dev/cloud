@@ -1,20 +1,10 @@
 export type { ChartDateFormat, ChartDatum, ChartDatumRole, ChartFormat, ChartNumberFormat } from "../charts/core";
-export { type CollectionSelection, createCollectionSelection, type SelectionModifiers } from "../v2/behavior/collection-selection";
 export {
-  type ActivityAction,
-  type ActivityAvatar,
-  ActivityCard,
-  type ActivityCardProps,
-  type ActivityDensity,
-  type ActivityDialogInput,
-  type ActivityEntry,
-  type ActivityKind,
-  ActivityList,
-  type ActivityListProps,
-  type ActivityRowProps,
-  type ActivityTone,
-  openActivityDialog,
-} from "./ActivityList";
+  type CollectionSelection,
+  type CollectionSelectionValue,
+  createCollectionSelection,
+  type SelectionModifiers,
+} from "../v2/behavior/collection-selection";
 export { BalanceSummary, type BalanceSummaryProps } from "./BalanceSummary";
 export type {
   CalendarAttendee,
@@ -123,8 +113,6 @@ export type { KbdProps } from "./Kbd";
 export { Kbd } from "./Kbd";
 export type { LabelChipProps } from "./LabelChip";
 export { LabelChip } from "./LabelChip";
-export type { LightboxAction, LightboxItem, LightboxProps } from "./Lightbox";
-export { default as Lightbox } from "./Lightbox";
 export type { LoadMoreProps } from "./LoadMore";
 export { LoadMore } from "./LoadMore";
 export type { LogTableEntry } from "./LogEntriesTable";
@@ -213,7 +201,6 @@ export { Pagination, type PaginationProps } from "./Pagination";
 export { PdfThumbnails, type PdfThumbnailsProps } from "./PdfThumbnails";
 export type { PdfViewerProps, PdfViewerRequest } from "./PdfViewer";
 export { default as PdfViewer } from "./PdfViewer";
-export { ProgressPath, type ProgressPathProps, type ProgressPathStep } from "./ProgressPath";
 export type { RangeOption, RangePickerProps } from "./RangePicker";
 export { default as RangePicker } from "./RangePicker";
 export { ReactionBar, type ReactionBarItem, type ReactionBarProps } from "./ReactionBar";

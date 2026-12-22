@@ -1,5 +1,21 @@
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Canvas, Chip, Failed, FilterBar, Inline, Input, Notice, Pane, Table, Text, Workspace } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Bar,
+  Button,
+  Canvas,
+  Chip,
+  Failed,
+  FilterBar,
+  Illustration,
+  Inline,
+  Input,
+  Notice,
+  Pane,
+  Table,
+  Text,
+  Workspace,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { usePageSwap } from "@/frontend/lib/page-swap";
 import AccountsNav from "../AccountsNav";
@@ -56,15 +72,10 @@ export default function RemindersScreen(props: RemindersScreenProps) {
   const statusLabel = (status: string) => (status === "pending" ? t().pending : status === "sent" ? t().sent : t().error);
   const chip = (row: ReminderRow) => <Chip status={statusTone(row.status)}>{statusLabel(row.status)}</Chip>;
 
-  /** The bar wrote the address; a new filter starts at page 1, and the server shows the list for it. */
+  // The arriving page owns the new address. A cancelled request keeps the existing entry.
   const change = (next: RemindersState) => {
     setState(next);
-    const params = new URLSearchParams(location.search);
-    if (params.has("page")) {
-      params.delete("page");
-      history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
-    }
-    void showChanges();
+    void openPage(remindersHref(query(), next), { replace: true });
   };
   /** Reminders that failed or still wait, as quick filters at the filter row; counted when every reminder is on this page. */
   const attention = () =>
@@ -83,7 +94,7 @@ export default function RemindersScreen(props: RemindersScreenProps) {
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
     if (next) {
-      void openPage(remindersHref(query(), next));
+      void openPage(remindersHref(query(), next), { replace: true });
     }
   };
 
@@ -99,6 +110,8 @@ export default function RemindersScreen(props: RemindersScreenProps) {
           <div class="acp acp-fill" data-scroll-preserve="accounts-reminders">
             <div class="acp-tool">
               <FilterBar
+                history="manual"
+                statements="below"
                 search={
                   <Input
                     type="search"
@@ -147,7 +160,10 @@ export default function RemindersScreen(props: RemindersScreenProps) {
               )}
             </Show>
             {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
-            <Show when={props.rows} fallback={<Failed text={r().loadFailed} onRetry={() => void showChanges()} />}>
+            <Show
+              when={props.rows}
+              fallback={<Failed illustration={<Illustration name="error" />} text={r().loadFailed} onRetry={() => void showChanges()} />}
+            >
               {(rows) => (
                 <Table
                   label={t().reminderHistory}
@@ -157,11 +173,15 @@ export default function RemindersScreen(props: RemindersScreenProps) {
                   empty={
                     changed() || state().search
                       ? {
-                          icon: "filter-off",
+                          illustration: <Illustration name="filter" />,
                           text: r().noMatches,
-                          action: { label: words().resetFilters, icon: "filter-off", href: kindHref("reminders") },
+                          inlineAction: {
+                            label: words().resetFilters,
+                            href: kindHref("reminders"),
+                            onNavigate: ({ href }) => openPage(href, { replace: true }),
+                          },
                         }
-                      : { icon: "bell", text: t().noReminders }
+                      : { illustration: <Illustration name="folder" />, text: t().noReminders }
                   }
                   phone={(row) => ({
                     lines: [name(row), row.error || r().daysBefore({ when: row.target, count: row.days })],

@@ -164,8 +164,7 @@ const expectClean = async (tab: Page) => {
 };
 
 /** The entries a list shows: table rows, or the sentences of the audit log. */
-// a table's rows, or the audit log's one-line rows under their day (the ported markup of activity.port.css)
-const ENTRY = "[data-k2-part=Table] tbody tr, .acp-list > li > .acp-row";
+const ENTRY = '[data-k2-part="Table"] tbody tr, [data-k2-part="Digest.Entry"]';
 const rows = (tab: Page) => tab.locator(ENTRY).count();
 
 describe("the activity page on v2", () => {
@@ -188,6 +187,19 @@ describe("the activity page on v2", () => {
         try {
           await shoot(tab, `${name}-light-${view.name}`);
           await expectClean(tab);
+          if (name === "audit") {
+            const changes = tab.locator('[data-k2-part="Digest.Entry"]');
+            expect(await changes.first().locator("time").getAttribute("datetime")).toBe("2026-11-20T15:30:00.000Z");
+            expect(await changes.first().getByRole("link").getAttribute("href")).toBe(
+              "/app/accounts/users/55555555-5555-4555-8555-000000000100",
+            );
+            for (const reason of ["Nur Administratoren dürfen Passwörter zurücksetzen.", "SMTP: connection refused"]) {
+              const note = changes.getByText(reason, { exact: true }).first();
+              expect(
+                await note.evaluate((n) => n.clientWidth > 0 && n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight),
+              ).toBe(true);
+            }
+          }
           expect(errors).toEqual([]);
         } finally {
           await context.close();
@@ -240,7 +252,7 @@ describe("the activity page on v2", () => {
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("outcome") === "denied");
       await tab.waitForFunction(([selector, count]) => document.querySelectorAll(selector).length < count, [ENTRY, all] as const);
       expect(seen.pages.at(-1)).toContain("outcome=denied");
-      expect(await tab.locator(".acp-list").first().textContent()).toContain("Abgelehnt");
+      expect(await tab.locator('[data-k2-part="Digest"]').first().textContent()).toContain("Abgelehnt");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

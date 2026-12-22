@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { prompts, toast } from "@k2b/ui";
 import { type Accessor, onCleanup } from "solid-js";
@@ -46,7 +46,7 @@ export function createMailboxCreation(
       if (!created) return;
       const { mailbox, settings } = created;
       toast.success(messages().mailboxCreated);
-      if (!settings) return navigateTo(`/app/mail/${mailbox.id}`);
+      if (!settings) return swapPage(`/app/mail/${mailbox.id}`);
       void settings
         .openMailboxSettingsDialog({
           mailboxId: mailbox.id,
@@ -54,7 +54,7 @@ export function createMailboxCreation(
           contactDirectory: props.contactDirectory,
           initialTab: "delivery",
         })
-        .then((result) => navigateTo(result.deleted ? "/app/mail" : `/app/mail/${mailbox.id}`));
+        .then((result) => swapPage(result.deleted ? "/app/mail" : `/app/mail/${mailbox.id}`));
     },
     onError: (error) => prompts.error(error.message),
   });

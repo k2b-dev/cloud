@@ -60,10 +60,11 @@ cannot be assigned to a slot. Only application server code naming its exact
 ID can use it; person-facing calls reject it.
 
 The existing background cost stop and personal Assistant allowances apply.
-Models can have individual budget rules and token prices. A missing usage
-measurement is booked as an estimate. System One has no output-token cap, so
-Cloud reserves the configured context bound and rejects an allowance that
-would require reducing it. For images it also reserves the full input context.
+Models can have individual budget rules and token prices. Cloud can estimate
+the input when the provider omits measurements. A positive balance permits a
+full request. System One cannot cap output, so a technical turn ceiling that
+cannot fit the decision prevents dispatch. Images count against the full input
+context in bounded turns.
 
 ## Roll back before starting old processes
 

@@ -46,7 +46,7 @@ export const activityOutcome = (
       : null;
 
 /** An account event as the kind of thing it touched, with the same mark as on the account's pages. */
-export const activityMark = (action: string): { icon: string; color: string } =>
+const activityMark = (action: string) =>
   action.startsWith("webauthn_credential.")
     ? ACCOUNT_KINDS.passkey
     : action.startsWith("service_account_credential.")
@@ -62,3 +62,26 @@ export const activityMark = (action: string): { icon: string; color: string } =>
               : action.startsWith("accounts.request.")
                 ? ACCOUNT_KINDS.freeIpa
                 : ACCOUNT_KINDS.profile;
+
+/** The server formats the time and words once for both the security preview and the activity page. */
+export type ActivityRow = {
+  id: string;
+  at: string;
+  time: string;
+  title: string;
+  icon: string;
+  color?: string;
+  source: string;
+  href?: string | null;
+  detail?: string | null;
+  outcome: { label: string; tone?: "ok" | "warn" | "bad" } | null;
+};
+
+export const accountEvent = (entry: AccountActivity, t: AccountMessages): Omit<ActivityRow, "time"> => ({
+  id: String(entry.id),
+  at: entry.createdAt,
+  title: activityLabel(entry, t),
+  ...activityMark(entry.action),
+  source: entry.context || t.accountContext,
+  outcome: activityOutcome(entry, t),
+});

@@ -421,7 +421,7 @@ export async function publishImportedBase(row: TransferRow, token: string): Prom
         : { type: "service_account", serviceAccountId: row.subject.serviceAccountId };
     const access = await createAccess({ principal, permission: "admin" }, tx);
     if (!access.ok) throw new Error("import_authority_revoked");
-    await tx`INSERT INTO grids.bases(id,name,created_by,object) VALUES(${row.target_base_id}::uuid,${row.name},${row.actor_user_id}::uuid,${current.candidate})`;
+    await tx`INSERT INTO grids.bases(id,name,created_by,object,attachments_external) VALUES(${row.target_base_id}::uuid,${row.name},${row.actor_user_id}::uuid,${current.candidate},true)`;
     await tx`INSERT INTO grids.base_access VALUES(${row.target_base_id}::uuid,${access.data.id}::uuid)`;
     await audit.record(
       {

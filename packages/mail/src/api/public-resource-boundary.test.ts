@@ -281,6 +281,32 @@ describe("Mail public response projection", () => {
     expect(projected).toEqual(ok({ selectedConversationId: "cnv123", selectedMessageId: "msg123" }));
   });
 
+  test("projects repeated workspace references once without changing the source or technical IDs", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const other = "22222222-2222-4222-8222-222222222222";
+    const load = spyOn(publicResources, "publicIds").mockResolvedValue(
+      new Map([
+        [id, "Cnv001"],
+        [other, "Cnv002"],
+      ]),
+    );
+    const row = { id, conversationId: other };
+    const source = { listItems: [row], technical: { id }, conversationIds: [id, other, id] };
+    const paths = [{ path: ["listItems", "0", "id"], table: "conversations" }] as const;
+    expect(await projectPublicRelations(source, paths)).toEqual({
+      listItems: [{ id: "Cnv001", conversationId: "Cnv002" }],
+      technical: { id },
+      conversationIds: ["Cnv001", "Cnv002", "Cnv001"],
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load.mock.calls[0]?.[0]).toBe("conversations");
+    expect(load.mock.calls[0]?.[1].slice().sort()).toEqual([id, other]);
+    expect(row).toEqual({ id, conversationId: other });
+    expect(source.conversationIds).toEqual([id, other, id]);
+    load.mockResolvedValue(new Map([[other, "Cnv002"]]));
+    await expect(projectPublicRelations(source, paths)).rejects.toThrow("Missing");
+  });
+
   test("batches independent resource-table projections concurrently", async () => {
     const conversationId = "11111111-1111-4111-8111-111111111111";
     const messageId = "22222222-2222-4222-8222-222222222222";

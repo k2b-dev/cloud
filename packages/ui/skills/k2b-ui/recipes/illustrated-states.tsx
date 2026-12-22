@@ -1,10 +1,5 @@
-// Recipe: a main page that is empty, failed or opened for the first time, with a spot illustration above its title,
-// sentence and one way out, in the middle of the place. The picture follows the app's colour and the theme by itself;
-// pick the motif that says what the place is, never draw one. Dense lists, toolbars and dialogs keep the round sign.
-// The head and a quiet line of facts stay in every state, so nothing above the place moves; the line says who shares the
-// folder and never repeats what the state says (no "0 Dateien" above "Dieser Ordner ist leer"). One main action per
-// screen: the empty folder's "Hochladen" is the one the floating button repeats (`floats`), so on the phone only the
-// floating button offers it.
+// Recipe: use the same illustration and sentence in a pane or a section with room to spare.
+// The translator places the one action in the sentence. Keep controls in a menu to a single line.
 import { Bar, Button, Empty, Facts, Failed, Illustration, Nav, Pane, Text, Workspace } from "@k2b/ui/v2";
 
 type State = "empty" | "failed" | "search" | "locked" | "welcome";
@@ -57,36 +52,37 @@ export default function Folder(props: { state?: State }) {
           <Failed
             illustration={<Illustration name="error" />}
             title="Konnte nicht geladen werden"
-            text="Die Verbindung zum Server ist unterbrochen. Was du schon gespeichert hast, bleibt erhalten."
+            text="Die Verbindung ist unterbrochen. {action}?"
+            retryLabel="Noch einmal versuchen"
             onRetry={() => location.reload()}
           />
         ) : state() === "search" ? (
           <Empty
             illustration={<Illustration name="search" />}
             title="Nichts gefunden für „Angebot 2027“"
-            text="Prüf die Schreibweise oder such in allen Ordnern."
-            action={{ label: "In allen Ordnern suchen", icon: "search", href: "#alle" }}
+            text="Prüf die Schreibweise oder {action}."
+            inlineAction={{ label: "such in allen Ordnern", href: "#alle" }}
           />
         ) : state() === "locked" ? (
           <Empty
             illustration={<Illustration name="lock" />}
             title="Kein Zugriff auf diesen Ordner"
-            text="Mara Schulz hat ihn angelegt und kann dich hinzufügen."
-            action={{ label: "Zugriff anfragen", icon: "key", href: "#anfragen" }}
+            text="Du kannst Mara Schulz {action}."
+            inlineAction={{ label: "um Zugriff bitten", href: "#anfragen" }}
           />
         ) : state() === "welcome" ? (
           <Empty
             illustration={<Illustration name="welcome" />}
             title="Willkommen in Dateien"
-            text="Leg deinen ersten Ordner an oder lade Dateien hoch, die du schon hast."
-            action={{ label: "Ordner anlegen", icon: "folder-plus", href: "#neu" }}
+            text="Hier kannst du {action}."
+            inlineAction={{ label: "deinen ersten Ordner anlegen", href: "#neu" }}
           />
         ) : (
           <Empty
             illustration={<Illustration name="folder" />}
             title="Dieser Ordner ist leer"
-            text="Zieh Dateien hierher oder lade sie hoch."
-            action={{ label: "Hochladen", icon: "upload", href: "#hochladen", floats: true }}
+            text="Zieh Dateien hierher oder {action}."
+            inlineAction={{ label: "wähle sie aus", href: "#hochladen" }}
           />
         )}
       </Pane>

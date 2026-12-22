@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { audit, isUniqueViolation, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { audit, escapeLikePattern, isUniqueViolation, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type {
   CreateMailProtectedIdentityInput,
@@ -336,18 +336,88 @@ export const reportMessage = async (params: {
   return ok(result);
 };
 
+type SecurityPage = { q?: string; offset?: number; limit?: number };
+type SecurityTab = "reports" | "rules" | "identities";
+
+const securityRows = (view: SecurityTab, q?: string) => {
+  const pattern = `%${escapeLikePattern(q?.trim() ?? "")}%`;
+  if (view === "reports") {
+    const filter = q?.trim()
+      ? sql`(
+      status ILIKE ${pattern} OR sender_address ILIKE ${pattern} OR sender_domain ILIKE ${pattern}
+      OR message_id::text ILIKE ${pattern} OR mailbox_id::text ILIKE ${pattern}
+      OR EXISTS (SELECT 1 FROM mail.mailboxes WHERE id = security_reports.mailbox_id AND short_id ILIKE ${pattern})
+      OR EXISTS (SELECT 1 FROM jsonb_array_elements(assessment->'findings') finding
+                 WHERE finding->>'title' ILIKE ${pattern} OR finding->>'explanation' ILIKE ${pattern})
+    )`
+      : sql`true`;
+    return { from: sql`FROM mail.security_reports WHERE ${filter}`, order: sql`updated_at DESC, id DESC` };
+  }
+  if (view === "rules") {
+    const filter = q?.trim()
+      ? sql`(
+      disposition ILIKE ${pattern} OR target ILIKE ${pattern} OR value ILIKE ${pattern} OR note ILIKE ${pattern}
+      OR (CASE WHEN enabled THEN 'active' ELSE 'paused' END) ILIKE ${pattern}
+    )`
+      : sql`true`;
+    return { from: sql`FROM mail.security_policies WHERE ${filter}`, order: sql`disposition, target, value, id` };
+  }
+  const filter = q?.trim()
+    ? sql`(
+    name ILIKE ${pattern} OR note ILIKE ${pattern} OR (CASE WHEN enabled THEN 'active' ELSE 'paused' END) ILIKE ${pattern}
+    OR EXISTS (SELECT 1 FROM unnest(allowed_domains) domain WHERE domain ILIKE ${pattern})
+  )`
+    : sql`true`;
+  return { from: sql`FROM mail.protected_identities WHERE ${filter}`, order: sql`normalized_name, id` };
+};
+
+type SecurityOverview = {
+  reports: number;
+  rules: number;
+  identities: number;
+  open: number;
+  blocking: number;
+  trusted: number;
+  paused: number;
+  protected: number;
+  position: number | null;
+};
+
+/** Counts cover every entry. Only a detail link needs its position within the filtered order. */
+export const adminOverview = async (
+  context: MailRequestContext,
+  query: { view: SecurityTab; q: string; open?: string },
+): Promise<Result<SecurityOverview>> => {
+  const allowed = await requirePlatformAdmin(context);
+  if (!allowed.ok) return allowed;
+  const { from, order } = securityRows(query.view, query.q);
+  const position = query.open
+    ? sql`(SELECT pos FROM (SELECT id, (row_number() OVER (ORDER BY ${order}) - 1)::int AS pos ${from}) ranked
+           WHERE id::text = ${query.open})`
+    : sql`NULL::int`;
+  const [overview] = await sql<SecurityOverview[]>`
+    SELECT *, ${position} AS position
+    FROM (SELECT count(*)::int AS reports, count(*) FILTER (WHERE status IN ('new','in_review'))::int AS open FROM mail.security_reports) r
+    CROSS JOIN (SELECT count(*)::int AS rules,
+        count(*) FILTER (WHERE enabled AND disposition = 'deny')::int AS blocking,
+        count(*) FILTER (WHERE enabled AND disposition = 'trust')::int AS trusted,
+        count(*) FILTER (WHERE NOT enabled)::int AS paused FROM mail.security_policies) p
+    CROSS JOIN (SELECT count(*)::int AS identities, count(*) FILTER (WHERE enabled)::int AS protected FROM mail.protected_identities) i`;
+  return overview ? ok(overview) : fail(err.internal("Could not count Mail security entries"));
+};
+
 export const listReports = async (
   context: MailRequestContext,
-  query: { status?: MailSecurityReport["status"]; limit: number },
+  query: SecurityPage & { status?: MailSecurityReport["status"]; limit: number },
 ): Promise<Result<MailSecurityReport[]>> => {
   const allowed = await requirePlatformAdmin(context);
   if (!allowed.ok) return allowed;
+  const { from, order } = securityRows("reports", query.q);
   const rows = await sql<DbReport[]>`
     SELECT id, mailbox_id, message_id, sender_address, sender_domain, status, report_count, assessment, resolution_note, created_at, updated_at
-    FROM mail.security_reports
-    WHERE (${query.status ?? null}::text IS NULL OR status = ${query.status ?? null})
-    ORDER BY updated_at DESC, id DESC
-    LIMIT ${query.limit}
+    ${from} AND (${query.status ?? null}::text IS NULL OR status = ${query.status ?? null})
+    ORDER BY ${order}
+    LIMIT ${query.limit} OFFSET ${query.offset ?? 0}
   `;
   return ok(rows.map(mapReport));
 };
@@ -406,12 +476,13 @@ export const resolveReport = async (params: {
   return ok(mapReport(row));
 };
 
-export const listPolicies = async (context: MailRequestContext): Promise<Result<MailSecurityPolicy[]>> => {
+export const listPolicies = async (context: MailRequestContext, query: SecurityPage = {}): Promise<Result<MailSecurityPolicy[]>> => {
   const allowed = await requirePlatformAdmin(context);
   if (!allowed.ok) return allowed;
+  const { from, order } = securityRows("rules", query.q);
   const rows = await sql<DbPolicy[]>`
     SELECT id, disposition, target, value, note, enabled, created_at, updated_at
-    FROM mail.security_policies ORDER BY disposition, target, value
+    ${from} ORDER BY ${order} LIMIT ${query.limit ?? null} OFFSET ${query.offset ?? 0}
   `;
   return ok(rows.map(mapPolicy));
 };
@@ -514,12 +585,16 @@ export const deletePolicy = async (context: MailRequestContext, policyId: string
   return row ? ok({ deleted: true }) : fail(err.notFound("Mail security policy"));
 };
 
-export const listProtectedIdentities = async (context: MailRequestContext): Promise<Result<MailProtectedIdentity[]>> => {
+export const listProtectedIdentities = async (
+  context: MailRequestContext,
+  query: SecurityPage = {},
+): Promise<Result<MailProtectedIdentity[]>> => {
   const allowed = await requirePlatformAdmin(context);
   if (!allowed.ok) return allowed;
+  const { from, order } = securityRows("identities", query.q);
   const rows = await sql<DbIdentity[]>`
     SELECT id, name, allowed_domains, note, enabled, created_at, updated_at
-    FROM mail.protected_identities ORDER BY normalized_name
+    ${from} ORDER BY ${order} LIMIT ${query.limit ?? null} OFFSET ${query.offset ?? 0}
   `;
   return ok(rows.map(mapIdentity));
 };

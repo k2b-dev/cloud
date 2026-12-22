@@ -6,10 +6,11 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
 import { measureSidebarGutter, SIDEBAR_GUTTER } from "../_components/sidebar/sidebar-gutter.test-fixture";
+import { sampleNotes } from "./notes-list.fixture";
 
 // The notes list in a real browser: a tag filter and the search write the address and the list follows it, favorites
 // are a tab, a reader stays in Book, the phone shows the worst case without sideways scrolling, and 1,200 notes keep
-// the page at 50 rows. The test stands in for the server: the page renders the sample for its address.
+// a small window of rows. The test stands in for the server: the page renders the sample for its address.
 const ui = resolve(import.meta.dir, "../../../../../ui");
 const origin = "https://cloud.example.test";
 const shots = process.env.CLOUD_NOTEBOOKS_NOTES_SHOTS;
@@ -123,7 +124,6 @@ const open = async (
   });
   await tab.goto(`${origin}${address}`);
   // the list (or its empty state) stands; its size, not a wall-clock time, is what a large notebook must keep small
-  // the ported list carries its phone rows too; one of the two is hidden at any width, so the page waits for it to stand
   await tab.locator('.nb-notes, [data-k2-part="Empty"]').first().waitFor({ state: "attached" });
   await tab.evaluate(() => document.fonts.ready);
   await settled(tab);
@@ -215,9 +215,9 @@ describe("the notes list on v2", () => {
       expect(await titles(tab)).toHaveLength(10);
       await expectOutlineClean(tab);
       await shoot(tab, "light-1440");
-      // no figures above the list: the bar's count is the list's one count
+      // no figures above the list: only the current tab counts the rows
       expect(await tab.locator('[data-k2-part="Cells"]').count()).toBe(0);
-      expect(await tab.locator(".k2-fbar-results").textContent()).toBe("10 Notizen");
+      expect(await tab.locator('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count').textContent()).toBe("10");
       await tab.getByRole("button", { name: "Filter", exact: true }).click();
       await tab.getByRole("menuitem", { name: /Tag/ }).click();
       await tab.getByRole("option", { name: /#logistik/ }).click();
@@ -225,8 +225,8 @@ describe("the notes list on v2", () => {
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("tag") === "logistik");
       await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 2);
       expect(await titles(tab)).toEqual(["Tourenplanung KW 48", "Retouren Oktober"]);
-      // a filter's result is counted in the bar
-      expect(await tab.locator(".k2-fbar-results").textContent()).toBe("2 Notizen");
+      // the active tab follows the confirmed result
+      expect(await tab.locator('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count').textContent()).toBe("2");
       await tab.reload();
       await settled(tab);
       expect(await titles(tab)).toEqual(["Tourenplanung KW 48", "Retouren Oktober"]);
@@ -241,7 +241,7 @@ describe("the notes list on v2", () => {
     const { context, tab, errors } = await open(wide, `${PATH}?q=${encodeURIComponent("Stand 4B")}`);
     try {
       const head = tab.locator('[data-k2-workspace] [data-k2-part="Bar"]').first();
-      expect(await head.getByRole("searchbox").inputValue()).toBe("Stand 4B");
+      expect(await tab.locator('[data-k2-part="FilterBar"]').getByRole("searchbox").inputValue()).toBe("Stand 4B");
       expect(await head.getByRole("button", { name: "Neue Notiz" }).count()).toBe(0);
       const side = tab.locator(".notebook-sidebar-head");
       const search = side.getByRole("button", { name: "Notizen durchsuchen" });
@@ -338,12 +338,12 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("by title the rows need no groups, and the bar keeps the list's one count", async () => {
+  test("by title the rows need no groups, and the active tab keeps the count", async () => {
     const { context, tab, errors } = await open(wide, `${PATH}?sort=title.asc`);
     try {
       expect(await titles(tab)).toHaveLength(10);
       expect(await tab.locator(".nb-notes .nb-tbl tr.nb-grp").count()).toBe(0);
-      expect(await tab.locator(".k2-fbar-results").textContent()).toBe("10 Notizen");
+      expect(await tab.locator('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count').textContent()).toBe("10");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -405,13 +405,15 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("on a wide screen the rows stand in groups of their change, each with its first sentence and who changed it last; the worst case fits", async () => {
+  test("a wide table shows attachment counts and editors even with long names", async () => {
     const { context, tab, errors } = await open(wide, PATH, { sample: "worst" });
     try {
       await expectOutlineClean(tab);
       await shoot(tab, "worst-light-1440");
-      // the groups of the list's time, in order, each once
-      expect(await tab.locator(".nb-notes .nb-tbl tr.nb-grp").count()).toBeGreaterThan(0);
+      expect(await tab.locator(".nb-tbl td .ti-paperclip").count()).toBeGreaterThan(0);
+      expect(await tab.getByRole("columnheader", { name: "Anhänge" }).getByRole("link").getAttribute("href")).toContain(
+        "sort=attachments.desc",
+      );
       // who changed a note last: one face and the name
       const editor = tab.locator(".nb-notes .nb-tbl tr.nb-row").first().locator('[data-k2-part="Avatar"]');
       expect(await editor.count()).toBeLessThanOrEqual(1);
@@ -422,23 +424,89 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("1,200 notes: one page of 50 rows, and the next page by its address", async () => {
-    const { context, tab, errors } = await open(wide, PATH, { sample: "huge" });
+  for (const view of [wide, phone]) {
+    test(`${view.width}: the table loads further notes on scroll, with a bounded DOM and a retry`, async () => {
+      const { context, tab, errors, pages } = await open(view, PATH, { sample: "huge" });
+      try {
+        const requested: number[] = [];
+        const all = sampleNotes(1200);
+        await tab.route("**/api/notebooks/Lager1/note-list?*", async (route) => {
+          const params = new URL(route.request().url()).searchParams;
+          const page = Number(params.get("page"));
+          requested.push(page);
+          if (requested.length === 1) return route.fulfill({ status: 503, json: { message: "Busy" } });
+          const items = all
+            .slice((page - 1) * 50, page * 50)
+            .map(({ shortId, ...note }) => ({ ...note, id: shortId, favorite: shortId === "N00099" }));
+          return route.fulfill({ json: { page, items, hasMore: page < 24 } });
+        });
+        const table = tab.locator(".nb-tbl");
+        const list = tab.locator(".nb-notes");
+        const bottom = () =>
+          list.evaluate((area) => {
+            area.scrollTop = area.scrollHeight;
+          });
+        expect(await table.getAttribute("aria-rowcount")).toBe("1201");
+        expect((await titles(tab)).length).toBeLessThan(50);
+        expect((await titles(tab))[0]).toBe("Tourenplanung KW 48");
+        expect(await tab.getByRole("link", { name: "Weiter" }).count()).toBe(0);
+        await bottom();
+        await tab.getByText("Weitere Notizen konnten nicht geladen werden.").waitFor();
+        expect(requested).toEqual([2]);
+        expect(await table.locator('tr[aria-rowindex="51"] .nb-t').textContent()).toBe("Kundenanfrage Kraus (5)");
+        await tab.locator(".nb-notes [data-k2-part=Failed] button").click();
+        await tab.waitForFunction(() => document.querySelector(".nb-notes")!.scrollHeight > 4000);
+        await bottom();
+        const hundredth = table.locator('tr[aria-rowindex="101"]');
+        expect(await hundredth.locator(".nb-t").textContent()).toBe("Kundenanfrage Kraus (10)");
+        expect(await hundredth.locator("button[aria-pressed]").getAttribute("aria-pressed")).toBe("true");
+        await tab.waitForFunction(() => document.querySelector(".nb-notes")!.scrollHeight > 6000);
+        await list.evaluate((area) => {
+          area.scrollTop = 5000;
+        });
+        await table.locator('[data-virtual-index="115"]').waitFor();
+        expect(requested).toEqual([2, 2, 3]);
+        expect((await titles(tab)).length).toBeLessThan(50);
+        expect(await tab.evaluate(() => document.querySelectorAll("*").length)).toBeLessThan(4000);
+        expect(pages).toEqual([""]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+
+  test("an old page link loads from its page with the original filters and order and stops at the last batch", async () => {
+    const { context, tab, errors } = await open(wide, PATH + "?page=2&tag=team&favorite=no&sort=title.asc&q=e&mode=book", {
+      sample: "huge",
+      permission: "read",
+    });
     try {
-      expect(await titles(tab)).toHaveLength(50);
-      expect(await tab.getByText("Seite 1 von 24").count()).toBe(1);
-      // the DOM stays bounded by the page, not by the notebook
-      expect(await tab.evaluate(() => document.querySelectorAll("*").length)).toBeLessThan(4000);
-      await tab.getByRole("link", { name: "Weiter" }).click();
-      await tab.waitForFunction(() => new URL(location.href).searchParams.get("page") === "2");
-      await tab.getByText("Seite 2 von 24").waitFor();
+      const requests: URL[] = [];
+      await tab.route("**/api/notebooks/Lager1/note-list?*", async (route) => {
+        const url = new URL(route.request().url());
+        requests.push(url);
+        const { shortId, ...row } = sampleNotes(1)[0]!;
+        await route.fulfill({ json: { page: 3, items: [{ ...row, id: "Tail01", title: "Ende der Treffer" }], hasMore: false } });
+      });
+      const first = tab.getByRole("link", { name: "Vorherige Einträge" });
+      expect(await first.getAttribute("href")).toContain("tag=team");
+      await tab.locator(".nb-notes").evaluate((area) => {
+        area.scrollTop = area.scrollHeight;
+      });
+      const last = tab.getByRole("link", { name: "Ende der Treffer" });
+      await last.waitFor();
+      expect(await last.getAttribute("href")).toContain("Tail01?mode=book");
+      expect(requests.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+        { page: "3", sort: "title", direction: "asc", q: "e", tag: "team", favorite: "no" },
+      ]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
-  }, 60_000);
+  }, 60000);
 
-  test("search, + Filter and the order align below the views and axe finds nothing", async () => {
+  test("search, Filter and the order align below the views and axe finds nothing", async () => {
     const { context, tab, errors } = await open(wide, PATH);
     try {
       const pane = tab.locator('[data-k2-part="Pane"]').filter({ has: tab.locator(".nb-notes") });
@@ -447,7 +515,8 @@ describe("the notes list on v2", () => {
         .getByRole("button", { name: /Filter/ })
         .first()
         .boundingBox();
-      const order = await pane.locator(".k2-fbar-results").boundingBox();
+      expect(await pane.locator(".k2-fbar-results").count()).toBe(0);
+      const order = await pane.locator('[data-k2-part="ListOrder"] button').first().boundingBox();
       const search = await pane.locator('.k2-fbar input[type="search"]').boundingBox();
       expect(search!.y).toBeGreaterThanOrEqual(views!.y + views!.height - 1);
       expect(Math.abs(filter!.y + filter!.height / 2 - (search!.y + search!.height / 2))).toBeLessThanOrEqual(4);

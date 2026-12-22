@@ -23,8 +23,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width, height: 800 } });
+const withPage = async (width: number, run: (page: Page) => Promise<void>, touch = false) => {
+  const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: touch });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
@@ -107,6 +107,129 @@ for (const width of [1440, 1024, 390])
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
+
+const paint = (page: Page, name: string) =>
+  page.locator(".k2-field", { has: page.locator(".k2-field-label", { hasText: name }) }).locator(".k2-color");
+
+for (const width of [1440, 390, 320])
+  test(`compact colours at ${width} px: six presets, no fill and the custom picker share the inspector line`, async () => {
+    await withPage(width, async (page) => {
+      for (const [label, count] of [
+        ["Fläche", 7],
+        ["Stift", 6],
+      ] as const) {
+        const row = paint(page, label);
+        const list = row.getByRole("listbox", { name: label });
+        await list.waitFor();
+        expect(await list.getByRole("option").filter({ visible: true }).count()).toBe(count);
+        expect(await row.getByRole("textbox").count()).toBe(0);
+        const custom = row.getByRole("button", { name: "Eigene Farbe" });
+        await custom.waitFor();
+        expect(await custom.locator(".ti-color-picker").count()).toBe(1);
+        for (const available of [280, 240]) {
+          await row.evaluate((element, size) => {
+            element.style.maxWidth = `${size}px`;
+          }, available);
+          await row.scrollIntoViewIfNeeded();
+          const layout = await row.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const buttons = [...element.querySelectorAll(".k2-color-preset, .k2-color-swatch")];
+            const boxes = buttons.map((item) => item.getBoundingClientRect());
+            return {
+              aligned: boxes.every((box) => Math.abs(box.top + box.height / 2 - rect.top - rect.height / 2) <= 1),
+              inside: boxes.every((box) => box.width >= 24 && box.height >= 24 && box.left >= rect.left && box.right <= rect.right + 0.5),
+              separate: boxes.every((box, i) => !i || box.left > boxes[i - 1]!.right),
+              hit: boxes.every((box, i) =>
+                buttons[i]!.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)),
+              ),
+            };
+          });
+          expect(layout).toEqual({ aligned: true, inside: true, separate: true, hit: true });
+        }
+      }
+      expect(await paint(page, "Pinsel").getByRole("option").filter({ visible: true }).count()).toBe(7);
+      expect(await paint(page, "Pinsel").getByRole("button").count()).toBe(0);
+      expect(await paint(page, "Schatten").getByRole("button", { name: "Eigene Farbe" }).isDisabled()).toBe(true);
+    });
+  });
+
+test("compact colours: a touch at the edge reaches the intended paint, its picker works without a preset and reset restores it", async () => {
+  await withPage(
+    320,
+    async (page) => {
+      const pen = paint(page, "Stift");
+      const tip = pen.getByRole("button", { name: "Eigene Farbe" });
+      const sent = () => page.locator("#colours").evaluate((form: HTMLFormElement) => new FormData(form).getAll("stift"));
+      await pen.scrollIntoViewIfNeeded();
+      const black = await pen.getByRole("option", { name: "Schwarz" }).boundingBox();
+      if (!black) throw new Error("Missing pen colour");
+      await page.touchscreen.tap(black.x + black.width / 2, black.y + black.height / 2 - 20);
+      await settled(page);
+      expect(await sent()).toEqual(["#111827"]);
+      await tip.tap();
+      const code = page.locator(".k2-color-pop").getByRole("textbox", { name: "Farbcode" });
+      await code.fill("#456789");
+      await code.press("Enter");
+      await page.keyboard.press("Escape");
+      await code.waitFor({ state: "hidden" });
+      expect(await sent()).toEqual(["#456789"]);
+      expect(await tip.getAttribute("aria-description")).toBe("Farbe #456789");
+      await page.locator("#colours").evaluate((form: HTMLFormElement) => form.reset());
+      await settled(page);
+      expect(await sent()).toEqual(["#ef4444"]);
+      expect(await tip.getAttribute("aria-description")).toBe("Farbe #ef4444");
+      expect(await pen.getByRole("option", { name: "Rot" }).getAttribute("aria-selected")).toBe("true");
+    },
+    true,
+  );
+});
+
+test("compact colours: Tab reaches the custom picker after the presets, Escape returns, and the form gets one value", async () => {
+  await withPage(390, async (page) => {
+    const row = paint(page, "Fläche");
+    const custom = row.getByRole("button", { name: "Eigene Farbe" });
+    const none = row.getByRole("option", { name: "Keine Farbe" });
+    const sent = () => page.locator("#colours").evaluate((form: HTMLFormElement) => new FormData(form).getAll("flaeche"));
+    expect(await sent()).toEqual([""]);
+    await none.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    expect(await sent()).toEqual(["#111827"]);
+    await page.keyboard.press("Tab");
+    expect(await custom.evaluate((element) => element === document.activeElement)).toBe(true);
+    await page.keyboard.press("Enter");
+    const code = page.locator(".k2-color-pop").getByRole("textbox", { name: "Farbcode" });
+    await code.waitFor();
+    // At a limit half the thumb stands beside the colour area. The panel must leave that half and
+    // its focus ring in view, also where the code spans the panel.
+    const edges = await page.locator(".k2-color-pop").evaluate((panel) => {
+      const bounds = panel.getBoundingClientRect();
+      return [...panel.querySelectorAll(".k2-color-area, .k2-color-hue, .k2-input")].map((element) => {
+        const box = element.getBoundingClientRect();
+        return Math.min(box.left - bounds.left, bounds.right - box.right);
+      });
+    });
+    expect(edges).toHaveLength(3);
+    expect(Math.min(...edges)).toBeGreaterThanOrEqual(12);
+    await code.fill("#6b21a8");
+    await code.press("Enter");
+    expect(await sent()).toEqual(["#6b21a8"]);
+    await page.keyboard.press("Escape");
+    await code.waitFor({ state: "hidden" });
+    await settled(page);
+    expect(await custom.evaluate((element) => element === document.activeElement)).toBe(true);
+    await none.click();
+    expect(await sent()).toEqual([""]);
+    expect(await page.evaluate(() => window.__k2FillEvents)).toEqual([
+      "change:#111827",
+      "commit:#111827",
+      "change:#6b21a8",
+      "commit:#6b21a8",
+      "change:",
+      "commit:",
+    ]);
+  });
+});
 
 test('`none`: no colour is the first swatch, named, chosen while the value is empty, reached by the arrows and sent as ""', async () => {
   await withPage(1440, async (page) => {

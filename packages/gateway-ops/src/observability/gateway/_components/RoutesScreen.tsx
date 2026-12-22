@@ -1,7 +1,8 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Empty, Failed, Figures, FilterBar, Icon, Input, type NavProps, Notice, Pane } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, Failed, Figures, FilterBar, Icon, Illustration, Input, type NavProps, Notice, Pane } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { type RoutesState, routesHref, routesQuery } from "../query";
@@ -67,7 +68,7 @@ export default function RoutesScreen(props: RoutesScreenProps) {
   const t = () => gatewayOpsMessages.resolve([locale()]).t;
   const query = createMemo(() => routesQuery(locale(), props.apps, props.state.filters.app));
   const number = (value: number) => value.toLocaleString(locale());
-  const go = (next: RoutesState) => location.assign(routesHref(query(), next));
+  const go = (next: RoutesState) => void swapPage(routesHref(query(), next), { replace: true });
   const filtered = () => props.rows.length !== props.total;
   const failing = () => props.rows.filter((row) => row.failing);
   const byAppMax = () => props.byApp[0]?.requests ?? 0;
@@ -77,7 +78,14 @@ export default function RoutesScreen(props: RoutesScreenProps) {
         label={t().gatewayRoutesTitle}
         scrollKey="gateway-ops-routes"
         status={
-          <FilterBar query={query()} state={props.state} onChange={go} base={query().reset()} icons={{ range: "clock", app: "apps" }} />
+          <FilterBar
+            history="manual"
+            query={query()}
+            state={props.state}
+            onChange={go}
+            base={query().reset()}
+            icons={{ range: "clock", app: "apps" }}
+          />
         }
       >
         <Show when={props.trafficError}>
@@ -200,12 +208,16 @@ export default function RoutesScreen(props: RoutesScreenProps) {
                   fallback={
                     filtered() || props.state.search ? (
                       <Empty
-                        icon="filter-off"
+                        illustration={<Illustration name="search" />}
                         text={t().noMatchingRoutes({ query: props.state.search ?? "" })}
-                        action={{ label: t().clear, icon: "filter-off", href: routesHref(query(), query().reset()) }}
+                        inlineAction={{
+                          label: t().clear,
+                          href: routesHref(query(), query().reset()),
+                          onNavigate: () => go(query().reset()),
+                        }}
                       />
                     ) : (
-                      <Empty icon="route" text={t().noRouterSnapshot} />
+                      <Empty illustration={<Illustration name="missing" />} text={t().noRouterSnapshot} />
                     )
                   }
                 >
@@ -278,7 +290,16 @@ export default function RoutesScreen(props: RoutesScreenProps) {
                     {t().routesWindow({ range: props.state.filters.range.kind === "preset" ? props.state.filters.range.preset : "24h" })}
                   </em>
                 </div>
-                <Show when={!props.trafficError} fallback={<Failed text={t().trafficUnavailable} onRetry={() => location.reload()} />}>
+                <Show
+                  when={!props.trafficError}
+                  fallback={
+                    <Failed
+                      illustration={<Illustration name="error" />}
+                      text={t().trafficUnavailable}
+                      onRetry={() => void refreshCurrentPath()}
+                    />
+                  }
+                >
                   <ul class="gw-ro-shares" aria-label={t().requestsByApp}>
                     <For each={props.byApp}>
                       {(app) => (

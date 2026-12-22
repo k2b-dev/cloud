@@ -1,25 +1,10 @@
 import { liveConnection } from "@k2b/cloud/browser/live";
-import { reloadOnce } from "@k2b/cloud/browser/reload";
 import { documentNavigate } from "@k2b/ssr/nav";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import {
-  Button,
-  DataTable,
-  type DataTableColumn,
-  Dropdown,
-  type DropdownItem,
-  dialogCore,
-  NoticeCard,
-  PanelDialog,
-  Placeholder,
-  panelDialogFixedOptions,
-  panelDialogWidePanelClass,
-  prompts,
-  StatusBadge,
-  toast,
-  useLocale,
-} from "@k2b/ui";
+import { toast } from "@k2b/ui";
+import { Button, Failed, Inline, Loading, Menu, type MenuEntry, Notice, Row, Text, useLocale, VirtualList } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
 import type {
   MailingListDispositionResult,
@@ -30,6 +15,8 @@ import type {
 import { parseMailLiveEvent } from "../../live-event";
 import { assertCursorProgress } from "../pagination";
 import { readApiError } from "./api-response";
+import { useMailSettings } from "./MailSettingsControls";
+import { reloadAfterMailDisconnect } from "./mail-feedback";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
 type Messages = ReturnType<typeof mailSettingsMessages.resolve>["t"];
@@ -43,9 +30,6 @@ const statusLabel = (status: MailSubscriptionSummary["status"], messages: Messag
         ? messages.unsubscribeRequested
         : messages.requestFailed;
 
-const statusTone = (status: MailSubscriptionSummary["status"]): "error" | "ok" | "warning" | "neutral" =>
-  status === "failed" ? "error" : status === "unsubscribe_requested" ? "ok" : status === "requesting" ? "warning" : "neutral";
-
 const formatDate = (value: string, locale: string): string =>
   new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 
@@ -55,53 +39,54 @@ const mergePages = (pages: readonly MailSubscriptionPage[]): MailSubscriptionSum
   return [...merged.values()];
 };
 
-const columns = (messages: Messages): DataTableColumn<MailSubscriptionSummary>[] => [
-  { id: "list", header: messages.mailingList, value: "name", cellClass: "min-w-52" },
-  { id: "messages", header: messages.messages, value: "messageCount", cellClass: "w-28" },
-  { id: "latest", header: messages.latestMessage, value: "lastMessageAt", cellClass: "min-w-56" },
-  { id: "actions", header: <span class="sr-only">{messages.actions}</span>, value: "listKey", cellClass: "w-44", headerClass: "w-44" },
-];
-
-const mailingListDialogOptions = {
-  panelClassName: `${panelDialogWidePanelClass} is-fixed`,
-  contentClassName: panelDialogFixedOptions.contentClassName,
-};
-
-function MailSubscriptionDialog(props: {
+export default function MailSubscriptions(props: {
   mailboxId: string;
   canWrite: boolean;
   initialListKey: string | null;
   liveCursor: string | null;
-  close: () => void;
 }) {
   const locale = useLocale();
+  const settings = useMailSettings();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
-  const [pendingAction, setPendingAction] = createSignal<string | null>(null);
+  const [unsubscribeTarget, setUnsubscribeTarget] = createSignal<string>();
+  const [confirming, setConfirming] = createSignal(false);
+  const acting = () => confirming() || unsubscribe.loading() || dispose.loading();
+  const confirm = async (...options: Parameters<typeof settings.confirm>) => {
+    setConfirming(true);
+    try {
+      return await settings.confirm(...options);
+    } finally {
+      if (!disposed) setConfirming(false);
+    }
+  };
   const [liveUnavailable, setLiveUnavailable] = createSignal(false);
   let disposed = false;
 
   // The page's cursor was read before the list loads, so a change made while it loads still arrives. The
   // changes since the page loaded arrive with it and refresh the list once more.
-  const live = liveConnection("/api/mail/live").subscribe(
-    "mailbox",
-    { mailbox: props.mailboxId },
-    {
-      cursor: props.liveCursor,
-      parse: (data) => parseMailLiveEvent(data),
-      apply: () => subscriptions.invalidate(),
-      resync: () => subscriptions.invalidate(),
-      revoked: () => void documentNavigate("/app/mail", { replace: true }),
-      // A reload lets the route policy send an ended session to sign-in. A failure that survives it must not
-      // reload in a loop. The page does not reload under this open dialog, so the dialog says that its list no
-      // longer updates.
-      unavailable: () => {
-        setLiveUnavailable(true);
-        reloadOnce(`mail:live:${props.mailboxId}`);
-      },
-    },
-  );
+  const live = !isServer
+    ? liveConnection("/api/mail/live").subscribe(
+        "mailbox",
+        { mailbox: props.mailboxId },
+        {
+          cursor: props.liveCursor,
+          parse: (data) => parseMailLiveEvent(data),
+          apply: () => subscriptions.invalidate(),
+          resync: () => subscriptions.invalidate(),
+          revoked: () => void documentNavigate("/app/mail", { replace: true }),
+          // A reload lets the route policy send an ended session to sign-in. A failure that survives it must not
+          // reload in a loop. The page does not reload under this open dialog, so the dialog says that its list no
+          // longer updates.
+          unavailable: () => {
+            setLiveUnavailable(true);
+            reloadAfterMailDisconnect(props.mailboxId, locale());
+          },
+        },
+      )
+    : undefined;
 
   const subscriptions = query.createInfinite<string, MailSubscriptionPage, string>({
+    enabled: () => !isServer,
     source: () => `${props.mailboxId}:${props.initialListKey ?? ""}`,
     loadPage: async (_source, { cursor, abortSignal }) => {
       const response = await apiClient.mailboxes[":mailboxId"].subscriptions.$get(
@@ -174,59 +159,53 @@ function MailSubscriptionDialog(props: {
   });
 
   const requestUnsubscribe = async (item: MailSubscriptionSummary) => {
-    if (!item.unsubscribe || !props.canWrite || pendingAction()) return;
-    const reservation = `unsubscribe:${item.listKey}`;
-    setPendingAction(reservation);
-    try {
-      const confirmed = await prompts.confirm(
-        item.unsubscribe.kind === "one_click"
-          ? messages().oneClickUnsubscribeDescription({ name: item.name })
-          : item.unsubscribe.kind === "web"
-            ? messages().webUnsubscribeDescription({ name: item.name })
-            : messages().emailUnsubscribeDescription({ name: item.name }),
-        {
-          title: messages().unsubscribeFrom({ name: item.name }),
-          icon: "ti ti-mail-off",
-          confirmText: item.unsubscribe.kind === "one_click" ? messages().unsubscribe : messages().continue,
-        },
-      );
-      if (!confirmed || disposed) return;
-      if (item.unsubscribe.kind === "one_click") await unsubscribe.mutate(item);
-      else if (item.unsubscribe.kind === "email") window.location.href = item.unsubscribe.href;
-      else window.open(item.unsubscribe.href, "_blank", "noopener,noreferrer");
-    } finally {
-      if (!disposed && pendingAction() === reservation) setPendingAction(null);
-    }
+    if (!item.unsubscribe || !props.canWrite || acting()) return;
+
+    const confirmed = await confirm(
+      item.unsubscribe.kind === "one_click"
+        ? messages().oneClickUnsubscribeDescription({ name: item.name })
+        : item.unsubscribe.kind === "web"
+          ? messages().webUnsubscribeDescription({ name: item.name })
+          : messages().emailUnsubscribeDescription({ name: item.name }),
+      {
+        title: messages().unsubscribeFrom({ name: item.name }),
+        confirmText: item.unsubscribe.kind === "one_click" ? messages().unsubscribe : messages().continue,
+      },
+    );
+    if (!confirmed || disposed) return;
+    if (item.unsubscribe.kind === "one_click") {
+      setUnsubscribeTarget(item.listKey);
+      await unsubscribe.mutate(item);
+    } else if (item.unsubscribe.kind === "email") documentNavigate(item.unsubscribe.href);
+    else window.open(item.unsubscribe.href, "_blank", "noopener,noreferrer");
   };
 
   const requestDisposition = async (item: MailSubscriptionSummary, disposition: "archive" | "trash") => {
-    if (!props.canWrite || pendingAction()) return;
-    const reservation = `${disposition}:${item.listKey}`;
-    setPendingAction(reservation);
-    try {
-      const confirmed = await prompts.confirm(messages().dispositionDescription({ disposition, name: item.name }), {
-        title: disposition === "archive" ? messages().archiveExistingMessages : messages().trashExistingMessages,
-        icon: disposition === "archive" ? "ti ti-archive" : "ti ti-trash",
-        variant: disposition === "trash" ? "danger" : undefined,
-        confirmText: disposition === "archive" ? messages().archiveMessages : messages().moveToTrash,
-      });
-      if (!disposed && confirmed) await dispose.mutate({ item, disposition, idempotencyKey: crypto.randomUUID() });
-    } finally {
-      if (!disposed && pendingAction() === reservation) setPendingAction(null);
-    }
+    if (!props.canWrite || acting()) return;
+
+    const confirmed = await confirm(messages().dispositionDescription({ disposition, name: item.name }), {
+      title: disposition === "archive" ? messages().archiveExistingMessages : messages().trashExistingMessages,
+      confirmText: disposition === "archive" ? messages().archiveMessages : messages().moveToTrash,
+    });
+    if (!disposed && confirmed) await dispose.mutate({ item, disposition, idempotencyKey: crypto.randomUUID() });
   };
 
-  const rowActions = (item: MailSubscriptionSummary): DropdownItem[] => {
-    const actions: DropdownItem[] = [];
-    if (item.postHref) actions.push({ label: messages().writeToList, icon: "ti ti-send", href: item.postHref });
-    if (item.archiveHref) actions.push({ label: messages().listArchive, icon: "ti ti-world", href: item.archiveHref, external: true });
+  const rowActions = (item: MailSubscriptionSummary): MenuEntry[] => {
+    const actions: MenuEntry[] = [];
+    if (item.postHref) actions.push({ label: messages().writeToList, icon: "send", href: item.postHref });
+    if (item.archiveHref)
+      actions.push({
+        label: messages().listArchive,
+        icon: "world",
+        onClick: () => window.open(item.archiveHref!, "_blank", "noopener,noreferrer"),
+      });
     if (props.canWrite && item.status === "unsubscribe_requested") {
-      actions.push({ label: messages().archiveExisting, icon: "ti ti-archive", action: () => void requestDisposition(item, "archive") });
+      actions.push({ label: messages().archiveExisting, icon: "archive", onClick: () => void requestDisposition(item, "archive") });
       actions.push({
         label: messages().moveExistingToTrash,
-        icon: "ti ti-trash",
-        variant: "danger",
-        action: () => void requestDisposition(item, "trash"),
+        icon: "trash",
+        danger: true,
+        onClick: () => void requestDisposition(item, "trash"),
       });
     }
     return actions;
@@ -234,193 +213,93 @@ function MailSubscriptionDialog(props: {
 
   onCleanup(() => {
     disposed = true;
-    live.close();
+    live?.close();
     unsubscribe.abort();
     dispose.abort();
   });
 
   return (
-    <PanelDialog>
-      <PanelDialog.Header
-        title={messages().mailingLists}
-        subtitle={messages().mailingListsSubtitle}
-        icon="ti ti-news"
-        actions={
-          <Show when={liveUnavailable()}>
-            <span class="inline-flex items-center gap-1 text-xs text-dimmed" title={messages().liveUpdatesPaused}>
-              <i class="ti ti-cloud-off" aria-hidden="true" /> {messages().updatesPaused}
-            </span>
+    <>
+      <Text muted>{messages().mailingListsSubtitle}</Text>
+      <Show when={liveUnavailable()}>
+        <Notice tone="warn">
+          {messages().updatesPaused} · {messages().liveUpdatesPaused}
+        </Notice>
+      </Show>
+      <Show
+        when={subscriptions.pages().length}
+        fallback={
+          <Show when={subscriptions.error()} fallback={<Loading rows={4} />}>
+            {(error) => <Failed text={error().message} onRetry={() => void subscriptions.refresh()} />}
           </Show>
         }
-        close={props.close}
-      />
-      <PanelDialog.Body scrollPreserveKey={`mailing-lists:${props.mailboxId}`}>
+      >
+        <Show when={subscriptions.error()}>
+          {(error) => (
+            <Notice tone="warn" primary={{ label: messages().retry, onClick: () => void subscriptions.refresh() }}>
+              {error().message}
+            </Notice>
+          )}
+        </Show>
         <Show
-          when={subscriptions.pages().length > 0}
+          when={items().length}
           fallback={
-            <Show
-              when={subscriptions.error()}
-              fallback={<Placeholder state="loading" variant="panel" title={messages().loadingMailingLists} />}
-            >
-              {(error) => (
-                <Placeholder
-                  state="error"
-                  variant="panel"
-                  title={messages().couldNotLoadMailingLists}
-                  description={error().message}
-                  action={
-                    <Button variant="secondary" size="sm" type="button" onClick={() => void subscriptions.refresh()}>
-                      <i class="ti ti-refresh" aria-hidden="true" /> {messages().retry}
-                    </Button>
-                  }
-                />
-              )}
-            </Show>
+            <Text muted>
+              {messages().noMailingListsFound} · {messages().noMailingListsDescription}
+            </Text>
           }
         >
-          <div class="flex flex-col gap-2">
-            <Show when={subscriptions.error()}>
-              {(error) => (
-                <NoticeCard tone="warning">
-                  {error().message}
-                  <Button variant="ghost" size="xs" type="button" class="ml-2" onClick={() => void subscriptions.refresh()}>
-                    {messages().retry}
-                  </Button>
-                </NoticeCard>
-              )}
-            </Show>
-            <DataTable
-              rows={items()}
-              columns={columns(messages())}
-              getRowId={(item) => item.listKey}
-              selectedRowId={props.initialListKey}
-              density="compact"
-              surface="paper"
-              stickyHeader={false}
-              ariaLabel={messages().mailingLists}
-              class="overflow-x-auto"
-              tableClass={items().length > 0 ? "w-full min-w-[44rem] text-xs" : "w-full text-xs"}
-              empty={
-                <Placeholder
-                  icon="ti ti-news-off"
-                  title={messages().noMailingListsFound}
-                  description={messages().noMailingListsDescription}
-                />
-              }
-              renderCell={({ row, col, render }) => {
-                if (col.id === "list") {
-                  return (
-                    <span class="block min-w-0">
-                      <span class="flex min-w-0 items-center gap-2">
-                        <span class="truncate font-medium text-primary">{row.name}</span>
-                        <Show when={statusLabel(row.status, messages())}>
-                          {(label) => (
-                            <StatusBadge tone={statusTone(row.status)} label={label()} title={row.unsubscribeErrorCode ?? undefined} />
-                          )}
-                        </Show>
-                      </span>
-                      <Show when={row.name.toLowerCase() !== row.address.toLowerCase()}>
-                        <span class="block truncate text-dimmed">{row.address}</span>
-                      </Show>
-                    </span>
-                  );
-                }
-                if (col.id === "messages") {
-                  return (
-                    <span class="block whitespace-nowrap">
-                      <span class="block text-primary">{messages().recentCount({ count: row.recentMessageCount })}</span>
-                      <span class="block text-dimmed">
-                        {messages().messageAndConversationCount({ messages: row.messageCount, conversations: row.conversationCount })}
-                      </span>
-                    </span>
-                  );
-                }
-                if (col.id === "latest") {
-                  return (
-                    <span class="block min-w-0">
-                      <span class="block truncate text-primary">{row.lastSubject || messages().noSubject}</span>
-                      <time class="block whitespace-nowrap text-dimmed" datetime={row.lastMessageAt}>
-                        {formatDate(row.lastMessageAt, locale())}
-                      </time>
-                    </span>
-                  );
-                }
-                if (col.id === "actions") {
-                  const actions = rowActions(row);
-                  const canUnsubscribe = props.canWrite && row.unsubscribe && row.status !== "unsubscribe_requested";
-                  return (
-                    <span class="flex items-center justify-end gap-1">
-                      <Show when={canUnsubscribe}>
+          <VirtualList
+            label={messages().mailingLists}
+            items={items()}
+            rowKey={(item) => item.listKey}
+            paging={subscriptions}
+            lines={3}
+            initialKey={props.initialListKey ?? undefined}
+            row={(item) => {
+              const summary = () =>
+                [
+                  statusLabel(item().status, messages()),
+                  messages().messageAndConversationCount({ messages: item().messageCount, conversations: item().conversationCount }),
+                  messages().recentCount({ count: item().recentMessageCount }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+              const actions = () => rowActions(item());
+              const disabled = () => acting() || !!subscriptions.error();
+              return (
+                <Row
+                  icon="news"
+                  current={item().listKey === props.initialListKey}
+                  lines={[
+                    <span title={item().address}>{item().name}</span>,
+                    <span title={item().unsubscribeErrorCode ?? summary()}>{summary()}</span>,
+                    <span title={item().lastSubject ?? messages().noSubject}>
+                      {formatDate(item().lastMessageAt, locale())} · {item().lastSubject || messages().noSubject}
+                    </span>,
+                  ]}
+                  end={
+                    <Inline>
+                      <Show when={props.canWrite && item().unsubscribe && item().status !== "unsubscribe_requested"}>
                         <Button
-                          variant="secondary"
-                          size="sm"
-                          type="button"
-                          disabled={Boolean(pendingAction()) || Boolean(subscriptions.error())}
-                          onClick={() => void requestUnsubscribe(row)}
+                          disabled={disabled()}
+                          busy={unsubscribe.loading() && unsubscribeTarget() === item().listKey}
+                          onClick={() => void requestUnsubscribe(item())}
                         >
-                          {row.status === "failed" ? messages().retry : messages().unsubscribe}
+                          {item().status === "failed" ? messages().retry : messages().unsubscribe}
                         </Button>
                       </Show>
-                      <Show when={actions.length > 0} fallback={!canUnsubscribe ? <span class="text-dimmed">—</span> : undefined}>
-                        <Dropdown.Root
-                          position="bottom-left"
-                          items={actions}
-                          disabled={Boolean(pendingAction()) || Boolean(subscriptions.error())}
-                        >
-                          <Dropdown.Trigger
-                            iconOnly
-                            size="sm"
-                            type="button"
-                            variant="ghost"
-                            label={messages().moreActionsFor({ name: row.name })}
-                          >
-                            <i class="ti ti-dots" aria-hidden="true" />
-                          </Dropdown.Trigger>
-                        </Dropdown.Root>
+                      <Show when={actions().length}>
+                        <Menu label={messages().moreActionsFor({ name: item().name })} items={actions()} disabled={disabled()} />
                       </Show>
-                    </span>
-                  );
-                }
-                return render(col.value instanceof Function ? col.value(row) : col.value ? row[col.value] : undefined);
-              }}
-            />
-            <Show when={subscriptions.hasMore()}>
-              <div class="flex justify-center">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  type="button"
-                  disabled={subscriptions.loadingMore() || Boolean(subscriptions.error())}
-                  onClick={() => void subscriptions.loadMore()}
-                >
-                  <i class={`ti ${subscriptions.loadingMore() ? "ti-loader-2 animate-spin" : "ti-chevron-down"}`} aria-hidden="true" />
-                  {messages().loadMore}
-                </Button>
-              </div>
-            </Show>
-          </div>
+                    </Inline>
+                  }
+                />
+              );
+            }}
+          />
         </Show>
-      </PanelDialog.Body>
-    </PanelDialog>
+      </Show>
+    </>
   );
 }
-
-export const openMailSubscriptionDialog = (params: {
-  mailboxId: string;
-  canWrite: boolean;
-  initialListKey?: string | null;
-  /** The live cursor the page read before it loaded; `null` starts at the current position. */
-  liveCursor: string | null;
-}) =>
-  dialogCore.open<void>(
-    (close) => (
-      <MailSubscriptionDialog
-        mailboxId={params.mailboxId}
-        canWrite={params.canWrite}
-        initialListKey={params.initialListKey ?? null}
-        liveCursor={params.liveCursor}
-        close={() => close()}
-      />
-    ),
-    mailingListDialogOptions,
-  );

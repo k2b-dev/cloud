@@ -279,7 +279,10 @@ export default await app.start({
 ```
 
 Both options are required. The bare router contains paths such as `/items`.
-Cloud derives `/api/inventory` from the document path.
+Cloud derives `/api/inventory` from the document path. Include any further
+prefix in the router you pass to `app.start()`. For example, OAuth mounts
+its client routes at `/admin/clients` below `/api/oauth`. Check that the
+server URL plus each exported path matches the URL your client calls.
 
 Cloud serves the document before application middleware. Keep secrets,
 internal hostnames, and private examples out of route metadata.

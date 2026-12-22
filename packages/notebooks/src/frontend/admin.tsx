@@ -1,5 +1,6 @@
 import { type AuthContext, auth, getDateConfig, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
+import { readAdminActivity } from "../admin-activity";
 import { app, ssr } from "../config";
 import { type NotebookPermissions, notebookPermissions } from "../permissions";
 import { notebooksService } from "../service";
@@ -7,7 +8,6 @@ import type { AdminNotebookDetail, AdminNotebookPrincipal } from "./_components/
 import AdminNotebooksScreen from "./_components/AdminNotebooksScreen.island";
 import { notebooksAdminMessages } from "./admin-messages";
 
-const PER_PAGE = 100;
 /** How many access entries and events the open notebook shows; the access section counts them all. */
 const DETAIL_ACCESS = 50;
 const DETAIL_HISTORY = 8;
@@ -98,11 +98,7 @@ export default ssr<AuthContext>(async (c) => {
   // List + summary in parallel — summary is a single SQL aggregation across the
   // full filtered set, NOT just the visible page.
   const [notebooks, summary, detail] = await Promise.all([
-    notebooksService.notebook.admin.list({
-      pagination: { page, perPage: PER_PAGE },
-      filter: { query: search || undefined, view },
-      ...window,
-    }),
+    readAdminActivity({ page, search, view, ...window }),
     notebooksService.notebook.admin.summary({ filter: { query: search || undefined }, ...window }),
     loadDetail(
       c.req.query("open"),
@@ -114,33 +110,12 @@ export default ssr<AuthContext>(async (c) => {
       notebookPermissions(auth.getAuthority(c), c.req.raw.signal),
     ),
   ]);
-  // the page's notebooks: their size, their last change and the first who have access, in one statement
-  const activity = new Map(
-    (await notebooksService.notebook.admin.activity({ notebookIds: notebooks.items.map((notebook) => notebook.id), ...window })).map(
-      (item) => [item.notebookId, item],
-    ),
-  );
-
   return () => (
     <AdminLayout c={c} title={t.notebooks} ui="v2">
       <AdminNotebooksScreen
         nav={adminNavigation(c)}
         color={app.meta.appearance?.accent}
-        rows={notebooks.items.map((notebook) => ({
-          id: notebook.id,
-          shortId: notebook.shortId,
-          name: notebook.name,
-          icon: notebook.icon,
-          permissionCount: notebook.permissionCount,
-          noteCount: activity.get(notebook.id)?.noteCount ?? 0,
-          lastActivityAt: activity.get(notebook.id)?.lastActivityAt ?? null,
-          // the changes of the last 30 days come in the same statement as the rest of the row
-          changes: (activity.get(notebook.id)?.changesPerDay ?? []).reduce((total, day) => total + day, 0),
-          access: activity.get(notebook.id)?.access ?? [],
-        }))}
-        total={notebooks.total}
-        page={notebooks.page}
-        pages={Math.max(1, Math.ceil(notebooks.total / notebooks.perPage))}
+        initial={notebooks}
         search={search}
         view={view}
         summary={{ total: summary.total, orphaned: summary.orphaned, active: summary.active }}

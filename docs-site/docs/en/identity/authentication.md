@@ -390,8 +390,9 @@ or passkey, so starting registration before the window ends is not enough.
 
 OAuth access tokens, personal API keys, background mandates, and Cloud app
 sessions cannot create these credentials. The account API answers `403` with
-`BROWSER_SIGN_IN_REQUIRED`. Create API keys and passkeys in **Security & devices**
-(`/me/security`) using a browser.
+`BROWSER_SIGN_IN_REQUIRED`. Use a browser to create personal keys in **My account → API keys**
+(`/me/security?view=keys`) and passkeys in **My account → Sign-in and devices**
+(`/me/security`).
 
 An older or no longer valid browser sign-in returns `403` with
 `REAUTHENTICATE`. Sign in again with the same account, then repeat the action.
@@ -415,7 +416,7 @@ refresh token does not require another browser sign-in.
 > change until it is, without counting as a breaking change.
 
 A device pairs with the [Cloud app](/en/docs/frontend/layout-and-navigation#use-the-responsive-profile-menu)
-through **Security & devices** (`/me/security`); it never sees a password. A paired device holds two
+through **Sign-in and devices** (`/me/security`); it never sees a password. A paired device holds two
 credentials:
 
 - a **device key** in the HTTP-only `pwa_device` cookie with the path

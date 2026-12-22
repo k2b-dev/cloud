@@ -37,16 +37,18 @@ for (const [locale, label, since, earlier] of [
           dateConfig: { timeZone: "Europe/Berlin", locale },
         }),
       );
-      const start = html.indexOf('class="it-fl"');
+      const start = html.indexOf('class="it-dfacts"');
       const properties = html.slice(start, html.indexOf("</dl>", start));
       expect([...properties.matchAll(/<dt>([^<]*)<\/dt>/g)].map((match) => match[1])).toEqual(
-        locale === "de" ? ["Tags", "Priorität", "Schätzung", "Übernommen"] : ["Tags", "Priority", "Estimate", "Claimed"],
+        locale === "de"
+          ? ["Status", "Zugewiesen", "Fällig", "Priorität", "Schätzung", "Tags", "Übernommen"]
+          : ["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Claimed"],
       );
-      expect(properties).toContain(`<dt>${label}</dt>`);
-      expect(properties).toContain('data-k2-part="Avatar"');
-      expect(properties).toContain("Kim Example");
-      expect(properties).toContain(`${since} ${expected}`);
-      if (when === "earlier day") expect(properties).not.toContain("23:48");
+      const claim = properties.slice(properties.indexOf(`<dt>${label}</dt>`));
+      expect(claim).toContain('data-k2-part="Avatar"');
+      expect(claim).toContain("Kim Example");
+      expect(claim).toContain(`${since} ${expected}`);
+      if (when === "earlier day") expect(claim).not.toContain("23:48");
     });
   }
 }

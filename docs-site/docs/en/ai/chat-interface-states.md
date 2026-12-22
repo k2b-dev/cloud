@@ -48,10 +48,10 @@ order:
    reason, reads "Interrupted". The line and every row of the expanded work
    share one `Chat.Activity` grid: icon, one line of text, meta, duration, and
    the chevron or ⓘ. The line spans the message column, so its right columns
-   end on the right edge of the person's messages. Finished, its meta names the
-   steps and what did not go through, such as "6 steps · 1 failed", with a
-   failure in red and "unclear" or "without access" in the warning colour; on
-   phones the plain count gives way beside such a status. The work time stands
+   end on the right edge of the person's messages. The summary shows the step
+   count. A failed operation carries its status on the individual step.
+   Unclear outcomes and missing access remain visible in the summary.
+   The work time stands
    in the duration column, never in the sentence.
    Expanding it shows one row per step at the line's edge, each icon in its
    app's colour without a surface: a text Gustav wrote between steps and its
@@ -63,8 +63,7 @@ order:
    disappears, focus returns to the work overview without scrolling. A step's
    outcome is one word in meta: Failed, No access, Rejected, Stopped,
    Cancelled, Waiting for you, or Outcome unclear; a step that went through
-   says nothing there. Its details, such as the result, the reason and its
-   consequence, or the whole text of a note, stand in a card behind its ⓘ; the
+   says nothing there. Its details, such as the result, a specific reason, or the whole text of a note, stand in a card behind its ⓘ; the
    row itself never opens. A step whose outcome Cloud could not see offers
    **Check status** in its card, which runs the review's check once per press,
    like **Check again**. A step that waits for the person leads to its
@@ -454,36 +453,37 @@ Custom chat hosts may implement `AiChatActions.renderPresentedResource(ref)` to
 read and draw an authorized card. Without a renderer, the shared chat draws a
 generic resource permalink, without a cached resource title.
 
-Assistant shows what a chat holds in the box **In this chat**: a small island
-of about 300 px at the top right beside the chat, with at most ten rows of
-28 px. Its head holds the title, a fixed place for **New · n**, and **Open as
-tab**. Below come the three newest **Results** with their time or size (a view
-file names what it shows instead, such as Chart or Table, with its sign), then
-any further group the chat snapshot carries (`groups` on
-`AssistantChatContextSnapshot`: each row a sign, a title, one state word in its
-tone, and an optional ring when it waits for the viewer; at most three rows,
-then **Show all**), then one line for **Sources** (Cloud items in their app's nouns where the
-resource type names them, such as "3 Mails", then web pages and searches) and
-one for **Context**. A
-click on a row opens the thing as a tab beside the chat (files and apps) or
-jumps to its message; pointing at a row shows exactly one action over its
-fixed place (download for files, show in chat otherwise), never on touch. The
-box keeps what someone reads while the pointer or focus is inside, and always
-while it is open under its button or as a sheet; news raise **New · n** in its
-head. What stopped in the chat and waits for the person (a routine that needs
-attention, a failed app run) shows at the top of the tab **In this chat**, with
-the same target as before. Empty, the box says what will appear; loading
-shows rows of the same height; a failed load offers **Retry** and leaves the chat
-untouched.
+In Assistant v2, **In this chat** is the permanent overview of recent
+results, files, sources and alarms. Use **+** to open one detail tab.
+Selecting another detail replaces it. Close the detail to return to the
+overview. The chat menu and the information button open the same overview.
 
-CSS decides where the box shows, so the server render is final: as the island
-while the chat area is at least 56 rem wide and no workspace tab is open;
-otherwise as a button **In this chat** in a head row above the timeline, so the
-history scrolls below it and no message passes under it; it opens the same box
-below it (Escape closes it). On phones the head row also names the chat, and
-the button opens a bottom sheet as high as the box that leaves the chat
-undimmed; Back or a tap beside it closes it. The former sidebar column, its
-drawer, and the `assistant_context` cookie are gone.
+The overview combines the three latest uploads, saved files and delivered
+results. A file and its delivery share a row. **Context used** shows the
+Project, recent sources, a memory and a Skill when available. Open a Project,
+memory or Skill to see the full context. Scripts and upcoming alarms have
+their own section. Missed alarms that you can catch up on appear first.
+
+While a response is running or waiting for a decision, the chat menu
+disables completion and archiving. The archive entry explains how to proceed.
+
+With room beside the chat, the panel floats at the right. It starts at
+288 px. Drag the inner edge or use the keyboard to resize it between 280
+and 560 px, subject to the room left for messages. Enter or a double click
+resets the width. The upper right **×** closes the panel. The information
+button brings it back. The `assistant_chat_panel` cookie records the width
+and collapsed state for the next page load. Smaller views use a sheet.
+The chat needs no header row for these controls.
+
+The first file added while reading a chat opens the panel. A later upload
+or a refresh leaves a closed panel alone. New rows get a temporary dot.
+While someone reads the panel, changes wait behind a count of new items.
+Recordings and other audio files have distinct icons.
+
+Chats with five or more entries have chapter markers along the left edge.
+The current marker follows the reading position. Hover or focus to preview
+a question and answer. Use the arrow keys to move between markers, Enter to
+jump and Escape to hide the preview. A tap jumps directly on a phone.
 
 Web tabs accept absolute HTTP and HTTPS addresses without embedded credentials.
 The same rule applies when creating, saving, restoring, or opening a web tab

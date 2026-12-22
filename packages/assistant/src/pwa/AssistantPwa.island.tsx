@@ -32,6 +32,7 @@ import {
   type ChatTimelineItem,
   Dropdown,
   IconButtonLink,
+  Illustration,
   MobileShell,
   Placeholder,
   prompts,
@@ -970,13 +971,14 @@ export default function AssistantPwa(props: AssistantPwaProps) {
         <div class="assistant-pwa-full">
           <Placeholder
             variant="panel"
-            icon="ti ti-lock"
             description={t().chatUnavailableText}
             action={
               <Button variant="secondary" class="assistant-pwa-narrow-only" onClick={() => go({ level: "start" })}>
                 {t().backToChats}
               </Button>
             }
+            illustration={<Illustration name="lock" />}
+            state="no-access"
           />
         </div>
       </Match>

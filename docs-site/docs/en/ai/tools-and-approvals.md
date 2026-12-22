@@ -466,9 +466,12 @@ toolSource: { kind: "default", appTools: true }
 
 Tool-capable personal chats keep three bounded discovery tools available:
 
-- `search_tools` searches Cloud built-ins and live app operations by task. App
-  operations use their stable qualified capability ID, such as
-  `mail.conversation.list`. Its
+- `search_tools` searches Cloud built-ins and live app operations by task.
+  Pass a string or up to ten searches, each with 1 to 200 characters. For
+  example, `{ "query": ["conversation", "draft"], "appId": "mail" }` combines
+  results in rank order, taking one hit per search at a time. The response
+  contains at most 20 distinct tools. App operations use their stable qualified
+  capability ID, such as `mail.conversation.list`. For each search the
   optional `appId` searches that app first. If it has no matches, discovery
   returns matching tools from other available apps or built-ins, within the
   same permissions and chat scope. Successful scoped searches
@@ -509,7 +512,11 @@ authoritative input validation and the complete result contract. A call to a
 loaded app operation by its capability ID runs under its provider name. A call
 to any other name the turn does not offer fails, and the model reads how to
 find a callable name. If an operation disappears from the live catalog, AI Core
-names it in the `search_tools` description and does not infer a replacement.
+names it in the current request's availability notice and does not infer a
+replacement. The app directory and unavailable names update on each model
+request without changing the three discovery schemas. The conversation keeps
+loaded names across a summary. Each resolution intersects them with current
+permissions, the live catalog and the tools offered for this turn.
 
 Capability providers may add the fixed result envelope's optional `summary`
 when one short statement communicates the successful outcome better than raw
@@ -688,7 +695,7 @@ editor to revoke remembered choices.
 ## Handle approval in the UI
 
 The Assistant's **Approvals** row in the sidebar opens a view of waiting
-requests. **My account → Approvals** lists requests across apps.
+requests. **My account → Activity → Open approvals** lists requests across apps.
 A **Pending approvals** notification and a Cloud Login push point to that
 list for requests that no open chat tab shows, including a chat that keeps
 running after its tab closed.

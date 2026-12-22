@@ -1,5 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import type { NavProps, Person } from "@k2b/ui/v2";
 import { Avatar, Bar, Button, Canvas, HeadSearch, Icon, Mark, Menu, Pane, Tabs, Text, useLocale, useToast } from "@k2b/ui/v2";
@@ -180,7 +180,7 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
               send={{
                 action: "/admin/spaces",
                 params: props.view ? [["view", props.view]] : [],
-                onSearch: (text) => navigateTo(pageHref(props.view, text.trim(), 1)),
+                onSearch: (text) => void swapPage(pageHref(props.view, text.trim(), 1), { replace: true }),
               }}
             />
           }

@@ -1,5 +1,6 @@
 import { formatRelative } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -146,10 +147,9 @@ export default function HostsScreen(props: HostsScreenProps) {
   // ── Deeds ─────────────────────────────────────────────────────────────────────────────────────────────────────
   const [failure, setFailure] = createSignal<string | null>(null);
   // the next picture shows what the deed did; a toast before the page is replaced would never be seen
-  const done = (next?: string) => {
-    if (next) location.assign(next);
-    else location.reload();
-    return new Promise<never>(() => {});
+  const done = async (next?: string) => {
+    if (next) await swapPage(next, { replace: true });
+    else await refreshCurrentPath();
   };
   const createDeed = (deed: (signal: AbortSignal) => Promise<{ ok: boolean }>) => {
     // Menu deeds have no mounted Button; their mutation owns the existing retry toast.
@@ -360,7 +360,7 @@ export default function HostsScreen(props: HostsScreenProps) {
   });
   const closeAdding = () => {
     setAdding(null);
-    if (added().length > 0) done();
+    if (added().length > 0) void done();
   };
   /** A quiet copy symbol beside a value; the toast says when it is on the clipboard. */
   const copyButton = (value: string, label: string) => (
@@ -785,9 +785,10 @@ export default function HostsScreen(props: HostsScreenProps) {
                       onKeyDown={(event) => {
                         if (isComposingKey(event)) return;
                         const input = event.currentTarget as HTMLInputElement;
-                        if (event.key === "Enter") location.assign(href({ search: input.value.trim(), group: null, host: null }));
+                        if (event.key === "Enter")
+                          void swapPage(href({ search: input.value.trim(), group: null, host: null }), { replace: true });
                         if (event.key === "Escape") {
-                          if (props.search) location.assign(href({ search: "", group: null, host: null }));
+                          if (props.search) void swapPage(href({ search: "", group: null, host: null }), { replace: true });
                           else setSearching(false);
                         }
                       }}

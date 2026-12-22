@@ -109,7 +109,7 @@ export const CodeSchema = z
       .optional(),
     // One definition: CodeSchema repeats across Core's capability manifest, which sits near the registry limit.
     ai: z
-      .object({ spentUsd: z.number().nonnegative().nullable(), limitUsd: z.number().nonnegative() })
+      .object({ unit: z.string(), spent: z.number().nonnegative().nullable(), limit: z.number().nonnegative() })
       .strict()
       .meta({ id: "CodeAiDay", description: "AI reference cost of today (installation time zone); null spent is unmeasurable." })
       .optional(),

@@ -11,6 +11,7 @@ import type {
 } from "../contracts";
 import { requireMailboxPermission } from "./access";
 import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext } from "./auth";
+import { readableMailObject } from "./blob-objects";
 import type { AttachmentDownload } from "./messages";
 import { attachmentsBlocked, messageLinksDisabled } from "./security";
 
@@ -157,7 +158,7 @@ const linkColumns = () => sql`
  * A public link may never outlive the attachment it was created from: a purged message, a deleted draft
  * or a replaced or removed draft attachment makes the link unavailable exactly like a revocation.
  */
-const linkSourceAlive = () => sql`
+export const linkSourceAlive = () => sql`
   (
     EXISTS (
       SELECT 1
@@ -241,6 +242,9 @@ const sourceAttachment = async (
         byte_length: string | number;
         chunk_size: number;
         chunk_count: number;
+        object_id: string | null;
+        object_bucket: string | null;
+        copy_error: string | null;
         content_hash: string;
         content_type: string;
         filename: string | null;
@@ -250,7 +254,7 @@ const sourceAttachment = async (
         attachment.blob_id,
         blob.byte_length,
         blob.chunk_size,
-        blob.chunk_count,
+        blob.chunk_count, blob.object_id, blob.object_bucket, blob.copy_error,
         blob.content_hash,
         attachment.content_type,
         attachment.filename
@@ -269,6 +273,7 @@ const sourceAttachment = async (
           total: Number(row.byte_length),
           chunkSize: row.chunk_size,
           chunkCount: row.chunk_count,
+          object: readableMailObject(row),
           contentHash: row.content_hash,
           contentType: row.content_type,
           filename: row.filename,
@@ -281,6 +286,9 @@ const sourceAttachment = async (
       byte_length: string | number;
       chunk_size: number;
       chunk_count: number;
+      object_id: string | null;
+      object_bucket: string | null;
+      copy_error: string | null;
       content_hash: string;
       content_type: string;
       filename: string | null;
@@ -290,7 +298,7 @@ const sourceAttachment = async (
       attachment.blob_id,
       blob.byte_length,
       blob.chunk_size,
-      blob.chunk_count,
+      blob.chunk_count, blob.object_id, blob.object_bucket, blob.copy_error,
       blob.content_hash,
       attachment.content_type,
       attachment.filename
@@ -310,6 +318,7 @@ const sourceAttachment = async (
         total: Number(row.byte_length),
         chunkSize: row.chunk_size,
         chunkCount: row.chunk_count,
+        object: readableMailObject(row),
         contentHash: row.content_hash,
         contentType: row.content_type,
         filename: row.filename,
@@ -563,6 +572,9 @@ export const inspectPublicAttachmentDownload = async (params: {
       byte_length: string | number;
       chunk_size: number;
       chunk_count: number;
+      object_id: string | null;
+      object_bucket: string | null;
+      copy_error: string | null;
       content_hash: string;
       source_kind: AttachmentLink["sourceKind"];
       source_id: string;
@@ -579,7 +591,7 @@ export const inspectPublicAttachmentDownload = async (params: {
       link.filename,
       blob.byte_length,
       blob.chunk_size,
-      blob.chunk_count,
+      blob.chunk_count, blob.object_id, blob.object_bucket, blob.copy_error,
       blob.content_hash
     FROM mail.attachment_links link
     JOIN mail.mailboxes mailbox ON mailbox.id = link.mailbox_id AND mailbox.deleted_at IS NULL
@@ -604,6 +616,7 @@ export const inspectPublicAttachmentDownload = async (params: {
     total: Number(row.byte_length),
     chunkSize: row.chunk_size,
     chunkCount: row.chunk_count,
+    object: readableMailObject(row),
     contentHash: row.content_hash,
     contentType: row.content_type,
     filename: row.filename,
@@ -665,12 +678,22 @@ export const claimPublicAttachmentDownload = async (params: {
       if (!grant) return null;
       const firstRequest = grant.download_claimed_at === null;
       if (firstRequest && row.max_downloads != null && Number(row.download_count) >= Number(row.max_downloads)) return null;
-      const [blob] = await tx<{ chunk_size: number; chunk_count: number; content_hash: string; byte_length: string | number }[]>`
-        SELECT chunk_size, chunk_count, content_hash, byte_length
+      const [blob] = await tx<
+        {
+          chunk_size: number;
+          chunk_count: number;
+          object_id: string | null;
+          object_bucket: string | null;
+          copy_error: string | null;
+          content_hash: string;
+          byte_length: string | number;
+        }[]
+      >`
+        SELECT chunk_size, chunk_count,object_id,object_bucket,copy_error, content_hash, byte_length
         FROM mail.message_part_blobs
         WHERE id = ${row.blob_id}::uuid AND complete = true
       `;
-      if (!blob || Number(blob.byte_length) !== Number(row.byte_length)) return null;
+      if (!blob || Number(blob.byte_length) !== Number(row.byte_length) || (blob.object_id && blob.copy_error === "integrity")) return null;
       if (firstRequest) {
         await tx`
           UPDATE mail.attachment_links
@@ -707,6 +730,7 @@ export const claimPublicAttachmentDownload = async (params: {
       total: Number(claimed.blob.byte_length),
       chunkSize: claimed.blob.chunk_size,
       chunkCount: claimed.blob.chunk_count,
+      object: readableMailObject(claimed.blob),
       contentHash: claimed.blob.content_hash,
       contentType: claimed.row.content_type,
       filename: claimed.row.filename,

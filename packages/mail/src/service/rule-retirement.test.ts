@@ -31,7 +31,6 @@ test("Mail lifecycle starts retained services without a rule worker, timer or ba
   const lifecycle = await readFile(join(source, "lifecycle.ts"), "utf8");
   const services = await readFile(join(source, "service/index.ts"), "utf8");
   expect(lifecycle).toContain("await retireMailRuleBroker(signal)");
-  expect(lifecycle).toContain("await applicationAiRuntime.start()");
   expect(lifecycle).toContain("await commandRuntime.start()");
-  expect(entry + lifecycle + services).not.toMatch(/workflowRuntime|startIncomingAutomationBackfillRuntime/);
+  expect(entry + lifecycle + services).not.toMatch(/applicationAiRuntime|workflowRuntime|startIncomingAutomationBackfillRuntime/);
 });

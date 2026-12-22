@@ -55,16 +55,18 @@ test("only literal AI tools admit detached SDK methods and collect all target an
   const callable = analyze(`await core.ai.generate(${request.replace("TOOLS", "[core.catalog]")});`);
   expect(callable.diagnostics).toEqual([]);
   expect(callable.permissions).toContainEqual(expect.objectContaining({ operation: "core.catalog", target: null }));
-  for (const code of [
-    "const detached = work_shop.catalog.list;",
-    "const { list } = work_shop.catalog;",
-    `const tools = [work_shop.catalog.list]; await core.ai.generate(${request.replace("TOOLS", "tools")});`,
-    "const data = { tools: [work_shop.catalog.list] };",
-    "const detached = core.catalog;",
-    `await core.ai.generate(${request.replace("TOOLS", "[http.fetch]")});`,
-    `await core.ai.generate(${request.replace("TOOLS", '[work_shop.workshop("fixed").item.move]')});`,
-  ])
-    expect(analyze(code).diagnostics.length).toBeGreaterThan(0);
+});
+
+test.each([
+  "const detached = work_shop.catalog.list;",
+  "const { list } = work_shop.catalog;",
+  `const tools = [work_shop.catalog.list]; await core.ai.generate(${request.replace("TOOLS", "tools")});`,
+  "const data = { tools: [work_shop.catalog.list] };",
+  "const detached = core.catalog;",
+  `await core.ai.generate(${request.replace("TOOLS", "[http.fetch]")});`,
+  `await core.ai.generate(${request.replace("TOOLS", '[work_shop.workshop("fixed").item.move]')});`,
+])("AI tool references outside the permitted literal list are rejected: %s", (code) => {
+  expect(analyze(code).diagnostics.length).toBeGreaterThan(0);
 });
 
 test("AI tools inside typed middleware retain attribution for later matching routes only", () => {

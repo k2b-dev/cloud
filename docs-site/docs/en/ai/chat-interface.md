@@ -180,6 +180,13 @@ Lists, Sources, files, dictations, and Project context refresh through
 [AI live updates](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates)
 on `/api/ai/live`, not through the conversation stream.
 
+### Keep a target with its draft
+
+`Chat.Composer` calls `onValueChange("", "submit")` before `onSubmit`
+and marks a restored value with `"restore"` after a refusal. Ordinary
+edits have no second argument. Keep draft-bound context across a temporary
+clear and release it after acceptance or when the person clears the text.
+
 ## Set a model outside the composer
 
 A model setting outside the chat, such as a Project's default model, uses
@@ -232,34 +239,29 @@ The field follows these rules:
 
 ## Suggest the next message
 
-Interactive browser chats with the default tool source offer
-`suggest_next_message({ text: string | null })` when the person's
-`suggestNextMessage` preference is on (the default). Project composers,
-local clients, routines, workflows and background runs do not load it. A
-chat inside a Project is still an interactive chat.
+After an interactive browser chat finishes, Cloud can suggest a reply in
+the empty composer. This includes chats in Projects. It requires the default
+tool source and the person's `suggestNextMessage` preference (on by default).
+Local clients, routines, workflows and background runs skip this step.
 
-The platform prompt includes **Suggestions → Next message** only while the
-tool is loaded. It asks for one plain sentence in the person's language, at
-most 120 characters, only when the answer ends with a question or offers an
-obvious next step. `null` deliberately means no suggestion. Completed requests,
-failures, refusals, blockers, pending question cards or approvals, thanks and
-requests for brevity or no suggestions should produce none. A suggestion uses
-only the person's messages and the visible answer, never unseen tool data.
+The Light class (`fast`) receives the person's last words and the visible
+answer. It can return one plain sentence of up to 120 characters in the
+person's language when the answer asks a question or offers an obvious next
+step. It can also return `null`. The prompt asks it to skip completed requests,
+failures, refusals, blockers, pending questions or approvals, thanks and
+requests for brevity or no suggestions.
 
-The server rejects multiline text, more than 200 Unicode characters, URLs,
-Markdown, mentions and text equal to the person's last message after Unicode,
-case, punctuation and whitespace normalization. Rejected text means no
-suggestion. The first closing call wins, including `null` or invalid text. An alone,
-last call following answer text in the same model step ends the loop without
-another model request. Other calls receive
-`noted, call only alone after the answer` and the loop continues. Their arguments
-are stored as `{ text: null }` and do not count as a suggestion. The call
-never appears as a tool block.
+Cloud rejects multiline text, more than 200 Unicode characters, URLs,
+Markdown, mentions and repetitions of the person's last message after
+Unicode, case, punctuation and whitespace normalization.
 
 The latest completed answer can carry the optional field
 `suggestedNextMessage: { text: string; dismissedAt: string | null }` in the
-conversation detail, message page, initial stream snapshot and completed-turn
-stream event. Only the person who triggered the run receives it. A newer
+conversation detail, message page and initial stream snapshot. After
+`turn_finished`, a live `next_message` event carries the public `messageId`
+and `suggestion` with that same shape. Apply it only to the last answer of
+an idle chat. Never overwrite a draft or restore a dismissed suggestion.
+Only the person who triggered the run receives it. A newer
 message or turn, an error, stop, redirect, queued message, pending approval or
 question hides it. Reloading preserves both the suggestion and its dismissal.
 Model history, exported answer text, title enrichment, search and notifications
@@ -271,8 +273,8 @@ using public chat and message IDs. The route checks conversation access and the
 trigger person's identity, sets `dismissedAt` once and returns
 `{ dismissed: true }`. Repeating it is safe. Keep a dismissed suggestion hidden.
 Use `GET /api/ai/prefs` and `PUT /api/ai/prefs` with
-`{ suggestNextMessage: false }` to turn generation off. No additional provider
-or model request is made for a suggestion.
+`{ suggestNextMessage: false }` to turn generation off. See the
+[model and budget rules](/en/docs/operations/ai-next-message).
 
 ## Attach Cloud resources
 
@@ -614,12 +616,11 @@ Old routine messages remain readable in the chat. They have no run, resume or re
 
 ### Open chat content beside the conversation
 
-The context panel opens files, images, native views, sources and Project
-knowledge beside the conversation. Tabs keep their state when switching.
-External references open separately. On small screens, the chat header's Open
-menu provides the same entries. Closing a dirty text editor asks before
-discarding edits.
-
+Use the information button or **In this chat** in the chat menu to open
+recent results, files and sources. The panel floats beside the conversation
+or opens as a sheet on small screens. Open a file in place for a preview.
+**Open large** opens it in the workspace. Closing a text editor with unsaved
+changes asks before discarding them. External references open separately.
 
 ### Working plan and chat context
 

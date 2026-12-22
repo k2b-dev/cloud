@@ -55,6 +55,7 @@ import {
 } from "./access";
 import { attachmentMimeOrder } from "./attachment-order";
 import { actorRefFromRequest, type MailRequestContext } from "./auth";
+import { readableMailObject } from "./blob-objects";
 import { sha256Json } from "./canonical";
 import { codeAuthorLabels } from "./code-author-labels";
 import { composeFormattingWarnings, removeOrphanComposeSegmentMarks } from "./compose-renderer";
@@ -3220,6 +3221,9 @@ export const openDraftAttachment = async (params: {
       byte_length: string | number;
       chunk_size: number;
       chunk_count: number;
+      object_id: string | null;
+      object_bucket: string | null;
+      copy_error: string | null;
     }[]
   >`
     SELECT
@@ -3229,7 +3233,7 @@ export const openDraftAttachment = async (params: {
       blob.content_hash,
       blob.byte_length,
       blob.chunk_size,
-      blob.chunk_count
+      blob.chunk_count, blob.object_id, blob.object_bucket, blob.copy_error
     FROM mail.draft_attachments attachment
     JOIN mail.drafts draft ON draft.id = attachment.draft_id
     JOIN mail.message_part_blobs blob ON blob.id = attachment.blob_id AND blob.complete = true
@@ -3249,6 +3253,7 @@ export const openDraftAttachment = async (params: {
     total,
     chunkSize: attachment.chunk_size,
     chunkCount: attachment.chunk_count,
+    object: readableMailObject(attachment),
     contentHash: attachment.content_hash,
     contentType: attachment.content_type,
     filename: attachment.filename,

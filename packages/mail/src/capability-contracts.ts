@@ -1286,13 +1286,6 @@ export const CommentListInputSchema = z
     ...PageInputShape,
   })
   .strict();
-export const CommentCreateInputSchema = z
-  .object({
-    conversationId: ConversationIdInputSchema,
-    body: z.string().trim().min(1).max(50_000).describe("Internal comment body."),
-    referencedMessageId: ResourceShortIdSchema.nullable().optional().describe("Optional referenced message ID."),
-  })
-  .strict();
 export const CommentUpdateInputSchema = z
   .object({
     conversationId: ConversationIdInputSchema,
@@ -1396,20 +1389,7 @@ export const SubscriptionUnsubscribeDataSchema = z
   .object({ listKey: z.string().min(1), status: z.literal("unsubscribe_requested"), requestedAt: TimestampSchema })
   .strict();
 
-export const ConversationSummaryWriteInputSchema = z
-  .object({
-    conversationId: ConversationIdInputSchema,
-    expectedRevision: ExpectedRevisionInputSchema,
-    expectedSummaryRevision: ExpectedRevisionInputSchema.describe("Summary revision read before preparing the text."),
-    summary: z
-      .string()
-      .trim()
-      .min(1)
-      .max(50_000)
-      .describe("Prepared summary text; this Action does not generate text and never replaces a person's summary."),
-  })
-  .strict();
-export const ConversationSummaryWriteDataSchema = z
+const SummaryNoteDataSchema = z
   .object({
     conversationId: ResourceShortIdSchema,
     summaryRevision: z.number().int().positive(),
@@ -1417,6 +1397,24 @@ export const ConversationSummaryWriteDataSchema = z
     skipped: z.enum(["edited_by_person"]).nullable(),
   })
   .strict();
+export const ConversationNoteCreateInputSchema = z
+  .object({
+    conversationId: ConversationIdInputSchema,
+    text: z.string().trim().min(1).max(50_000).describe("Internal note text."),
+    summary: z.boolean().optional().describe("Store the note as the conversation summary. Requires Edit and both revisions."),
+    referencedMessageId: ResourceShortIdSchema.nullable().optional().describe("Optional message reference for a regular note."),
+    expectedRevision: ExpectedRevisionInputSchema.optional().describe("Conversation revision before preparing a summary."),
+    expectedSummaryRevision: ExpectedRevisionInputSchema.optional().describe("Summary revision before preparing a summary."),
+  })
+  .strict()
+  .refine(
+    ({ summary, referencedMessageId, expectedRevision, expectedSummaryRevision }) =>
+      summary
+        ? referencedMessageId === undefined && expectedRevision !== undefined && expectedSummaryRevision !== undefined
+        : expectedRevision === undefined && expectedSummaryRevision === undefined,
+    "Only summaries take revisions. Supply both revisions and omit referencedMessageId for a summary.",
+  );
+export const ConversationNoteCreateDataSchema = z.union([CommentMutationDataSchema, SummaryNoteDataSchema]);
 export const ConversationReferenceEnsureInputSchema = z
   .object({
     conversationId: ConversationIdInputSchema,

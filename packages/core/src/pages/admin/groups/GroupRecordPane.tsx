@@ -1,18 +1,28 @@
-import { coreClient } from "@k2b/cloud/clients/core";
-import {
-  type GroupMemberEntry,
-  type GroupMembersPage,
-  GroupMembersPageSchema,
-  type GroupRecord,
-  GroupRecordSchema,
-} from "@k2b/cloud/contracts";
+import { type GroupMemberEntry, type GroupMembersPage, type GroupRecord, GroupRecordSchema } from "@k2b/cloud/contracts";
 import { groupDisplayName } from "@k2b/cloud/shared";
-import { query as dataQuery, mutation } from "@k2b/stdlib/solid";
+import { Link, refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Dialog, Failed, Icon, Input, Mark, Menu, Notice, Pane, RecordHead, useToast, VirtualList } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js";
+import {
+  Button,
+  Canvas,
+  Dialog,
+  Empty,
+  Failed,
+  Icon,
+  Illustration,
+  Input,
+  Mark,
+  Menu,
+  Pane,
+  RecordHead,
+  useToast,
+  VirtualList,
+} from "@k2b/ui/v2";
+import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-js";
 import { groupColor, Sign } from "../people/people.port";
 import { Line, Lines, LineWords, None, Sec } from "../people/record.port";
+import type { MembersDirectory } from "./directory";
 import { AddEntriesDialog, addEntry, type DeedResult, deed, EditGroupDialog, type Entry, removeEntry, searchEntries } from "./group-deeds";
 import { GroupSign } from "./groups.port";
 import { type GroupsMessages, groupsMessages } from "./messages";
@@ -44,6 +54,7 @@ const standing = (entry: GroupMemberEntry, t: GroupsMessages, locale: string) =>
 /** An open group: its head, everyone in it, and what it contains, opens, who manages it and what contains it. */
 export default function GroupRecordPane(props: {
   open: OpenGroup;
+  members: MembersDirectory;
   admin: boolean;
   listSearch: string;
   apps: GroupApps;
@@ -77,8 +88,8 @@ export default function GroupRecordPane(props: {
       when={current()}
       fallback={
         <Pane detail label={t().groups} back={{ label: t().groups, href: back() }}>
-          <Show when={props.open.failed} fallback={<Notice tone="warn">{t().groupMissing}</Notice>}>
-            <Failed text={t().groupFailed} onRetry={() => location.reload()} />
+          <Show when={props.open.failed} fallback={<Empty illustration={<Illustration name="missing" />} text={t().groupMissing} />}>
+            <Failed illustration={<Illustration name="error" />} text={t().groupFailed} onRetry={() => void refreshCurrentPath()} />
           </Show>
         </Pane>
       }
@@ -104,7 +115,7 @@ export default function GroupRecordPane(props: {
             const result = await deed("DELETE", `/${record().id}`, undefined, t().notDone);
             if (!result.ok) throw new Error(result.message);
           },
-          onSuccess: () => location.assign(back()),
+          onSuccess: () => void swapPage(back()),
           onError: (error) => toast(error.message, { status: "bad" }),
         });
         return (
@@ -199,7 +210,7 @@ export default function GroupRecordPane(props: {
           >
             <Canvas label={name()} sticky>
               <GroupBody
-                open={props.open}
+                members={props.members}
                 record={record()}
                 admin={props.admin}
                 listSearch={props.listSearch}
@@ -308,7 +319,7 @@ const removal =
   };
 
 const GroupBody = (props: {
-  open: OpenGroup;
+  members: MembersDirectory;
   record: GroupRecord;
   admin: boolean;
   listSearch: string;
@@ -323,31 +334,7 @@ const GroupBody = (props: {
   const locale = useLocale();
   const t = () => groupsMessages.resolve([locale()]).t;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const [details, setDetails] = createSignal(props.open.details);
-  const [search, setSearch] = createSignal(props.open.search);
-  const [retried, setRetried] = createSignal(false);
-  type Loaded = GroupMembersPage & { source: string };
-  const list = dataQuery.createInfinite<string, Loaded, string>({
-    source: search,
-    initial: { source: props.open.search, pages: props.open.members ? [{ ...props.open.members, source: props.open.search }] : [] },
-    enabled: () => retried() || props.open.members !== null || search() !== props.open.search,
-    loadPage: async (wanted, { cursor, abortSignal }) => {
-      const response = await coreClient.admin.core.groups[":id"].members.$get(
-        { param: { id: props.record.id }, query: { ...(wanted ? { q: wanted } : {}), ...(cursor ? { after: cursor } : {}) } },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(t().membersFailed);
-      return { ...GroupMembersPageSchema.parse(await response.json()), source: wanted };
-    },
-    getNextCursor: (page) => page.next,
-  });
-  const entries = createMemo(() => {
-    const seen = new Set<string>();
-    return list
-      .pages()
-      .flatMap((page) => page.items)
-      .filter((entry) => !seen.has(entry.id) && seen.add(entry.id));
-  });
+  const { search, details, entries, failed, searchFor, list } = props.members;
   const totals = () => list.pages()[0]?.totals ?? null;
   createEffect(
     on(
@@ -360,21 +347,9 @@ const GroupBody = (props: {
     const count = totals()?.all;
     if (count !== undefined) props.total(count);
   });
-  const current = () => list.pages()[0]?.source === search();
-  const failed = () => (list.pages().length === 0 ? !list.loading() : !current() && list.error() !== null);
   const core = () => props.record.source === "core";
   const address = (over: { member?: string; details?: boolean }) =>
     groupsHref(props.listSearch, props.record.id, { member: over.member ?? search(), details: over.details ?? details() });
-  const searchFor = (text: string) => {
-    history.replaceState(history.state, "", address({ member: text.trim() }));
-    setSearch(text.trim());
-  };
-  const show = (next: boolean) => (event: MouseEvent) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    history.replaceState(history.state, "", address({ details: next }));
-    setDetails(next);
-  };
   const kind = (entry: { kind: GroupMemberEntry["kind"] | "group" }) =>
     ({ person: t().person, guest: t().guest, agent: t().agent, group: t().group })[entry.kind];
   const person = (id: string) => (props.admin ? `/admin/people/${id}` : undefined);
@@ -410,12 +385,16 @@ const GroupBody = (props: {
     <div class="pl pl-record" data-port="">
       <div class="pl-grp" data-port="" data-details={details() ? "" : undefined}>
         <nav class="pl-gtabs" aria-label={t().parts}>
-          <a href={address({ details: false })} aria-current={details() ? undefined : "page"} onClick={show(false)}>
+          <Link
+            href={address({ details: false })}
+            aria-current={details() ? undefined : "page"}
+            onNavigate={() => props.members.show(false)}
+          >
             {t().members} <Show when={totals()}>{(found) => <b>{number(found().all)}</b>}</Show>
-          </a>
-          <a href={address({ details: true })} aria-current={details() ? "page" : undefined} onClick={show(true)}>
+          </Link>
+          <Link href={address({ details: true })} aria-current={details() ? "page" : undefined} onNavigate={() => props.members.show(true)}>
             {t().details}
-          </a>
+          </Link>
         </nav>
         <div class="pl-gmem">
           <Sec
@@ -432,23 +411,32 @@ const GroupBody = (props: {
                   label={t().searchMembers}
                   placeholder={t().searchMembers}
                   value={search()}
-                  send={{ action: groupHref(props.record.id), params: [["q", props.listSearch]], onSearch: searchFor }}
+                  send={{
+                    action: groupHref(props.record.id),
+                    params: new URLSearchParams({
+                      ...(props.listSearch ? { q: props.listSearch } : {}),
+                      ...(details() ? { details: "" } : {}),
+                    }),
+                    onSearch: searchFor,
+                  }}
                 />
               </Show>
             }
           >
             <Show
               when={!failed()}
-              fallback={<Failed text={t().membersFailed} onRetry={() => (retried() ? void list.refresh() : setRetried(true))} />}
+              fallback={<Failed illustration={<Illustration name="error" />} text={t().membersFailed} onRetry={props.members.retry} />}
             >
               <Show
                 when={entries().length > 0}
                 fallback={
-                  <None>
-                    <Show when={search()} fallback={t().nobodyYet}>
-                      {t().noMemberMatch({ search: search() })}
-                    </Show>
-                  </None>
+                  <Show when={search()} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().nobodyYet} />}>
+                    <Empty
+                      illustration={<Illustration name="search" />}
+                      text={t().noMemberMatch({ search: search() })}
+                      inlineAction={{ label: t().clearSearch, onClick: () => searchFor("") }}
+                    />
+                  </Show>
                 }
               >
                 <VirtualList

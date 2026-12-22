@@ -150,7 +150,10 @@ export type AiStreamState = {
 };
 
 /** Transport-neutral conversation snapshot or ordered turn update. */
-export type AiStreamEvent = AiStreamState | AiWireEvent;
+export type AiStreamEvent =
+  | AiStreamState
+  | AiWireEvent
+  | { type: "next_message"; messageId: string; suggestion: NonNullable<AiStoredMessage["suggestedNextMessage"]> };
 
 /** @deprecated Use AiStreamEvent. SSE is only one transport for the protocol. */
 export type AiStreamSseEvent = AiStreamEvent;

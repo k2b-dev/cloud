@@ -3,76 +3,43 @@ title: API Docs
 navTitle: API Docs
 section: Platform
 order: 340
-description: Live OpenAPI references from the Cloud apps that publish an API contract.
+description: Find the HTTP operations and schemas available on your Cloud installation.
 tags: [api-docs, openapi, cli]
-updated: 2026-09-29
+updated: 2026-12-21
 ---
 
 # API Docs
 
-API Docs collects the OpenAPI references published by currently registered
-Cloud apps. Use it to find an operation, read its request and response schemas,
-or retrieve a live contract for tooling without searching application source.
+Use [API Docs](/en/apps/api-docs/guide) to check what your installation
+runs today, including third-party apps. Use the [Fibel API reference](/en/apps/api)
+to browse the contracts shipped with this version of Cloud.
 
-## Use API Docs
-
-- Choose the app that owns the data or action you want to integrate.
-- Search by operation name, route, field, or schema.
-- Open an operation to inspect its method, path, parameters, request body,
-  responses, and declared authentication.
-- Compare reusable schemas before creating a client or mapping data.
-- Retrieve the raw OpenAPI document when another tool needs the live contract.
+Choose an operation and select **Reference** to inspect its contract.
+Select **TypeScript** or **cURL** to copy an example. Replace `cloud.example`,
+the sample values and any file paths before running it. For a bearer
+token, set `CLOUD_TOKEN` in your own environment. The reference never
+asks for a credential or sends the example to your installation.
 
 ## Understand the API Docs model
 
-| Resource or surface | Responsibility |
-| --- | --- |
-| API source | One registered app and the OpenAPI URL it publishes |
-| Operation | An HTTP method and path with parameters, schemas, and responses |
-| Schema | A reusable request or response shape from the owning app |
-| Security metadata | The credentials an operation declares it accepts |
-| Source selector | The browser control for switching between app references |
-
-Only apps that publish a safe OpenAPI source appear in API Docs. The list
-changes with the live app registry, so a missing app may be offline or may not
-publish an OpenAPI contract.
-
-An operation that validates its input lists a `400` response for input that
-fails validation. Unless the app documents another body, it is a JSON object
-with a `message` and, when the app returns a stable error, a `code`. A request
-body that cannot be parsed, such as malformed JSON, gets a `400` with a
-plain-text message instead.
+Each source is one app's OpenAPI document. An operation pairs a method
+with a path. Its schemas describe the inputs and possible responses.
+You can [export the document](/en/apps/api-docs/automation) for a client
+generator or a contract test.
 
 ## How API Docs fits Cloud
 
-API Docs aggregates contracts; it does not own the operations or merge their
-schemas into one API. Each app remains responsible for the accuracy of its own
-reference. Published security metadata describes accepted credentials but does
-not enforce access, and seeing an operation does not grant permission to call
-it.
+API Docs lists registered sources available to you. Each app owns its
+contract and checks access when you call it. Seeing an operation in the
+reference gives you no additional permissions.
 
 ## Related developer documentation
 
-Developers can read
-[Typed HTTP APIs](/en/docs/server/http),
-[Define an application](/en/docs/build/define-app), and
-[Route policies](/en/docs/identity/route-policies) for publishing and enforcing
-an application's API contract.
-
-## Search API Docs from the terminal
-
-The native CLI module uses the same live source list as the browser app:
-
-```bash
-cld api-docs list --json
-cld api-docs search "account request" --app accounts --json
-```
-
-Run `cld api-docs help` for operation lookup and raw specification output. A
-query can only return contracts that the current deployment is publishing.
+[Document a typed HTTP API](/en/docs/server/http), publish its location in
+[the app definition](/en/docs/build/define-app) and set
+[route policies](/en/docs/identity/route-policies) for access.
 
 ## Deployment requirements
 
-See [Deployment requirements](/en/docs/operations/deployment-requirements) for
-this app’s startup prerequisites, optional integrations, configuration and
-functional checks.
+See [deployment requirements](/en/docs/operations/deployment-requirements)
+for app registration and startup checks.

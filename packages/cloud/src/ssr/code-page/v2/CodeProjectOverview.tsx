@@ -1,5 +1,5 @@
-import { useToast, VisuallyHidden } from "@k2b/ui/v2";
-import { For, type JSX, Show } from "solid-js";
+import { Seam, useToast, VisuallyHidden } from "@k2b/ui/v2";
+import { createSignal, For, type JSX, Show } from "solid-js";
 import { missingCodeChat } from "../CodeChatBinding";
 import type { CodeLive } from "../CodeLiveStrip";
 import type { CodeChatBinding, CodePageAutomation, CodePageData, CodePageLatestRun, CodePageReady, CodePageRun } from "../data";
@@ -33,6 +33,7 @@ export function CodeProjectOverview(props: {
   const v = props.text.v;
   const t = props.text.t;
   const toast = useToast();
+  const [sidebar, setSidebar] = createSignal(300);
   const editor = () => props.state.permission === "editor";
   const routes = () => codeRoutes(props.state);
   // Download URLs come from the server's route projection only; the browser never builds one.
@@ -99,7 +100,7 @@ export function CodeProjectOverview(props: {
       (props.state.words?.current?.mayDo.items ?? []).some((row) => row.target?.ref.type === "core.ai.chat"));
   const ai = () => props.state.code.ai;
   const megabytes = (bytes: number) => (bytes / 1_000_000).toLocaleString(props.text.locale(), { maximumFractionDigits: 1 });
-  const usd = (amount: number) => amount.toLocaleString(props.text.locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const formatCost = (amount: number) => amount.toLocaleString(props.text.locale(), { minimumFractionDigits: 2, maximumFractionDigits: 6 });
   // A bar never vanishes below 2 %; a zero allowance (AI switched off for Code) reads as used up.
   const share = (used: number, limit: number) => (limit > 0 ? Math.max(2, Math.min(100, (used / limit) * 100)) : 100);
   const runsAsText = () => {
@@ -109,7 +110,7 @@ export function CodeProjectOverview(props: {
     return other.name ? v().runsAsPersonText({ name: other.name }) : v().runsAsOwnerText;
   };
   return (
-    <div class="cp-cols cp-ov">
+    <div class="cp-cols cp-ov" style={{ "--cp-sidebar": `${sidebar()}px` }}>
       <div class="cp-main">
         <section class="cp-sec">
           <h2>
@@ -316,6 +317,15 @@ export function CodeProjectOverview(props: {
           <section class="cp-sec">{props.footer}</section>
         </Show>
       </div>
+      <Seam
+        label={v().runsAsTitle}
+        after
+        min={260}
+        reset={300}
+        value={sidebar()}
+        onChange={setSidebar}
+        max={(row) => Math.max(260, row.clientWidth - 401)}
+      />
       <aside class="cp-ctx" aria-label={v().runsAsTitle}>
         <section class="cp-sec">
           <h2>
@@ -393,12 +403,12 @@ export function CodeProjectOverview(props: {
                 {(day) => (
                   <div>
                     <dt>{v().aiToday}</dt>
-                    <Show when={day().spentUsd !== null} fallback={<dd class="cp-muted">{v().aiUnmeasured}</dd>}>
+                    <Show when={day().spent !== null} fallback={<dd class="cp-muted">{v().aiUnmeasured}</dd>}>
                       <dd>
                         <span class="cp-prog" aria-hidden="true">
-                          <b style={{ width: `${share(day().spentUsd ?? 0, day().limitUsd)}%` }} />
+                          <b style={{ width: `${share(day().spent ?? 0, day().limit)}%` }} />
                         </span>
-                        {v().aiOf({ used: usd(day().spentUsd ?? 0), limit: usd(day().limitUsd) })}
+                        {v().aiOf({ unit: day().unit, used: formatCost(day().spent ?? 0), limit: formatCost(day().limit) })}
                       </dd>
                     </Show>
                   </div>

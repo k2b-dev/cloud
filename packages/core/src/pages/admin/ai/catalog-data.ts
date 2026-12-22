@@ -12,6 +12,7 @@ import {
 } from "@k2b/cloud/ai/admin";
 import { coreSettings } from "@k2b/cloud/services";
 import type { AiModel, AiModelSlot, AiModelUsage, AiModelVariant, AiProvider, AiQuotaConfig } from "@k2b/cloud/shared";
+import { hasBillableAiPricing } from "@k2b/cloud/shared";
 import type { BackgroundCostState } from "../settings/_components/AiBackgroundBudget";
 import type { AiAreaQuery } from "./area";
 import type { AiCatalogIndex } from "./presentation";
@@ -71,22 +72,22 @@ export type AiCatalog = Awaited<ReturnType<typeof readAiAdminCatalog>> & { index
  * Providers: the overview's providers with what the view shows of the catalog (`aiProvidersView`); an open provider
  * with its connection and models, an open model with its variants, use and access, or the provider's connection form.
  * The provider, its models and the model's variants come from the catalog the page read; only the model's access is
- * read here.
+ * read here, along with the accounting unit for the price fields.
  */
 export const loadAiProviders = async ({ overview, providers, index }: AiCatalog, query: AiAreaQuery) => {
   const provider: AiProvider | null = (query.p ? providers.find((candidate) => candidate.id === query.p) : undefined) ?? null;
   const opened = query.m && provider ? index.models.find((model) => model.id === query.m) : undefined;
   const variants = opened ? index.variants.filter((variant) => variant.modelId === opened.id) : [];
-  const [access, usage, quota] = opened
-    ? await Promise.all([
-        aiModelAccess.listForAdmin().catch(quiet),
-        aiModelUsage(
+  const [access, usage, quota] = await Promise.all([
+    opened ? aiModelAccess.listForAdmin().catch(quiet) : null,
+    opened
+      ? aiModelUsage(
           variants.map((variant) => variant.id),
           [opened.id],
-        ).catch((): AiModelUsage | null => null),
-        quotaAdminConfig().catch(() => null),
-      ])
-    : [null, null, null];
+        ).catch((): AiModelUsage | null => null)
+      : null,
+    provider ? aiQuotas.config().catch(() => null) : null,
+  ]);
   const model: ModelDetail | null = opened && access !== failed ? { ...opened, variants, access: access?.[opened.id] } : null;
   return {
     overview,
@@ -95,7 +96,7 @@ export const loadAiProviders = async ({ overview, providers, index }: AiCatalog,
     provider,
     model,
     usage: model ? usage : null,
-    accountingUnit: model ? (quota?.unit ?? null) : null,
+    accountingUnit: quota?.unit ?? null,
     /** The address names a model whose access the page could not read (not one that is gone). */
     detailFailed: access === failed,
   };
@@ -123,7 +124,6 @@ export const loadAiBudgets = async (index: AiCatalogIndex, options: { brake?: bo
           .then(
             (state): BackgroundCostState => ({
               used: state.used,
-              reserved: state.reserved,
               unknown: state.unknown,
               stoppedAt: state.stoppedAt ? state.stoppedAt.toISOString() : null,
             }),
@@ -142,7 +142,7 @@ export const loadAiBudgets = async (index: AiCatalogIndex, options: { brake?: bo
         id: model.id,
         label: model.label,
         providerId: model.providerId,
-        priced: Boolean(model.pricing && (model.pricing.inputPerMillion > 0 || model.pricing.outputPerMillion > 0)),
+        priced: hasBillableAiPricing(model.pricing),
       })),
   };
 };

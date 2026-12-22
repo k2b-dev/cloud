@@ -659,7 +659,14 @@ for (const known of [true, false]) {
           {
             type: "cloud.panel.context",
             v: 1,
-            context: { v: 1, seq: 1, pageId: crypto.randomUUID(), app: "fixture", scope: { type: "inventory.collection", id: "Shelf-7" } },
+            context: {
+              v: 1,
+              seq: 1,
+              pageId: crypto.randomUUID(),
+              app: "inventory",
+              scope: { type: "inventory.base", id: "Base-1" },
+              open: [{ type: "inventory.collection", id: "Shelf-7" }],
+            },
           },
           location.origin,
         );
@@ -792,6 +799,13 @@ test("Chat follows only the latest host place when earlier places answer late", 
     await drawn();
     expect(new URL(frame().url()).pathname).toBe(`/app/chat/panel/c/${ids["Dock-3"]}`);
     expect(await shows(header, "Rampe Nord").count()).toBe(1);
+    // A follow must not move an unfinished message to the next discussion.
+    const composer = panel.locator('.chat-conversation textarea:not([aria-hidden="true"])');
+    await composer.fill("Draft for the dock");
+    await move("Shelf-7");
+    await drawn();
+    expect(new URL(frame().url()).pathname).toBe(`/app/chat/panel/c/${ids["Dock-3"]}`);
+    expect(await composer.inputValue()).toBe("Draft for the dock");
   } finally {
     for (const release of gates.values()) release();
     fixture.allowChatContext(false);

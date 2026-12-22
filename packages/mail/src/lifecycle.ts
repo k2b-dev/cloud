@@ -4,9 +4,7 @@ import { logger, startRuntimeInterval, stopRuntimeResources } from "@k2b/cloud/s
 import { stopMailDraftConnections } from "./api/draft-document-socket";
 import type { createMailNotificationService } from "./notifications";
 import { commandRuntime, mailRuntime } from "./service";
-import { applicationAiRuntime } from "./service/application-ai-runtime";
 import { startAttachmentFileBackfill, stopAttachmentFileBackfill } from "./service/attachment-file-index";
-import { startConversationSummaryRuntime, stopConversationSummaryRuntime } from "./service/conversation-summary-jobs";
 import { stopDraftDocumentPruning } from "./service/draft-document-log";
 import { stopDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
 import { draftDocumentSnapshots, stopDraftDocumentSnapshots } from "./service/draft-document-snapshots";
@@ -33,9 +31,7 @@ export const createMailLifecycle = (mailNotifications: MailNotifications): AppLi
       stopDraftDocumentPruning,
       stopConversationViewCountCache,
       stopAttachmentFileBackfill,
-      () => stopConversationSummaryRuntime(),
       () => mailRuntime.stop(),
-      applicationAiRuntime.stop,
       () => commandRuntime.stop(),
       () => mailNotifications.stop(),
       stopDraftDocumentCancellation,
@@ -59,7 +55,7 @@ export const createMailLifecycle = (mailNotifications: MailNotifications): AppLi
             }
           },
           onError: (error) =>
-            logger("mail:retired-rules").error("Retired Mail rule broker cleanup failed; retrying", {
+            logger("mail:retired-rules").error("Retired Mail work cleanup failed; retrying", {
               error: error instanceof Error ? error.message : String(error),
             }),
         });
@@ -68,8 +64,6 @@ export const createMailLifecycle = (mailNotifications: MailNotifications): AppLi
         await mailNotifications.start();
         await mailRuntime.start();
         await commandRuntime.start();
-        await applicationAiRuntime.start();
-        await startConversationSummaryRuntime();
         startAttachmentFileBackfill();
       } catch (startError) {
         try {

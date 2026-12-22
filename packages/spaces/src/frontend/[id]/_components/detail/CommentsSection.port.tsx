@@ -119,22 +119,21 @@ export default function CommentsSection(props: Props) {
     false,
   );
 
-  // Ported from the approved mockup v6 (frame "task", styles in item.port.css): the section's head counts the comments and
-  // loads earlier ones; each comment its face, its writer, its time and its words; the composer with its foot (the hint
-  // and "Post comment"), in the open item's Canvas.
   return (
     <section class="it-sec" data-port="" aria-label={props.recurrenceId ? t.occurrenceComments : t.comments}>
-      <h3 class="it-sh">
-        {props.recurrenceId ? t.occurrenceComments : t.comments}
-        <em>{props.total}</em>
-        <Show when={props.hasMore}>
-          <span class="it-sh-act">
-            <Button variant="text" icon="chevron-up" disabled={props.loadingMore} onClick={() => void props.onLoadMore()}>
-              {t.loadEarlierComments}
-            </Button>
-          </span>
-        </Show>
-      </h3>
+      <Show when={props.total > 0 || props.hasMore}>
+        <h3 class="it-sh">
+          {props.recurrenceId ? t.occurrenceComments : t.comments}
+          <em>{props.total}</em>
+          <Show when={props.hasMore}>
+            <span class="it-sh-act">
+              <Button variant="text" icon="chevron-up" disabled={props.loadingMore} onClick={() => void props.onLoadMore()}>
+                {t.loadEarlierComments}
+              </Button>
+            </span>
+          </Show>
+        </h3>
+      </Show>
       <Show when={props.loaded && readFailed()}>
         <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void props.onRetry() }]}>
           {t.commentsRefreshFailed}
@@ -201,16 +200,30 @@ export default function CommentsSection(props: Props) {
               value={draft()}
               onChange={setDraft}
               placeholder={t.commentPlaceholder}
-              rows={4}
+              rows={2}
+              actions={(insert) => (
+                <>
+                  <Button
+                    variant="ghost"
+                    icon="at"
+                    label={t.insertAt}
+                    disabled={createCommentMutation.loading()}
+                    onClick={() => insert("@")}
+                  />
+                  <Button
+                    variant="primary"
+                    icon="arrow-up"
+                    label={t.postComment}
+                    busy={createCommentMutation.loading()}
+                    disabled={!draft().trim()}
+                    onClick={() => void post()}
+                  />
+                </>
+              )}
               disabled={createCommentMutation.loading()}
               onSubmit={() => void post()}
             />
           </Field>
-          <div class="it-cf">
-            <Button busy={createCommentMutation.loading()} disabled={!draft().trim()} onClick={() => void post()}>
-              {t.postComment}
-            </Button>
-          </div>
         </div>
       </Show>
       <Show when={editing()}>

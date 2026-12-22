@@ -2,19 +2,26 @@ import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import { navigate } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { Band, Disclosure, Empty, Failed, Input, List, Loading, Menu, Notice, Row, Section, useLocale } from "@k2b/ui/v2";
+import { Band, Disclosure, Empty, Failed, Illustration, Input, List, Loading, Menu, Notice, Row, Section, useLocale } from "@k2b/ui/v2";
 import { defineListQuery, field } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import type { z } from "zod";
 import { chatMessages } from "../../messages";
 import type { ConversationSchema } from "../../service/contracts";
-import { channelLine } from "../ChatList";
-import { viewIcon } from "../ChatThreads";
-import { listTime } from "../chat-format";
+import { channelLine, listTime } from "../chat-format";
 import { createChannelCatalog, type DiscoverChannelsProps } from "../DiscoverChannels";
 import { createForYouList, type ForYouItem, forYouPlace, forYouTitle } from "../ForYou";
 import { createDirectoryPages } from "../SystemThreadDirectory";
-import { activeThreads, archivedThreads, type Thread, type ThreadList, type ThreadView, threadHref, threadIcon } from "../threads";
+import {
+  activeThreads,
+  archivedThreads,
+  type Thread,
+  type ThreadList,
+  type ThreadView,
+  threadHref,
+  threadIcon,
+  viewIcon,
+} from "../threads";
 
 type Conversation = z.infer<typeof ConversationSchema>;
 /** The longest search the server takes (channels, members, discussions). */
@@ -33,7 +40,7 @@ export function ForYouV2(props: {
   basePath: string;
   dateConfig: DateContext;
   now: () => Date;
-  onOpen: (item: ForYouItem) => Promise<void> | void;
+  onOpen: (item: ForYouItem, navigation: LinkNavigateEvent) => Promise<void> | void;
 }): JSX.Element {
   const locale = useLocale();
   const t = () => chatMessages.resolve([locale()]).t;
@@ -42,13 +49,13 @@ export function ForYouV2(props: {
   return (
     <Switch>
       <Match when={list.status() === "failed" && list.items().length === 0}>
-        <Failed text={t().forYouFailed} onRetry={() => void list.load()} />
+        <Failed illustration={<Illustration name="error" />} text={t().forYouFailed} onRetry={() => void list.load()} />
       </Match>
       <Match when={list.status() === "loading" && list.items().length === 0}>
         <Loading rows={6} lines={2} />
       </Match>
       <Match when={list.items().length === 0 && !list.incomplete()}>
-        <Empty icon="at" text={t().forYouEmpty} />
+        <Empty illustration={<Illustration name="inbox" />} text={t().forYouEmpty} />
       </Match>
       <Match when={true}>
         <Show when={list.incomplete() || list.status() === "failed"}>
@@ -74,7 +81,7 @@ export function ForYouV2(props: {
                   unread={item.unread}
                   time={listTime(item.message.createdAt, props.now(), config())}
                   href={threadHref(item.conversation.id, item.thread.id, item.message.id, props.basePath)}
-                  onNavigate={() => props.onOpen(item)}
+                  onNavigate={(navigation) => props.onOpen(item, navigation)}
                 />
               )}
             </For>
@@ -123,7 +130,7 @@ export function ThreadsPageV2(props: {
   return (
     <Switch>
       <Match when={props.status === "failed"}>
-        <Failed text={t().threadsLoadFailed} onRetry={props.onRetry} />
+        <Failed illustration={<Illustration name="error" />} text={t().threadsLoadFailed} onRetry={props.onRetry} />
       </Match>
       <Match when={true}>
         <Section title={chatV2Messages.resolve([locale()]).t.threads} count={activeThreads(props.threads).length || undefined}>
@@ -142,7 +149,10 @@ export function ThreadsPageV2(props: {
           </Show>
         </Section>
         <Show when={props.status === "ready" && activeThreads(props.threads).length === 0}>
-          <Empty icon="hash" text={props.conversation.permission === "admin" ? t().noThreadsYetAdmin : t().noThreadsYet} />
+          <Empty
+            illustration={<Illustration name="welcome" />}
+            text={props.conversation.permission === "admin" ? t().noThreadsYetAdmin : t().noThreadsYet}
+          />
         </Show>
       </Match>
     </Switch>
@@ -270,13 +280,16 @@ export function SystemThreadDirectoryV2(props: {
   return (
     <Switch>
       <Match when={pages.status() === "failed" && !pages.page()}>
-        <Failed text={t().threadsLoadFailed} onRetry={() => void pages.load()} />
+        <Failed illustration={<Illustration name="error" />} text={t().threadsLoadFailed} onRetry={() => void pages.load()} />
       </Match>
       <Match when={!pages.page()}>
         <Loading rows={5} lines={2} />
       </Match>
       <Match when={pages.status() === "ready" && pages.page()?.items.length === 0 && pages.page()?.nextCursor == null}>
-        <Empty icon="messages" text={state().search || state().filters.filter ? t().noThreadMatches : t().noItemThreads} />
+        <Empty
+          illustration={<Illustration name={state().search ? "search" : state().filters.filter ? "filter" : "inbox"} />}
+          text={state().search || state().filters.filter ? t().noThreadMatches : t().noItemThreads}
+        />
       </Match>
       <Match when={true}>
         <List label={t().threadsIn({ title: props.conversation.title })}>
@@ -335,13 +348,16 @@ export function DiscoverChannelsV2(props: DiscoverChannelsProps): JSX.Element {
       </Band>
       <Switch>
         <Match when={catalog.error() && catalog.rows.length === 0}>
-          <Failed text={t().channelListFailed} onRetry={catalog.retry} />
+          <Failed illustration={<Illustration name="error" />} text={t().channelListFailed} onRetry={catalog.retry} />
         </Match>
         <Match when={catalog.busy() && catalog.rows.length === 0}>
           <Loading rows={6} lines={2} />
         </Match>
         <Match when={catalog.rows.length === 0}>
-          <Empty icon="speakerphone" text={props.query ? t().channelSearchEmpty({ query: props.query }) : t().noChannels} />
+          <Empty
+            illustration={<Illustration name={props.query ? "search" : "welcome"} />}
+            text={props.query ? t().channelSearchEmpty({ query: props.query }) : t().noChannels}
+          />
         </Match>
         <Match when={true}>
           <Show when={catalog.error()}>

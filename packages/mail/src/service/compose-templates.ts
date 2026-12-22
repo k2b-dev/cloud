@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { audit } from "@k2b/cloud/services";
 import { stripImageMetadata } from "@k2b/cloud/services/image-metadata";
@@ -38,6 +39,7 @@ import {
 import { withShortIdDb } from "../lib/short-id";
 import { draftVisibleTo, getMailboxAccess, requireMailboxAccess, requireMailboxPermission } from "./access";
 import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext, userBackedActor } from "./auth";
+import { mailWriteBucket } from "./blob-objects";
 import { sha256Text } from "./canonical";
 import {
   type ComposeRenderContext,
@@ -57,13 +59,16 @@ import { mailboxLogoFailure } from "./mailbox-logo-errors";
 import { validateMailboxLogoImage } from "./mailbox-logo-image";
 import {
   currentMailboxLogo,
+  currentMailboxLogoMetadata,
   type DbMailboxLogo,
   deleteUnusedMailboxLogoVersions,
   mailboxLogoContentId,
   mailboxLogoDataUrl,
   mailboxLogoSha256,
   mapMailboxLogo,
+  type StoredMailboxLogo,
 } from "./mailbox-logos";
+import { storeReadableBlob } from "./message-blobs";
 import type { OutboundDraftSnapshot } from "./outbound-mime";
 import { senderIdentityUnverified } from "./sender-identity-errors";
 
@@ -708,7 +713,7 @@ export const updateMailboxComposeStyle = async (params: {
 export const getMailboxComposeLogo = async (context: MailRequestContext, mailboxId: string): Promise<Result<MailboxComposeLogo>> => {
   const allowed = await requireMailboxAccess(context, mailboxId, "write");
   if (!allowed.ok) return allowed;
-  return ok(mapMailboxLogo(await currentMailboxLogo(sql, mailboxId, false)));
+  return ok(mapMailboxLogo(await currentMailboxLogo(mailboxId)));
 };
 
 export const updateMailboxComposeLogo = async (params: {
@@ -733,6 +738,12 @@ export const updateMailboxComposeLogo = async (params: {
   const image = validateMailboxLogoImage(content);
   if (!image.ok) return fail(mailboxLogoFailure("damaged"));
   try {
+    const objectMode = mailWriteBucket();
+    if (objectMode) {
+      const allowed = await requireMailboxPermission(params.context, params.mailboxId, "admin", sql);
+      if (!allowed.ok) return allowed;
+    }
+    const blob = objectMode ? await storeReadableBlob(Readable.from([content]), content.byteLength) : null;
     return await sql.begin(async (tx) => {
       // Lock the mailbox before the permission check, so a concurrent access revocation either finishes first or waits.
       const [mailbox] = await tx<{ name: string; logo_version_id: string | null }[]>`
@@ -748,9 +759,9 @@ export const updateMailboxComposeLogo = async (params: {
       if (!actorId || actor.kind === "workflow" || actor.kind === "system") return fail(err.forbidden("Logo editor is invalid"));
       const alt = mailboxLogoAltTextSchema.safeParse(parsed.data.altText ?? mailbox.name);
       if (!alt.success) return fail(mailboxLogoFailure("invalidAltText"));
-      const [row] = await tx<DbMailboxLogo[]>`
-        INSERT INTO mail.mailbox_logo_versions (mailbox_id, content, content_type, pixel_width, pixel_height, display_width, alt_text, sha256, created_by_actor_kind, created_by_actor_id)
-        VALUES (${params.mailboxId}::uuid, ${content}, ${image.data.contentType}, ${image.data.width}, ${image.data.height}, ${parsed.data.displayWidth ?? 200}, ${alt.data}, ${mailboxLogoSha256(content)}, ${actor.kind}, ${actorId}::uuid)
+      const [row] = await tx<StoredMailboxLogo[]>`
+        INSERT INTO mail.mailbox_logo_versions (mailbox_id, content,blob_id,byte_length,content_type, pixel_width, pixel_height, display_width, alt_text, sha256, created_by_actor_kind, created_by_actor_id)
+        VALUES (${params.mailboxId}::uuid, ${blob ? null : content},${blob?.id ?? null}::uuid,${content.byteLength},${image.data.contentType}, ${image.data.width}, ${image.data.height}, ${parsed.data.displayWidth ?? 200}, ${alt.data}, ${mailboxLogoSha256(content)}, ${actor.kind}, ${actorId}::uuid)
         RETURNING *
       `;
       if (!row) throw new Error("Logo insert returned no row");
@@ -770,7 +781,7 @@ export const updateMailboxComposeLogo = async (params: {
         tx,
       );
       await deleteUnusedMailboxLogoVersions({ mailboxId: params.mailboxId, limit: 100 }, tx);
-      return ok(mapMailboxLogo(row));
+      return ok(mapMailboxLogo({ ...row, content }));
     });
   } catch {
     return fail(err.internal("Failed to update mailbox logo"));
@@ -878,13 +889,13 @@ const mailboxStyleSource = async (db: SqlClient, mailboxId: string): Promise<str
   return style?.custom_css ?? "";
 };
 
-const composeLogo = (logo: DbMailboxLogo, src: string) => ({
+const composeLogo = (logo: DbMailboxLogo | StoredMailboxLogo, src: string) => ({
   src,
   altText: logo.alt_text,
   displayWidth: logo.display_width,
   pixelWidth: logo.pixel_width,
   pixelHeight: logo.pixel_height,
-  byteLength: logo.content.byteLength,
+  byteLength: "byte_length" in logo ? logo.byte_length : logo.content.byteLength,
 });
 
 export const renderComposeDraft = async (params: {
@@ -915,7 +926,8 @@ export const renderComposeDraft = async (params: {
           AND kind = 'signature' AND archived_at IS NULL
       `
     : [];
-  const logo = await currentMailboxLogo(db, params.mailboxId, params.logoSource === "cid");
+  const previewLogo = params.logoSource === "data" ? await currentMailboxLogo(params.mailboxId) : null;
+  const logo = params.logoSource === "cid" ? await currentMailboxLogoMetadata(db, params.mailboxId, true) : previewLogo;
   const contentId = logo ? mailboxLogoContentId(logo.id, context.data.sender.email) : "";
   const quote = parsed.data.quoteSource
     ? await loadDraftSourceQuote({
@@ -928,7 +940,7 @@ export const renderComposeDraft = async (params: {
     : ok(null);
   if (!quote.ok) return quote;
   const rendered = renderComposeContent({
-    logo: logo ? composeLogo(logo, params.logoSource === "cid" ? `cid:${contentId}` : mailboxLogoDataUrl(logo)) : null,
+    logo: logo ? composeLogo(logo, previewLogo ? mailboxLogoDataUrl(previewLogo) : `cid:${contentId}`) : null,
     signature: signature?.body_template ?? null,
     quoteSource: parsed.data.quoteSource,
     sourceQuote: quote.data,
@@ -947,7 +959,7 @@ export const renderComposeDraft = async (params: {
             versionId: logo.id,
             sha256: logo.sha256,
             contentType: logo.content_type,
-            byteLength: logo.content.byteLength,
+            byteLength: "byte_length" in logo ? logo.byte_length : logo.content.byteLength,
             contentId,
           }
         : null,
@@ -986,7 +998,7 @@ export const previewComposeSignature = async (params: {
     actor: actorRefFromRequest(params.context),
   });
   if (!context.ok) return context;
-  const logo = await currentMailboxLogo(sql, params.mailboxId, false);
+  const logo = await currentMailboxLogo(params.mailboxId);
   const block = renderComposeSignatureBlock({
     signature: signature?.body_template ?? null,
     context: context.data,

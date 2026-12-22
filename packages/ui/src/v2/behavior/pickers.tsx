@@ -29,6 +29,8 @@ export type RangeOptions = {
 };
 
 export type RangeParts = {
+  /** Apply one value as a complete gesture, with the same limits and step as a drag. */
+  reset: (value: number, event: MouseEvent) => void;
   Root: SlotComponent;
   /** The area that takes pointer presses; the track and the thumb stand in it. */
   Control: SlotComponent;
@@ -54,6 +56,14 @@ export function useRange(options: () => RangeOptions): RangeParts {
     };
   });
   return {
+    reset(value, event) {
+      const before = handle.api.getValue();
+      // setValue asks the owner to change and respects a disabled fieldset. Unlike a drag it has no
+      // later pointerup to commit the value the owner accepted.
+      if (!handle.api.setValue(value, { reason: "reset", event })) return;
+      const next = handle.api.getValue();
+      if (typeof next === "number" && next !== before) options().onValueCommit?.(next);
+    },
     Root: slotComponent(handle, "root", "div"),
     Control: slotComponent(handle, "control", "div"),
     Track: slotComponent(handle, "track", "div"),

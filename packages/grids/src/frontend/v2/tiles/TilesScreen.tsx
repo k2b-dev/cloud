@@ -1,4 +1,4 @@
-import { Button, Canvas, Empty, Failed, FilterBar, type FilterBarViews, Loading, Pane, useLocale } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, Failed, FilterBar, type FilterBarViews, Illustration, Loading, Pane, useLocale } from "@k2b/ui/v2";
 import type { ListQuery, ListQueryField, ListQueryState } from "@k2b/ui/v2/list-query";
 import { type JSX, Show } from "solid-js";
 import KindSwitch from "../views/KindSwitch";
@@ -70,7 +70,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
       head={props.head}
       status={
         <FilterBar
-          history="push"
+          history="manual"
           query={props.query}
           state={props.state}
           base={props.viewState}
@@ -136,9 +136,9 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
               when={props.tiles.length > 0}
               fallback={
                 <Empty
-                  icon="layout-grid"
+                  illustration={<Illustration name={filtered() ? "filter" : "welcome"} />}
                   text={filtered() ? t().noMatches : t().noRecords}
-                  action={filtered() ? undefined : { label: props.table.record, icon: "plus", href: props.newRecord }}
+                  inlineAction={filtered() ? undefined : { label: props.table.record, href: props.newRecord }}
                 />
               }
             >

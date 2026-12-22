@@ -292,6 +292,7 @@ export const rule: Rule = {
       "--mail-tag", // MailConversationRow.tsx: the color of each tag chip
       "--mail-peer-color", // MailComposer.tsx: the caret colour of a person writing along in a shared draft
       "--mail-list-share", // MailListHandle.tsx: the person's list share in percent, rendered as a style rule
+      "--cp-sidebar", // CodeProjectOverview.tsx: the resizable context column in a project
       "--gs-list-w", // global-search.port.tsx: the result list's dragged width, from the k2b-search-layout cookie
       "--mail-upload-progress", // MailComposerAttachments.tsx: how far an upload got, as the fill of its bar
       "--cloud-panel-width-set", // Layout.tsx and browser/panel-slot.ts: the panel width the reader saved

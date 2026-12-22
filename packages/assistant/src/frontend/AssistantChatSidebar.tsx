@@ -9,8 +9,6 @@ import {
   type DropdownItem,
   formatFileViewSize,
   IconButton,
-  Lightbox,
-  type LightboxItem,
   Placeholder,
   prompts,
   Section,
@@ -43,6 +41,7 @@ import {
   openAssistantKnowledgeSearch,
   openAssistantMarkdown,
 } from "./AssistantContextContent";
+import { AssistantFileGallery, type AssistantGallery } from "./AssistantFilePreview";
 import { assistantResourceTypeLabel } from "./assistant-context";
 import { type ChatSidebarCopy, chatSidebarMessages } from "./chat-sidebar-messages";
 import {
@@ -598,7 +597,7 @@ export function AssistantChatSidebarContent(props: {
         const dayLabel = (iso: string) =>
           new Intl.DateTimeFormat(locale(), { timeZone: snapshot().timeZone, day: "numeric", month: "short" }).format(new Date(iso));
         const [workingOpen, setWorkingOpen] = createSignal(false);
-        const [lightbox, setLightbox] = createSignal<{ items: LightboxItem[]; index: number } | null>(null);
+        const [lightbox, setLightbox] = createSignal<AssistantGallery | null>(null);
         /** A chat file in the Lightbox; its Open pill closes it and opens the file as a tab, as the row's Open does. */
         const lightboxItem = (file: { path: string; mediaType: string; size: number }, title = fileName(file.path)) =>
           assistantFileLightboxItem(
@@ -939,16 +938,7 @@ export function AssistantChatSidebarContent(props: {
 
             <ContextSection snapshot={snapshot()} project={props.project ?? null} state={props.state} actions={props.actions} />
 
-            <Show when={lightbox()}>
-              {(state) => (
-                <Lightbox
-                  items={state().items}
-                  index={state().index}
-                  onIndexChange={(index) => setLightbox({ ...state(), index })}
-                  onClose={() => setLightbox(null)}
-                />
-              )}
-            </Show>
+            <AssistantFileGallery selection={lightbox()} onChange={setLightbox} />
           </Show>
         );
       }}

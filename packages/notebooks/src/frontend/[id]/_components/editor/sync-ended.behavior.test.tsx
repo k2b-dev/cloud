@@ -301,6 +301,7 @@ const mountNoteEditor = async ({
   });
   const confirmed = spyOn(prompts, "confirm").mockResolvedValue(false);
   routeGet.mockClear();
+  refreshCurrentPath.mockClear();
   tablePost.mockClear();
   const device = spyOn(loaded!.offline, "openNotebookDocument").mockImplementation(async (options) => {
     if (options.memoryOnly) await documentRetryGate;
@@ -617,8 +618,11 @@ describe("sync ended editor recovery", () => {
     instance.replay(live);
     await flush();
     expect(editor.view().state.doc.toString()).toBe(live.replace("Paper", "Paper draft"));
-    const undo = editor.dom.root.querySelector<HTMLButtonElement>('button[aria-label="Undo"]')!;
-    undo.click();
+    try {
+      await undoFromToolbar(editor.dom.root);
+    } finally {
+      await editor.dom.settlePopupTimers();
+    }
     expect(instance.undo).toHaveBeenCalledTimes(1);
     expect(editor.view().state.doc.toString()).toBe(live);
     expect(instance.opts.doc.getText("codemirror").toString()).toBe(live);
@@ -889,7 +893,8 @@ describe("sync ended editor recovery", () => {
       expect(editor.view().state.doc.toString()).toBe(retried);
 
       event({ type: "note.deleted", noteId: "Note01" });
-      expect(reload).toHaveBeenCalledTimes(1);
+      expect(refreshCurrentPath).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
       expect(editor.providers[0]!.connect).not.toHaveBeenCalled();
     } finally {
       savedTexts.clear();
@@ -907,8 +912,11 @@ describe("sync ended editor recovery", () => {
     // Replay of the same snapshot is idempotent.
     instance.opts.onReady?.();
     expect(ytext.toString()).toBe(`${markdown} one two`);
-    const undo = Array.from(editor.dom.root.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "Undo");
-    undo!.click();
+    try {
+      await undoFromToolbar(editor.dom.root);
+    } finally {
+      await editor.dom.settlePopupTimers();
+    }
     expect(instance.undo).toHaveBeenCalledTimes(1);
     expect(ytext.toString()).toBe(markdown);
     expect(editor.view().state.doc.toString()).toBe(markdown);
@@ -1124,6 +1132,40 @@ describe("sync ended editor recovery", () => {
     expect(window.history.state).toBe(state);
     expect(window.location.pathname + window.location.search + window.location.hash).toBe(editorHref);
     expect(observed).not.toHaveBeenCalled();
+  });
+
+  test("typing while another note loads cancels it and preserves the edit", async () => {
+    using editor = await mountNoteEditor({ pending: false });
+    const gate = Promise.withResolvers<Response>();
+    const before = window.location.href;
+    const view = editor.view();
+    routeGet.mockImplementationOnce(() => gate.promise);
+    const opening = loaded!.requestSoftNoteNavigation(otherHref);
+    await flush();
+    expect(routeGet).toHaveBeenCalledTimes(1);
+    view.dispatch({ changes: { from: view.state.doc.length, insert: "New words" }, userEvent: "input.type" });
+    gate.resolve(Response.json({ kind: "fallback", reason: "readonly" }));
+    expect(await opening).toEqual({ kind: "superseded" });
+    expect(window.location.href).toBe(before);
+    expect(editor.view()).toBe(view);
+    expect(view.state.doc.toString()).toEndWith("New words");
+  });
+
+  test("a temporary failure keeps the note and its address until retry succeeds", async () => {
+    using editor = await mountNoteEditor({ pending: false });
+    const view = editor.view();
+    const before = window.location.href;
+    routeGet.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+    expect(await loaded!.requestSoftNoteNavigation(otherHref)).toEqual({ kind: "superseded" });
+    await flush();
+    expect(window.location.href).toBe(before);
+    expect(editor.view()).toBe(view);
+    const retry = Array.from(editor.dom.root.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Retry");
+    expect(retry).toBeDefined();
+    retry?.click();
+    await waitFor(() => window.location.pathname + window.location.search === otherHref, 3000);
+    expect(editor.view()).not.toBe(view);
+    expect(routeGet).toHaveBeenCalledTimes(2);
   });
 
   test("a confirmed search navigation that fails keeps warning before unload", async () => {
@@ -1516,3 +1558,18 @@ describe("sync ended editor recovery", () => {
     expect(editor.opened).toHaveBeenCalledTimes(1);
   });
 });
+
+async function undoFromToolbar(root: ParentNode) {
+  const buttons = Array.from(root.querySelectorAll("button"));
+  const trigger = buttons.find((button) =>
+    (button.getAttribute("aria-label") ?? button.textContent?.replace(/\s+/g, " ").trim())?.startsWith("Text style:"),
+  );
+  if (!trigger) throw new Error("Missing Text menu");
+  trigger.click();
+  await flush();
+  const menu = trigger.ownerDocument.getElementById(trigger.getAttribute("aria-controls")!);
+  const undo = Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []).find((el) => el.textContent?.includes("Undo"));
+  if (!undo) throw new Error("Missing Undo in " + trigger.getAttribute("aria-label") + ": " + menu?.textContent);
+  undo.click();
+  await flush();
+}

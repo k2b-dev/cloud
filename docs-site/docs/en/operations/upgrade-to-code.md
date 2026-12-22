@@ -5,7 +5,7 @@ section: Operations
 order: 1194
 description: Export, freeze, upgrade and rebuild when Studio, Mail rules, automatic replies and routines give way to Code.
 tags: [operations, upgrades, code, migrations]
-updated: 2026-12-08
+updated: 2026-12-18
 ---
 
 # Upgrade to Code (Gustav release)
@@ -36,6 +36,16 @@ These stay as they are:
 
 The exact list of removed routes, commands, capabilities and settings is in
 [Removed in the Gustav release](/en/docs/reference/code-release-removals).
+
+## AI in Mail and Spaces
+
+Mail no longer generates summaries in the reader, and Spaces no longer
+suggests task durations. The summary generation and `estimate-suggestion`
+endpoints are gone. The upgrade cancels pending generation requests and keeps
+existing summaries and their history. Ordinary comments and manually entered
+estimates stay available. Move model calls to Code and review the automation's permissions.
+Follow the [Mail upgrade steps](/en/docs/operations/mail-collaboration-actions)
+before retiring the old Mail workers.
 
 ## Resource Code account lookup
 

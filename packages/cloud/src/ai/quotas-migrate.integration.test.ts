@@ -3,6 +3,7 @@ import { SQL } from "bun";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateLogging } from "../../../core/src/migrate/core/logging";
 import { sql } from "../runtime/clients";
+import { isUniqueViolation } from "../services/postgres";
 import { ensureAiInferenceTurnIndex, migrateAiQuotas } from "./quotas-migrate";
 
 databaseSuite()("inference turn index migration", () => {
@@ -20,6 +21,21 @@ databaseSuite()("inference turn index migration", () => {
     await sql.close();
     await fresh?.drop();
   });
+  test("old charges keep their value and new opaque request IDs identify one paid attempt", async () => {
+    await sql`INSERT INTO ai.inference_calls(id,model_profile_id,kind,task,provider_model,cost,lease_expires_at)
+      SELECT gen_random_uuid(),'archived','chat','legacy','old',0.001234,now() FROM generate_series(1,2)`;
+    await migrateAiQuotas();
+    expect(
+      await sql<{ calls: number; total: string }[]>`SELECT count(*)::int AS calls,sum(cost)::text AS total FROM ai.inference_calls
+      WHERE task='legacy' AND request_id IS NULL AND reported_cost IS NULL`,
+    ).toEqual([{ calls: 2, total: "0.002468000000" }]);
+    const insert = () => sql`INSERT INTO ai.inference_calls(id,request_id,model_profile_id,kind,task,provider_model,lease_expires_at)
+      VALUES(gen_random_uuid(),'attempt/1','new','chat','attempt','new',now())`;
+    await insert();
+    const duplicate = await insert().catch((error: unknown) => error);
+    expect(isUniqueViolation(duplicate, "inference_calls_request")).toBe(true);
+  });
+
   const valid = async () => {
     const [index] = await sql<{ valid: boolean }[]>`SELECT indisvalid AS valid FROM pg_catalog.pg_index
       WHERE indexrelid = to_regclass('ai.inference_calls_all_turn')`;

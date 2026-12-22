@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { imap, inspector, jmap } from "./message-inspector.test-fixture";
 
 // Whether switching between the pending body states moves anything needs real layout and real text wrapping.
 const buildHarness = async (): Promise<string> => {
@@ -157,5 +158,81 @@ describe("Mail reader pending body", () => {
         }
       }, 30_000);
     }
+  }
+});
+
+describe("Mail message inspector", () => {
+  for (const [name, context] of [
+    ["desktop", desktop],
+    ["phone", phone],
+  ] as const) {
+    test(`one snapshot keeps repeated headers, placements and MIME parts reachable on ${name}`, async () => {
+      const page = await browser.newPage(context);
+      const errors = pageErrors(page);
+      let reads = 0;
+      try {
+        await page.route("**/messages/Msg001/inspector", (route) => {
+          reads++;
+          return route.fulfill({
+            json: {
+              ...inspector,
+              id: "Msg001",
+              headers: Array.from({ length: 500 }, (_, i) => ({ name: "Received", value: `relay-${i}` })),
+              placements: Array.from({ length: 200 }, (_, i) => ({
+                ...(i % 2 ? jmap : imap),
+                folderId: String(i).padStart(6, "0"),
+                folderName: `Folder ${i}`,
+              })),
+              parts: Array.from({ length: 500 }, (_, i) => ({
+                partPath: `1.${i}`,
+                contentType: "application/pdf",
+                charset: null,
+                transferEncoding: null,
+                disposition: "attachment",
+                contentId: null,
+                filename: null,
+                sizeBytes: 1200,
+                hydrationStatus: "complete",
+              })),
+            },
+          });
+        });
+        await page.goto(server.url.href);
+        await page.evaluate(() => window.mountReader("en"));
+        await page.getByRole("button", { name: "Message actions", exact: true }).click();
+        await page.getByText("Technical details", { exact: true }).click();
+        const body = page.locator(".k2b-panel-dialog__body");
+        await body.getByText("relay-0", { exact: true }).waitFor();
+        expect(await body.getByText("Received", { exact: true }).count()).toBeLessThan(100);
+        const last = async (label: string, value: string, count: number) => {
+          const table = body.getByRole("table", { name: label });
+          expect(await table.getAttribute("aria-rowcount")).toBe(String(count));
+          await table.evaluate((element) => element.scrollIntoView({ block: "end" }));
+          const cell = table.getByText(value, { exact: true });
+          await cell.waitFor();
+          await settled(page);
+          expect(await cell.evaluate((element) => element.closest("tr")?.getAttribute("aria-rowindex"))).toBe(String(count));
+          await cell.scrollIntoViewIfNeeded();
+          expect(
+            await cell.evaluate((element) => {
+              const row = element.getBoundingClientRect();
+              const view = element.closest(".k2b-panel-dialog__body")!.getBoundingClientRect();
+              return row.top >= view.top && row.bottom <= view.bottom + 1;
+            }),
+          ).toBe(true);
+          expect(await table.locator("tbody tr").count()).toBeLessThan(100);
+          expect(await body.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+        };
+        await last("All headers", "relay-499", 500);
+        await body.getByText("Overview", { exact: true }).click();
+        await body.getByText("Provider placements", { exact: true }).waitFor();
+        await last("Provider placements", "Folder 199", 201);
+        await last("MIME parts", "1.499", 501);
+        expect(reads).toBe(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
   }
 });

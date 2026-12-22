@@ -10,6 +10,7 @@ import { appAccess } from "../contracts/app-access";
 import { sql } from "../runtime/clients";
 import { latestTopicCursor } from "../services/topic-cursor";
 import { migrateCloudAi } from "./migrate";
+import { saveAiNextMessage } from "./next-message-store";
 import type { AiStreamEvent, AiTurnBlock, AiWireEvent } from "./protocol";
 import { publicAiStoredMessages } from "./public-projection";
 import { createAiShortId } from "./short-id";
@@ -17,6 +18,7 @@ import { aiConversations } from "./store";
 import {
   type AiLiveTopicEvent,
   aiStreamTopic,
+  publishAiSuggestionSaved,
   publishAiTurnInterrupt,
   publishAiWireEvent,
   streamAiConversationEvents,
@@ -80,7 +82,12 @@ const follow = (chat: AiConversation, originViewer: { locale: string; userId?: s
   const events: AiStreamEvent[] = [];
   let wake: (() => void) | undefined;
   void (async () => {
-    for await (const event of streamAiConversationEvents({ conversation: chat, originViewer, signal: abort.signal })) {
+    for await (const event of streamAiConversationEvents({
+      conversation: chat,
+      originViewer,
+      viewerUserId: originViewer.userId,
+      signal: abort.signal,
+    })) {
       events.push(event);
       wake?.();
     }
@@ -441,12 +448,38 @@ suite("AI conversation stream repair", () => {
     const abort = new AbortController();
     const raw: AiLiveTopicEvent[] = [];
     for await (const received of aiStreamTopic().hub({ tenantId: chat.id }).subscribe({ after: cursor, signal: abort.signal })) {
+      if (received.data.type === "suggestion_saved") continue;
       raw.push(received.data);
       break;
     }
     abort.abort();
     expect(raw).toEqual([{ v: 1, conversationId: chat.id, turnId: turn.id, attempt: 1, seq: 1, type: "oversized", replaces: "block_set" }]);
   }, 20_000);
+
+  test("only the triggering person gets a small follow-up after the answer has finished", async () => {
+    const chat = await createChat();
+    const userId = chat.createdByUserId!;
+    const { turn, event } = await startTurn(chat);
+    const target = { conversationId: chat.id, turnId: turn.id, userId };
+    const me = follow(chat, { locale: "en", userId });
+    const other = follow(chat, { locale: "en", userId: crypto.randomUUID() });
+    expectState(await me.next());
+    expectState(await other.next());
+    const messageId = createAiShortId();
+    await sql`UPDATE ai.turns SET run_config=run_config || ${JSON.stringify({ actor: { kind: "user", user: { id: userId } } })}::text::jsonb WHERE id=${turn.id}::uuid`;
+    await sql`INSERT INTO ai.messages (short_id,conversation_id,seq,kind,role,message,search_text,loop_id)
+      SELECT ${messageId},${chat.id}::uuid,max(seq)+1,'message','assistant',
+      '{"role":"assistant","content":[{"type":"text","text":"Want a draft?"}],"stopReason":"stop"}'::jsonb,
+      'Want a draft?',${turn.id} FROM ai.messages WHERE conversation_id=${chat.id}::uuid`;
+    await aiConversations.completeTurn({ ...target, leaseOwner, status: "completed", error: null });
+    await publishAiWireEvent(event(1, { type: "turn_finished", status: "completed", error: null }));
+    for (const reader of [me, other]) expect((await reader.next()).type).toBe("turn_finished");
+    const text = "Yes, draft the reply.";
+    expect(await saveAiNextMessage({ ...target, text })).toBe(true);
+    await publishAiSuggestionSaved(target);
+    expect(await me.next()).toEqual({ type: "next_message", messageId, suggestion: { text, dismissedAt: null } });
+    expect(await other.quiet(300)).toEqual([]);
+  }, 20000);
 
   test("a turn end numbered from a saved state that lags the live events still ends the turn, once", async () => {
     const chat = await createChat();

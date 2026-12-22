@@ -1,12 +1,4 @@
-/* MOCKUP PORT (29.11.): Accounts › Aktivität from the approved mockup accounts-v2-mockup v4, template "act"
-   (mock.css .wtool/.daygrp/.arow, taste.css .state/.dot/.code). The head (kinds as tabs, search) stays the v2 Bar;
-   this sheet styles only what stands inside the screen's Canvas. Every value is a v2 token where one exists; the rest
-   keep the mockup's number:
-   - row height 44 px and day head padding 14/32/4 (mockup .arow, .daygrp; no token for a one-line sentence row);
-   - filter row padding 6/24/12 (mockup .wtool);
-   - dot 7 px (mockup .dot);
-   - row separator #f1f1f3 → --k2-hairline-subtle; n400/n500/n800 → --k2-n400/--k2-n500/--k2-text-2.
-   It never names a v2 class or sets a --k2- token. Scope: `.acp`. */
+/* Accounts owns the filter strip, day headings and pagination. Digest owns each event. */
 
 .acp {
   font: var(--k2-t-row);
@@ -84,7 +76,7 @@
   background: var(--k2-warn-dot);
 }
 
-/* ── the log: day heads and one-line sentence rows ── */
+/* ── day headings and pagination ── */
 .acp-day {
   padding: 14px 32px 4px;
   font: var(--k2-t-meta);
@@ -94,73 +86,6 @@
 .acp-day em {
   font-style: normal;
   font-weight: 400;
-}
-.acp-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.acp-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  height: 44px;
-  padding: 0 32px;
-  border-top: var(--k2-hairline-subtle);
-  white-space: nowrap;
-}
-a.acp-row:hover {
-  background: var(--k2-n50);
-}
-.acp-who {
-  font-weight: 600;
-  color: var(--k2-text);
-  flex: none;
-}
-.acp-what {
-  color: var(--k2-text-2);
-  flex: none;
-}
-.acp-obj {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  font-weight: 500;
-  color: var(--k2-text);
-}
-.acp-obj > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.acp-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 500;
-  flex: none;
-}
-.acp-state.acp-bad {
-  color: var(--k2-bad);
-}
-.acp-state.acp-warn {
-  color: var(--k2-warn-ink);
-}
-.acp-code {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--k2-font-mono);
-  font-size: 12px;
-  color: var(--k2-n400);
-}
-.acp-t {
-  margin-left: auto;
-  padding-left: 12px;
-  flex: none;
-  color: var(--k2-n500);
-  font-variant-numeric: tabular-nums;
 }
 .acp-pager {
   display: flex;
@@ -174,7 +99,7 @@ a.acp-row:hover {
   color: var(--k2-muted);
 }
 
-/* ── the phone: the sentence wraps, the code leaves, the time stays at the end ── */
+/* ── compact filter strip and pagination ── */
 @media (max-width: 1023px) {
   /* the quick filters take the line under the filter button, so neither is cut */
   .acp-tool {
@@ -189,18 +114,6 @@ a.acp-row:hover {
   }
   .acp-day {
     padding: 12px 16px 4px;
-  }
-  .acp-row {
-    height: auto;
-    min-height: 52px;
-    padding: 8px 16px;
-    flex-wrap: wrap;
-    row-gap: 0;
-    align-content: center;
-    white-space: normal;
-  }
-  .acp-code {
-    display: none;
   }
   .acp-pager {
     padding: 12px 16px;

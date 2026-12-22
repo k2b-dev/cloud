@@ -500,6 +500,7 @@ describe("the runs list on v2", () => {
       await tab.waitForSelector('body[data-ready="true"]');
       await tab.getByText("Seite 2 von 3").waitFor({ state: "visible" });
       expect(new URL(tab.url()).searchParams.get("tab")).toBe("minutes");
+      const visits = await tab.evaluate(() => history.length);
       const searchbox = tab.getByRole("searchbox", { name: "Läufe durchsuchen" });
       await searchbox.fill("Postfach");
       await searchbox.press("Enter");
@@ -511,18 +512,15 @@ describe("the runs list on v2", () => {
       expect([url.searchParams.get("tab"), url.searchParams.get("page")]).toEqual(["minutes", null]);
       expect(calls.some((call) => new URLSearchParams(call).get("q") === "Postfach")).toBe(true);
 
-      // Back restores page 2 as it was: the address keeps it, the list loads it, and no history entry is rewritten
-      const before = calls.length;
+      // Searching replaced page two. Back reaches the earlier page one and Forward restores the search.
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.waitForURL((address) => !address.search.includes("q="));
-      await tab.waitForFunction(() => window.document.body.innerText.includes("Seite 2 von 3"));
-      expect(new URL(tab.url()).searchParams.get("page")).toBe("2");
-      for (let waited = 0; calls.length === before && waited < 5000; waited += 50) await new Promise((done) => setTimeout(done, 50));
-      expect(calls.slice(before).map((call) => new URLSearchParams(call).get("page"))).toContain("2");
+      await tab.getByText("Seite 1 von 3").waitFor();
+      expect(new URL(tab.url()).searchParams.has("page")).toBe(false);
       await tab.goForward();
       await tab.waitForURL(/q=Postfach/);
-      await tab.goBack();
-      await tab.waitForURL(/page=2/);
+      await tab.waitForFunction(() => window.document.querySelector<HTMLInputElement>("input[type=search]")?.value === "Postfach");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

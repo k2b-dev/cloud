@@ -45,11 +45,12 @@ const assets: Record<string, [string, string | Buffer]> = {
   // As in Cloud: the app sheet first, @k2b/ui after it.
   "/app.css": ["text/css", appCss],
   "/styles.css": ["text/css", readFileSync(`${ui}dist/styles.css`, "utf8")],
+  "/v2.css": ["text/css", readFileSync(`${ui}dist/v2.css`, "utf8")],
   "/tabler.css": ["text/css", readFileSync(`${ui}dist/tabler.css`, "utf8")],
 };
 const page = (theme: "light" | "dark", lang: string) =>
   `<!doctype html><html lang="${lang}" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-  `<link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css">` +
+  `<link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/v2.css">` +
   `</head><body class="k2b-ui" data-theme="${theme}"><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 const desktop: BrowserContextOptions = { viewport: { width: 1366, height: 768 } };
@@ -114,6 +115,7 @@ describe("all storage overview in a browser", () => {
       ["desktop", desktop],
       ["phone", phone],
     ] as const) {
+      // As in the history suite, allow for WebKit starting its first real scroll before the link click.
       test(`${lang} ${device}: all roots remain links, without counts or create actions`, async () => {
         const tab = await open(options, "light", lang);
         try {
@@ -144,11 +146,11 @@ describe("all storage overview in a browser", () => {
             "/app/filesv2?base=projects&path=Planung&file=Planung%2FBudget.xlsx",
           );
           expect(await favoriteCards.first().locator(".k2b-link-card__media .k2b-file-type-icon").count()).toBe(1);
-          const recent = tab.locator(".filesv2-overview__recent article");
+          const recent = tab.locator(".filesv2-overview__recent").getByRole("listitem");
           await recent.nth(2).waitFor();
           expect(await recent.count()).toBe(3);
           expect(await recent.first().innerText()).toContain("Plan.txt");
-          await recent.first().locator("a.filesv2-history-target--name").click();
+          await recent.first().getByRole("link", { name: "Plan.txt", exact: true }).click();
           await tab.locator("#root[data-navigated]").waitFor({ state: "attached" });
           expect(await tab.locator("#root").getAttribute("data-navigated")).toBe(
             "/app/filesv2?base=projects&path=Docs&file=Docs%2FPlan.txt",
@@ -186,7 +188,7 @@ describe("all storage overview in a browser", () => {
         } finally {
           await tab.context().close();
         }
-      });
+      }, 30_000);
     }
   }
   test("failing favorites stay inside their section and retry; the storage entries never wait or move", async () => {

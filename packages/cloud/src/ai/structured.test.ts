@@ -104,10 +104,10 @@ for (const [type, reasoningEffort] of [
       expect(requests).toHaveLength(1);
       expect(requests[0]?.reasoningEffort).toBe(reasoningEffort);
       const observer = accounting.mock.calls[0]?.[2].onUsage;
-      observer?.({ input: 20, output: 4, estimated: true });
+      observer?.({ input: 20, output: 4, total: 24, estimated: true });
       observer?.(undefined);
       expect(observed).toEqual([
-        { model: { id: "fixture" }, usage: { input: 20, output: 4, estimated: true } },
+        { model: { id: "fixture" }, usage: { input: 20, output: 4, total: 24, estimated: true } },
         { model: { id: "fixture" }, usage: undefined },
       ]);
     } finally {

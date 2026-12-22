@@ -63,7 +63,7 @@ numbers, give people read access to the base. Each visit runs the page's
 queries against the base's SQL quota, so a page with a few aggregated queries
 stays fast.
 
-The [Pulse app guide](/en/apps/pulse#show-pulse-data-on-a-page) describes the
+The [Pulse app guide](/en/apps/pulse/automation#show-pulse-data-on-a-page) describes the
 access rules and limits.
 
 ## Limits

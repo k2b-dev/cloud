@@ -1,4 +1,4 @@
-import { documentNavigate, Link, swapPage } from "@k2b/ssr/nav";
+import { Link, swapPage } from "@k2b/ssr/nav";
 import { createSignal, createUniqueId, For, Show } from "solid-js";
 import { IconButton } from "../actions/Button";
 import { Dropdown } from "../actions/Dropdown";
@@ -24,6 +24,13 @@ export default function Navigation(props: NavigationProps) {
   /** `keepOpen` changes only what the menu shows, so the host does not dismiss it first. */
   const activate = async (id: string, keepOpen = false) => {
     if (keepOpen || (await ready())) await props.navigation.activate(id);
+  };
+  // Link reads this again on press and on click. A JSX condition here would create a fresh Solid memo outside a render.
+  const navigationFor = (item: NavigationItem): NavigationController["onNavigate"] => {
+    if (item.navigation === "enhanced" && props.navigation.onNavigate) return props.navigation.onNavigate;
+    if (props.beforeSelect || item.scroll === "preserve")
+      return (event) => swapPage(event.url.href, item.scroll === "preserve" ? { scroll: "preserve" } : {});
+    return undefined;
   };
   const Rows = (rows: { items: readonly NavigationItem[]; disabled?: boolean; labelledBy?: string }) => (
     <ul class="k2b-navigation__list" aria-labelledby={rows.labelledBy}>
@@ -130,13 +137,9 @@ export default function Navigation(props: NavigationProps) {
                           aria-disabled={disabled() || undefined}
                           tabIndex={disabled() ? -1 : undefined}
                           scroll={item().scroll}
-                          onNavigate={async (event) => {
-                            if (!(await ready())) return;
-                            if (item().navigation === "enhanced" && props.navigation.onNavigate) await props.navigation.onNavigate(event);
-                            // A plain link swaps the page where the host installed page swaps; otherwise, and outside
-                            // the swap's scope, swapPage() loads the document as before.
-                            else await swapPage(event.url.href, item().scroll === "preserve" ? { scroll: "preserve" } : {});
-                          }}
+                          beforeNavigate={props.beforeSelect}
+                          data-nav-prefetch={disabled() || item().action ? "off" : undefined}
+                          onNavigate={navigationFor(item())}
                           onClick={(event) => {
                             if (disabled()) {
                               event.preventDefault();
@@ -194,9 +197,10 @@ export default function Navigation(props: NavigationProps) {
                           description: action.description,
                           disabled: disabled() || action.disabled,
                           action: () => {
-                            if (action.href)
+                            const href = action.href;
+                            if (href)
                               void ready().then((allowed) => {
-                                if (allowed) documentNavigate(action.href!);
+                                if (allowed) void swapPage(href);
                               });
                             else void activate(action.id);
                           },

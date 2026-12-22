@@ -304,8 +304,10 @@ export const createEditorComments = (options: {
     host: Accessor<HTMLElement | undefined>,
     surface: Accessor<HTMLElement | undefined>,
     onExtent: (bottom: number) => void,
+    contents: () => JSX.Element,
   ) => (
     <CommentMargin
+      contents={contents}
       listButton={options.readOnly}
       ui={ui}
       view={options.view}
@@ -352,5 +354,5 @@ export const createEditorComments = (options: {
     );
   }
 
-  return { ui, store, extension, toolbar, margin, openCount: () => ui.counts().open };
+  return { ui, store, extension, toolbar, margin, startFromSelection, openCount: () => ui.counts().open };
 };

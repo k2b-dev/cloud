@@ -7,6 +7,7 @@ import {
   PwaPairingStatusSchema,
   pairingLink,
 } from "@k2b/cloud/contracts";
+import { documentNavigate, replaceUrl } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { qr } from "@k2b/stdlib/qr";
@@ -21,6 +22,7 @@ import {
   Empty,
   Field,
   Icon,
+  Illustration,
   Input,
   Row,
   Section,
@@ -300,7 +302,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     const target = new URL("/me/security", window.location.origin);
     target.searchParams.set("pair", "1");
     target.searchParams.set("reauthenticate", "1");
-    window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: target.pathname + target.search })}`);
+    documentNavigate(`/auth/login?${new URLSearchParams({ redirectTo: target.pathname + target.search })}`);
   };
 
   /** Only a code on its way to the server holds the dialog open; everything else may be cancelled. */
@@ -344,7 +346,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     if (requested) {
       url.searchParams.delete("pair");
       url.searchParams.delete("reauthenticate");
-      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+      replaceUrl(url.pathname + url.search + url.hash);
     }
     try {
       const saved = ResumeSchema.safeParse(JSON.parse(window.sessionStorage.getItem(storageKey) || "null"));
@@ -580,7 +582,11 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
       <Show
         when={devices().length}
         fallback={
-          <Empty icon="device-mobile" text={t().pwaNoPhones} action={{ label: t().pwaPair, icon: "plus", onClick: () => open() }} />
+          <Empty
+            illustration={<Illustration name="welcome" />}
+            text={t().pwaNoPhones}
+            inlineAction={{ label: t().pwaNoPhonesAction, onClick: () => open() }}
+          />
         }
       >
         <For each={devices()}>

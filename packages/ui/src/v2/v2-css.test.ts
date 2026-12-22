@@ -201,6 +201,7 @@ const foreignVariables = new Set([
   "--scale-x",
   "--rotate",
   "--k2-stack-column",
+  "--k2-stack-menu", // an open phone menu lifts the toast region above its sheet (tray-stack.ts)
   "--k2-stack-rail", // the document toast and upload rail, when a workspace shares a page with it
   "--k2-stack-tray",
   "--k2-stack-toasts",

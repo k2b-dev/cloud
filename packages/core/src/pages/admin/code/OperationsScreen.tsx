@@ -1,6 +1,21 @@
 import { formatDate, formatDateTime, formatRelative } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { Bar, Button, Cells, Empty, Inline, Notice, Pane, Progress, Section, StatusRow, Table, Text, useLocale } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Cells,
+  Empty,
+  Illustration,
+  Inline,
+  Notice,
+  Pane,
+  Progress,
+  Section,
+  StatusRow,
+  Table,
+  Text,
+  useLocale,
+} from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 import type { CodeAdminSummary } from "../../../code/admin";
 import type { UnusedCodeDatabase } from "../../../code/database-retention";
@@ -69,7 +84,7 @@ export default function OperationsScreen(props: OperationsScreenProps) {
     if (ok(page) && !page.items.length)
       return (
         <Pane label={t().cleanup}>
-          <Empty fill icon="recycle" text={t().emptyCleanupSub} />
+          <Empty fill illustration={<Illustration name="done" />} text={t().emptyCleanupSub} />
         </Pane>
       );
     return (
@@ -147,7 +162,7 @@ export default function OperationsScreen(props: OperationsScreenProps) {
     if (ok(page) && !page.items.length)
       return (
         <Pane label={t().unusedDatabases}>
-          <Empty fill icon="database" text={t().noUnusedDatabases} />
+          <Empty fill illustration={<Illustration name="done" />} text={t().noUnusedDatabases} />
         </Pane>
       );
     return (

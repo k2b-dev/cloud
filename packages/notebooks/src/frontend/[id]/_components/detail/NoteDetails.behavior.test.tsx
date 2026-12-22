@@ -40,8 +40,12 @@ describe("the note details on v2: recovery and pagination", () => {
   let answerVersion: (url: URL) => Response | Promise<Response>;
   let answerBacklinks: () => Response | Promise<Response>;
   const originalFetch = globalThis.fetch;
-  beforeAll(() => {
+  let Panel: typeof import("./NoteDetails").default;
+  let LocaleProvider: typeof import("@k2b/ui").LocaleProvider;
+  beforeAll(async () => {
     dom = createDomTestHarness();
+    ({ LocaleProvider } = await import("@k2b/ui"));
+    ({ default: Panel } = await import("./NoteDetails"));
     // This DOM lays nothing out and knows no overflow, so a VirtualList scrolls with the page, whose view has no height:
     // the page lends it a tall view, and the list draws every row it holds, as in a tall pane.
     Object.defineProperty(dom.window.HTMLElement.prototype, "clientHeight", {
@@ -57,6 +61,7 @@ describe("the note details on v2: recovery and pagination", () => {
           versionReads.push(url);
           return answerVersion(url);
         }
+        if (url.pathname === "/api/notebooks/Book01/notes/Note01/versions") return Response.json({ data: [], pagination: { total: 0 } });
         if (url.pathname === "/api/notebooks/Book01/notes/Note01/backlinks") return answerBacklinks();
         expect(url.pathname).toBe("/api/notebooks/overview/activity");
         expect(url.searchParams.get("notebook")).toBe("Book01");
@@ -66,7 +71,7 @@ describe("the note details on v2: recovery and pagination", () => {
       },
       { preconnect: originalFetch.preconnect },
     );
-  });
+  }, 30_000);
   beforeEach(() => {
     setSystemTime(new Date(now));
     requests = [];
@@ -85,8 +90,6 @@ describe("the note details on v2: recovery and pagination", () => {
   });
 
   const renderPanel = async (initiallyOpen = true, overrides: Record<string, unknown> = {}) => {
-    const { LocaleProvider } = await import("@k2b/ui");
-    const { default: Panel } = await import("./NoteDetails");
     const initialResponse = await answer(new URL("http://localhost/api/notebooks/overview/activity?notebook=Book01&note=Note01"));
     const initialActivity = initialResponse.ok ? await initialResponse.json() : null;
     return render(
@@ -135,15 +138,13 @@ describe("the note details on v2: recovery and pagination", () => {
       (item) => item.querySelector("h3")?.firstChild?.textContent?.trim() === title,
     );
   const rows = () => {
-    return [...(section("Aktivität")?.querySelectorAll<HTMLElement>('[data-k2-part="Row"]') ?? [])];
+    return [...(section("Aktivität")?.querySelectorAll<HTMLElement>('[data-k2-part="Digest.Entry"]') ?? [])];
   };
-  // The note's own creation closes the timeline: its second line says so.
-  const created = () => rows().find((row) => row.querySelector(".k2-row-l2")?.textContent?.trim() === "Notiz erstellt") ?? null;
-  // Each logged row names the person on its first line.
+  const created = () => rows().find((row) => row.querySelector("a")?.textContent?.trim() === "Notiz erstellt") ?? null;
   const authors = () =>
     rows()
       .filter((row) => row !== created())
-      .map((row) => row.querySelector(".k2-row-title")?.textContent?.trim());
+      .map((row) => row.querySelector(".k2-row-l2")?.textContent?.split(" · ")[0]?.trim());
   // The last edit and by whom: the meta line in the head.
   const header = () => {
     return dom.root.querySelector('[data-k2-part="Pane"] .nb-dhead .nb-ometa > span')?.textContent ?? "";
@@ -563,7 +564,7 @@ describe("the note details on v2: recovery and pagination", () => {
     }
   });
 
-  test("two notebooks of the same name are two groups of backlinks", async () => {
+  test("backlinks to identically named notebooks keep distinct destinations in a single list", async () => {
     const link = (index: number, notebookId: string) => ({
       noteId: `n${index}`,
       title: `Notiz ${index}`,
@@ -578,12 +579,18 @@ describe("the note details on v2: recovery and pagination", () => {
     });
     try {
       dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="linkedBy"]')!.click();
-      await until(() => dom.root.querySelector(".nb-grp") !== null);
-      expect(
-        [...dom.root.querySelectorAll(".nb-links .k2-virtual-item")].map(
-          (item) => item.querySelector(".nb-nm")?.textContent ?? item.textContent,
-        ),
-      ).toEqual(["Handbuch2", "Notiz 1", "Notiz 2", "Handbuch1", "Notiz 3"]);
+      await until(() => dom.root.querySelectorAll(".nb-links a.nb-rw").length === 3);
+      expect(dom.root.querySelector(".nb-links :is(.nb-grp, input)")).toBeNull();
+      expect([...dom.root.querySelectorAll(".nb-links a.nb-rw")].map((row) => row.getAttribute("href"))).toEqual([
+        "/app/notebooks/Book02/notes/n1",
+        "/app/notebooks/Book02/notes/n2",
+        "/app/notebooks/Book03/notes/n3",
+      ]);
+      expect([...dom.root.querySelectorAll(".nb-links .nb-mt")].map((node) => node.textContent)).toEqual([
+        "Handbuch",
+        "Handbuch",
+        "Handbuch",
+      ]);
     } finally {
       dispose();
     }
@@ -596,10 +603,15 @@ describe("the note details on v2: recovery and pagination", () => {
       expect(dom.root.querySelector(".nb-dhead h2")?.textContent).toBe("Plan");
       expect(dom.root.querySelector(".nb-cfield")).toBeNull();
       const properties = section("Eigenschaften")!;
+      properties.querySelector<HTMLButtonElement>("button[data-fold]")!.click();
       expect([...properties.querySelectorAll("dt")].map((term) => term.textContent?.trim())).toEqual(["Erstellt", "Umfang", "Größe"]);
       const values = [...properties.querySelectorAll("dd")].map((value) => value.textContent?.replace(/\s+/g, " ").trim());
       expect(values[0]).toBe("Paul Wagner · 13. Okt. 2026");
-      expect(properties.querySelector('a[href="/app/notebooks/Book01/notes/Note01?mode=versions"]')).not.toBeNull();
+      expect(properties.querySelector('a[href*="mode=versions"]')).toBeNull();
+      const history = section("Versionsverlauf")!;
+      history.querySelector<HTMLButtonElement>("button[data-fold]")!.click();
+      await until(() => history.querySelector("a") !== null);
+      expect(history.querySelector('a[href="/app/notebooks/Book01/notes/Note01?mode=versions"]')).not.toBeNull();
       expect(section("Zugriff")).toBeUndefined();
       expect(section("Kommentare")).toBeUndefined();
       expect(section("Aktivität")).toBeDefined();

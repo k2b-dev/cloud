@@ -1,6 +1,8 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { SQL } from "bun";
-import { databaseSuite, useFreshDatabase } from "../../../scripts/fixtures/test-infra";
+import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { fillDirectoryCounts } from "./directory-counts";
 import { newShortId } from "./lib/short-id";
 import { migrate } from "./migrate";
 
@@ -8,20 +10,20 @@ const suite = databaseSuite();
 
 suite("Contacts short-ID migration", () => {
   let db: SQL;
-  let disposable: Awaited<ReturnType<typeof useFreshDatabase>>;
+  let disposable: Awaited<ReturnType<typeof useMigratedDatabase>>;
 
   beforeAll(async () => {
-    disposable = await useFreshDatabase("contacts_migrate");
+    // Keep Core’s identity and logging tables for the background index builds. Each test starts without Contacts.
+    disposable = await useMigratedDatabase("contacts_migrate");
     db = new SQL(disposable.url);
-    await db`
-      CREATE SCHEMA IF NOT EXISTS auth;
-      CREATE TABLE IF NOT EXISTS auth.users (id UUID PRIMARY KEY);
-      CREATE TABLE IF NOT EXISTS auth.access (id UUID PRIMARY KEY)
-    `.simple();
   });
 
   beforeEach(async () => {
     await db`DROP SCHEMA IF EXISTS contacts CASCADE`.simple();
+  });
+
+  afterEach(async () => {
+    expect(await settleBackgroundIndexBuilds()).toBeTrue();
   });
 
   afterAll(async () => {
@@ -78,6 +80,94 @@ suite("Contacts short-ID migration", () => {
       constraint: "contacts_books_short_id_format",
     });
     await migrate();
+  });
+
+  test("the directory indexes become valid and a restart leaves them in place", async () => {
+    await migrate();
+    expect(await settleBackgroundIndexBuilds()).toBeTrue();
+    const indexes = () => db<{ relname: string; oid: number; indisvalid: boolean }[]>`
+      SELECT c.relname, c.oid, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid
+      WHERE (i.indrelid='contacts.contacts'::regclass
+        AND c.relname IN ('idx_contacts_book_companies', 'idx_contacts_book_directory', 'idx_contacts_book_directory_company',
+          'idx_contacts_book_directory_created', 'idx_contacts_book_directory_updated', 'idx_contacts_search_trgm',
+          'idx_contacts_without_email', 'idx_contacts_without_phone', 'idx_contacts_directory_pending'))
+        OR (i.indrelid='contacts.contact_emails'::regclass AND c.relname='idx_contacts_email_trgm')
+        OR (i.indrelid='contacts.contact_phones'::regclass AND c.relname='idx_contacts_phone_trgm')
+        OR (i.indrelid='contacts.contact_addresses'::regclass AND c.relname='idx_contacts_address_trgm')
+      ORDER BY c.relname`;
+    const initial = await indexes();
+    expect(initial).toHaveLength(12);
+    expect(initial.every((index) => index.indisvalid)).toBeTrue();
+    // A restart while a writer holds its transaction must skip DDL on the contacts table.
+    await db.begin(async (tx) => {
+      await tx`LOCK TABLE contacts.contacts IN ROW EXCLUSIVE MODE`.simple();
+      await migrate();
+    });
+    expect(await settleBackgroundIndexBuilds()).toBeTrue();
+    expect(await indexes()).toEqual(initial);
+  });
+
+  test("email and phone counts follow removal, reassignment, rollback and old records without changing contact versions", async () => {
+    await migrate();
+    expect(await settleBackgroundIndexBuilds()).toBeTrue();
+    await db`INSERT INTO contacts.books (name,short_id) VALUES ('Book','Book01')`;
+    await db`INSERT INTO contacts.contacts (book_id,short_id)
+      SELECT b.id,code FROM contacts.books b CROSS JOIN (VALUES ('First1'),('Other2')) AS codes(code)`;
+    const [one, two] = await db<{ id: string }[]>`SELECT id FROM contacts.contacts ORDER BY short_id`;
+    if (!one || !two) throw new Error("Missing contacts");
+    const counts = () => db<{ email_count: number | null; phone_count: number | null }[]>`
+      SELECT email_count,phone_count FROM contacts.contacts ORDER BY short_id`;
+    const versions = () => db`SELECT id,updated_at FROM contacts.contacts ORDER BY id`;
+    const before = await versions();
+    await db`INSERT INTO contacts.contact_emails(contact_id,email,position)
+      VALUES (${one.id},'one@example.org',0),(${one.id},'two@example.org',1)`;
+    await db`INSERT INTO contacts.contact_phones(contact_id,phone) VALUES (${two.id},'123')`;
+    expect(await counts()).toEqual([
+      { email_count: 2, phone_count: 0 },
+      { email_count: 0, phone_count: 1 },
+    ]);
+    await db`UPDATE contacts.contact_emails SET contact_id=${two.id} WHERE position=1`;
+    await db`DELETE FROM contacts.contact_emails WHERE position=0`;
+    await expect(
+      db.begin(async (tx) => {
+        await tx`DELETE FROM contacts.contact_phones`;
+        throw new Error("cancel");
+      }),
+    ).rejects.toThrow("cancel");
+    const empty = { email_count: 0, phone_count: 0 };
+    const expected = [empty, { email_count: 1, phone_count: 1 }];
+    expect(await counts()).toEqual(expected);
+    // Simulate an upgrade in place. Old contacts stay readable while a writer holds one.
+    await db`ALTER TABLE contacts.contacts DROP COLUMN email_count CASCADE, DROP COLUMN phone_count CASCADE`.simple();
+    await migrate();
+    expect(await settleBackgroundIndexBuilds()).toBeTrue();
+    await db.begin(async (tx) => {
+      await tx`SELECT id FROM contacts.contacts WHERE id=${two.id} FOR UPDATE`;
+      expect(await fillDirectoryCounts(db)).toBeFalse();
+      expect(await counts()).toEqual([empty, { email_count: null, phone_count: null }]);
+    });
+    expect(await fillDirectoryCounts(db)).toBeTrue();
+    expect(await counts()).toEqual(expected);
+    expect(await versions()).toEqual(before);
+    await db`DELETE FROM contacts.contacts WHERE id=${two.id}`;
+    expect(await counts()).toEqual([empty]);
+  });
+
+  test("two workers finish multiple batches while an older replica changes a pending contact", async () => {
+    await migrate();
+    expect(await settleBackgroundIndexBuilds()).toBeTrue();
+    await db`INSERT INTO contacts.books (name,short_id) VALUES ('Book','Book01')`;
+    await db`INSERT INTO contacts.contacts (book_id,short_id,email_count,phone_count)
+      SELECT b.id,lpad(n::text,6,'0'),NULL,NULL FROM contacts.books b CROSS JOIN generate_series(1,1001) n`;
+    await db.begin(async (tx) => {
+      await tx`INSERT INTO contacts.contact_emails(contact_id,email)
+        SELECT id,'pending@example.org' FROM contacts.contacts WHERE short_id='000001'`;
+      expect(await Promise.all([fillDirectoryCounts(db), fillDirectoryCounts(db)])).toEqual([false, false]);
+    });
+    expect(await fillDirectoryCounts(db)).toBeTrue();
+    const [totals] = await db`SELECT count(*)::int AS ready, sum(email_count)::int AS emails FROM contacts.contacts
+      WHERE email_count IS NOT NULL AND phone_count=0`;
+    expect(totals).toEqual({ ready: 1001, emails: 1 });
   });
 
   test("leaves finalized rows and their short IDs unchanged on startup", async () => {
@@ -137,6 +227,7 @@ suite("Contacts short-ID migration", () => {
     ["missing constraint", "ALTER TABLE contacts.tags DROP CONSTRAINT contacts_tags_short_id_format"],
   ])("refuses an unfinished schema with a %s", async (_state, change) => {
     await migrate();
+    expect(await settleBackgroundIndexBuilds()).toBeTrue();
     await db.unsafe(change).simple();
     // A later migration would re-add this column if the guard did not run first.
     await db`ALTER TABLE contacts.contacts DROP COLUMN salutation`.simple();

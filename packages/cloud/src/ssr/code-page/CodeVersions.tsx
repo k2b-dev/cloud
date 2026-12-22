@@ -1,13 +1,12 @@
-import { ChangeList, Placeholder } from "@k2b/ui";
+import { ChangeList, Illustration, Placeholder } from "@k2b/ui";
 import { createSignal, For, Show } from "solid-js";
-import { invokeCapabilityWithDataSchema } from "../../capabilities/client";
 import type { CodeVersionReadModel } from "../../contracts/code-read-model";
 import { Failed } from "./CodeRuns";
 import { CodeVersionApproval } from "./CodeVersionApproval";
-import { type CodePageData, type CodePageInvoke, type CodePageReady, type CodePageVersion, coreQuery, VersionListSchema } from "./data";
-import { Island, ModelMark, type PageText, Quiet, Row, Status, versionStatus, versionStatusWords, withQuery } from "./page-kit";
+import type { CodePageData, CodePageReady } from "./data";
+import { Island, ModelMark, type PageText, Quiet, Status, versionMeta, versionStatus, withQuery } from "./page-kit";
+import { VersionHistory } from "./VersionHistory";
 
-const browserInvoke: CodePageInvoke = (invocation, schema) => invokeCapabilityWithDataSchema(invocation, schema);
 /** Unchanged access and triggers stay folded behind one line until the person asks for them. */
 const SAME_FOLDED = 0;
 
@@ -129,11 +128,6 @@ export function VersionExamples(props: { words: CodeVersionReadModel; text: Page
 /** The versions tab (Bilder 23, 24): every version with its state, and the open one in words. */
 export function CodeVersions(props: { data: CodePageData; state: CodePageReady; text: PageText; onActivate: () => void }) {
   const t = props.text.t;
-  const [older, setOlder] = createSignal<CodePageVersion[]>([]);
-  const [more, setMore] = createSignal(props.state.moreVersions);
-  const [loading, setLoading] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
-  const all = () => [...props.state.versions, ...older()];
   const selected = () => props.state.diff?.version ?? null;
   const words = (): CodeVersionReadModel | null => {
     const version = selected();
@@ -148,65 +142,15 @@ export function CodeVersions(props: { data: CodePageData; state: CodePageReady; 
     if (version.status === "rejected" || version.status === "changes_requested" || version.status === "pending") return true;
     return version.id === props.state.waiting?.id;
   };
-  const loadOlder = async () => {
-    const before = all().at(-1)?.number;
-    if (!before || loading()) return;
-    setLoading(true);
-    setFailed(false);
-    const result = await browserInvoke(
-      coreQuery("code.version.list", { codeId: props.state.code.id, limit: 20, before }),
-      VersionListSchema,
-    );
-    setLoading(false);
-    if (!result.ok) return setFailed(true);
-    setOlder([
-      ...older(),
-      ...result.data.data.items.map((receipt) => ({
-        id: receipt.version.id,
-        number: receipt.version.number,
-        status: receipt.status,
-        // Names come with the page; older entries read on demand show their date only.
-        createdBy: null,
-        createdAt: receipt.version.createdAt,
-        decisionLabel: receipt.decision?.label ?? null,
-        decidedBy: null,
-        active: receipt.version.id === props.state.code.activeVersionId,
-      })),
-    ]);
-    setMore(result.data.data.nextBefore !== null);
-  };
-  const meta = (version: CodePageVersion) =>
-    t().versionMeta({ name: version.createdBy?.name ?? null, date: props.text.short(version.createdAt), decision: version.decisionLabel });
   return (
     <div class="cloud-code__body">
       <Show when={!props.state.versionsFailed} fallback={<Failed title={t().versionsFailed} detail={t().loadKeeps} />}>
         <div class="cloud-code__md" data-phone={props.state.versionSelected ? "detail" : "list"}>
           <div class="cloud-code__list-col">
-            <Island title={t().tabVersions} meta={String(all().length)} class="cloud-code__list-island">
-              <ul class="cloud-code__rows cloud-code__rows--pick">
-                <For each={all()}>
-                  {(version) => (
-                    <Row
-                      href={withQuery(props.data.href, { tab: "versions", version: version.id })}
-                      current={version.id === selected()?.id}
-                      title={t().versionLine({ version: version.number })}
-                      sub={meta(version)}
-                      trail={<Status {...versionStatus(version, props.state.active, t())} reserve={versionStatusWords(t())} />}
-                    />
-                  )}
-                </For>
-              </ul>
-              <Show when={failed()}>
-                <p class="cloud-code__row-error" role="alert">
-                  {t().olderFailed}
-                </p>
-              </Show>
-              <Show when={more()}>
-                <button type="button" class="cloud-code__more" aria-busy={loading() ? "true" : undefined} onClick={() => void loadOlder()}>
-                  <i class={loading() ? "ti ti-loader-2 cloud-code__spin" : "ti ti-chevron-down"} aria-hidden="true" />
-                  {t().olderVersions}
-                </button>
-              </Show>
+            <Island title={t().tabVersions} class="cloud-code__list-island">
+              <div class="k2-ui">
+                <VersionHistory data={props.data} state={props.state} text={props.text} label={t().tabVersions} />
+              </div>
             </Island>
             {/* Only editors may read the source (F30), so only they get the way to it. */}
             <Show when={props.state.permission === "editor"}>
@@ -221,7 +165,7 @@ export function CodeVersions(props: { data: CodePageData; state: CodePageReady; 
               fallback={
                 <Show
                   when={props.state.selectionFailed || selected()}
-                  fallback={<Placeholder variant="panel" icon="ti ti-list-search" title={t().pickVersion} />}
+                  fallback={<Placeholder variant="panel" title={t().pickVersion} illustration={<Illustration name="preview" />} />}
                 >
                   <Failed title={t().versionLoadFailed} detail={t().selectionKeeps} />
                 </Show>
@@ -239,7 +183,7 @@ export function CodeVersions(props: { data: CodePageData; state: CodePageReady; 
                       <header class="cloud-code__detail-head">
                         <div class="cloud-code__detail-text">
                           <h2 id="cloud-code-version-title">{t().versionLine({ version: selected()!.number })}</h2>
-                          <p class="cloud-code__meta">{meta(selected()!)}</p>
+                          <p class="cloud-code__meta">{versionMeta(selected()!, props.text)}</p>
                         </div>
                         <Status {...versionStatus(selected()!, props.state.active, t())} />
                       </header>

@@ -1,6 +1,6 @@
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
-import { navigate } from "@k2b/ssr/nav";
+import { navigate, replaceUrl, trackNavigation } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { Calendar, type CalendarCommand, type CalendarEvent, useLocale } from "@k2b/ui";
 import {
@@ -32,6 +32,7 @@ import {
   type CalendarRange,
   type CalendarSourceRead,
   type CalendarSourceView,
+  CLOUD_CALENDAR_PATH,
   type CloudCalendarRoute,
   type CloudCalendarView,
   calendarKey,
@@ -125,7 +126,6 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     selection: normalizeSelection(selection(), sources()),
     ...patch,
   });
-  const replaceUrl = () => navigate(cloudCalendarHref(route()), { replace: true, scroll: "manual", viewTransition: false });
 
   // ---------------------------------------------------------------- reading
   const controller = new AbortController();
@@ -309,12 +309,17 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   });
 
   // ---------------------------------------------------------------- choosing calendars
+  // Only an explicit addition waits on navigation. Scrolling, server catch-up and periodic refreshes are local.
+  const [choosing, setChoosing] = createSignal<string[]>([]);
+  trackNavigation(() => choosing().some((key) => chosen().has(key)));
   const choose = (next: string[]) => {
-    const added = next.filter((key) => !chosen().has(key));
+    const added = next.filter((key) => !chosen().has(key) && !choosing().includes(key));
     setExplicit(true);
     setSelection(next);
-    replaceUrl();
-    if (added.length > 0) void readAll(() => added, true);
+    navigate(cloudCalendarHref(route()), { replace: true, scroll: "manual", viewTransition: false });
+    if (!added.length) return;
+    setChoosing((keys) => [...keys, ...added]);
+    void readAll(() => added, true).finally(() => setChoosing((keys) => keys.filter((key) => !added.includes(key))));
   };
   const defaults = createMemo(() => defaultSelection(sources()));
   const changed = () => normalizeSelection(selection(), sources()) !== null;
@@ -554,7 +559,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
                 illustration={<Illustration name="calendar" />}
                 title={t.noCalendarChosen}
                 text={t.noCalendarChosenBody}
-                action={defaults().length > 0 ? { label: t.restoreDefault, icon: "restore", onClick: () => choose(defaults()) } : undefined}
+                inlineAction={defaults().length > 0 ? { label: t.restoreDefault, onClick: () => choose(defaults()) } : undefined}
               />
             </Match>
           </Switch>
@@ -563,9 +568,9 @@ export default function CloudCalendar(props: CloudCalendarProps) {
               <Empty
                 icon="calendar"
                 text={`${noEventsTitle()}. ${t.noEventsBody({ count: selection().length })}`}
-                action={
+                inlineAction={
                   todayKey() < shownDays().first || todayKey() > shownDays().last
-                    ? { label: t.goToday, icon: "calendar-due", href: viewHref(view(), todayKey()) }
+                    ? { label: t.goToday, href: viewHref(view(), todayKey()) }
                     : undefined
                 }
               />
@@ -595,7 +600,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
                     const key = dates.formatDateKey(focus, props.dateConfig);
                     if (key === date()) return;
                     setDate(key);
-                    replaceUrl();
+                    if (window.location.pathname === CLOUD_CALENDAR_PATH) replaceUrl(cloudCalendarHref(route()));
                   }}
                   withWeekNumbers
                   onCommandsChange={setCommands}

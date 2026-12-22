@@ -1,6 +1,6 @@
-import { documentNavigate } from "@k2b/ssr/nav";
+import { Link, type LinkNavigateEvent, swapPage } from "@k2b/ssr/nav";
 import { IconButton, ScrollArea, TextInput, useLocale } from "@k2b/ui";
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { importOnDemand } from "../browser/reload";
 import type { CloudThemePreference } from "../shared/theme";
@@ -65,14 +65,7 @@ export const AppLaunchpadPanel = (
     ];
   });
   const tiles = () => allTiles().filter((tile) => matches(tile.label, tile.description));
-  const follow: JSX.EventHandler<HTMLAnchorElement, MouseEvent> = (event) => {
-    if (!props.beforeSelect || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    const href = event.currentTarget.href;
-    void props.beforeSelect().then((allowed) => {
-      if (allowed) documentNavigate(href);
-    });
-  };
+  const follow = ({ href }: LinkNavigateEvent) => swapPage(href);
   return (
     <Dynamic
       component={props.surface === "sheet" ? "div" : ScrollArea}
@@ -126,8 +119,9 @@ export const AppLaunchpadPanel = (
           {(tile) => {
             const badge = useAppBadgeDescription(() => ({ endpoint: tile.badge, appId: tile.appId }));
             return (
-              <a
-                onClick={follow}
+              <Link
+                beforeNavigate={props.beforeSelect}
+                onNavigate={props.beforeSelect ? follow : undefined}
                 href={tile.href}
                 data-cloud-launchpad-start={tile.start ? "" : undefined}
                 class="launchpad-app group flex max-sm:w-[4.75rem] min-w-0 flex-col items-center max-sm:gap-1.5 rounded-2xl max-sm:p-1 text-center focus-ui sm:w-[6.25rem] sm:gap-2 sm:p-2"
@@ -145,7 +139,7 @@ export const AppLaunchpadPanel = (
                     <span class="sr-only">, {badge()}</span>
                   </Show>
                 </span>
-              </a>
+              </Link>
             );
           }}
         </For>
@@ -160,14 +154,15 @@ export const AppLaunchpadPanel = (
         <div class="mt-7 flex flex-wrap justify-center text-[11px] not-dark:text-dimmed dark:text-white/56">
           <For each={props.legalLinks.filter((link) => !(props.surface === "sheet" && props.profile && link.href === "/me"))}>
             {(link) => (
-              <a
-                onClick={follow}
+              <Link
+                beforeNavigate={props.beforeSelect}
+                onNavigate={props.beforeSelect ? follow : undefined}
                 href={link.href}
                 class="inline-flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:text-primary dark:hover:text-white"
               >
                 <i class={link.icon ?? "ti ti-file-text"} />
                 {link.label}
-              </a>
+              </Link>
             )}
           </For>
         </div>

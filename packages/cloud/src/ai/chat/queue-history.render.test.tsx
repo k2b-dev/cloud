@@ -291,6 +291,6 @@ test("an alarm Gustav could not set at the limit of five says Limit reached in i
   expect(drawn).toEqual([]);
   // Any other failure keeps its quiet line with Try again.
   const other = render(history("Choose a future time."), "de", "Europe/Berlin", host);
-  expect(other).toContain("1 fehlgeschlagen");
+  expect(other).not.toContain("1 fehlgeschlagen");
   expect(drawn).toEqual(["failed"]);
 });

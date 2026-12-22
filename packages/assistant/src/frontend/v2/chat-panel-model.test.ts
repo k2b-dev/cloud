@@ -73,6 +73,23 @@ const build = (snapshot: Partial<AssistantChatContextSnapshot>, project = true) 
   );
 
 describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", () => {
+  test("a source alone still starts with the chat overview", () => {
+    expect(build({ sourceCount: 1 }).tabs.map((tab) => tab.id)).toEqual(["live", "sources"]);
+  });
+
+  test("dictations, WAV files and other audio keep their own icons in the overview and files", () => {
+    const model = build({
+      files: [
+        { ...file("a.wav", "user", NOW, "audio/wav"), dictationRecordedAt: NOW },
+        file("b.WAV", "user", NOW, "application/octet-stream"),
+        file("c.mp3", "user", NOW, "audio/mpeg"),
+      ],
+    });
+    const icons = ["ti ti-microphone", "ti ti-volume", "ti ti-volume"];
+    expect(model.live.groups.find((group) => group.key === "recent")?.rows.map((row) => row.icon)).toEqual(icons);
+    expect(model.files.tiles.map((tile) => tile.audioIcon)).toEqual(icons);
+  });
+
   test("a chat with nothing to show has no tab, so no panel", () => {
     const model = build({});
     expect(model.tabs).toEqual([]);
@@ -88,7 +105,7 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
       wakeups: { items: [wakeup("w1", "active", "2026-11-30T08:00:00.000Z")], limit: 5, paused: false },
     });
     expect(model.tabs.map((tab) => [tab.label, tab.count])).toEqual([
-      ["Aktuell", undefined],
+      ["In diesem Chat", undefined],
       ["Dateien", 1],
       ["Wecker", 1],
       ["Quellen", 3],
@@ -97,7 +114,7 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     expect(model).not.toHaveProperty("count");
   });
 
-  test("Now groups the results by their turn, then the person's own files, the next alarms and the Project", () => {
+  test("the overview combines the newest uploads and deliveries, including files Gustav saved without a delivery", () => {
     const model = build({
       results: [
         result("a", "t1", "2026-11-26T08:40:00.000Z"),
@@ -113,15 +130,13 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
       wakeups: { items: [wakeup("w1", "active", "2026-11-30T08:00:00.000Z")], limit: 5, paused: false },
     });
     expect(model.live.groups.map((group) => [group.label, group.rows.map((row) => row.title)])).toEqual([
-      ["10:28", ["Ergebnis b", "Ergebnis c"]],
-      ["09:40", ["Ergebnis a"]],
-      ["10:20 · von dir geteilt", ["Rechnung.pdf", "Angebot.pdf"]],
-      ["Als Nächstes", ["Wecker w1"]],
-      ["Projekt", ["Buchhaltung 2026"]],
+      ["Zuletzt hinzugefügt", ["Ergebnis b", "Ergebnis c", "Notiz.txt"]],
+      ["Verwendeter Kontext", ["Buchhaltung 2026"]],
+      ["Wecker", ["Wecker w1"]],
     ]);
     // A result's row shows it in the chat while pointing; a file's downloads.
     expect(model.live.groups[0]!.rows[0]!.act?.kind).toBe("jump");
-    expect(model.live.groups[2]!.rows[0]!.act?.kind).toBe("download");
+    expect(model.live.groups[0]!.rows[2]!.act?.kind).toBe("download");
   });
 
   test("a mail file reads as whom it goes to, its subject and its text; a folded field goes on, CRLF holds, a file without a head is all text", () => {
@@ -144,7 +159,6 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
           view: "chart" as const,
           file: { path: "/chart.view.json", mediaType: "application/json", size: 900 },
         },
-        { ...result("link", "t1", "2026-11-26T09:26:00.000Z"), file: undefined },
       ],
       files: [file("/Foto.jpg", "user", "2026-11-26T09:20:00.000Z", "image/jpeg")],
       fileCount: 1,
@@ -153,27 +167,24 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     expect(rows.map((row) => [row.title, row.unfold ?? null])).toEqual([
       ["Ergebnis mail", { path: "/mail.eml", name: "mail.eml", view: false, image: false, mail: true }],
       ["Ergebnis chart", { path: "/chart.view.json", name: "chart.view.json", view: true, image: false, mail: false }],
-      ["Ergebnis link", null],
       ["Foto.jpg", { path: "/Foto.jpg", name: "Foto.jpg", view: false, image: true, mail: false }],
       ["Buchhaltung 2026", null],
     ]);
   });
 
-  test("a turn's head says what it did, in its work line's words, where the chat's messages hold it", () => {
-    const model = buildChatPanel(
-      { ...empty, results: [result("a", "t1", "2026-11-26T08:40:00.000Z"), result("b", "t2", "2026-11-26T09:28:00.000Z")] },
-      {
-        locale: "de",
-        formatSize: (bytes) => `${bytes} B`,
-        t: chatPanelMessages.resolve(["de"]).t,
-        fromYou: "von dir",
-        fromGustav: "von Gustav",
-        project: null,
-        context: null,
-        turnLabel: (turnId) => (turnId === "t2" ? "1 Datei abgelegt, Dateien gelesen" : null),
-      },
-    );
-    expect(model.live.groups.map((group) => group.label)).toEqual(["10:28 · 1 Datei abgelegt, Dateien gelesen", "09:40"]);
+  test("one delivery per file, preserving the jump and the latest update", () => {
+    const model = build({
+      results: [result("a", "t1", "2026-11-26T08:40:00.000Z"), { ...result("link", "t2", "2026-11-26T09:28:00.000Z"), file: undefined }],
+      files: [file("/a.eml", "assistant", NOW, "message/rfc822"), file("/hello.ts", "assistant", NOW, "text/typescript")],
+      memories: [{ id: "1", content: "Nur den aktuellen Monat" }],
+    });
+    expect(model.live.groups.map((group) => [group.label, group.rows.map((row) => row.title)])).toEqual([
+      ["Zuletzt hinzugefügt", ["Ergebnis a", "Ergebnis link"]],
+      ["Verwendeter Kontext", ["Buchhaltung 2026", "Nur den aktuellen Monat"]],
+      ["Code", ["hello.ts"]],
+    ]);
+    expect(model.live.groups[0]!.rows[0]!.act?.kind).toBe("jump");
+    expect(model.live.more).toBe(false);
   });
 
   test("a missed alarm needs the person first, with the one way out; a chat without a Project names its context", () => {
@@ -187,7 +198,7 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
       },
       false,
     );
-    expect(model.live.groups.map((group) => group.label)).toEqual(["Braucht dich", "Als Nächstes", "Kontext"]);
+    expect(model.live.groups.map((group) => group.label)).toEqual(["Braucht dich", "Verwendeter Kontext", "Wecker"]);
     const missed = model.live.groups[0]!.rows[0]!;
     expect(missed.end).toEqual({ kind: "catch-up", id: "w2", label: "Nachholen" });
     expect(missed.bad).toBe(true);
@@ -201,7 +212,7 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     const model = build({ files: many, fileCount: 300, results });
     expect(model.files.tiles).toHaveLength(PANEL_FILE_TILES);
     expect(model.files.more).toBe(true);
-    expect(model.live.groups.flatMap((group) => (group.key.startsWith("turn:") ? group.rows : []))).toHaveLength(PANEL_LIVE_RESULTS);
+    expect(model.live.groups.flatMap((group) => (group.key === "recent" ? group.rows : []))).toHaveLength(PANEL_LIVE_RESULTS);
     expect(model.live.more).toBe(true);
     const files = many.slice(0, PANEL_FILE_TILES);
     expect(build({ files, fileCount: 60 }).files.more).toBe(false);
@@ -250,8 +261,8 @@ describe("the side panel's cookie", () => {
     expect(serializeChatPanelLayout({ width: 460, collapsed: true })).toBe("460.c");
     expect(parseChatPanelLayout("460.c")).toEqual({ width: 460, collapsed: true });
     expect(parseChatPanelLayout("900")).toEqual({ width: 560, collapsed: false });
-    expect(parseChatPanelLayout("abc")).toEqual({ width: 384, collapsed: false });
+    expect(parseChatPanelLayout("abc")).toEqual({ width: 288, collapsed: false });
     expect(readChatPanelCookie("theme=dark; assistant_chat_panel=300; other=1")).toEqual({ width: 300, collapsed: false });
-    expect(readChatPanelCookie(undefined)).toEqual({ width: 384, collapsed: false });
+    expect(readChatPanelCookie(undefined)).toEqual({ width: 288, collapsed: false });
   });
 });

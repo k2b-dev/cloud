@@ -159,6 +159,10 @@ describe("period labels", () => {
 });
 
 describe("stepping through periods", () => {
+  test("the first century stays in the same calendar when crossing a leap day", () => {
+    expect(stepPeriod({ start: "0096-01-01", end: "0096-01-31" }, { months: 1 }, 1)).toEqual({ start: "0096-02-01", end: "0096-02-29" });
+  });
+
   test("a calendar month, quarter or year steps to its neighbour, also across years and short months", () => {
     const month = { start: "2026-01-01", end: "2026-01-31" };
     expect(periodStep(month)).toEqual({ months: 1 });

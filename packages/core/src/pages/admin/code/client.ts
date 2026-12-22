@@ -1,3 +1,4 @@
+import { swapPage } from "@k2b/ssr/nav";
 import { z } from "zod";
 
 /** A failed Code administration request with the server's stable code. */
@@ -43,5 +44,5 @@ export const postCodeAdmin = async <T extends z.ZodType>(
 };
 
 export const reloadCodeArea = (href?: string) => {
-  window.location.assign(href ?? `${window.location.pathname}${window.location.search}`);
+  void swapPage(href ?? `${window.location.pathname}${window.location.search}`);
 };

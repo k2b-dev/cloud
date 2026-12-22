@@ -226,8 +226,13 @@ for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", 
         "contracts/capabilities.ts",
       ])
         expect(inputs).not.toContain(module);
-      // The panel and the Cloud app keep v1's frame and load none of @k2b/ui v2; only the full page's island draws v2.
+      // Only the PWA uses AppWorkspace. The full page and the panel have separate v2 frames.
       if (island === "ChatWorkspace.island.tsx") expect(inputs).not.toMatch(/\/frontend\/v2\/|\/ui\/[^\n]*\/v2\//);
+      else {
+        expect(inputs).not.toContain("/chat-v1-parts.ts");
+        expect(inputs).not.toContain("/layout/AppWorkspace.js");
+        expect(inputs).not.toContain("/layout/app-workspace-controller.js");
+      }
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

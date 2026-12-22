@@ -92,6 +92,7 @@ const barMarkdown = (count: number) =>
 // A note of paragraphs far longer than the editor draws at once, for printing.
 const printMarkdown = `# Feldnotizen\n\n${Array.from({ length: 150 }, (_, index) => `Absatz ${index + 1}: Das Team notiert Beobachtungen für den nächsten Besuch.`).join("\n\n")}`;
 const notes = {
+  short: { text: "# Start\n\n", snapshot: snapshot("# Start\n\n") },
   markdown: { text: markdown, snapshot: snapshot(markdown) },
   chart: { text: chartMarkdown, snapshot: snapshot(chartMarkdown) },
   bars5: { text: barMarkdown(5), snapshot: snapshot(barMarkdown(5)) },
@@ -106,6 +107,7 @@ let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 /** The note of the page served last; its collaboration socket starts from that note's saved state, as Cloud's does. */
 let servedSnapshot = notes.markdown.snapshot;
+let openedId = "note01";
 
 beforeAll(async () => {
   const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
@@ -164,7 +166,7 @@ beforeAll(async () => {
       const url = new URL(request.url);
       if (url.pathname === "/editor.js") return new Response(bundle, { headers: { "content-type": "text/javascript" } });
       if (url.pathname === "/api/notebooks/ws" && server.upgrade(request, { data: undefined })) return;
-      if (url.pathname === "/api/notebooks/book01/notes/note01/document")
+      if (url.pathname === "/api/notebooks/book01/notes/note01/document" || url.pathname === "/api/notebooks/book01/notes/note02/document")
         return Response.json({
           generation: "0",
           mode: "current",
@@ -182,12 +184,15 @@ beforeAll(async () => {
       }
       const { text: note, snapshot: served } =
         notes[
-          (["many", "long", "headings", "chart", "bars5", "bars15", "bars30", "print"] as const).find((name) =>
+          (["short", "many", "long", "headings", "chart", "bars5", "bars15", "bars30", "print"] as const).find((name) =>
             url.searchParams.has(name),
           ) ?? "markdown"
         ];
       // Only the page itself names the note; other requests, such as the icon, fall through to the default one.
-      if (url.pathname === "/") servedSnapshot = served;
+      if (url.pathname === "/") {
+        servedSnapshot = served;
+        openedId = "note01";
+      }
       const mode = url.searchParams.get("mode") === "source" ? "source" : "rich";
       const readOnly = url.searchParams.has("readonly");
       const historyIncomplete = url.searchParams.has("historyIncomplete");
@@ -229,13 +234,21 @@ beforeAll(async () => {
           namedBlocks: [],
         },
       } satisfies ComponentProps<typeof NoteEditor>;
+      if (url.pathname === "/api/notebooks/book01/route-state") {
+        const href = "/app/notebooks/book01/notes/note02";
+        const note = { id: "note02", title: "Agenda", contentMd: "# Agenda\n\n", lockedAt: null, historyIncomplete: false };
+        servedSnapshot = snapshot(note.contentMd);
+        openedId = note.id;
+        const detail = { ...props.initialDetail, noteId: note.id, noteTitle: note.title, contentMd: note.contentMd };
+        return Response.json({ kind: "ok", state: { href, note, detail } });
+      }
       const preview = renderToString(() => createComponent(NotePreview, { text: note, mode, historyIncomplete }));
       const serialized = JSON.stringify(toJSON(props)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
       return new Response(
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0"><div id="layout"><nav id="navigation">Notizbuch</nav><main id="main">
+        </head><body class="k2b-ui" style="margin:0"><div id="layout"><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main">
         <div class="notebook-document-surface flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
         </main></div><script type="module" src="/editor.js"></script></body></html>`,
         {
@@ -253,17 +266,17 @@ beforeAll(async () => {
         // The first edit connects; the server sends the note's state before it is ready, as the real one does.
         const updates = [{ cursor: null, payload: servedSnapshot, originPeerId: null, restoreRevision: "0" }];
         socket.send(
-          JSON.stringify({ type: notebooksYjs.wsType.syncPush, payload: { noteId: "note01", historyIncomplete: false, updates } }),
+          JSON.stringify({ type: notebooksYjs.wsType.syncPush, payload: { noteId: openedId, historyIncomplete: false, updates } }),
         );
         socket.send(
-          JSON.stringify({ type: notebooksYjs.wsType.replayReady, payload: { noteId: "note01", cursor: null, restoreRevision: "0" } }),
+          JSON.stringify({ type: notebooksYjs.wsType.replayReady, payload: { noteId: openedId, cursor: null, restoreRevision: "0" } }),
         );
       },
       message() {},
     },
   });
   browser = await launchBrowser();
-}, 60_000);
+}, 120_000);
 afterAll(async () => {
   await browser?.close();
   server?.stop(true);
@@ -312,6 +325,45 @@ const collectErrors = (page: Page) => {
   });
   return errors;
 };
+
+for (const width of [390, 1280]) {
+  test(`the slash menu accepts a choice on the last line of a short note (${width}px)`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    const errors = collectErrors(page);
+    try {
+      await page.goto(server.url.href + "?short");
+      const editable = page.locator('.cm-content[contenteditable="true"]');
+      await editable.waitFor();
+      const documents: string[] = [];
+      page.on("request", (request) => {
+        if (request.isNavigationRequest()) documents.push(request.url());
+      });
+      if (width > 600) {
+        await page.getByRole("link", { name: "Agenda", exact: true }).click();
+        await editable.filter({ hasText: "Agenda" }).waitFor({ timeout: 5000 });
+      }
+      await editable.focus();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.type("/");
+      const menu = page.locator(".cm-tooltip-autocomplete");
+      await menu.waitFor({ timeout: 3500 });
+      const selected = menu.locator('[aria-selected="true"]');
+      const first = await selected.textContent();
+      await page.keyboard.press("ArrowDown");
+      expect(await selected.textContent()).not.toBe(first);
+      await page.keyboard.type("h2");
+      await selected.filter({ hasText: /Heading 2/i }).waitFor({ timeout: 3500 });
+      await selected.click({ timeout: 3500 });
+      await page.keyboard.type("Friday");
+      await editable.locator(".cm-line").filter({ hasText: "Friday" }).waitFor({ timeout: 3000 });
+      expect(await editable.textContent()).not.toContain("/h2");
+      expect(documents).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+}
 
 for (const fixture of [
   { mode: "rich", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: false },

@@ -1,5 +1,6 @@
 import { appApproval } from "@k2b/cloud/browser/app-approval";
 import { AppPairingConfirmResultSchema, AppPairingInspectionSchema, AppPairingPayloadSchema } from "@k2b/cloud/contracts";
+import { documentNavigate } from "@k2b/ssr/nav";
 import { qr } from "@k2b/stdlib/qr";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, Notice, useLocale, useToast } from "@k2b/ui/v2";
@@ -317,7 +318,7 @@ export default function Pairing(props: {
     const target = new URL(returnTo, window.location.origin);
     target.searchParams.set("pairDevice", props.userId);
     target.searchParams.set("reauthenticate", "1");
-    window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: target.pathname + target.search })}`);
+    documentNavigate(`/auth/login?${new URLSearchParams({ redirectTo: target.pathname + target.search })}`);
   };
   const copyInstall = async () => {
     try {

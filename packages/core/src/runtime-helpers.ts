@@ -6,7 +6,7 @@ import { refreshBuiltAvatarHashes } from "@k2b/cloud/services/accounts/avatar";
 import { startAppCatalogMaintenance } from "@k2b/cloud/services/app-catalogs";
 import { startAppEventBroker } from "@k2b/cloud/services/app-events";
 import { outgoingMailAllowlist } from "@k2b/cloud/services/outgoing-mail/resolve-host";
-import { checkWakeupChatBudget, settleCodeChatTurn, sweepCodeChatTurnBudgets } from "./ai-chat-budget";
+import { checkWakeupChatBudget } from "./ai-chat-budget";
 import { validateQueuedChatStart } from "./ai-chat-queue";
 import { beforeCoreChatTurn } from "./ai-chat-turn";
 import { codeActivationCleanupOutbox, codeActivationOutbox } from "./code/activation-maintenance";
@@ -266,7 +266,6 @@ export const startCoreServices = async (
       tools: createCodeAuthoringChatTools(),
       validateQueuedChatStart,
       beforeChatTurn: beforeCoreChatTurn,
-      onSweep: sweepCodeChatTurnBudgets,
       onApprovalRequested: async ({ approvalId }) => {
         const [notice] = await Promise.allSettled([
           aiNotifications.notifyApprovalWaiting(approvalId),
@@ -287,7 +286,6 @@ export const startCoreServices = async (
             ? [{ name: "completion notification", run: () => aiNotifications.notifyTurnCompleted(turnId) }]
             : []),
           { name: "Code review finalization", run: () => finishCodeReviewRevision(turnId, status) },
-          { name: "Code chat budget settlement", run: () => settleCodeChatTurn(turnId) },
         ];
         const results = await Promise.allSettled(tasks.map((task) => task.run()));
         for (const [index, result] of results.entries())

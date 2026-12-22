@@ -8,19 +8,20 @@ import { get } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { notebooksService } from "@/service";
 import { ssr } from "../../../config";
+import { NOTES_PER_PAGE } from "../../../lib/notes-list";
 import { requestedPresentationMode } from "../../../lib/presentation-url";
 import { parseSidebarFilter } from "../../../lib/sidebar-filter";
 import { workspacePermissions } from "../../../permissions";
 import { notebooksPageMessages } from "../../messages";
 import RememberNotebook from "../_components/RememberNotebook.island";
 import { parseFullWidth, parseNavigationHidden, parseSettings } from "../_components/settings/NotebookSettingsStore";
-import type { NotebookContext } from "../_components/sidebar/types";
+import { LISTING_HEADER, type Listing, type ListingResponse, listingContext } from "../_components/sidebar/listing-context";
 import WorkspaceEventBridge from "../_components/sidebar/WorkspaceEventBridge.island";
+import ListingWorkspace from "../ListingWorkspace.island";
 import { notebookWorkspaceMessages } from "../messages";
-import { loadSidebarWithoutNote, projectNotebook } from "../page-data";
+import { listingFavorites, loadSidebarWithoutNote, projectNotebook } from "../page-data";
 import { notesListMessages } from "./messages";
-import NotesListScreen from "./NotesListScreen.island";
-import { NOTES_PER_PAGE, notesHref, notesQuery, parseNotesAddress } from "./query";
+import { notesHref, notesQuery, parseNotesAddress } from "./query";
 
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
@@ -37,15 +38,20 @@ export default ssr<AuthContext>(async (c) => {
   if (permission === "none")
     return ssr.error(c, 403, { description: t.accessDeniedDescription, action: { label: page.notebooks, href: "/app/notebooks" } });
 
+  c.header("Vary", LISTING_HEADER, { append: true });
+  const paneOnly = c.req.header(LISTING_HEADER) === "1";
   const cookieHeader = c.req.header("Cookie");
   const settings = parseSettings(cookieHeader, found.shortId);
-  const [notebook, tags, workspaceCursor, attachmentCount, favoriteRows, appUrl] = await Promise.all([
-    notebooksService.notebook.get({ id: found.id }),
-    notebooksService.tag.listForNotebook({ notebookId: found.id }),
-    notebooksService.workspaceEvents.latestCursor({ notebookId: found.id }),
-    notebooksService.attachment.count({ notebookId: found.id }),
-    notebooksService.note.favorites.listIds({ notebookId: found.id, userId: user.id }),
-    get<string>("app.url"),
+  const [notebook, tags, shell] = await Promise.all([
+    paneOnly ? found : notebooksService.notebook.get({ id: found.id }),
+    paneOnly && !url.searchParams.has("tag") ? [] : notebooksService.tag.listForNotebook({ notebookId: found.id }),
+    paneOnly
+      ? null
+      : Promise.all([
+          notebooksService.workspaceEvents.latestCursor({ notebookId: found.id }),
+          notebooksService.attachment.count({ notebookId: found.id }),
+          get<string>("app.url"),
+        ]),
   ]);
   if (!notebook) return ssr.error(c, 404, { action: { label: page.notebooks, href: "/app/notebooks" } });
 
@@ -63,18 +69,59 @@ export default ssr<AuthContext>(async (c) => {
       tag: address.state.filters.tag ?? null,
       search: address.state.search ?? null,
       sort: address.state.sort.field,
+      direction: address.state.sort.direction,
       offset: (address.page - 1) * NOTES_PER_PAGE,
       limit: NOTES_PER_PAGE,
     }),
-    loadSidebarWithoutNote({ notebook, userId: user.id, sort: settings.treeSort, locale, filter: sidebarFilter, permissions }),
+    paneOnly
+      ? null
+      : loadSidebarWithoutNote({ notebook, userId: user.id, sort: settings.treeSort, locale, filter: sidebarFilter, permissions }),
   ]);
   const pages = Math.max(1, Math.ceil(list.total / NOTES_PER_PAGE));
   // A deletion or an old link can leave the requested page past the end; open the last page instead.
   if (address.page > pages) return c.redirect(notesHref(notebook.shortId, query, address.state, pages, mode));
 
-  const ctx: NotebookContext = {
+  const ignored =
+    address.issues.length > 0
+      ? address.issues.map((issue) => (issue.param ? `${issue.param}=${issue.value}` : issue.code)).join(", ")
+      : null;
+  const tag = address.state.filters.tag;
+  const title = tag ? `#${tag} · ${notebook.name}` : `${words.notes} · ${notebook.name}`;
+  const listing = {
+    kind: "notes",
+    state: address.state,
+    page: address.page,
+    total: list.total,
+    items: list.items,
+    ignored,
+    mode,
+    graphBack: c.req.path + url.search,
+    now: now.toISOString(),
+  } satisfies Listing;
+  if (!shell || !sidebar) {
+    const stars = await notebooksService.note.favorites.listIds({
+      notebookId: notebook.id,
+      userId: user.id,
+      shortIds: list.items.map((row) => row.shortId),
+    });
+    const favorites = new Set(stars.map((row) => row.noteId));
+    c.header("Cache-Control", "private, no-store");
+    return c.json({
+      notebookId: notebook.shortId,
+      userId: user.id,
+      permission,
+      dateConfig,
+      presentationMode: mode,
+      title,
+      listing: { ...listing, items: list.items.map((row) => ({ ...row, favorite: favorites.has(row.shortId) })) },
+    } satisfies ListingResponse);
+  }
+
+  const [workspaceCursor, attachmentCount, appUrl] = shell;
+  const ctx = listingContext({
     notebook: projectNotebook(notebook),
     ...sidebar,
+    favoriteNoteIds: await listingFavorites(notebook.id, user.id, sidebar, list.items),
     selectedNoteId: null,
     userId: user.id,
     settings,
@@ -82,20 +129,13 @@ export default ssr<AuthContext>(async (c) => {
     fullWidth: parseFullWidth(cookieHeader),
     permission,
     attachmentCount,
-    favoriteNoteIds: favoriteRows.map((row) => row.noteId),
     tags,
     workspaceCursor,
     dateConfig,
     sidebarFilter,
     presentationMode: mode,
-  };
-  const ignored =
-    address.issues.length > 0
-      ? address.issues.map((issue) => (issue.param ? `${issue.param}=${issue.value}` : issue.code)).join(", ")
-      : null;
-  const tag = address.state.filters.tag;
-  c.get("page").title = tag ? `#${tag} · ${notebook.name}` : `${words.notes} · ${notebook.name}`;
-
+  });
+  c.get("page").title = title;
   return () => (
     <Layout
       c={c}
@@ -113,18 +153,7 @@ export default ssr<AuthContext>(async (c) => {
     >
       <RememberNotebook notebookId={notebook.shortId} />
       <WorkspaceEventBridge notebookId={notebook.shortId} appUrl={appUrl} initialCursor={workspaceCursor} />
-      <NotesListScreen
-        ctx={ctx}
-        state={address.state}
-        page={address.page}
-        pages={pages}
-        total={list.total}
-        items={list.items}
-        ignored={ignored}
-        mode={mode}
-        graphBack={c.req.path + url.search}
-        now={now.toISOString()}
-      />
+      <ListingWorkspace ctx={ctx} listing={listing} />
     </Layout>
   );
 });

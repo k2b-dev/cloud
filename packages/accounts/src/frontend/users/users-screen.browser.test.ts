@@ -183,11 +183,82 @@ const expectClean = async (tab: Page) => {
 };
 
 describe("the account list on v2", () => {
+  test("an empty search resets in the same visit and an account tab adds just one visit", async () => {
+    const { context, tab, errors, seen } = await open(wide, "/app/accounts/users?q=zzznichtvorhanden");
+    try {
+      const visits = await tab.evaluate(() => history.length);
+      const reset = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])').getByRole("link", { name: "Filter zurücksetzen" });
+      expect(await reset.getAttribute("href")).toBe("/app/accounts/users");
+      await reset.press("Enter");
+      await tab.waitForURL((url) => !url.search);
+      expect(await names(tab)).toEqual(expectedNames(""));
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
+      const agents = tab.locator('.k2-tab[href*="view=agents"]:visible');
+      await agents.press("Enter");
+      await tab.waitForURL((url) => url.searchParams.get("view") === "agents");
+      const address = new URL(tab.url()).search;
+      expect(await names(tab)).toEqual(expectedNames(address));
+      expect(await tab.evaluate(() => history.length)).toBe(visits + 1);
+      await tab.goBack();
+      await tab.waitForFunction(
+        (count) => document.querySelectorAll("[data-k2-part=Table] tbody tr:not([data-group])").length === count,
+        expectedNames("").length,
+      );
+      expect(await names(tab)).toEqual(expectedNames(""));
+      expect(seen.pages).toHaveLength(1);
+      expect(seen.api).toHaveLength(3);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("sorting keeps the current rows, header and focus until the new order arrives", async () => {
+    const { context, tab, errors } = await open(wide, "/app/accounts/users?status=active");
+    const release = Promise.withResolvers<void>();
+    try {
+      const request = tab.waitForRequest((req) => req.url().includes("/api/accounts/accounts?") && req.url().includes("sort=login.desc"));
+      await tab.route("**/api/accounts/accounts?*", async (route) => {
+        await release.promise;
+        if (!tab.isClosed()) await route.fallback();
+      });
+      const heading = tab.getByRole("columnheader", { name: /Zuletzt aktiv/ });
+      const link = heading.getByRole("link");
+      const before = await names(tab);
+      const after = expectedNames("status=active&sort=login.desc");
+      expect(before).not.toEqual(after);
+      const y = await heading.evaluate((node) => node.getBoundingClientRect().top);
+      const sorted = tab.locator("th[aria-sort]");
+      const confirmed = await sorted.innerText();
+      await link.press("Enter");
+      await request;
+      await heading.locator('a[aria-busy="true"][data-sorting]').waitFor();
+      await settled(tab);
+      expect(await sorted.innerText()).toBe(confirmed);
+      expect(await names(tab)).toEqual(before);
+      expect(await link.evaluate((node) => document.activeElement === node)).toBe(true);
+      expect(await heading.evaluate((node) => node.getBoundingClientRect().top)).toBe(y);
+      expect(new URL(tab.url()).search).toBe("?status=active");
+      release.resolve();
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("sort") === "login.desc");
+      expect(await names(tab)).toEqual(after);
+      expect(await heading.getAttribute("aria-sort")).toBe("descending");
+      expect(await link.getAttribute("aria-busy")).toBeNull();
+      expect(await link.evaluate((node) => document.activeElement === node)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      release.resolve();
+      await context.close();
+    }
+  }, 60_000);
+
   test("a filter writes the address, a reload shows the same rows, and Back returns to the list before", async () => {
     const { context, tab, errors, seen } = await open(wide, "/app/accounts/users");
     try {
       expect(await names(tab)).toEqual(expectedNames(""));
-      // add "Status ist Aktiv" through "+ Filter"
+      const initialVisits = await tab.evaluate(() => history.length);
+      expect(await tab.locator("[data-k2-part=FilterBar]").getAttribute("data-statements")).toBe("below");
+      // Add "Status ist Aktiv" through the funnel.
       await tab.getByRole("button", { name: "Filter", exact: true }).click();
       await tab.getByRole("menuitem", { name: /Status/ }).click();
       await tab.getByRole("option", { name: /Aktiv/ }).click();
@@ -199,18 +270,26 @@ describe("the account list on v2", () => {
       );
       expect(await names(tab)).toEqual(expectedNames("status=active"));
       expect(seen.api.at(-1)).toContain("status=active");
+      expect(await tab.evaluate(() => history.length)).toBe(initialVisits);
 
-      // sort by last activity, newest first
-      await tab.getByRole("button", { name: /Name/ }).first().click();
-      await tab
-        .getByRole("menuitemradio", { name: /Zuletzt aktiv/ })
-        .first()
-        .click();
+      // A prior visit to this list is already in history. Editing this visit must leave it untouched.
+      const visits = await tab.evaluate(() => {
+        history.pushState(history.state, "", location.href);
+        return history.length;
+      });
+      // The sortable header is also a link for opening the sorted view in another tab.
+      const lastActive = tab.getByRole("columnheader", { name: /Zuletzt aktiv/ });
+      const link = lastActive.getByRole("link");
+      expect(await link.getAttribute("href")).toContain("sort=login.desc");
+      await link.focus();
+      await tab.keyboard.press("Enter");
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("sort") === "login.desc");
       await tab.waitForFunction(
         (first) => document.querySelector("[data-k2-part=Table] tbody tr td:first-child [data-k2-part=Text]")?.textContent === first,
         expectedNames("status=active&sort=login.desc")[0],
       );
+      expect(await lastActive.getAttribute("aria-sort")).toBe("descending");
+      expect(await link.getAttribute("href")).toContain("sort=login.asc");
       const sorted = await names(tab);
       expect(sorted).toEqual(expectedNames("status=active&sort=login.desc"));
 
@@ -220,7 +299,8 @@ describe("the account list on v2", () => {
       expect(await names(tab)).toEqual(sorted);
       expect(seen.pages.at(-1)).toBe("?status=active&sort=login.desc");
 
-      // Back: the sort leaves, then the filter, and the rows follow
+      // Back returns to the previous visit, with its filter and original sort.
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("sort"));
       await tab.waitForFunction(
@@ -237,6 +317,11 @@ describe("the account list on v2", () => {
   test("grouped by group, a person stands in each of their groups and the status row says so", async () => {
     const { context, tab, errors } = await open(wide, "/app/accounts/users?status=active");
     try {
+      // A prior visit to this list is already in history. Editing this visit must leave it untouched.
+      const visits = await tab.evaluate(() => {
+        history.pushState(history.state, "", location.href);
+        return history.length;
+      });
       await tab.getByRole("button", { name: /Keine Gruppen/ }).click();
       await tab.getByRole("menuitemradio", { name: "Gruppe", exact: true }).click();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("group") === "member-of");
@@ -263,6 +348,7 @@ describe("the account list on v2", () => {
       await shoot(tab, "grouped-light-1440");
       await expectClean(tab);
       // grouping only arranges the page: Back takes it away without loading the rows again
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("group"));
       expect(await tab.locator("[data-k2-part=Table] tbody tr[data-group]").count()).toBe(0);
@@ -324,6 +410,11 @@ describe("the account list on v2", () => {
   test("the kind filter narrows to agents, its address survives a reload, and Back returns to every account", async () => {
     const { context, tab, errors, seen } = await open(wide, "/app/accounts/users");
     try {
+      // A prior visit to this list is already in history. Editing this visit must leave it untouched.
+      const visits = await tab.evaluate(() => {
+        history.pushState(history.state, "", location.href);
+        return history.length;
+      });
       await tab.getByRole("button", { name: "Filter", exact: true }).click();
       await tab.getByRole("menuitem", { name: /Art/ }).click();
       await tab.getByRole("option", { name: /Agent/ }).click();
@@ -357,6 +448,7 @@ describe("the account list on v2", () => {
         "Rechnungsexport",
         "Wochenbericht",
       ]);
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("kind"));
       await tab.waitForFunction(

@@ -75,10 +75,62 @@ export const activityTimelineMessages = i18n.define({
   },
 });
 
-export const spaceActivityRow = (
-  event: SpaceActivityEvent,
-  options: { viewer: SpaceActivityIdentity; assigneeId: string; locale: string; timeZone: string; origin?: SpaceActivityOriginView },
-) => {
+// A capability reads the whole sentence. The item timeline puts the actor alongside the time.
+// Both presentations use the same event, permissions, grouped fields and calendar values.
+const itemHeadings = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: {
+      changed: ({ kind }: Words) => `Changed ${kind}`,
+      created: ({ kind }: Words) => `Created ${kind}`,
+      createdBy: ({ kind, value }: Words) => (value ? `Created ${kind} · ${value}` : `Created ${kind}`),
+      completed: ({ kind }: Words) => `Completed ${kind}`,
+      reopened: ({ kind }: Words) => `Reopened ${kind}`,
+      status: ({ value }: Words) => `Set status to “${value}”`,
+      deadline: ({ value }: Words) => `Set due date to ${value}`,
+      deadlineRemoved: () => "Removed due date",
+      schedule: ({ value }: Words) => `Moved event to ${value}`,
+      description: () => "Changed description",
+      title: () => "Changed title",
+      priority: () => "Changed priority",
+      assignees: () => "Changed assignees",
+      assignedToYou: () => "Assigned to you",
+      unassignedYou: () => "Removed your assignment",
+      attached: ({ value }: Words) => `Attached “${value}”`,
+      detached: ({ value }: Words) => `Removed “${value}”`,
+      checklist: () => "Changed checklist",
+      checklistCompleted: () => "Checked a checklist entry",
+      checklistReopened: () => "Unchecked a checklist entry",
+    },
+    de: {
+      changed: ({ kind }) => (kind === "task" ? "Aufgabe geändert" : "Termin geändert"),
+      created: ({ kind }) => (kind === "task" ? "Aufgabe erstellt" : "Termin erstellt"),
+      createdBy: ({ kind, value }) => [kind === "task" ? "Aufgabe erstellt" : "Termin erstellt", value].filter(Boolean).join(" · "),
+      completed: ({ kind }) => (kind === "task" ? "Aufgabe erledigt" : "Termin abgeschlossen"),
+      reopened: ({ kind }) => (kind === "task" ? "Aufgabe wieder geöffnet" : "Termin wieder geöffnet"),
+      status: ({ value }) => `Status auf „${value}“ gesetzt`,
+      deadline: ({ value }) => `Fälligkeit auf ${value} gesetzt`,
+      deadlineRemoved: () => "Fälligkeit entfernt",
+      schedule: ({ value }) => `Termin auf ${value} verschoben`,
+      description: () => "Beschreibung geändert",
+      title: () => "Titel geändert",
+      priority: () => "Priorität geändert",
+      assignees: () => "Zuständigkeiten geändert",
+      assignedToYou: () => "Dir zugewiesen",
+      unassignedYou: () => "Deine Zuweisung entfernt",
+      attached: ({ value }) => `„${value}“ angehängt`,
+      detached: ({ value }) => `„${value}“ entfernt`,
+      checklist: () => "Checkliste geändert",
+      checklistCompleted: () => "Checklistenpunkt abgehakt",
+      checklistReopened: () => "Checklistenpunkt wieder geöffnet",
+    },
+  },
+});
+
+type Options = { viewer: SpaceActivityIdentity; assigneeId: string; locale: string; timeZone: string; origin?: SpaceActivityOriginView };
+type Action = keyof ReturnType<typeof itemHeadings.resolve>["t"];
+
+const describeActivity = (event: SpaceActivityEvent, options: Options) => {
   const { t } = activityTimelineMessages.resolve([options.locale]);
   const self = event.actor.kind === options.viewer.kind && event.actor.id !== null && event.actor.id === options.viewer.id;
   const origin = activityOrigin(event);
@@ -106,7 +158,7 @@ export const spaceActivityRow = (
     value: "",
   };
   const changed = Array.isArray(event.metadata.changed) ? event.metadata.changed : [];
-  let sentence = t.changed(words);
+  let action: Action = "changed";
   let icon = "ti ti-pencil";
   const dateConfig: DateContext = { locale: options.locale, timeZone: options.timeZone, weekStartsOn: 1 };
   const date = (value: unknown, allDay = false) =>
@@ -132,60 +184,62 @@ export const spaceActivityRow = (
   if ((event.action === "task.updated" || event.action === "event.updated" || event.action === "item.moved") && kinds.size > 1) {
     // The generic sentence and pencil already stand.
   } else if ((event.action === "task.created" || event.action === "event.created") && workLabel) {
-    sentence = t.createdBy({ ...words, value: options.origin?.detail ?? "" });
+    action = "createdBy";
+    words.value = options.origin?.detail ?? "";
     icon = "ti ti-code";
   } else if (event.action === "task.created" || event.action === "event.created") {
-    sentence = t.created(words);
+    action = "created";
     icon = "ti ti-plus";
   } else if (event.action === "task.completed" || event.action === "event.completed") {
-    sentence = t.completed(words);
+    action = "completed";
     icon = "ti ti-check";
   } else if (event.action === "task.reopened" || event.action === "event.reopened") {
-    sentence = t.reopened(words);
+    action = "reopened";
     icon = "ti ti-arrow-back-up";
   } else if ((event.action === "item.moved" || changed.includes("columnId")) && typeof event.metadata.columnName === "string") {
-    sentence = t.status({ ...words, value: event.metadata.columnName });
+    action = "status";
+    words.value = event.metadata.columnName;
     icon = "ti ti-columns";
   } else if (changed.includes("deadline") && event.metadata.deadline === null) {
-    sentence = t.deadlineRemoved(words);
+    action = "deadlineRemoved";
     icon = "ti ti-calendar-off";
   } else if (changed.includes("deadline") && date(event.metadata.deadline)) {
-    sentence = t.deadline({ ...words, value: date(event.metadata.deadline)! });
+    action = "deadline";
+    words.value = date(event.metadata.deadline)!;
     icon = "ti ti-calendar-due";
   } else if (
     (changed.includes("startsAt") || changed.includes("endsAt") || changed.includes("allDay")) &&
     date(event.metadata.startsAt ?? event.metadata.endsAt, event.metadata.allDay === true)
   ) {
-    sentence = t.schedule({ ...words, value: date(event.metadata.startsAt ?? event.metadata.endsAt, event.metadata.allDay === true)! });
+    action = "schedule";
+    words.value = date(event.metadata.startsAt ?? event.metadata.endsAt, event.metadata.allDay === true)!;
     icon = "ti ti-calendar-event";
   } else if (
     (event.action === "attachment.added" || event.action === "attachment.deleted") &&
     typeof event.metadata.filename === "string"
   ) {
-    sentence = (event.action === "attachment.added" ? t.attached : t.detached)({ ...words, value: event.metadata.filename });
+    action = event.action === "attachment.added" ? "attached" : "detached";
+    words.value = event.metadata.filename;
     icon = "ti ti-paperclip";
   } else if (
     ["checklist.created", "checklist.updated", "checklist.deleted", "checklist.completed", "checklist.reopened"].includes(event.action)
   ) {
-    sentence = (
+    action =
       event.action === "checklist.completed"
-        ? t.checklistCompleted
+        ? "checklistCompleted"
         : event.action === "checklist.reopened"
-          ? t.checklistReopened
-          : t.checklist
-    )(words);
+          ? "checklistReopened"
+          : "checklist";
     icon = "ti ti-list-check";
   } else if (assigneesChanged) {
     const added = assigneeList("added");
     const removed = assigneeList("removed");
-    sentence = (
-      added.includes(options.assigneeId) ? t.assignedToYou : removed.includes(options.assigneeId) ? t.unassignedYou : t.assignees
-    )(words);
+    action = added.includes(options.assigneeId) ? "assignedToYou" : removed.includes(options.assigneeId) ? "unassignedYou" : "assignees";
     icon = "ti ti-user-check";
-  } else if (changed.includes("description")) sentence = t.description(words);
-  else if (changed.includes("title")) sentence = t.title(words);
-  else if (changed.includes("priority")) sentence = t.priority(words);
-  return {
+  } else if (changed.includes("description")) action = "description";
+  else if (changed.includes("title")) action = "title";
+  else if (changed.includes("priority")) action = "priority";
+  const row = {
     id: event.id,
     at: event.lastOccurredAt,
     ref: event.item ? { type: "spaces.item" as const, id: event.item.shortId } : null,
@@ -193,7 +247,15 @@ export const spaceActivityRow = (
     actor: { type: event.actor.kind, id: event.actor.id, name: actor },
     ...(workLabel ? { origin: { name: workLabel, href: options.origin?.href ?? null, runHref: options.origin?.runHref ?? null } } : {}),
     icon,
-    sentence,
+    sentence: t[action](words),
     count: event.occurrenceCount,
   };
+  return { row, action, words };
+};
+
+export const spaceActivityRow = (event: SpaceActivityEvent, options: Options) => describeActivity(event, options).row;
+
+export const itemActivityRow = (event: SpaceActivityEvent, options: Options) => {
+  const { row, action, words } = describeActivity(event, options);
+  return { ...row, by: words.actor, summary: itemHeadings.resolve([options.locale]).t[action](words) };
 };

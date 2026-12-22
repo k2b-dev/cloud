@@ -345,6 +345,12 @@
   margin: 0;
   padding: 0;
 }
+/* Root titles start on the same axis as the labels beside the 20px index icons. */
+.nb-details .nb-tree {
+  margin-inline-start: 9px;
+  border-inline-start: 1px solid var(--k2-line);
+  padding-inline-start: 20px;
+}
 .nb-details .nb-tree ul {
   padding-left: 20px;
 }
@@ -542,30 +548,14 @@
   font-size: 12px;
   cursor: pointer;
 }
-.nb-details .nb-search {
-  margin: 0 0 6px;
-}
-.nb-details .nb-links {
-  padding-top: 14px;
-}
-/* The rows stand in a VirtualList, each exactly its slot (32 px, 40 px on the phone); a notebook's header is a row of
-   its own and keeps the port's words at the slot's foot. */
-.nb-details .nb-links :is(.nb-rw, .nb-grp) {
+.nb-details .nb-links .nb-rw {
   box-sizing: border-box;
   height: 100%;
 }
-.nb-details .nb-grp {
-  display: flex;
-  align-items: flex-end;
-  padding: 0 0 2px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--k2-n500);
-}
-.nb-details .nb-grp em {
-  margin-left: auto;
-  font-style: normal;
-  font-variant-numeric: tabular-nums;
+.nb-details .nb-links .nb-mt {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .nb-details .nb-mark {
   --nb-c: var(--k2-app, var(--k2-blue));
@@ -594,9 +584,6 @@
 .nb-details .nb-rw-loading .nb-mark {
   background: var(--k2-n100);
 }
-.nb-details .nb-none {
-  padding: 8px 0;
-}
 
 /* Connections open directly beneath their own row. */
 .nb-details .nb-ix button[aria-expanded="true"] > .nb-chev {
@@ -618,4 +605,70 @@
   .nb-details .nb-ix > .nb-rw {
     min-height: 44px;
   }
+}
+
+/* The free margin alongside the document, before the first comment is written. */
+.nb-empty-margin {
+  position: sticky;
+  top: 4rem;
+  padding: 1rem 0.75rem;
+}
+.nb-empty-margin .notebook-comments__head {
+  position: static;
+  padding: 0;
+}
+.nb-margin-contents {
+  max-height: 45vh;
+  overflow: auto;
+  margin-bottom: 28px;
+  font: var(--k2-t-row);
+  color: var(--k2-muted);
+}
+.nb-margin-contents summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--k2-text);
+  height: 32px;
+  cursor: pointer;
+}
+.nb-margin-contents summary::after {
+  content: "›";
+  margin-left: auto;
+}
+.nb-margin-contents [open] summary::after {
+  transform: rotate(90deg);
+}
+.nb-margin-contents :is(button, a) {
+  display: block;
+  width: calc(100% - 7px);
+  margin-left: 7px;
+  padding: 0 0 0 16px;
+  height: 30px;
+  line-height: 30px;
+  text-align: left;
+  text-decoration: none;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-left: 1px solid var(--k2-line);
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nb-margin-contents [data-nested] {
+  padding-left: 32px;
+}
+.nb-margin-contents :is(button, a):hover {
+  color: var(--k2-text);
+}
+.nb-margin-contents [aria-current] {
+  border-color: var(--k2-app);
+  color: var(--k2-text);
+  font-weight: 500;
+}
+.nb-margin-contents :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
 }

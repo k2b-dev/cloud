@@ -9,6 +9,7 @@ import {
   Facts,
   Failed,
   FilterBar,
+  Illustration,
   Inline,
   Input,
   Notice,
@@ -93,19 +94,15 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
   const profileLabel = (value: string | null) => (value === "user" ? t().fullAccount : value === "guest" ? t().guestAccount : value);
   const kind = (row: DeletedRow) => [providerLabel(row.provider), profileLabel(row.profile)].filter(Boolean).join(" · ") || "–";
 
-  /** The bar wrote the address; a new filter starts at page 1 with nothing open, and the server shows the list. */
+  // The arriving page owns the new address. A cancelled request keeps the existing entry.
   const change = (next: DeletedState) => {
     setState(next);
-    const params = new URLSearchParams(location.search);
-    params.delete("page");
-    params.delete("entry");
-    history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
-    void showChanges();
+    void openPage(deletedHref(query(), next), { replace: true });
   };
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
     if (next) {
-      void openPage(deletedHref(query(), next));
+      void openPage(deletedHref(query(), next), { replace: true });
     }
   };
 
@@ -122,6 +119,8 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
             <div class="acp acp-fill" data-scroll-preserve="accounts-deleted">
               <div class="acp-tool">
                 <FilterBar
+                  history="manual"
+                  statements="below"
                   search={
                     <Input
                       type="search"
@@ -155,7 +154,10 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
                 )}
               </Show>
               {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
-              <Show when={props.rows} fallback={<Failed text={d().loadFailed} onRetry={() => void showChanges()} />}>
+              <Show
+                when={props.rows}
+                fallback={<Failed illustration={<Illustration name="error" />} text={d().loadFailed} onRetry={() => void showChanges()} />}
+              >
                 {(rows) => (
                   <Table
                     label={t().deletedAccounts}
@@ -167,11 +169,15 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
                     empty={
                       changed() || state().search
                         ? {
-                            icon: "filter-off",
+                            illustration: <Illustration name="filter" />,
                             text: d().noMatches,
-                            action: { label: words().resetFilters, icon: "filter-off", href: kindHref("deleted") },
+                            inlineAction: {
+                              label: words().resetFilters,
+                              href: kindHref("deleted"),
+                              onNavigate: ({ href }) => openPage(href, { replace: true }),
+                            },
                           }
-                        : { icon: "user-off", text: t().noDeletedAccounts }
+                        : { illustration: <Illustration name="done" />, text: t().noDeletedAccounts }
                     }
                     phone={(row) => ({
                       lines: [row.name, reasonLabel(t(), row.reason)],

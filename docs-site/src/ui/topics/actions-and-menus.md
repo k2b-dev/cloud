@@ -12,7 +12,7 @@ Offers of a workshop. The head holds the views, a hint on the refresh button, a 
 
 <Example recipe="actions" height="560" default="List" />
 
-- The main actions follow one rule: creating something new is `Nav primary`, the "+" beside the app's name, never a button in a head; an open object's main deed is the one filled button in its head with `floats`. `Workspace primary` mirrors what floats on the phone.
+- Use `Nav primary`, the "+" beside the app's name, to create an entry. Put the open record's main action in its header as a tinted primary button with `floats`. Pass the same action to `Workspace primary` on the phone.
 - A default `Button` (`secondary`) has a soft neutral fill in both themes. Hover darkens it in light mode and lightens it in dark mode. Destructive actions keep their warning colour.
 - A deed that cannot be taken now is `disabled`, and a sentence beside it says why, such as the `Notice` "Freigabe fehlt".
 - A deed under way is `busy`: the button keeps its width, its look and the focus, and takes no second press.
@@ -51,7 +51,11 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Button
 
-The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant. `ai` is filled plum in light and dark for a deed the assistant does with the person, such as "Untersuchen" on a failed run. The plum says it is the assistant, so its words are the verb alone, never the assistant's name ("Untersuchen", not "Mit Gustav klären"); assistive technology hears "Assistant" as its description, unless its name already says so. It is no primary action: it may stand beside the page's one primary, and the layout check does not count it as a second.
+Use `primary` once per page. Its label and icon share one opaque colour on a light tint with a matching edge. Hovering or pressing fills the button. Blue is the default. Apps with `appearance.primary: "ai"` use plum. A custom `Workspace` accent supplies its own readable ink, tint and edge. The default secondary button stays neutral. Use `ghost` and `text` for quiet actions and `busy`, `pressed` and `disabled` for state.
+
+Use `ai` for an assistant action such as “Untersuchen” on a failed run. Its plum tint turns solid while pressed. It may stand beside a primary action. Use the verb alone because assistive technology announces “Assistant” as the description.
+
+Give a destination an `href`. Buttons, menu items, path steps, linked text, record IDs, segments and toast links render anchors through `Link` from `@k2b/ssr/nav`. The `@k2b/ssr` peer package provides this browser code. You can use these controls in a client-only Solid app. Ordinary links work without JavaScript. Cloud handles eligible page changes in the shell. Use `onNavigate` when a component owns the change locally, for example to switch between two views in the same list. Modified clicks still open a browser tab.
 
 Bind the mutation that changes the data, created with `mutation.create()` from `@k2b/stdlib/solid`:
 
@@ -67,7 +71,7 @@ Each new failure shows one toast with Retry: it repeats the failed call with its
 
 A deed every row runs on its own, such as a delete or a revoke, gets one mutation per row id, created with `mutation.keyed((id) => …)` in the list's component so a re-rendered row keeps its running call, and rows run in parallel. Several buttons may bind one mutation only when one call at a time is right, such as a reorder: only the pressed button turns busy, and its failure shows one toast whose Retry repeats that call; a press on another row while one runs is dropped. A call no button started (a form's Enter, a hotkey) makes every bound button busy and is reported once.
 
-A deed that destroys or cannot be taken back, such as "In den Papierkorb" in a row of a settings page, is `danger`: a framed button's words and edge, and a filled one, take the colour of wrong. Ask with `Dialog.confirm` before it acts. Several such deeds at the end of a page belong in a `DangerZone`.
+Use `danger` for irreversible actions. The default button uses red text and an icon on a pale tint. Ghost and text buttons keep their transparent background. Ask with `Dialog.confirm` before acting. Its destructive primary button stays solid red. Group related actions in a `DangerZone`.
 
 A toast reports a deed; a fixable error belongs at its place. Set `failed={false}` when a field error or `Notice` reports it there. The Button never aborts work: a dialog's Cancel calls `save.abort()`.
 
@@ -83,14 +87,53 @@ A single tile fills the space its parent gives it. The page arranges the tiles. 
 - Pass `href` for a link. As with `Button`, `onNavigate` can handle a plain click within the same origin. Modified clicks keep the browser's link behavior. Set `current` for the current page.
 - Give all tiles in one radio group the same `name`, a different `value` each and a shared selection. Each tile has `checked={selected() === item.id}` and `onChange={setSelected}`. Tab enters the group once. Arrow keys move the choice. Confirm with a separate action.
 - A checkbox calls `onChange` with a boolean. Each tile has its own `checked` value.
+- For a group of pictures such as avatar templates, set `labelHidden` and provide a `visual` on each radio tile. The input keeps the label as its accessible name. The same option works for a checkbox.
 
 <Props of="TileButton" />
 
 ### Tools
 
-The small place of deeds where no bar stands, such as the corner of a card or the head of a board's column: its icon buttons and menus stand at 28 px, as in a bar, and keep 44 px to touch on a touch screen. It has no height, padding or line of its own. A button takes its size from its place, never from a prop.
+Use `Tools` to group icon buttons and menus in the corner of a card or at the top of a board column. The group adds no padding or divider. Each button is 28 px tall and has a 44 px touch target.
+
+For a choice of views, put `<Tools label="View">` in `Bar.end`. Give each icon button a `label` and set `pressed` to indicate the current view. The buttons share a background, with a separate touch target for each view. See the [article list](/en/ui/v2/recipe/article-table).
 
 <Props of="Tools" />
+
+### ActionBar
+
+Keep actions for one item within reach, for example **Open** in a search preview. Place the bar last in the scrolling column. Mark one action as `primary` and use `folds` for actions that can move into the phone menu.
+
+<Props of="ActionBar ActionBarAction" />
+
+```tsx
+<ActionBar
+  label="Project actions"
+  actions={[
+    { label: "Open project", href: "/projects/atlas", primary: true },
+    { label: "View activity", href: "/projects/atlas/activity", folds: true },
+  ]}
+/>
+```
+
+### SelectionBar
+
+When an action only has room for its icon, its label appears on hover or keyboard focus. Actions with a visible label need no duplicate hint.
+
+Act on selected rows. Keep the bar last in the list’s `Pane` even when `count` is zero. It appears on selection without moving the rows. Escape calls `onClear`.
+
+<Props of="SelectionBar SelectionAction" />
+
+In this excerpt, `selected()` holds the selected IDs. Pass a snapshot to the move dialog so a later change to the selection cannot change which items move.
+
+```tsx
+<SelectionBar
+  count={selected().size}
+  onClear={() => setSelected(new Set())}
+  actions={[{ label: "Move", icon: "folder", onClick: () => openMoveDialog([...selected()]) }]}
+/>
+```
+
+Offer `all` only when the server can act on every matching row across pages. If the operation fails, keep the selection and pass `failure` with the reason and a safe retry.
 
 ### SplitButton
 
@@ -99,6 +142,8 @@ A main way with a menu of the other ways beside it, such as "Neue Aufgabe" with 
 <Props of="SplitButton" />
 
 ### Menu
+
+A single column scrolls within the space beside its trigger. This keeps the entry that opens a submenu in view even in a short window.
 
 More deeds behind a button or behind "…": items, sections, one choice, toggles and submenus. An entry may carry a data `color`, such as the colour of an area in a filter: a dot before its words, in place of an icon; it adds nothing to the entry's name. An entry whose `onClick` returns a Promise keeps the menu open and turns until it settles. The one entry that stands apart from the deeds around it, such as making something with the assistant, takes an `accent` from the data palette: its words and its symbol in that colour, a little towards the ink, so the words keep 4.5:1 on the menu and on a marked entry, light and dark. `danger` and `disabled` take its place; use it for one entry of a menu at most.
 
@@ -152,4 +197,4 @@ A head whose controls do not fit beside its title folds the last ones into "…"
 
 ## Next
 
-[Dialogs and overlays](/en/ui/v2/dialogs-and-overlays)
+[Things and people](/en/ui/v2/identity)

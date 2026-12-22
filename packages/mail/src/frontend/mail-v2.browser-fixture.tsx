@@ -14,6 +14,8 @@ import { readMailUserPreferencesFromCookieHeader } from "./_components/mail-user
 import { readMailWorkspacePreferences } from "./_components/mail-workspace-preferences";
 import type { MailDraftReaderData } from "./_components/v2/MailDraftReaderV2";
 import MailSeedComposePageV2 from "./_components/v2/MailSeedComposePageV2.island";
+import { mailboxCodeV2Props } from "./MailboxCodeV2.fixture";
+import MailboxCodeV2 from "./MailboxCodeV2.island";
 import MailLandingV2 from "./MailLandingV2.island";
 import MailWorkspaceV2 from "./MailWorkspaceV2.island";
 import { type DraftFileShown, mailDraftView } from "./mail-draft-view";
@@ -87,9 +89,9 @@ const tag = (id: string, name: string, color: string) => ({
   updatedAt: MAIL_V2_NOW,
 });
 const tags = {
-  offer: tag("TagOffer", "Angebot", "#0f766e"),
-  invoice: tag("TagInvoice", "Rechnung", "#b45309"),
-  staff: tag("TagStaff", "Personal", "#7c3aed"),
+  offer: tag("Tag001", "Angebot", "#0f766e"),
+  invoice: tag("Tag002", "Rechnung", "#b45309"),
+  staff: tag("Tag003", "Personal", "#7c3aed"),
 };
 
 type DemoRow = [from: string, subject: string, preview: string, minutes: number, overrides: Partial<MailListItem>];
@@ -162,6 +164,15 @@ const rows: DemoRow[] = [
   ["Spedition Falk", "Lieferavis 4471", "Ihre Sendung wird am 23.11. zwischen 7 und 11 Uhr zugestellt.", 4 * DAY + 120, { unread: false }],
 ];
 
+// A self-contained, table-based HTML mail for the same sandbox in classic and chat.
+const newsletter = `<div style="width:100%;max-width:520px;box-sizing:border-box;border:1px solid #e6e8e4;border-radius:8px;overflow:hidden;background:#fffefa;color:#183932;font:14px/21px system-ui">
+<div style="padding:14px 18px;font:bold 21px/1 Georgia"><span style="float:right;font:12px/34px system-ui;color:#676764">Angebot 4471</span><span style="font:700 8px/1 system-ui;letter-spacing:3px">HOLZWERK</span><br>BRANDT</div>
+<div style="padding:17px 22px;background:linear-gradient(100deg,#f6e5d2,#e3c19c)"><strong style="font:30px/36px Georgia">Ihre Lieferung</strong><br>Kalenderwoche 49</div>
+<div style="padding:16px 22px"><p>Guten Tag Frau Solberg,</p><p>wir halten den Liefertermin in <b>KW 49</b> bis Freitag für Sie frei. Der Angebotspreis bleibt bis dahin gültig.</p>
+<table style="width:100%;font-size:13px;border-spacing:0;border-block:1px solid #e9e4dc;margin-block:12px"><tbody>
+<tr><td style="padding-block:6px;color:#686862">Material</td><td>Eiche Natur · 14 Platten</td></tr>
+<tr><td style="padding:6px 12px 6px 0;color:#686862">Lieferung</td><td>2 Paletten · Einfahrt bitte freihalten</td></tr></tbody></table>
+<p>Viele Grüße aus der Werkstatt<br><b>Henrik Brandt</b></p></div></div>`;
 const body =
   "<p>Guten Tag Frau Solberg,</p><p>die 14 Platten können wir in KW 49 liefern, wenn die Bestellung bis Freitag bei uns ist. Der Preis aus dem Angebot bleibt bis dahin gültig. Die Lieferung kommt auf zwei Paletten, bitte halten Sie die Einfahrt frei.</p><p>Freundliche Grüße<br>Henrik Brandt</p>";
 
@@ -462,42 +473,19 @@ const v2Scheduled = (url: URL, now: number): ScheduledSendPage => {
   return { items: shown, nextCursor: null, total: shown.length };
 };
 
-/**
- * The open conversation's summary: the rule's text, or with `?summary=writing|failed|limited|new` one being written, one
- * that failed, one the daily limit stopped, or a text with two new messages since and a next step with a date.
- */
 const v2Summary = (url: URL, now: number) => {
   const text = "Brandt liefert 14 Eichenplatten in KW 49, wenn bis Freitag bestellt wird. Offen ist nur, ob die Kanten geölt kommen.";
   const written = {
     summary: text,
-    source: "workflow" as const,
-    author: { kind: "workflow" as const, id: "Rule01", name: "Angebote" },
-    ai: true,
-    canGenerate: true,
+    source: "automation" as const,
   };
   switch (url.searchParams.get("summary")) {
-    case "writing":
-      return summaryState({ status: "writing", canGenerate: true });
-    case "failed":
-      return summaryState({
-        status: "failed",
-        canGenerate: true,
-        failure: { code: "timeout", attempts: 3, lastAttemptAt: minutesAgo(now, 12), workflow: { id: "Rule01", name: "Angebote" } },
-      });
-    case "limited":
-      return summaryState({
-        status: "limited",
-        canGenerate: true,
-        limit: { scope: "mailbox", limit: 200, workflow: null, resetsAt: minutesAgo(now, -9 * 60) },
-        allowance: { unlimited: false, usedPercent: 64, resetsAt: null },
-      });
     case "new":
       return summaryState({
         ...written,
         generatedAt: minutesAgo(now, 95),
         coveredMessageCount: 3,
         newMessagesSince: 2,
-        nextStep: { text: "Kantenart bis Freitag bestätigen", due: minutesAgo(now, -2 * DAY) },
       });
     default:
       return summaryState({ ...written, generatedAt: minutesAgo(now, 25), coveredMessageCount: 3 });
@@ -526,16 +514,42 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
   const aged = url.searchParams.get("aged");
   const items = rows.map(([from, subject, preview, minutes, overrides], index) =>
     mailTestRow(`Demo${String(index + 1).padStart(2, "0")}`, {
-      participantLabels: [from],
-      participantSummary: from,
       subject,
+      participantLabels: [from],
+      ...(index === 1 && url.searchParams.has("longParticipant")
+        ? {
+            participantLabels: ["Jonas Hartwig · Einkauf und Auftragsabwicklung"],
+            participantAddress: "jonas.hartwig@example.org",
+            subject: "Frage zur Rechnung 2026-1184 und zum vereinbarten Nachlass für die zweite Lieferung",
+          }
+        : {}),
+      participantSummary: from,
       preview,
       latestMessageAt: minutesAgo(now, minutes + (aged === "1" || (aged === "mixed" && minutes >= DAY) ? 425 * DAY : 0)),
       ...overrides,
+      ...(url.searchParams.has("busyDraft") && overrides.drafts
+        ? {
+            subject: "Re: Treppe Haus am Hang – " + "Ausführungszeichnung".repeat(12),
+            workStatus: "waiting" as const,
+            localTags: [tags.invoice],
+            attachmentCount: 3,
+            kept: true,
+          }
+        : {}),
       // the answer `?delivery=` adds is one more message of the first conversation
       ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),
     }),
   );
+  // Two full pages of conversations for the scroll and keyboard tests.
+  const second = url.searchParams.get("cursor") === "next50";
+  const paged = url.searchParams.has("paged") || second;
+  if (paged) {
+    if (second) items.length = 0;
+    while (items.length < 50) {
+      const number = (second ? 51 : 1) + items.length;
+      items.push(mailTestRow(`Paged${number}`, { latestMessageAt: minutesAgo(now, number * DAY) }));
+    }
+  }
   const german = url.searchParams.get("locale") !== "en";
   const selected = url.searchParams.get("conversation");
   const open = selected === "Demo01";
@@ -593,7 +607,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
         .filter((person) => items.some((item) => item.assigneeUserIds.includes(person.id)))
         .map((person) => [person.id, { displayName: person.displayName }]),
     ),
-    nextListCursor: null,
+    nextListCursor: paged && !second ? "next50" : null,
     listError: listError(url),
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },
     // The page does not request the optional daily statistics.
@@ -606,16 +620,28 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     detailMessages: open
       ? [
           message(now, "DemoMsg1", 3 * DAY, "<p>Guten Tag,</p><p>wir brauchen 14 Eichenplatten, 40 mm, bis Mitte Dezember.</p>", []),
-          message(now, "DemoMsg2", 2 * DAY, "<p>Guten Tag Frau Solberg,</p><p>das Angebot liegt bei.</p>", []),
+          {
+            ...message(now, "DemoMsg2", 2 * DAY, "<p>Guten Tag Frau Solberg,</p><p>das Angebot liegt bei.</p>", []),
+            ...(url.searchParams.has("branch") || url.searchParams.has("newsletter")
+              ? { writer: { name: "Mira Solberg", mine: true }, parentMessageId: "<DemoMsg1@holzwerk-brandt.example>" }
+              : {}),
+            ...(url.searchParams.has("newsletter")
+              ? {
+                  preview: "Die Einfahrt ist frei. Könnten Sie uns auch noch den Preis bestätigen?",
+                  from: [{ name: "Kontakt", address: "kontakt@solberg-kramer.example" }],
+                  to: [{ name: "Henrik Brandt", address: "einkauf@holzwerk-brandt.example" }],
+                  sanitizedHtml: "<p>Die Einfahrt ist frei. Könnten Sie uns auch noch den Preis bestätigen?</p>",
+                  plainText: "Die Einfahrt ist frei. Könnten Sie uns auch noch den Preis bestätigen?",
+                }
+              : {}),
+          },
           // `?quarantined=1`: an organization's deny rule has blocked the latest message (links and attachments closed)
-          quarantine(
-            url,
-            now,
-            message(now, "DemoMsg3", 18, body, [
+          quarantine(url, now, {
+            ...message(now, "DemoMsg3", 18, url.searchParams.has("newsletter") ? newsletter : body, [
               {
                 id: "DemoAtt1",
-                filename: "Angebot-4471.pdf",
-                contentType: "application/pdf",
+                filename: url.searchParams.has("photo") ? "Eiche.png" : "Angebot-4471.pdf",
+                contentType: url.searchParams.has("photo") ? "image/png" : "application/pdf",
                 sizeBytes: 217_088,
                 contentId: null,
                 checksum: null,
@@ -629,7 +655,21 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
                 checksum: null,
               },
             ]),
-          ),
+            ...(url.searchParams.has("forwarded")
+              ? {
+                  subject: "WG: Angebot Eichenplatten",
+                  parentMessageId: "<DemoMsg1@holzwerk-brandt.example>",
+                  from: [{ name: "Team", address: "team@solberg-kramer.example" }],
+                }
+              : url.searchParams.has("newsletter")
+                ? {
+                    from: [{ name: "Henrik Brandt", address: "einkauf@holzwerk-brandt.example" }],
+                    parentMessageId: "<DemoMsg2@holzwerk-brandt.example>",
+                  }
+                : url.searchParams.has("branch")
+                  ? { writer: { name: "Ada Renz", mine: false }, parentMessageId: "<DemoMsg1@holzwerk-brandt.example>" }
+                  : {}),
+          }),
           ...answerWithDelivery(url, now),
         ]
       : data.detailMessages,
@@ -643,12 +683,18 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
           revision: 1,
         }
       : data.collaborationState,
-    conversationLocalTags: open ? { conversationId: "Demo01", conversationRevision: 1, tags: [tags.offer] } : data.conversationLocalTags,
+    conversationLocalTags: open
+      ? {
+          conversationId: "Demo01",
+          conversationRevision: url.searchParams.has("extraTag") ? 2 : 1,
+          tags: url.searchParams.has("extraTag") ? [tags.offer, tags.invoice] : [tags.offer],
+        }
+      : data.conversationLocalTags,
     comments: open
       ? [
           {
             ...(url.searchParams.has("earlierSummary")
-              ? { summary: { source: "automation" as const, ai: false, generatedAt: minutesAgo(now, DAY) } }
+              ? { summary: { source: "automation" as const, generatedAt: minutesAgo(now, DAY) } }
               : {}),
             id: "DemoNote1",
             conversationId: "Demo01",
@@ -833,6 +879,22 @@ export default function MailV2Fixture(props: {
 }) {
   const url = new URL(props.source, "http://mail.example.test");
   const locale = props.locale ?? "de";
+  if (url.pathname === "/app/mail/Box001/code") {
+    const code = mailboxCodeV2Props({ locale, tab: "code" });
+    return (
+      <LocaleProvider locale={locale}>
+        <MailboxCodeV2
+          {...code}
+          mailbox={{ ...code.mailbox, mailbox: { ...code.mailbox.mailbox, id: "Box001" } }}
+          sidebar={{
+            ...code.sidebar,
+            mailboxes: code.sidebar.mailboxes.map((box) => (box.id === "Mb4kd2" ? { ...box, id: "Box001" } : box)),
+          }}
+          code={{ ...code.code, href: url.pathname }}
+        />
+      </LocaleProvider>
+    );
+  }
   // `?draftView=Drf001`: the draft Jan Kroll wrote, read in its mailbox beside the Drafts list (the mockup's "Entwurf");
   // `&reader=1` as a member who may only read, `&review=changed` a review whose version is gone, `&review=worst` the
   // worst a draft brings (break-ui), `&draftPage=pending|scheduled|sent|discarded` one that waits or left

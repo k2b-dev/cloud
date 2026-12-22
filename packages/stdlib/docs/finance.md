@@ -477,7 +477,7 @@ whole file in memory.
 
 See the runnable [two-format example](../examples/finance.ts).
 
-For CII E-Invoice XML generation and XML/PDF reading, see [E-Invoices](./einvoice.md).
+For CII XML generation and CII or XRechnung 3.0 UBL invoice reading, see [E-Invoices](./einvoice.md).
 
 ## Validate configuration before rows exist
 

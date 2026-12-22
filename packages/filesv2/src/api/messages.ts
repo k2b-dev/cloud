@@ -192,6 +192,10 @@ const messages: Record<string, [string, string]> = {
     "This folder holds too many entries to check for a download. Download smaller folders instead.",
     "Dieser Ordner enthält zu viele Einträge für eine Download-Prüfung. Lade kleinere Ordner herunter.",
   ],
+  tags_full: [
+    "This entry already has 100 tags. Remove a tag before adding another.",
+    "Dieser Eintrag hat bereits 100 Tags. Entferne zuerst einen Tag.",
+  ],
   favorites_full: [
     "You have reached the maximum number of favorites. Remove one first.",
     "Du hast die Höchstzahl an Favoriten erreicht. Entferne zuerst einen.",

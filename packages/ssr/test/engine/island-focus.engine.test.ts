@@ -91,6 +91,23 @@ test("focus taken on the server markup moves to the same element when the island
   }
 });
 
+test("a heading focused by page navigation keeps focus when the island replaces the server markup", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(origin);
+    await page.evaluate(async () => {
+      const heading = document.querySelector("h2")!;
+      heading.tabIndex = -1;
+      heading.focus();
+      await (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland();
+    });
+    await page.waitForFunction(() => document.documentElement.dataset.mounted === "yes");
+    expect(await page.evaluate(() => document.activeElement === document.querySelector("h2"))).toBe(true);
+  } finally {
+    await page.close();
+  }
+});
+
 test("an island that renders without focus inside leaves the focus where it is", async () => {
   const page = await browser.newPage();
   try {

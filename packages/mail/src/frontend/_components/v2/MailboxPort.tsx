@@ -1,3 +1,4 @@
+import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { For, type JSX, Show } from "solid-js";
 
 /*
@@ -11,23 +12,18 @@ import { For, type JSX, Show } from "solid-js";
  * The list's one head row during a search (cloud-dev/mail-v3-study v3, V6): how many hits, quietly for what and where,
  * and at its end the way back to the list the search started from.
  */
-export function SearchHead(props: { hits: string; scope: string; reset: { label: string; href: string; onOpen: () => void } }) {
+export function SearchHead(props: {
+  hits: string;
+  scope: string;
+  reset: { label: string; href: string; onNavigate: (nav: LinkNavigateEvent) => void | Promise<void> };
+}) {
   return (
     <div class="mail-rp mhero msearch">
       <b class="hits">{props.hits}</b>
       <span class="scope">{props.scope}</span>
-      <a
-        class="reset"
-        href={props.reset.href}
-        onClick={(event) => {
-          // a plain click stays in the mailbox; with a modifier the browser opens the list beside
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          props.reset.onOpen();
-        }}
-      >
+      <Link class="reset" href={props.reset.href} replace onNavigate={props.reset.onNavigate}>
         {props.reset.label}
-      </a>
+      </Link>
     </div>
   );
 }
@@ -93,7 +89,7 @@ export function ReaderHead(props: {
 }
 
 /** A file; one without `href` (a file the send adds, such as the mailbox's logo) shows without a download. */
-export type ReaderAttachment = { name: string; size: string; href?: string; icon: string };
+export type ReaderAttachment = { name: string; size: string; href?: string; open?: () => void; image?: boolean; icon: string };
 
 /**
  * One message: its face, who wrote it to whom, when, and its deeds; what its delivery or the security check says;
@@ -101,10 +97,16 @@ export type ReaderAttachment = { name: string; size: string; href?: string; icon
  */
 export function ReaderMessage(props: {
   label: string;
+  messageId?: string;
+  marked?: boolean;
+  mine?: boolean;
+  reference?: JSX.Element;
+  team?: string;
+  destination?: string;
   name: string;
   /** The face of who wrote it, the same as in the list (the reader passes v2's Avatar). */
   face: JSX.Element;
-  address: string;
+  address: JSX.Element;
   /**
    * Further recipient lines under the head ("Cc …", "Bcc …"). With them, as on a draft, every recipient stands whole:
    * the address wraps instead of ending with "…", so each one can be checked before it goes out.
@@ -116,13 +118,28 @@ export function ReaderMessage(props: {
   body: JSX.Element;
   attachments: ReaderAttachment[];
   attachmentsLabel: string;
-  more?: { label: string; onClick: () => void } | undefined;
 }) {
   return (
-    <article class="msg" aria-label={props.label} data-whole={props.recipients ? "" : undefined}>
+    <article
+      class="msg"
+      data-letter={props.messageId}
+      data-highlight={props.marked ? "" : undefined}
+      data-mine={props.mine ? "" : undefined}
+      tabindex={props.messageId ? -1 : undefined}
+      aria-label={props.label}
+      data-whole={props.recipients ? "" : undefined}
+    >
       <div class="mh">
         {props.face}
-        <span class="nm">{props.name}</span>
+        <span class="nm">
+          {props.name}
+          <Show when={props.team}>
+            <span class="mail-team">{props.team}</span>
+          </Show>
+        </span>
+        <Show when={props.destination}>
+          <span class="mail-dest">{props.destination}</span>
+        </Show>
         <span class="addr">{props.address}</span>
         <span class="t">{props.time}</span>
         <span class="end">{props.end}</span>
@@ -131,6 +148,7 @@ export function ReaderMessage(props: {
       <Show when={props.notices}>
         <div class="mnotes">{props.notices}</div>
       </Show>
+      {props.reference}
       <div class="body">{props.body}</div>
       <Show when={props.attachments.length > 0}>
         <div class="att" role="group" aria-label={props.attachmentsLabel}>
@@ -150,21 +168,25 @@ export function ReaderMessage(props: {
               return (
                 <Show when={file.href} fallback={<span class="file">{inner}</span>}>
                   {(href) => (
-                    <a class="file" href={href()}>
+                    <Link class="file" href={href()} viewTransition={false} onNavigate={file.open}>
+                      <Show when={file.image}>
+                        <img
+                          loading="lazy"
+                          decoding="async"
+                          alt=""
+                          src={`${href()}?inline=true`}
+                          onError={(event) => {
+                            event.currentTarget.hidden = true;
+                          }}
+                        />
+                      </Show>
                       {inner}
-                    </a>
+                    </Link>
                   )}
                 </Show>
               );
             }}
           </For>
-          <Show when={props.more}>
-            {(more) => (
-              <button type="button" class="all" onClick={() => more().onClick()}>
-                {more().label}
-              </button>
-            )}
-          </Show>
         </div>
       </Show>
     </article>
@@ -174,29 +196,32 @@ export function ReaderMessage(props: {
 /** A note of the team: who wrote it and when, its own deeds, its words; a deleted one says only who deleted it. */
 export function ReaderNote(props: {
   title: string;
-  deeds?: { label: string; onClick: () => void }[];
   gone?: boolean;
+  mine?: boolean;
+  face?: JSX.Element;
+  by?: string;
+  time?: string;
+  actions?: JSX.Element;
   children?: JSX.Element;
 }) {
   return (
-    <div class={props.gone ? "note gone" : "note"} role="note">
+    <div class={props.gone ? "note gone" : "note"} role="note" data-mine={props.mine ? "" : undefined}>
+      {props.face}
       <div class="nh">
         <b>
           <i class="ti ti-note" aria-hidden="true" /> {props.title}
         </b>
-        <Show when={props.deeds?.length}>
-          <span class="deeds">
-            <For each={props.deeds}>
-              {(deed) => (
-                <button type="button" onClick={() => deed.onClick()}>
-                  {deed.label}
-                </button>
-              )}
-            </For>
-          </span>
+        <Show when={props.time}>
+          <span>{props.time}</span>
         </Show>
       </div>
-      <Show when={props.children}>{props.children}</Show>
+      <Show when={props.children}>
+        <div class="bt">{props.children}</div>
+      </Show>
+      <Show when={props.by}>
+        <span class="by">{props.by}</span>
+      </Show>
+      <Show when={props.actions}>{(actions) => <span class="deeds">{actions()}</span>}</Show>
     </div>
   );
 }

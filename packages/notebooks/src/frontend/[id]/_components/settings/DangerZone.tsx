@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Button, Field, Input, Section, type Settings, useLocale } from "@k2b/ui/v2";
 import { createSignal, onCleanup } from "solid-js";
@@ -20,7 +20,7 @@ export function DangerZone(props: { settings: Settings; notebook: Notebook }) {
       );
       if (!res.ok) throw new Error(await readErrorMessage(res, t().deleteFailed));
     },
-    onSuccess: () => navigateTo("/app/notebooks"),
+    onSuccess: () => swapPage("/app/notebooks"),
   });
   onCleanup(mutation.abort);
   const [name, setName] = createSignal("");

@@ -115,6 +115,15 @@ test("filters from the address read as statements with names, and Reset returns 
   expect(errors).toEqual([]);
 });
 
+test.each([390, 1440])("a request keeps reported and reference prices separate at %s", async (width) => {
+  await goto("sec=usage&view=runs&run=background:44444444-0000-4000-8000-000000000001", width);
+  await page.getByText("Reported by provider", { exact: true }).waitFor();
+  expect(await page.getByText("0.00052 USD", { exact: true }).count()).toBe(1);
+  expect(await page.getByText(/Reference cost \(EUR\)/).count()).toBe(1);
+  for (const label of ["Cache reads", "Cache writes"]) expect(await page.getByText(label, { exact: true }).count()).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test("a run opens beside the runs in place, keeps its address, and closes again; the address alone opens it too", async () => {
   await goto("sec=usage&view=runs");
   const requestsBefore = fixture.requests.length;

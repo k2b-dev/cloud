@@ -102,6 +102,10 @@ describe("malformed tool calls in a chat turn", () => {
     const mapper = createEventMapper(1, []);
     const liveBlocks: AiTurnBlock[] = [];
     const store = memoryStore();
+    if (options.overflow) {
+      await store.append({ role: "user", content: ["Previous request ".repeat(200)] });
+      await store.append({ role: "assistant", content: [{ type: "text", text: "Previous answer." }] });
+    }
     await store.append({ role: "user", content: [{ type: "text", text: "Run" }] });
     for (const message of options.previousMessages ?? []) await store.append(message);
     let compactions = 0;
@@ -192,11 +196,18 @@ describe("malformed tool calls in a chat turn", () => {
           }
         },
       },
-      compact: options.overflow
-        ? ({ force }) => {
-            if (!force) return null;
-            compactions++;
-            return Promise.resolve();
+      context: options.overflow
+        ? {
+            compaction: () => ({
+              provider: {
+                ...provider,
+                async *stream() {
+                  compactions++;
+                  yield { type: "block_end", blockId: "summary", index: 0, block: { type: "text", text: "Earlier work." } };
+                  yield { type: "usage", usage: { input: 4, output: 1, total: 5 }, finishReason: "stop" };
+                },
+              },
+            }),
           }
         : undefined,
       steering,
@@ -355,8 +366,8 @@ describe("malformed tool calls in a chat turn", () => {
     expect(result.outcome).toMatchObject({ kind: "finished", status: "completed", failure: null });
     expect(result.requests).toHaveLength(3);
     expect(result.compactions).toBe(1);
-    expect(result.requests[2]?.messages).toEqual(result.requests[1]?.messages);
-    expect(result.requests[2]?.messages[2]).toMatchObject({ role: "tool_result", result: repairResult, isError: true });
+    expect(result.requests[2]?.messages.slice(1)).toEqual(result.requests[1]?.messages.slice(2));
+    expect(result.requests[2]?.messages.at(-1)).toMatchObject({ role: "tool_result", result: repairResult, isError: true });
     expect(result.messages.filter(({ message }) => message.role === "tool_result" && isMalformedToolCallId(message.callId))).toHaveLength(
       1,
     );

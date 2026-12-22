@@ -182,9 +182,10 @@ const exercise = async (page: Page, { inForm }: { inForm: boolean }) => {
       eye: eye.matches('.k2-input-end > .k2-btn[aria-label="Passwort anzeigen"]'),
       visible: eye.matches(":focus-visible"),
       shadow: getComputedStyle(eye).boxShadow,
+      field: getComputedStyle(eye.closest(".k2-input")!).boxShadow,
     };
   });
-  expect(ring).toEqual({ eye: true, visible: true, shadow: expect.stringContaining("3px") });
+  expect(ring).toEqual({ eye: true, visible: true, shadow: expect.stringContaining("3px"), field: "none" });
   await page.keyboard.press("Space");
   await settled(page);
   const shown = await state(page);
@@ -264,9 +265,13 @@ test("in forced colours the eye shows its sign, and its focus as an outline in t
       });
     const resting = await look();
     expect(resting.sign).not.toBe(resting.field);
+    const field = page.locator('.k2-input:has(> input[name="value"])');
     await page.locator('input[name="value"]').focus();
+    await settled(page);
+    expect(await field.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("solid");
     await page.keyboard.press("Tab");
     await settled(page);
+    expect(await field.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
     // the ring's shadow is gone in forced colours; the system's focus colour draws the outline instead
     expect(resting.outline).toStartWith("none");
     expect((await look()).outline).toBe("solid 2px");

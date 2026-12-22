@@ -13,6 +13,7 @@ import {
   Facts,
   Failed,
   FilterBar,
+  Illustration,
   Inline,
   Mark,
   Menu,
@@ -150,15 +151,10 @@ export default function NotificationScreen(props: NotificationScreenProps) {
     return next ? batchHref(query(), props.batch.id, next) : undefined;
   };
 
-  /** The bar wrote the address; a new filter starts at page 1, and the server shows the recipients for it. */
+  // The arriving page owns the new address. A cancelled request keeps the existing entry.
   const change = (next: RecipientsState) => {
     setState(next);
-    const params = new URLSearchParams(location.search);
-    if (params.has("page")) {
-      params.delete("page");
-      history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
-    }
-    void showChanges();
+    void openPage(batchHref(query(), props.batch.id, next), { replace: true });
   };
 
   /** Review the current recipients before the second look in the dialog. */
@@ -276,6 +272,7 @@ export default function NotificationScreen(props: NotificationScreenProps) {
           status={
             draft() ? undefined : (
               <FilterBar
+                history="manual"
                 query={query()}
                 state={state()}
                 onChange={change}
@@ -345,15 +342,16 @@ export default function NotificationScreen(props: NotificationScreenProps) {
                   empty={
                     state().filters.status
                       ? {
-                          icon: "filter-off",
+                          illustration: <Illustration name="filter" />,
                           text: words().noRecipientMatches,
-                          action: {
+                          inlineAction: {
                             label: list().resetFilters,
-                            icon: "filter-off",
+
                             href: batchHref(query(), props.batch.id, query().reset()),
+                            onNavigate: ({ href }) => openPage(href, { replace: true }),
                           },
                         }
-                      : { icon: "users", text: t().noRecipients }
+                      : { illustration: <Illustration name="folder" />, text: t().noRecipients }
                   }
                   phone={(row) => ({
                     lines: [row.name, row.mail ? `${row.email} · ${row.mail.label}` : row.email],

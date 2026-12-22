@@ -5,9 +5,6 @@ import {
   Button,
   DetailPanel,
   type DetailPanelActionSecondary,
-  FileView,
-  Lightbox,
-  type LightboxItem,
   MarkdownView,
   Placeholder,
   prompts,
@@ -43,6 +40,7 @@ import {
   openAssistantKnowledgeSearch,
   openAssistantMarkdown,
 } from "./AssistantContextContent";
+import { AssistantFileGallery, AssistantFilePreview, type AssistantGallery } from "./AssistantFilePreview";
 import {
   assistantChatContextFor,
   assistantReferenceTitle,
@@ -208,14 +206,7 @@ function AssistantChatContextView(
       file: file.scope === "chat" ? { conversationId: props.state.context()!.chat.chatId, path: file.path } : undefined,
       key: `${props.state.context()!.chat.chatId}:${file.id}`,
       title: file.displayName ?? file.path.split("/").pop()!,
-      render: () => (
-        <FileView
-          previewPreferencesKey="assistant.csv-preview"
-          file={{ path: file.path }}
-          load={() => file.source.read(file.path)}
-          downloadHref={file.source.downloadHref?.(file.path)}
-        />
-      ),
+      render: () => <AssistantFilePreview item={assistantFileLightboxItem(file)} />,
     });
   };
   let root: HTMLDivElement | undefined;
@@ -288,7 +279,7 @@ function AssistantChatContextView(
       ),
     });
   };
-  const [lightbox, setLightbox] = createSignal<{ items: LightboxItem[]; index: number } | null>(null);
+  const [lightbox, setLightbox] = createSignal<AssistantGallery | null>(null);
   // The snapshot carries the newest sources; the Sources overview loads older ones on request.
   const sourcePages = createChatSourcePages(() => props.state.snapshot());
   const olderSources = createMemo(() => splitAssistantConversationSources(sourcePages.extra()));
@@ -640,16 +631,7 @@ function AssistantChatContextView(
               </AssistantContextSection>
             </Show>
 
-            <Show when={lightbox()}>
-              {(state) => (
-                <Lightbox
-                  items={state().items}
-                  index={state().index}
-                  onIndexChange={(index) => setLightbox({ ...state(), index })}
-                  onClose={() => setLightbox(null)}
-                />
-              )}
-            </Show>
+            <AssistantFileGallery selection={lightbox()} onChange={setLightbox} />
           </div>
         );
       }}
@@ -694,14 +676,7 @@ export const assistantChatSidebarActions = (input: {
           input.onOpenView({
             key: `${input.chatId}:project:${file.id}`,
             title: file.path.replace(/^.*\//u, ""),
-            render: () => (
-              <FileView
-                previewPreferencesKey="assistant.csv-preview"
-                file={{ path: file.path }}
-                load={() => source.read(file.path)}
-                downloadHref={source.downloadHref?.(file.path)}
-              />
-            ),
+            render: () => <AssistantFilePreview source={source} path={file.path} />,
           });
         }
       : undefined,

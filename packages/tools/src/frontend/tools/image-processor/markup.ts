@@ -1,5 +1,5 @@
 import type { ImgData } from "@k2b/stdlib/browser";
-import type { CropRect, MarkupElement, MarkupPoint } from "./types";
+import type { CropRect, MarkupElement, MarkupFont, MarkupPoint } from "./types";
 
 export const FULL_CROP_BOUNDS: CropRect = { x: 0, y: 0, w: 1, h: 1 };
 
@@ -39,6 +39,20 @@ export const composeCropBounds = (current: CropRect, next: CropRect): CropRect =
   w: current.w * next.w,
   h: current.h * next.h,
 });
+
+const fonts = {
+  sans: '"Onest", sans-serif',
+  serif: "Georgia, serif",
+  mono: "monospace",
+};
+const textFont = (font: MarkupFont, pixels: number) => `600 ${pixels}px ${fonts[font]}`;
+
+export const measureTextEm = (text: string, font: MarkupFont) => {
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) return text.length * 0.62;
+  ctx.font = textFont(font, 100);
+  return Math.max(0.6, ctx.measureText(text).width / 100);
+};
 
 const normalizedRect = (start: MarkupPoint, end: MarkupPoint, width: number, height: number) => ({
   x: Math.min(start.x, end.x) * width,
@@ -112,17 +126,21 @@ export const renderMarkupCanvas = (ctx: CanvasRenderingContext2D, elements: Mark
       const lineWidth = Math.max(1, element.size * minDimension);
       const rect = normalizedRect(element.start, element.end, width, height);
       ctx.lineWidth = lineWidth;
-      if (element.shape === "rectangle") ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
-      else if (element.shape === "circle") {
+      if (element.fill && element.shape !== "arrow") ctx.fillStyle = element.fill;
+      if (element.shape === "rectangle") {
+        if (element.fill) ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+        ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+      } else if (element.shape === "circle") {
         const startX = element.start.x * width;
         const startY = element.start.y * height;
         const radius = Math.hypot((element.end.x - element.start.x) * width, (element.end.y - element.start.y) * height);
         ctx.beginPath();
         ctx.arc(startX, startY, radius, 0, Math.PI * 2);
+        if (element.fill) ctx.fill();
         ctx.stroke();
       } else drawArrow(ctx, element.start, element.end, width, height, lineWidth);
     } else {
-      ctx.font = `600 ${Math.max(1, element.size * minDimension)}px "Onest", sans-serif`;
+      ctx.font = textFont(element.font, Math.max(1, element.size * minDimension));
       ctx.textBaseline = "top";
       ctx.fillText(element.text, element.position.x * width, element.position.y * height);
     }

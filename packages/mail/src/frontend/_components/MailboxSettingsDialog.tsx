@@ -6,6 +6,8 @@ import { apiClient } from "../../api/client";
 import type { MailContactDirectory } from "../../contact-directory-settings";
 import type { MailboxSettingsContext } from "../../settings-context";
 import { readApiError } from "./api-response";
+import { createMailboxOverview } from "./MailboxOverview";
+import type { MailboxSettingsSource } from "./MailboxSettings";
 import MailboxSettings from "./MailboxSettings";
 import { MailContactDirectoryProvider } from "./mail-contact-directory-context";
 import { mailSettingsMessages } from "./mail-settings-messages";
@@ -14,20 +16,23 @@ type MailboxSettingsDialogOutcome = { deleted?: boolean };
 
 type MailboxSettingsDialogResult = {
   deleted: boolean;
-  workspaceChanged: boolean;
+  workspaceChanged: false | "status" | "settings";
 };
 
-type MailboxSettingsDialogProps = {
+type MailboxSettingsDialogProps = MailboxSettingsSource & {
   mailboxId: string;
   currentUserEmail: string | null;
-  initialTab?: string;
   close: (outcome?: MailboxSettingsDialogOutcome) => void;
-  onWorkspaceChange: () => void;
+  onWorkspaceChange: (source?: "status") => void;
 };
 
 function MailboxSettingsDialog(props: MailboxSettingsDialogProps) {
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
+  // For the open mailbox, the workspace supplies the senders and folders. Fetch the overview and
+  // the remaining settings concurrently. Other entry points only read the overview on visiting it.
+  const overview =
+    props.initialTab === "details" && props.identities && props.folderCount !== undefined ? createMailboxOverview(props) : undefined;
   const [context, setContext] = createSignal<MailboxSettingsContext | null>(null);
   // client-only: this panel mounts when the user opens settings or visits its tab.
   const settings = query.create<string, MailboxSettingsContext>({
@@ -71,8 +76,14 @@ function MailboxSettingsDialog(props: MailboxSettingsDialogProps) {
     >
       {(current) => (
         <MailboxSettings
+          overview={overview}
           context={current()}
           initialTab={props.initialTab}
+          initialListKey={props.initialListKey}
+          dateConfig={props.dateConfig}
+          identities={props.identities}
+          folderCount={props.folderCount}
+          liveCursor={props.liveCursor}
           currentUserEmail={props.currentUserEmail}
           reloading={settings.refreshing()}
           reloadError={settings.error()?.message}
@@ -90,21 +101,20 @@ function MailboxSettingsDialog(props: MailboxSettingsDialogProps) {
 export const openMailboxSettingsDialog = async ({
   contactDirectory,
   ...params
-}: {
+}: MailboxSettingsSource & {
   mailboxId: string;
   currentUserEmail: string | null;
   /** Dialogs render outside the island tree, so the caller hands over its resolved directory. */
   contactDirectory: MailContactDirectory;
-  initialTab?: string;
 }): Promise<MailboxSettingsDialogResult> => {
-  let workspaceChanged = false;
+  let workspaceChanged: MailboxSettingsDialogResult["workspaceChanged"] = false;
   const outcome = await openDialog<MailboxSettingsDialogOutcome | undefined>((close) => (
     <MailContactDirectoryProvider value={contactDirectory}>
       <MailboxSettingsDialog
         {...params}
         close={close}
-        onWorkspaceChange={() => {
-          workspaceChanged = true;
+        onWorkspaceChange={(source) => {
+          workspaceChanged = source ?? "settings";
         }}
       />
     </MailContactDirectoryProvider>

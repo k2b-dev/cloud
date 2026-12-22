@@ -124,6 +124,7 @@ describe("uploads in the Files workspace", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    const transferring = Promise.withResolvers<void>();
     let received = 0;
     let aborted = false;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -133,6 +134,7 @@ describe("uploads in the Files workspace", () => {
         init.signal?.addEventListener("abort", () => {
           aborted = true;
         });
+        transferring.resolve();
         await held;
         received += (await new Response(init.body as BodyInit).arrayBuffer()).byteLength;
       }
@@ -153,7 +155,7 @@ describe("uploads in the Files workspace", () => {
     const input = dom.root.querySelector<HTMLInputElement>('input[type="file"]:not([webkitdirectory])')!;
     Object.defineProperty(input, "files", { configurable: true, value: [new File(["abcdefgh"], "report.pdf")] });
     input.dispatchEvent(new Event("change", { bubbles: true }));
-    await wait();
+    await transferring.promise;
     const title = () => dom.document.querySelector(".filesv2-upload__title")?.textContent;
     expect(title()).toBe("Uploading to “Personal”");
 

@@ -1,5 +1,6 @@
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Empty, Facts, Failed, Icon, Pane } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, Facts, Failed, Icon, Illustration, Pane } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { runsMessages } from "../messages";
 import type { RunRef } from "../query";
@@ -66,9 +67,19 @@ export default function RunRecordPane(props: Props) {
             fallback={
               <Show
                 when={props.record?.error}
-                fallback={<Empty icon="file-off" text={t().gone} action={{ label: t().runs, href: props.closeHref }} />}
+                fallback={
+                  <Empty
+                    illustration={<Illustration name="missing" />}
+                    text={t().gone}
+                    inlineAction={{ label: t().runs, href: props.closeHref }}
+                  />
+                }
               >
-                <Failed text={t().recordUnavailable} onRetry={() => location.reload()} />
+                <Failed
+                  illustration={<Illustration name="error" />}
+                  text={t().recordUnavailable}
+                  onRetry={() => void refreshCurrentPath()}
+                />
               </Show>
             }
           >

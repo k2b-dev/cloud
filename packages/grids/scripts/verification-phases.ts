@@ -19,12 +19,15 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const transfers = grids("src/v2/transfers.integration.test.ts");
   const destructions = grids("src/v2/destruction-jobs.integration.test.ts");
   const all = (await listTestFiles(packageRoot)).map((file) => join(packageRoot, file));
-  // The three-job matrix assigns phases by position. Keep the two browser phases on jobs 1 and 2,
+  // The three-job matrix assigns phases by position. Keep the two long browser phases on jobs 1 and 2,
   // away from the long database tests on job 3. Group by surface, not by file count: the import,
   // trash, record and table flows together took about half the browser time in the JUnit reports.
-  const browser = await listBrowserFiles(packageRoot);
+  // The navigation harness compiles its own island registry. Other browser fixtures import
+  // the same page modules with a different transform, which would reuse their cached island ids.
+  const navigation = "src/frontend/v2/page-swap.browser.test.ts";
+  const browser = (await listBrowserFiles(packageRoot)).filter((file) => file !== navigation);
   const dataFlow = (file: string) => /^src\/frontend\/v2\/(table|record|transfer|trash)\//.test(file);
-  const separate = new Set([...viewsRoute, ...entryRoute, ...ownSync, ...transfers, ...destructions, ...grids(...browser)]);
+  const separate = new Set([...viewsRoute, ...entryRoute, ...ownSync, ...transfers, ...destructions, ...grids(navigation, ...browser)]);
   const standardFlags = ["--timeout", "30000", "--preload", "./packages/grids/scripts/verify-sync-preload.ts"];
   const phases: VerificationPhase[] = [
     // The page route through a real session: it starts Core identity (authorization preload) and owns its process Sync.
@@ -38,14 +41,15 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
       // their timeout is not a single-request latency budget.
       flags: [...standardFlags],
     },
-    // Destruction jobs own their worker and Sync lifecycle, including queue-outage fixtures.
-    { name: "destruction", files: destructions, flags: ["--timeout", "30000"] },
+    { name: "browser-navigation", files: grids(navigation), flags: [...standardFlags] },
     // Transfer tests bind and drain their own Sync; the standard preload must not own that process.
     { name: "transfers", files: transfers, flags: ["--timeout", "30000"] },
     // File sweeps and file capabilities bind and drain their own Sync.
     { name: "files", files: ownSync, flags: ["--timeout", "30000"] },
     { name: "browser-data", files: grids(...browser.filter(dataFlow)), flags: [...standardFlags] },
     { name: "browser-workspace", files: grids(...browser.filter((file) => !dataFlow(file))), flags: [...standardFlags] },
+    // Destruction jobs own their worker and Sync lifecycle, including queue-outage fixtures.
+    { name: "destruction", files: destructions, flags: ["--timeout", "30000"] },
   ];
   for (const phase of phases) phase.flags.unshift("--preload", "./packages/grids/test/app-events-preload.ts");
   assertPhaseCoverage(all, phases);

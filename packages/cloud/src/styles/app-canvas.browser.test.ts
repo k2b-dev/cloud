@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
-import { launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../ui/test/browser";
 import { appAppearanceStyle } from "../ssr/app-appearance";
 
 // happy-dom drops the canvas gradient because it cannot resolve nested var()
@@ -28,6 +28,26 @@ beforeAll(async () => {
 }, 30_000);
 afterAll(async () => {
   await browser?.close();
+});
+
+test("utility cursors override the default pointer on buttons and custom buttons", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<style>${css}
+      @layer utilities { .move-handle { cursor: grab } .explain { cursor: help } }
+    </style>
+    <button>Open</button><button class="explain">Help</button>
+    <span role="button" class="move-handle">Move</span><button disabled>Unavailable</button>`);
+    await settled(page);
+    expect(await page.locator("button, [role=button]").evaluateAll((buttons) => buttons.map((b) => getComputedStyle(b).cursor))).toEqual([
+      "pointer",
+      "help",
+      "grab",
+      "not-allowed",
+    ]);
+  } finally {
+    await page.close();
+  }
 });
 
 // Spaces' appearance, written onto the canvas as the shell does for its routes.

@@ -276,7 +276,6 @@ page.openShare = () => {
           settings={settings}
           title="Notebook settings"
           meta={draft.stored().name}
-          icon="notebook"
           onClose={close}
           tabs={[
             {

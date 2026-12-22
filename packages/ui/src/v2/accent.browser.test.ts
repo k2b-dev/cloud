@@ -106,10 +106,10 @@ for (const dark of [false, true])
     for (const accent of accents)
       await withPage({ accent, dark }, async (page) => {
         const look = await read(page);
-        // the primary is the accent (or a darker step of it) with words at 4.5:1
+        // The primary uses the accent ink on its own tint, readable in both themes.
         expect(contrast(look.fill, look.words)).toBeGreaterThanOrEqual(4.5);
-        if (contrast(hex(accent), [255, 255, 255]) >= 4.5 || contrast(hex(accent), [9, 9, 11]) >= 4.5)
-          expect(look.fill).toEqual(hex(accent));
+        expect(look.fill).toEqual(look.band);
+        expect(look.words).toEqual(look.state);
         // the state reads at 4.5:1 on its band's tint and on the surface; the band and today's row carry the tint
         expect(contrast(look.state, look.band)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(look.state, look.surface)).toBeGreaterThanOrEqual(4.5);
@@ -141,7 +141,8 @@ test("a value that is no colour leaves the app's colour: the primary stays blue 
   await withPage({ accent: "#c2410c;position:fixed" }, async (page) => {
     expect(await page.locator("[data-k2-accent]").count()).toBe(0);
     const look = await read(page);
-    expect(look.fill).toEqual(hex("#2563eb"));
+    expect(look.words).toEqual(hex("#034bcb"));
+    expect(contrast(look.fill, look.words)).toBeGreaterThanOrEqual(4.5);
     for (const bar of look.bars) expect(bar.fill).toEqual(look.bars[0]!.fill);
   });
 }, 30_000);

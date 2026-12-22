@@ -163,7 +163,14 @@ export type AppWorkspaceHeadProps = {
    * says it opens a menu, such as one a `Dropdown` with `attach` shows: server HTML then carries `aria-haspopup`, and a
    * chevron follows the label.
    */
-  primary?: { label: string; icon: string; href?: string; onClick?: (event: MouseEvent) => void; popup?: "menu" | "dialog" };
+  primary?: {
+    label: string;
+    icon: string;
+    href?: string;
+    onNavigate?: (navigation: LinkNavigateEvent) => void | Promise<void>;
+    onClick?: (event: MouseEvent) => void;
+    popup?: "menu" | "dialog";
+  };
 };
 
 /** Head row slot. Must be a direct child of AppWorkspace; its parts may be islands. */
@@ -384,6 +391,7 @@ export type AppWorkspaceDetailProps = {
   phone?: "sheet" | "page";
   viewTransitionName?: string;
   resizable?: boolean;
+  /** In px. A column waits until the larger of this minimum and the width token fits beside Main. */
   minWidth?: number;
   maxWidth?: number;
   /**
@@ -1077,8 +1085,28 @@ function AppWorkspaceDetail(props: AppWorkspaceDetailProps): JSX.Element {
   // cannot read the panel's own variables, so this rule hands the open
   // panel's size to its workspace.
   const workspaceRule = () => {
-    const open = `#${domId()}:not([hidden])`;
-    return `.k2b-app-workspace:has(> .k2b-app-workspace__content > ${open}, > .k2b-app-workspace__content > :is(solid-island, solid-client) > ${open}){--k2b-detail-size:${size()};--k2b-detail-min:${minWidth()}px;--k2b-detail-max:${maxWidth()}px}`;
+    const id = `#${domId()}`;
+    const open = `${id}:not([hidden])`;
+    const owner = (panel: string) =>
+      `.k2b-app-workspace:has(> .k2b-app-workspace__content > ${panel}, > .k2b-app-workspace__content > :is(solid-island, solid-client) > ${panel})`;
+    const dimensions = `--k2b-detail-size:${size()};--k2b-detail-min:${minWidth()}px;--k2b-detail-max:${maxWidth()}px`;
+    if (props.minWidth === undefined) return `${owner(open)}{${dimensions}}`;
+    // A size query cannot read var(). Use one threshold for the grid and the waiting
+    // state, also on the server. Keep the head row while this panel is closed.
+    const fit = `calc(20.5rem + max(${defaultWidth() / 16}rem, ${minWidth()}px))`;
+    const detail = `.k2b-app-workspace__detail[data-width]:where(${id})`;
+    return `${owner(open)}{${dimensions};--k2b-workspace-detail-fit:${fit}}
+@container k2b-workspace (width < ${fit}){
+  ${open}{--k2b-workspace-detail-waiting:1}
+  ${open}:not([data-workspace-detail-drawer]){display:none;transition:none}
+  .k2b-app-workspace__resize:has(+ ${open}){display:none}
+  .k2b-app-workspace__content:has(> ${open},> :is(solid-island,solid-client) > ${open}){--k2b-workspace-detail-track:0px}
+  .k2b-app-workspace__detail-toggle:has(+ ${open},+ .k2b-app-workspace__resize + ${open}){display:inline-flex}
+  .k2b-ui ${owner(detail)} > .k2b-app-workspace__head.k2b-app-workspace__head:is([data-trail],:not([data-trail])){
+    position:static;display:flex;width:auto;height:auto;min-height:2.875rem;margin:0;--k2b-workspace-head-end:6.25rem;
+    padding:0.25rem 6.25rem 0.25rem 0.5rem;overflow:visible;clip-path:none;white-space:normal
+  }
+}`;
   };
   let aside: HTMLElement | undefined;
   onMount(() => {
@@ -1129,7 +1157,6 @@ function AppWorkspaceDetail(props: AppWorkspaceDetailProps): JSX.Element {
           defaultSize={defaultWidth()}
           minSize={minWidth()}
           maxSize={maxWidth()}
-          shadow
           style={sizeStyle()}
         />
       </Show>
@@ -2611,6 +2638,8 @@ function AppWorkspaceHead(props: { sidebarId: () => string; nested: boolean; hea
                     aria-haspopup={primary().popup}
                     aria-expanded={primary().popup ? "false" : undefined}
                     href={href()}
+                    navigation={primary().onNavigate ? "enhanced" : "document"}
+                    onNavigate={primary().onNavigate}
                     onClick={primary().onClick}
                   >
                     {primaryContent()}

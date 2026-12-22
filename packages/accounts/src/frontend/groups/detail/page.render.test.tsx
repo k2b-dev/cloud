@@ -104,7 +104,7 @@ const withGroup = async (
     entities?: (page: number, perPage: number) => EntityListItem[];
     relations?: () => ReturnType<typeof accountsAppService.group.relations>;
     /** The group's audit events, newest first. */
-    audit?: Awaited<ReturnType<typeof audit.latest>>;
+    audit?: Awaited<ReturnType<typeof audit.latest>> | null;
   },
   run: (
     app: Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>,
@@ -156,6 +156,7 @@ const withGroup = async (
     spyOn(audit, "latest").mockImplementation(async (config) => {
       calls.audit += 1;
       calls.auditAsked.push(config);
+      if (options.audit === null) throw new Error("audit unavailable");
       return (options.audit ?? [])
         .filter(
           (entry) =>
@@ -457,8 +458,28 @@ test("administrators read the group's last changes as sentences; others never re
     const html = await (await open(app, "")).text();
     expect(html).toContain(">Activity<");
     expect(html).toContain("changed the description");
-    // the actor in bold, the verb, and whom it concerned
-    expect(html.replace(/<!--[^>]*-->/g, "")).toMatch(/<b>Ada Renz<\/b> added <b>Ada Renz</);
+    expect(html.match(/data-k2-part="Digest.Entry"/g)).toHaveLength(3);
+    expect(html).toContain('datetime="2026-11-25T09:42:00.000Z"');
+    const entries: { action: string; who: string }[] = [];
+    new HTMLRewriter()
+      .on('[data-k2-part="Digest.Entry"][data-timeline]', {
+        element: () => {
+          entries.push({ action: "", who: "" });
+        },
+      })
+      .on('[data-k2-part="Digest.Entry"][data-timeline] .k2-row-l1', {
+        text: (part) => {
+          entries.at(-1)!.action += part.text;
+        },
+      })
+      .on('[data-k2-part="Digest.Entry"][data-timeline] .k2-row-l2', {
+        text: (part) => {
+          entries.at(-1)!.who += part.text;
+        },
+      })
+      .transform(html);
+    expect(entries).toHaveLength(3);
+    expect(entries.find((entry) => entry.action === "added Ada Renz")?.who).toStartWith("Ada Renz · ");
     // the event of another group with a similar name stays out
     expect(html.match(/changed the description|added /g)?.length).toBe(3);
     expect(calls.audit).toBe(1);
@@ -478,6 +499,14 @@ test("administrators read the group's last changes as sentences; others never re
   await withGroup({ total: 3, audit: crowded }, async (app) => {
     const html = await (await open(app, "")).text();
     expect(html.match(/changed the description/g)?.length).toBe(5);
+  });
+  await withGroup({ total: 3, audit: null }, async (app, calls) => {
+    const html = await (await open(app, "")).text();
+    expect(calls.audit).toBe(1);
+    expect(calls.names).toHaveLength(0);
+    expect(html).toContain("The log could not be read.");
+    expect(html).toContain(">Retry<");
+    expect(html).not.toContain('data-k2-part="Digest.Entry"');
   });
   await withGroup({ viewer: person, total: 3, audit: audited }, async (app, calls) => {
     const html = await (await open(app, "")).text();

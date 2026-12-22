@@ -116,6 +116,14 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### List
 
+For a message list, use `<List messages>` and give each `Row` an `href`,
+`lines={[sender, subject, preview]}`, `unread` and `message={{ state, detail, toggle }}`.
+The link names the sender, subject and localized read state. A shortened sender
+or subject shows the full text on hover. Use `detail` for context such as the
+sender’s email address. Set `message.toggle` to `{ label, onClick, disabled }` to change the read state separately from opening or selecting a row.
+Omit it for a read-only indicator. The selection box keeps its own space beside
+the avatar.
+
 Many like things, one per line; `label` names it. Every pair of rows parts with the same quiet line, including selected, current and tinted rows. The open row takes the tint of the app the rows belong to (`color`, the page's app by default); a row chosen in a selection is blue. Lists and tables, including grids, end without a line.
 
 A list set into a column of other content, such as who has access in a settings section, is `flush`: its rows start and end at the column's edge, as the words above and below them do, and every face and mark leads at 22 px, on the phone too. A list that fills a pane or a column of its own keeps the page's edge and its faces at their own size.
@@ -139,6 +147,9 @@ A long list in parts of one kind, such as an activity by day or the members of a
 <Props of="ListGroup" />
 
 ### VirtualList
+
+Use `messages` and `lines={3}` for the same sender, subject and preview as in
+`List`. Keep the row link and the read and selection controls separate.
 
 In a three-line `Row`, keep `marks` to one `Chip` or `Text` alongside icons and an avatar. Long labels end with an ellipsis so the title and preview keep their space. The full label stays in the markup. Put additional wording in the preview or details.
 
@@ -436,8 +447,10 @@ both follow the query, even when columns move or disappear. The first direction
 declared for a field is its opening direction. A fixed direction has no further
 action once active. Omit `href` and supply `onChange(next)` to sort in place.
 
-Column headings stay visible while the table scrolls in a pane. Use
-`sticky` to pin the first column during horizontal scrolling.
+Column headings stay visible while the table scrolls in a pane. Sorting
+the same rows in place keeps the vertical scroll position. Supply a
+stable `rowKey` if a response replaces row objects. Use `sticky` to pin
+the first column during horizontal scrolling.
 
 When the server sorts a list, keep the same table and its readable rows
 on screen. Pass the displayed state to `tableOrder` and supply
@@ -577,6 +590,6 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 
 ## Next
 
-[Filter, sort, group](/en/ui/v2/filter-sort-group)
+[Actions and menus](/en/ui/v2/actions-and-menus)
 
 A linked status lead shortens its words with an ellipsis before its quiet chevron. Its full statement remains available on hover and to screen readers; the filters and the row keep their size.

@@ -1,17 +1,17 @@
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Canvas, Dialog, Facts, Failed, Icon, Input, Notice, Text, useLocale, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { Button, Canvas, Chip, Dialog, Digest, Facts, Failed, Icon, Input, Loading, Notice, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { createMemo, createSignal, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { AdminBrowseResult, FileEntry, FileVersion } from "../../contracts";
 import { AdminActionError, fullPath, locator, read } from "./actions";
 import { type AdminClock, useAdminFormat } from "./format";
 import { filesAdminMessages } from "./messages";
-import { pendingLayout } from "./pending-layout";
+import { PendingRows, pendingLayout } from "./pending-layout";
 
 /**
  * The saved versions of one file, in a dialog (cloud-dev/files-admin-v2 v2, screen 09): when, size, comment and who.
  * Only the administration deletes a version for good; it types the file's full path first, as for every deletion.
- * The name, path, lead and states are the dialog's own primitives on its edge; only the table is the port's drawing.
+ * The version list shares the activity row with the file inspector.
  */
 export default function Versions(props: {
   browse: AdminBrowseResult;
@@ -111,88 +111,53 @@ export default function Versions(props: {
       </Show>
       <Show when={currentVersions()?.length || foreground()}>
         <Canvas label={t().versions}>
-          <div ref={layout.ref} class="fa fa-dlg">
-            <Show when={foreground()}>
-              <span class="fa-sr" role="status">
-                {t().loading}
-              </span>
-            </Show>
-            <table
-              class="fa-t"
-              aria-label={t().versions}
-              data-loading={foreground() ? "" : undefined}
-              aria-busy={foreground() ? "true" : undefined}
-              style={{ "min-width": foreground() && layout.shape().width ? `${layout.shape().width}px` : undefined }}
+          <div ref={layout.ref} class="fa-events fa-versions" aria-busy={foreground()}>
+            <Show
+              when={!foreground()}
+              fallback={
+                <>
+                  <span class="fa-sr" role="status">
+                    {t().loading}
+                  </span>
+                  <div aria-hidden="true" inert>
+                    <Digest>
+                      <PendingRows count={pendingCount()} heights={layout.shape().heights}>
+                        {() => <Loading rows={1} lines={2} lead="timeline" />}
+                      </PendingRows>
+                    </Digest>
+                  </div>
+                </>
+              }
             >
-              <Show when={foreground() && layout.shape().columns.length > 0}>
-                <colgroup>
-                  <For each={layout.shape().columns}>{(width) => <col style={{ width: `${width}px` }} />}</For>
-                </colgroup>
-              </Show>
-              <thead>
-                <tr>
-                  <th>{t().saved}</th>
-                  <th data-num="">{t().size}</th>
-                  <th>{t().comment}</th>
-                  <th>
-                    <span class="fa-sr">{t().actions}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody aria-hidden={foreground() ? "true" : undefined} inert={foreground()}>
-                <Show
-                  when={!foreground()}
-                  fallback={
-                    <For each={Array.from({ length: pendingCount() }, (_, index) => index)}>
-                      {(index) => (
-                        <tr aria-hidden="true" style={{ height: `${layout.shape().heights[index] ?? 40}px` }}>
-                          <td />
-                          <td data-num="" />
-                          <td />
-                          <td data-end="" />
-                        </tr>
-                      )}
-                    </For>
-                  }
-                >
-                  <For each={currentVersions() ?? []}>
-                    {(version) => (
-                      <tr data-sel={deleteTarget()?.id === version.id ? "" : undefined}>
-                        <td class="fa-tab">
-                          {f.when(version.created)}{" "}
-                          <Show when={version.pinned}>
-                            <span class="fa-tag">{t().pinned}</span>
-                          </Show>
-                        </td>
-                        <td data-num="" class="fa-muted">
-                          {f.bytes(version.size)}
-                        </td>
-                        <td data-fit="">
-                          <div class="fa-cell">
-                            <span class="fa-trunc">{version.comment || <span class="fa-muted">—</span>}</span>
-                            <Show when={version.author}>
-                              <span class="fa-muted fa-small">{version.author}</span>
-                            </Show>
-                          </div>
-                        </td>
-                        <td data-end="">
-                          <Button
-                            variant="ghost"
-                            icon="trash"
-                            label={t().deleteVersion({ when: f.when(version.created) })}
-                            disabled={removal.loading() || foreground()}
-                            onClick={() => {
-                              setTyped("");
-                              setDeleteTarget(version);
-                            }}
-                          />
-                        </td>
-                      </tr>
-                    )}
-                  </For>
-                </Show>
-              </tbody>
-            </table>
+              <Digest
+                timeline
+                label={t().versions}
+                activity={(currentVersions() ?? []).map((version) => ({
+                  id: version.id,
+                  selected: deleteTarget()?.id === version.id,
+                  icon: "file",
+                  text: version.comment ? <strong>{version.comment}</strong> : f.bytes(version.size),
+                  place: version.comment ? f.bytes(version.size) : undefined,
+                  // Filegate names the person who left the comment, not the person who wrote the file.
+                  actor: version.comment && version.author ? t().commentBy({ name: version.author }) : undefined,
+                  tag: version.pinned ? <Chip>{t().pinned}</Chip> : undefined,
+                  time: f.when(version.created),
+                  at: version.created,
+                  end: (
+                    <Button
+                      variant="ghost"
+                      icon="trash"
+                      label={t().deleteVersion({ when: f.when(version.created) })}
+                      disabled={removal.loading() || foreground()}
+                      onClick={() => {
+                        setTyped("");
+                        setDeleteTarget(version);
+                      }}
+                    />
+                  ),
+                }))}
+              />
+            </Show>
           </div>
         </Canvas>
       </Show>

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as publicAi from "@k2b/cloud/ai";
-import type { Provider } from "@k2b/nessi";
+import { estimateCost, type Provider } from "@k2b/nessi";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { aiGenerationInput, aiGenerationQuery } from "../../../core/src/ai-generation-capability";
 import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
@@ -54,6 +54,12 @@ const pricedModel = (id = "a"): AiModelProfile => ({
   dataBoundary: "hosted",
   pricing: { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 },
 });
+const attemptId = () => "test/" + crypto.randomUUID();
+const measured = (input: number, output: number, rate = 1_000_000) => ({
+  input,
+  output,
+  cost: estimateCost({ currency: "EUR", inputPerMillion: rate, outputPerMillion: rate }, { input, output }),
+});
 const fixtureCalls = {
   async begin(
     who: { type: "user"; userId: string } | { type: "service_account"; serviceAccountId: string },
@@ -63,10 +69,11 @@ const fixtureCalls = {
     const id = crypto.randomUUID();
     await sql`INSERT INTO ai.inference_calls(id,user_id,service_account_id,model_profile_id,model_id,provider_model,kind,task,turn_id,turn_attempt,pricing,lease_expires_at)
       VALUES(${id}::uuid,${who.type === "user" ? who.userId : null}::uuid,${who.type === "service_account" ? who.serviceAccountId : null}::uuid,
-      ${model},${model},${model},'chat','chat',${turnId}::uuid,(SELECT attempt FROM ai.turns WHERE id=${turnId}::uuid),'{"inputPerMillion":1000000,"outputPerMillion":1000000}',now()+interval '2 minutes')`;
+      ${model},${model},${model},'chat','chat',${turnId}::uuid,(SELECT attempt FROM ai.turns WHERE id=${turnId}::uuid),'{"currency":"EUR","inputPerMillion":1000000,"outputPerMillion":1000000}',now()+interval '2 minutes')`;
     return id;
   },
-  finish: (id: string, usage?: { input: number; output: number; estimated?: boolean }) => finishAiCall(id, usage, "ok"),
+  finish: (id: string, usage?: { input: number; output: number; estimated?: boolean }) =>
+    finishAiCall(id, usage && { ...usage, ...measured(usage.input, usage.output) }, "ok"),
 };
 const charge = async (model: string, input = 60, output = 40) => {
   const id = await fixtureCalls.begin(subject, model, turn);
@@ -269,10 +276,11 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     await aiQuotas.reset(subject, "*", id, user);
     await expect(aiQuotas.reset({ type: "user", userId: other }, "*", id, user)).rejects.toThrow("another target");
   });
-  test("unknown completed call blocks finite but not disabled quota", async () => {
+  test("unknown completed calls remain visible without locking a budget", async () => {
     await save([rule("a", 200)]);
     await fixtureCalls.finish(await fixtureCalls.begin(subject, "a", turn));
-    await expect(aiQuotas.assertAllowed(subject, "a")).rejects.toThrow("could not be measured");
+    expect((await aiQuotas.snapshot(subject, "a")).balances[0]!.unknown).toBe(1);
+    expect(await aiQuotas.assertAllowed(subject, "a")).toBe(true);
     await save([rule("a", 200)], false);
     expect(await aiQuotas.assertAllowed(subject, "a")).toBe(false);
   });
@@ -281,7 +289,8 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     await fixtureCalls.begin(subject, "a", turn);
     expect(await aiQuotas.assertAllowed(subject, "a")).toBe(true);
     await sql`UPDATE ai.turns SET attempt=2`;
-    await expect(aiQuotas.assertAllowed(subject, "a")).rejects.toThrow("could not be measured");
+    expect((await aiQuotas.snapshot(subject, "a")).balances[0]!.unknown).toBe(1);
+    expect(await aiQuotas.assertAllowed(subject, "a")).toBe(true);
   });
   test("grant/config changes preserve consumed allowance and reject stale saves", async () => {
     const initial = await save([rule("a", 200)]);
@@ -492,35 +501,38 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     await aiQuotas.prune();
     expect(Number((await sql`SELECT count(*) AS n FROM ai.inference_calls`)[0]!.n)).toBe(1);
   });
-  test("concurrent cost admissions reserve the same wildcard pool atomically", async () => {
+  test("a positive personal balance admits simultaneous full calls and blocks only the next one", async () => {
     await save([rule("*", 2)]);
-    const results = await Promise.allSettled(
-      [1, 2].map(() => beginAiCall(pricedModel(), { kind: "chat", task: "chat", subject, turnId: turn }, 1, 1)),
+    await charge("a", 1, 0);
+    const start = (requestId: string) =>
+      beginAiCall(pricedModel(), { kind: "chat", requestId, task: "chat", subject, turnId: turn }, 50, 500);
+    const calls = await Promise.all([start("opaque:attempt/1"), start("opaque:attempt/2")]);
+    expect(calls.map((c) => c.maxOutputTokens)).toEqual([500, 500]);
+    expect((await aiQuotas.snapshot(subject)).balances[0]!.used).toBe(1);
+    await Promise.all(
+      calls.flatMap((call) => [finishAiCall(call.id, measured(50, 5), "ok"), finishAiCall(call.id, measured(50, 5), "ok")]),
     );
-    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
-    const accepted = results.find((result) => result.status === "fulfilled");
-    if (accepted?.status !== "fulfilled") throw new Error("No admission");
-    await finishAiCall(accepted.value.id, { input: 1, output: 1 }, "ok");
-    expect((await aiQuotas.snapshot(subject)).balances[0]!.used).toBe(2);
+    expect((await aiQuotas.snapshot(subject)).balances[0]!.used).toBe(111);
+    await expect(start("blocked")).rejects.toMatchObject({ code: "quota_exhausted" });
+    const rows =
+      await sql`SELECT id,request_id,cost::float8 AS cost FROM ai.inference_calls WHERE request_id IS NOT NULL ORDER BY request_id`;
+    expect(rows).toEqual(calls.map(({ id }, index) => ({ id, request_id: "opaque:attempt/" + (index + 1), cost: 55 })));
   });
-  test("decimal affordability does not lose a token to floating point", async () => {
+  test("fractional balances use confirmed amounts and never shorten output", async () => {
     await save([rule("*", 0.3)]);
-    const call = await beginAiCall(
-      { ...pricedModel(), pricing: { inputPerMillion: 100000, outputPerMillion: 100000 } },
-      { kind: "chat", task: "chat", subject, turnId: turn },
-      1,
-      10,
-    );
-    expect(call.maxOutputTokens).toBe(2);
-    await finishAiCall(call.id, { input: 1, output: 2 }, "ok");
+    const model = { ...pricedModel(), pricing: { inputPerMillion: 100000, outputPerMillion: 100000 } };
+    const context = { kind: "chat" as const, requestId: attemptId(), task: "chat", subject, turnId: turn };
+    const call = await beginAiCall(model, context, 1, 10);
+    expect(call.maxOutputTokens).toBe(10);
+    await finishAiCall(call.id, measured(1, 2, 100000), "ok");
     expect((await aiQuotas.snapshot(subject)).balances[0]!.used).toBe(0.3);
+    await expect(beginAiCall(model, { ...context, requestId: attemptId() }, 1, 10)).rejects.toMatchObject({ code: "quota_exhausted" });
   });
   test("priced authoring passes the token allowance, books cached input at its price and stops at cost admission", async () => {
     const now = new Date("2030-01-01T12:00:00.000Z");
     setSystemTime(now);
     try {
-      await save([rule("*", 3.5)]);
+      await save([rule("*", 1.5)]);
       const model = { ...pricedModel(), pricing: { inputPerMillion: 2, outputPerMillion: 10, cacheReadPerMillion: 0.2 } };
       let dispatched = 0;
       const base: Provider = {
@@ -557,7 +569,7 @@ suite("Assistant quota PostgreSQL boundaries", () => {
       expect(Number(receipt.input)).toBe(1_000_000);
       expect(Number(receipt.cache_read)).toBe(990_000);
       expect(Number(receipt.cost)).toBe(0.218);
-      await expect(consume()).rejects.toMatchObject({ code: "quota_exhausted" });
+      await expect(consume()).rejects.toMatchObject({ name: "RequestBlockedError", meta: { reason: "quota_exhausted" } });
       expect(dispatched).toBe(7);
       expect(guard.stopped()).toBeNull();
     } finally {
@@ -645,19 +657,51 @@ suite("Assistant quota PostgreSQL boundaries", () => {
 
   test("price snapshots survive model price changes and duplicate finalization", async () => {
     const model = pricedModel();
-    const call = await beginAiCall(model, { kind: "chat", task: "chat", subject, turnId: turn }, 1, 1);
+    const call = await beginAiCall(model, { requestId: attemptId(), kind: "chat", task: "chat", subject, turnId: turn }, 1, 1);
     model.pricing = { inputPerMillion: 0, outputPerMillion: 0 };
-    await finishAiCall(call.id, { input: 2, output: 3 }, "ok");
+    await finishAiCall(call.id, measured(2, 3), "ok");
     await finishAiCall(call.id, { input: 100, output: 100 }, "ok");
     const [row] = await sql`SELECT cost::text FROM ai.inference_calls WHERE id=${call.id}::uuid`;
     expect(Number(row.cost)).toBe(5);
+  });
+  test("out-of-range measurements close the attempt with unknown amounts and timings", async () => {
+    const call = await beginAiCall(pricedModel(), { requestId: attemptId(), kind: "chat", task: "metrics", subject });
+    await finishAiCall(
+      call.id,
+      {
+        input: 12,
+        output: 2,
+        cost: { amount: 1e18, currency: "EUR" },
+        reportedCost: { amount: NaN, currency: "USD" },
+      },
+      "failed",
+      { headersMs: NaN, firstByteMs: -2, firstBlockMs: 2147483648, requestStartedAt: Infinity },
+    );
+    const [row] = await sql`SELECT status,finished_at IS NOT NULL AS finished,cost,reported_cost,reported_currency,
+      headers_ms,first_byte_ms,first_block_ms,request_started_at FROM ai.inference_calls WHERE id=${call.id}::uuid`;
+    expect(row).toEqual({
+      status: "failed",
+      finished: true,
+      cost: null,
+      reported_cost: null,
+      reported_currency: null,
+      headers_ms: null,
+      first_byte_ms: null,
+      first_block_ms: null,
+      request_started_at: null,
+    });
   });
   test("unpriced calls bypass finite chat budgets and a latched background brake", async () => {
     await save([rule("*", 0)]);
     await aiQuotas.save({ ...(await aiQuotas.config()), background: { enabled: true, warnAt: null, stopAt: 1 } }, user);
     await sql`UPDATE ai.cost_config SET background_stopped_at=now()`;
     for (const kind of ["chat", "background"] as const) {
-      const call = await beginAiCall({ ...pricedModel(), pricing: undefined }, { kind, task: kind, subject, turnId: turn }, 100, 100);
+      const call = await beginAiCall(
+        { ...pricedModel(), pricing: undefined },
+        { requestId: attemptId(), kind, task: kind, subject, turnId: turn },
+        100,
+        100,
+      );
       await finishAiCall(call.id, { input: 100, output: 100 }, "ok");
       const [row] = await sql`SELECT cost FROM ai.inference_calls WHERE id=${call.id}::uuid`;
       expect(row.cost).toBeNull();
@@ -667,7 +711,7 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     await aiQuotas.save({ ...(await aiQuotas.config()), background: { enabled: true, warnAt: null, stopAt: 1 } }, user);
     const call = await beginAiCall(
       { ...pricedModel(), pricing: { inputPerMillion: 0, outputPerMillion: 0 } },
-      { kind: "background", task: "free" },
+      { requestId: attemptId(), kind: "background", task: "free" },
       1,
       1,
     );
@@ -680,7 +724,7 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     await sql`UPDATE ai.cost_config SET background='{"enabled":true,"warnAt":null,"stopAt":1}',background_stopped_at=now()`;
     const free = { ...pricedModel(), pricing: { inputPerMillion: 0, outputPerMillion: 0 } };
     for (const kind of ["chat", "background"] as const) {
-      const call = await beginAiCall(free, { kind, task: "free", subject }, 10);
+      const call = await beginAiCall(free, { requestId: attemptId(), kind, task: "free", subject }, 10);
       expect(call.maxOutputTokens).toBeUndefined();
       await sql`UPDATE ai.inference_calls SET lease_expires_at=now()-interval '1 minute' WHERE id=${call.id}::uuid`;
       expect((await backgroundCostState()).unknown).toBe(0);
@@ -689,40 +733,39 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     }
   });
   test("no-budget admission preserves provider default output maximum", async () => {
-    const call = await beginAiCall(pricedModel(), { kind: "background", task: "unrestricted" }, 20, undefined, 200_000);
+    const call = await beginAiCall(pricedModel(), { requestId: attemptId(), kind: "background", task: "unrestricted" }, 20);
     expect(call.maxOutputTokens).toBeUndefined();
   });
-  test("temporary reservations do not latch the stop and release capacity on settlement", async () => {
+  test("parallel background work may overdraw, and unknown usage alone never trips the brake", async () => {
     await aiQuotas.save({ ...(await aiQuotas.config()), background: { enabled: true, warnAt: null, stopAt: 10 } }, user);
-    const first = await beginAiCall(pricedModel(), { kind: "background", task: "first" }, 1, 9);
-    await expect(beginAiCall(pricedModel(), { kind: "background", task: "waiting" }, 1, 1)).rejects.toMatchObject({
-      code: "ai_background_budget_reserved",
-      retryable: true,
-    });
-    // Too-large input cannot become affordable even when pending calls release their reservations.
-    await expect(beginAiCall(pricedModel(), { kind: "background", task: "too-large" }, 10, 1)).rejects.toMatchObject({
-      code: "ai_background_budget_insufficient",
-      retryable: false,
-    });
-    expect(await backgroundCostState()).toMatchObject({ stoppedAt: null, reserved: 10, used: 0 });
-    expect((await sql`SELECT * FROM ai.cost_alerts`).length).toBe(0);
-    await finishAiCall(first.id, { input: 1, output: 1 }, "ok");
-    await expect(beginAiCall(pricedModel(), { kind: "background", task: "next" }, 1, 1)).resolves.toBeDefined();
-    expect(await backgroundCostState()).toMatchObject({ stoppedAt: null, used: 2 });
+    const start = () => beginAiCall(pricedModel(), { requestId: attemptId(), kind: "background", task: "next" }, 120, 900);
+    const missing = await start();
+    await finishAiCall(missing.id, undefined, "failed");
+    const [first, second] = await Promise.all([start(), start()]);
+    expect(first.maxOutputTokens).toBe(900);
+    expect(second.maxOutputTokens).toBe(900);
+    expect(await backgroundCostState()).toMatchObject({ stoppedAt: null, used: 0, unknown: 1 });
+    await finishAiCall(first.id, measured(11, 10), "aborted", { cancelled: true });
+    await expect(start()).rejects.toMatchObject({ code: "ai_background_cost_stop" });
+    await finishAiCall(second.id, measured(3, 8), "failed");
+    expect(await backgroundCostState()).toMatchObject({ used: 32, unknown: 1 });
+    expect((await sql<{ kind: string }[]>`SELECT kind FROM ai.cost_alerts`).map((row) => row.kind)).toEqual(["stop"]);
   });
   test("background warning and stop are durable, deduplicated, and separate from chat budgets", async () => {
     await save([rule("*", 100)]);
     await aiQuotas.save({ ...(await aiQuotas.config()), background: { enabled: true, warnAt: 1, stopAt: 2 } }, user);
-    const call = await beginAiCall(pricedModel(), { kind: "background", task: "workflow-test", subject }, 1, 1);
-    await finishAiCall(call.id, { input: 1, output: 1 }, "ok");
-    await finishAiCall(call.id, { input: 1, output: 1 }, "ok");
+    const call = await beginAiCall(pricedModel(), { requestId: attemptId(), kind: "background", task: "workflow-test", subject }, 1, 1);
+    await finishAiCall(call.id, measured(1, 1), "ok");
+    await finishAiCall(call.id, measured(1, 1), "ok");
     expect((await aiQuotas.snapshot(subject)).balances[0]!.used).toBe(0);
     expect((await backgroundCostState()).stoppedAt).not.toBeNull();
     expect((await sql<{ kind: string }[]>`SELECT kind FROM ai.cost_alerts ORDER BY kind`).map((row) => row.kind)).toEqual([
       "stop",
       "warning",
     ]);
-    await expect(beginAiCall(pricedModel(), { kind: "background", task: "blocked" }, 1, 1)).rejects.toThrow("Background AI");
+    await expect(beginAiCall(pricedModel(), { requestId: attemptId(), kind: "background", task: "blocked" }, 1, 1)).rejects.toThrow(
+      "Background AI",
+    );
     await expect(releaseBackgroundCostStop(user)).rejects.toThrow("Background AI");
     await aiQuotas.save({ ...(await aiQuotas.config()), background: { enabled: true, warnAt: 5, stopAt: 10 } }, user);
     expect((await backgroundCostState()).stoppedAt).not.toBeNull();
@@ -731,12 +774,14 @@ suite("Assistant quota PostgreSQL boundaries", () => {
   });
   test("background costs use a rolling window but a triggered brake stays latched", async () => {
     await aiQuotas.save({ ...(await aiQuotas.config()), background: { enabled: true, warnAt: null, stopAt: 1 } }, user);
-    const call = await beginAiCall(pricedModel(), { kind: "background", task: "old" }, 0, 1);
-    await finishAiCall(call.id, { input: 0, output: 1 }, "ok");
+    const call = await beginAiCall(pricedModel(), { requestId: attemptId(), kind: "background", task: "old" }, 0, 1);
+    await finishAiCall(call.id, measured(0, 1), "ok");
     await sql`UPDATE ai.inference_calls SET started_at=now()-interval '25 hours' WHERE id=${call.id}::uuid`;
     expect(await backgroundCostState()).toMatchObject({ used: 0 });
-    await expect(beginAiCall(pricedModel(), { kind: "background", task: "still-blocked" }, 0, 1)).rejects.toThrow("Background AI");
+    await expect(beginAiCall(pricedModel(), { requestId: attemptId(), kind: "background", task: "still-blocked" }, 0, 1)).rejects.toThrow(
+      "Background AI",
+    );
     await releaseBackgroundCostStop(user);
-    await expect(beginAiCall(pricedModel(), { kind: "background", task: "released" }, 0, 1)).resolves.toBeDefined();
+    await expect(beginAiCall(pricedModel(), { requestId: attemptId(), kind: "background", task: "released" }, 0, 1)).resolves.toBeDefined();
   });
 });

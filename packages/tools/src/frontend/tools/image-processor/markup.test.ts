@@ -16,7 +16,7 @@ const elements: MarkupElement[] = [
   },
   { id: "outside", kind: "redaction", start: { x: 0, y: 0 }, end: { x: 0.1, y: 0.1 }, color: "#000" },
   { id: "shape", kind: "shape", shape: "arrow", start: { x: 0.4, y: 0.4 }, end: { x: 0.6, y: 0.6 }, color: "#f00", size: 0.02 },
-  { id: "text", kind: "text", position: { x: 0.5, y: 0.5 }, text: "Review", color: "#00f", size: 0.03 },
+  { id: "text", kind: "text", position: { x: 0.5, y: 0.5 }, text: "Review", font: "serif", widthEm: 3.7, color: "#00f", size: 0.03 },
 ];
 
 describe("image markup", () => {
@@ -51,7 +51,7 @@ describe("image markup", () => {
 
   test("restores markup added to a cropped image back to original coordinates", () => {
     const restored = restoreMarkupFromCrop(
-      [{ id: "label", kind: "text", position: { x: 0.5, y: 0.5 }, text: "Here", color: "#000", size: 0.04 }],
+      [{ id: "label", kind: "text", position: { x: 0.5, y: 0.5 }, text: "Here", font: "mono", widthEm: 2.4, color: "#000", size: 0.04 }],
       { x: 0.25, y: 0.1, w: 0.5, h: 0.4 },
       0.5,
     );

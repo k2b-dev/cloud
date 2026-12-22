@@ -1,6 +1,6 @@
 import { children, type JSX, Match, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { Button } from "../actions/Button";
+import { ChartState } from "../content/ChartState";
 import { useChartMessages } from "../content/chart-messages";
 import { useUiMessages } from "../intl/messages";
 import { Paper } from "../surfaces/Paper";
@@ -37,7 +37,7 @@ export type DashboardFrameProps = {
   onRetry?: () => void;
   /** The empty sentence, such as "No campaign in this period." */
   empty?: JSX.Element;
-  /** Tabler icon of the empty state; defaults to `ti ti-chart-bar-off`. */
+  /** Override the empty illustration or, in a compact frame, its `ti ti-chart-bar-off` icon. */
   emptyIcon?: string;
   /** An action under the empty sentence, such as "Clear search". */
   emptyAction?: JSX.Element;
@@ -172,21 +172,15 @@ export function DashboardFrame(props: DashboardFrameProps): JSX.Element {
 
   function Message(): JSX.Element {
     return (
-      <div class="k2b-chart-explorer__state" data-state={state()} role={failed() ? "alert" : undefined}>
-        <Show when={state() !== "loading"}>
-          <span class="k2b-chart-explorer__state-icon" aria-hidden="true">
-            <i class={failed() ? "ti ti-alert-circle" : (props.emptyIcon ?? "ti ti-chart-bar-off")} />
-          </span>
-        </Show>
-        <p>{failed() ? chart().chartLoadFailed : state() === "loading" ? "" : sentence()}</p>
-        <Show when={failed() && props.onRetry}>
-          <Button variant="secondary" size="sm" onClick={() => props.onRetry?.()}>
-            <i class="ti ti-refresh" aria-hidden="true" />
-            {ui().tryAgain}
-          </Button>
-        </Show>
-        <Show when={empty()}>{props.emptyAction}</Show>
-      </div>
+      <Show when={state() !== "loading"} fallback={<div class="k2b-chart-explorer__state" data-state="loading" />}>
+        <ChartState
+          failed={failed()}
+          onRetry={props.onRetry}
+          empty={props.empty}
+          emptyIcon={props.emptyIcon}
+          emptyAction={props.emptyAction}
+        />
+      </Show>
     );
   }
 }

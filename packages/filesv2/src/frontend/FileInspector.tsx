@@ -1,5 +1,6 @@
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
+import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import {
   Button,
@@ -29,6 +30,7 @@ import type { InspectorHistory } from "./Browser";
 import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
 import FilePreview from "./FilePreview";
+import { FileTags } from "./FileTags";
 import FileThumbnail from "./FileThumbnail";
 import { apiFailure, contentLease, inlinePdfHref, previewKind } from "./file-preview";
 import { formatWhen } from "./history-actions";
@@ -49,6 +51,7 @@ export default function FileInspector(props: {
   busy?: boolean;
   onClose: () => void;
   onMarksChanged?: () => void;
+  onNavigate: (event: LinkNavigateEvent) => Promise<void>;
   onOpen: (entry: FileEntry) => void;
   /** Opens the large preview; `onNotPdf` reports a `.pdf` whose bytes are no PDF. */
   onPreview: (entry: FileEntry, onNotPdf?: () => void) => void;
@@ -321,75 +324,90 @@ export default function FileInspector(props: {
                     }
                   />
                   <DetailPanel.Body scrollPreserveKey={`filesv2-inspector:${props.base.id}:${item().path}`}>
-                    {/* The preview leads the body without a heading of its own: the icon in its corner, or a click on a
+                    <DetailPanel.Group>
+                      {/* The preview leads the body without a heading of its own: the icon in its corner, or a click on a
                         picture, opens it large. Photos, PDFs and Office documents show the service's preview of their
                         first page; texts, video and audio keep their own preview. */}
-                    <Show when={!item().directory && (pictured(item()) || previewKind(item()))}>
-                      <div class="filesv2-inspector-preview" data-preview={previewSource(item()) ?? previewKind(item()) ?? undefined}>
-                        <Show
-                          keyed
-                          when={
-                            pictured(item())
-                              ? JSON.stringify([props.base.id, props.base.locationKey, item().path, previewRevision(item())])
-                              : null
-                          }
-                          fallback={
-                            <Show keyed when={revision(item())}>
-                              {(key) => (
-                                <FilePreview
-                                  variant="plain"
-                                  pdfFit="page"
-                                  previewLines={5}
-                                  onExpandPreview={() => void expand(item())}
-                                  baseId={props.base.id}
-                                  locationKey={props.base.locationKey}
-                                  entry={item()}
-                                  onDownload={() => props.onDownload([item()])}
-                                  onNotPdf={() => setNotPdf(key)}
-                                />
-                              )}
-                            </Show>
-                          }
-                        >
-                          <button type="button" class="filesv2-hero" onClick={() => expand(item())} aria-label={t().expand}>
-                            <FileThumbnail baseId={props.base.id} locationKey={props.base.locationKey} entry={item()} large hero />
-                          </button>
-                        </Show>
-                        <div class="k2b-pill k2-floatbar filesv2-inspector-preview__expand">
-                          <IconButton size="sm" variant="ghost" label={t().expand} onClick={() => expand(item())}>
-                            <i class="ti ti-arrows-maximize" aria-hidden="true" />
-                          </IconButton>
+                      <Show when={!item().directory && (pictured(item()) || previewKind(item()))}>
+                        <div class="filesv2-inspector-preview" data-preview={previewSource(item()) ?? previewKind(item()) ?? undefined}>
+                          <Show
+                            keyed
+                            when={
+                              pictured(item())
+                                ? JSON.stringify([props.base.id, props.base.locationKey, item().path, previewRevision(item())])
+                                : null
+                            }
+                            fallback={
+                              <Show keyed when={revision(item())}>
+                                {(key) => (
+                                  <div class="filesv2-preview">
+                                    <FilePreview
+                                      onNotPdf={() => setNotPdf(key)}
+                                      baseId={props.base.id}
+                                      entry={item()}
+                                      onDownload={() => props.onDownload([item()])}
+                                    />
+                                  </div>
+                                )}
+                              </Show>
+                            }
+                          >
+                            <button type="button" class="filesv2-hero" onClick={() => expand(item())} aria-label={t().expand}>
+                              <FileThumbnail baseId={props.base.id} locationKey={props.base.locationKey} entry={item()} large hero />
+                            </button>
+                          </Show>
+                          <Show when={pictured(item())}>
+                            <div class="k2b-pill k2-floatbar filesv2-inspector-preview__expand">
+                              <IconButton size="sm" variant="ghost" label={t().expand} onClick={() => expand(item())}>
+                                <i class="ti ti-arrows-maximize" aria-hidden="true" />
+                              </IconButton>
+                            </div>
+                          </Show>
                         </div>
-                      </div>
-                    </Show>
-                    <Section title={t().properties} icon="ti ti-list-details" class="filesv2-inspector-info">
-                      <DescriptionList
-                        layout="rows"
-                        size="sm"
-                        items={[
-                          {
-                            term: t().location,
-                            description: (
-                              <span class="break-all" title={`${props.base.name} / ${item().path}`}>
-                                {`${baseLabel(props.base, t(), locale())} / ${item().path}`}
-                              </span>
-                            ),
-                          },
-                          { term: t().storageArea, description: props.base.area === "cloud" ? t().cloudArea : t().freeipaArea },
-                          {
-                            term: f().modified,
-                            description: (
-                              <>
-                                <Show when={props.history?.env} fallback={<Format.DateTime value={item().modified} />}>
-                                  {(env) => <time datetime={item().modified}>{formatWhen(item().modified, locale(), h(), env())}</time>}
-                                </Show>
-                                <Show when={currentAuthor()}>{(name) => <span>, {name()}</span>}</Show>
-                              </>
-                            ),
-                          },
-                        ]}
-                      />
-                    </Section>
+                      </Show>
+                      <Show when={details.data()?.result.tags && item().resourceId} keyed>
+                        {(id) => (
+                          <div class="k2-ui">
+                            <FileTags
+                              id={id}
+                              baseId={props.base.id}
+                              tags={details.data()?.result.tags ?? []}
+                              write={props.canEdit !== false && item().actions?.write === true}
+                              onNavigate={props.onNavigate}
+                              onRefresh={() => void details.refresh()}
+                            />
+                          </div>
+                        )}
+                      </Show>
+                      <Section title={t().properties} icon="ti ti-list-details" class="filesv2-inspector-info">
+                        <DescriptionList
+                          layout="rows"
+                          size="sm"
+                          items={[
+                            {
+                              term: t().location,
+                              description: (
+                                <span class="break-all" title={`${props.base.name} / ${item().path}`}>
+                                  {`${baseLabel(props.base, t(), locale())} / ${item().path}`}
+                                </span>
+                              ),
+                            },
+                            { term: t().storageArea, description: props.base.area === "cloud" ? t().cloudArea : t().freeipaArea },
+                            {
+                              term: f().modified,
+                              description: (
+                                <>
+                                  <Show when={props.history?.env} fallback={<Format.DateTime value={item().modified} />}>
+                                    {(env) => <time datetime={item().modified}>{formatWhen(item().modified, locale(), h(), env())}</time>}
+                                  </Show>
+                                  <Show when={currentAuthor()}>{(name) => <span>, {name()}</span>}</Show>
+                                </>
+                              ),
+                            },
+                          ]}
+                        />
+                      </Section>
+                    </DetailPanel.Group>
                     <Show when={item().directory}>
                       <FolderContents
                         base={props.base}
@@ -761,7 +779,7 @@ function EntryHistory(props: {
       <Show when={props.history}>
         {(history) => (
           <>
-            <ShareHistory env={history().env} shares={links()} period={period()} load={loadAccess} onRevoke={revoke} />
+            <ShareHistory env={history().env} shares={links()} period={period()} onRevoke={revoke} />
             <Show when={shares.loading() || shareFailed() || shares.hasMore()}>
               <div role="group" aria-label={h().publicLink}>
                 <Show when={shares.loading() && !shareRetrying() && itemShares().length === 0}>

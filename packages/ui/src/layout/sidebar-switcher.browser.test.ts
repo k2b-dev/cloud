@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { hoverInPlace, launchBrowser, settled, touchTargetMin } from "../../test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled, touchTargetMin } from "../../test/browser";
 
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
@@ -49,7 +49,7 @@ const switcher = {
   ],
 };
 const items = () => [
-  { id: "notes", label: "Notes", href: "#notes" },
+  { id: "notes", label: "Notes", href: "#notes", navigation: params.has("enhanced") ? "enhanced" : "document" },
   { id: "recent", label: "Recent", href: "#recent" },
 ];
 const workspace = () => createComponent(AppWorkspace, {
@@ -80,7 +80,10 @@ const beforeSelect = params.has("guard")
   : undefined;
 if (params.has("low")) document.getElementById("app").style.paddingTop = params.get("low") + "px";
 render(() => params.has("navigation")
-  ? createComponent(Navigation, { navigation: createNavigation({ switcher: () => switcher, items }), label: "Notes", beforeSelect })
+  ? createComponent(Navigation, { navigation: createNavigation({
+      switcher: () => switcher, items,
+      onNavigate(event) { document.body.dataset.followed = event.url.hash + ":" + document.body.dataset.beforeSelect; },
+    }), label: "Notes", beforeSelect })
   : workspace(), document.getElementById("app"));
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
@@ -564,6 +567,26 @@ describe("AppWorkspace.SidebarSwitcher in the browser", () => {
           },
           [trigger, panel] as const,
         );
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "a phone link can be followed repeatedly without creating a computation at click time",
+    async () => {
+      const page = await load(390, "navigation=1&guard=allow&enhanced=1", true);
+      try {
+        const errors = pageErrors(page);
+        const notes = page.locator('a.k2b-navigation__control[href="#notes"]');
+        for (const count of [1, 2]) {
+          await notes.tap();
+          await page.waitForFunction((n) => document.body.dataset.followed === "#notes:" + n, count);
+        }
+        expect(await page.evaluate(() => location.hash)).toBe("");
+        expect(errors).toEqual([]);
       } finally {
         await page.close();
       }

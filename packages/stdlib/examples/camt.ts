@@ -33,11 +33,13 @@ export const camtExampleXml = `<?xml version="1.0" encoding="UTF-8"?>
   </BkToCstmrAcctRpt>
 </Document>`;
 
-export function camtExample() {
-  const result = camt.parse(camtExampleXml);
+export function camtExample(xml = camtExampleXml) {
+  const result = camt.parse(xml, { invalidBalances: "report" });
   if (!result.ok) throw new Error(JSON.stringify(result.error));
   return result.data.reports.map((report) => ({
     account: report.account.id,
+    balances: report.balances,
+    balanceIssues: report.balanceIssues,
     entries: report.entries.map((entry) => ({
       amount: entry.amount,
       direction: entry.direction,

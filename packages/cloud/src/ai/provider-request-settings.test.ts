@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
-import { memoryStore, nessi, type StoreEntry } from "@k2b/nessi";
+import { compact, memoryStore, nessi } from "@k2b/nessi";
 import { complete } from "@k2b/nessi/ai";
 import { z } from "zod";
-import { createCloudCompactFn } from "./compaction";
+import { createCloudCompaction } from "./compaction";
 import { createAiProvider, taskReasoningEffort } from "./provider";
 import * as connections from "./provider-connections";
 import { inferenceProvider } from "./quota-provider";
-import { aiConversations } from "./store";
-import * as structuredRuns from "./structured-runs";
 import { applyAiTurnPolicy } from "./turn-policy";
 import type { AiModelProfile, AiProviderId } from "./types";
 
@@ -128,35 +126,13 @@ for (const providerId of providers)
       expect(requests[1]!.body).not.toHaveProperty("structured_outputs");
     }
 
-    const compactMessages = spyOn(aiConversations, "compactMessages").mockResolvedValue(undefined);
-    const recordStructuredRun = spyOn(structuredRuns, "safelyRecordStructuredRun").mockResolvedValue(undefined);
-    const entries: StoreEntry[] = Array.from({ length: 8 }, (_, i) => ({
-      seq: i + 1,
-      kind: "message",
-      message:
-        i % 2 === 0
-          ? { role: "user", content: [{ type: "text", text: "hello" }] }
-          : { role: "assistant", content: [{ type: "text", text: "answer" }] },
-    }));
-    try {
-      await createCloudCompactFn({
-        conversationId: "test",
-        modelId: "test",
-        providerType: providerId,
-        additionalInstructions: "",
-        signal: new AbortController().signal,
-      })({
-        entries,
-        store: { load: async () => entries, append: async () => {} },
-        provider: counted,
-        usage: { input: 0, output: 0, total: 0 },
-        force: false,
-        fillRatio: 0.9,
-      });
-    } finally {
-      compactMessages.mockRestore();
-      recordStructuredRun.mockRestore();
-    }
+    const history = memoryStore();
+    await history.append({ role: "user", content: ["hello"] });
+    await history.append({ role: "assistant", content: [{ type: "text", text: "answer ".repeat(100) }] });
+    await history.append({ role: "user", content: ["next"] });
+    const settings = createCloudCompaction({ modelId: "test", providerType: providerId, additionalInstructions: "" });
+    const cut = compact({ store: history, provider: counted, context: { compaction: settings.resolve } });
+    for await (const event of cut) if (event.type === "loop_end") expect(event.result.applied).toBe(true);
     expect(requests).toHaveLength(3);
     expect(requests[2]!.body).toMatchObject({ ...expectedThinking(providerId, true), custom: { feature: true } });
     for (const request of [requests[1]!, requests[2]!]) {

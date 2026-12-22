@@ -195,7 +195,39 @@ export async function v2PropsTables(): Promise<Record<string, PropsDoc>> {
 /** The file the production build writes beside `server.js` (see src/build.ts). */
 export const referenceFile = "ui-v2-reference.json";
 
-/** Everything the topic pages read from the repository, in one value the production build writes as JSON. */
-export type UiV2Reference = { recipes: Record<string, string>; props: Record<string, PropsDoc> };
+/** Each live sample is a standalone exported function. Keep just its named imports for the copy button. */
+async function sampleSources(): Promise<Record<string, string>> {
+  const ts: TypeScript = (await import("@typescript/typescript6")).default;
+  const file = resolve(import.meta.dir, "../showcase/form-samples.tsx");
+  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  const imports = source.statements.filter(ts.isImportDeclaration);
+  const samples: Record<string, string> = {};
+  for (const fn of source.statements.filter(ts.isFunctionDeclaration)) {
+    if (!fn.name) continue;
+    const identifiers = new Set<string>();
+    const visit = (node: ts.Node) => {
+      if (ts.isIdentifier(node)) identifiers.add(node.text);
+      ts.forEachChild(node, visit);
+    };
+    visit(fn);
+    const prelude = imports.flatMap((entry) => {
+      const bindings = entry.importClause?.namedBindings;
+      if (!bindings || !ts.isNamedImports(bindings)) return [];
+      const names = bindings.elements.filter((name) => identifiers.has(name.name.text)).map((name) => name.getText(source));
+      return names.length ? [`import { ${names.join(", ")} } from ${entry.moduleSpecifier.getText(source)};`] : [];
+    });
+    // The function name identifies the variant in the address. Each copied module has its own default export.
+    const example = `export default function Example${source.text.slice(fn.name.end, fn.end)}`;
+    samples[fn.name.text] = [...prelude, "", example].join("\n");
+  }
+  return samples;
+}
 
-export const uiV2Reference = async (): Promise<UiV2Reference> => ({ recipes: recipeSources(), props: await v2PropsTables() });
+/** Everything the topic pages read from the repository, in one value the production build writes as JSON. */
+export type UiV2Reference = { recipes: Record<string, string>; props: Record<string, PropsDoc>; samples: Record<string, string> };
+
+export const uiV2Reference = async (): Promise<UiV2Reference> => ({
+  recipes: recipeSources(),
+  props: await v2PropsTables(),
+  samples: await sampleSources(),
+});

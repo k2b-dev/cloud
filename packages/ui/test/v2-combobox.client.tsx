@@ -86,6 +86,7 @@ render(
         <Field name="supplier" label="Lieferant">
           <Combobox
             value={supplier()}
+            variant="plain"
             allowCustom={false}
             onChange={(text, item) => {
               window.__k2ComboChanges!.push(`${text}|${item?.value ?? ""}`);

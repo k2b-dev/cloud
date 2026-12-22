@@ -11,7 +11,7 @@
 import { getLocale } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
 import { MinimalLayout } from "@k2b/cloud/ssr";
-import { Empty, Prose } from "@k2b/ui/v2";
+import { Empty, Illustration, Prose } from "@k2b/ui/v2";
 import { ssr } from "../../config";
 import { corePageMessages } from "../messages";
 import { VisitGap, VisitTask } from "../visitor.port";
@@ -50,9 +50,9 @@ export const makeLegalPage = (kind: LegalKind) =>
               <Prose markdown={trimmedContent} />
             ) : (
               <Empty
-                icon="file-off"
+                illustration={<Illustration name="missing" />}
                 text={t.legalNotConfigured({ title })}
-                action={kind === "imprint" ? undefined : { label: t.imprint, icon: "building", href: "/impressum" }}
+                inlineAction={kind === "imprint" ? undefined : { label: t.imprint, href: "/impressum" }}
               />
             )}
           </VisitGap>

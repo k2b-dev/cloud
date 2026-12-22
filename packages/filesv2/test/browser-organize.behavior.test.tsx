@@ -107,20 +107,20 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     ["en", "A/B/C", "B", "Parent folder"],
     ["de", "A/B/C", "B", "Übergeordneter Ordner"],
   ] as const) {
-    test(`${lang} parent row at ${path || "storage root"} names its destination and stays outside bulk selection`, async () => {
+    test(`${lang} parent button at ${path || "storage root"} names its destination and stays outside bulk selection`, async () => {
       const dom = createDomTestHarness();
       dom.document.documentElement.lang = lang;
       const opened: string[] = [];
       const listing = { ...directory, base: { ...directory.base, kind: "users" as const }, path };
       await mount(dom, [], { directory: listing, onOpenDirectory: (path) => opened.push(path) });
-      const up = dom.root.querySelector<HTMLElement>(".filesv2-list__row--up");
+      const up = dom.root.querySelector<HTMLElement>(".filesv2-folder-path__target button");
       if (detail === null) {
         expect(up).toBeNull();
         return;
       }
-      expect(dom.root.querySelector(".filesv2-list__row")).toBe(up);
-      expect(up!.querySelector(".filesv2-list__name")!.textContent).toBe(label);
-      expect(up!.querySelector(".filesv2-list__detail")!.textContent).toBe(detail);
+      expect(up!.closest(".filesv2-browser__header")).not.toBeNull();
+      expect(up!.textContent).toBe(detail);
+      expect(dom.root.querySelector(".filesv2-list")!.textContent).not.toContain(label);
       expect(up!.getAttribute("aria-label")).toBe(
         lang === "de" ? `Zum übergeordneten Ordner „${detail}“` : `Up to the parent folder “${detail}”`,
       );
@@ -138,7 +138,7 @@ describe("Filesv2 ordering and drag-and-drop", () => {
       expect(entries.every((row) => row.getAttribute("aria-selected") === "true")).toBe(true);
       expect(up!.hasAttribute("aria-selected")).toBe(false);
       expect(dom.root.textContent).toContain(lang === "de" ? "3 ausgewählt" : "3 selected");
-      // Dragging a selected entry carries exactly the real entries, never the virtual parent.
+      // Dragging a selected entry carries exactly the real entries, never the path.
       let payload = "";
       const drag = new dom.window.Event("dragstart", { bubbles: true, cancelable: true });
       Object.defineProperty(drag, "dataTransfer", {
@@ -155,29 +155,25 @@ describe("Filesv2 ordering and drag-and-drop", () => {
       up!.click();
       await flush();
       expect(opened).toEqual([parent]);
-      up!.focus();
-      up!.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-      await flush();
-      expect(opened).toEqual([parent, parent]);
+      expect(up!.tagName).toBe("BUTTON");
     });
   }
 
-  test("the root row, command and Backspace lead to all storage without a move target", async () => {
+  test("the root button, command and Backspace lead to all storage without a move target", async () => {
     const dom = createDomTestHarness();
     const opened: string[] = [];
     await mount(dom, [], { directory: { ...directory, path: "", items: [] }, onOpenOverview: () => opened.push("overview") });
-    const up = dom.root.querySelector<HTMLElement>(".filesv2-list__row--up")!;
+    const up = dom.root.querySelector<HTMLElement>(".filesv2-folder-path__target button")!;
     expect(up).not.toBeNull();
-    expect(up.querySelector(".filesv2-list__name")!.textContent).toBe("All storage");
-    expect(up.querySelector(".filesv2-list__detail")).toBeNull();
+    expect(up.textContent).toBe("All storage");
     expect(up.getAttribute("aria-label")).toBe("Up to all storage");
-    expect(up.querySelector(".ti-layout-grid")).not.toBeNull();
+    expect(up.querySelector(".ti-arrow-up")).not.toBeNull();
     expect(up.hasAttribute("data-drop-target")).toBe(false);
     up.dispatchEvent(new dom.window.Event("drop", { bubbles: true, cancelable: true }));
     expect(requests).toHaveLength(0);
     up.click();
     await flush();
-    expect(up.querySelector(".filesv2-list__cell--icon .ti-loader-2")).not.toBeNull();
+    expect(up.querySelector(".ti-loader-2")).not.toBeNull();
     const commands: ContextAwareCommand[] = [];
     dom.window.dispatchEvent(new dom.window.CustomEvent("cloud.command.collect", { detail: { commands } }));
     const command = commands.find((entry) => entry.id === "filesv2.parent-folder")!;
@@ -190,25 +186,6 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     up.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
     await flush();
     expect(opened).toEqual(["overview", "overview", "overview"]);
-  });
-
-  test("the root command leads to all storage in Tree view without a visible overview row", async () => {
-    const dom = createDomTestHarness();
-    const opened: string[] = [];
-    await mount(dom, [], { directory: { ...directory, path: "", items: [] }, onOpenOverview: () => opened.push("overview") });
-    [...dom.root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) => button.textContent?.includes("Tree"))!.click();
-    await flush();
-    expect(dom.root.querySelector(".filesv2-list__row--up")).toBeNull();
-    expect(dom.root.textContent).not.toContain("All storage");
-    const commands: ContextAwareCommand[] = [];
-    dom.window.dispatchEvent(new dom.window.CustomEvent("cloud.command.collect", { detail: { commands } }));
-    const command = commands.find((entry) => entry.id === "filesv2.parent-folder");
-    expect(command).toBeDefined();
-    expect(command!.title).toBe("All storage");
-    const { runContextAwareCommand } = await import("@k2b/cloud/browser/commands");
-    await runContextAwareCommand(command!);
-    await flush();
-    expect(opened).toEqual(["overview"]);
   });
 
   for (const path of ["", "A/B/C"]) {
@@ -291,8 +268,10 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     expect(button.classList.contains("k2b-icon-button")).toBe(true);
     expect(button.closest(".filesv2-browser__header")?.querySelector('input[type="search"]')).not.toBeNull();
     expect(button.textContent?.trim()).toBe("");
-    const firstRow = () => dom.root.querySelector(".filesv2-list__row .filesv2-list__name")?.textContent;
-    expect(firstRow()).toBe("Parent folder");
+    const up = () => dom.root.querySelector(".filesv2-folder-path__target button");
+    const original = up();
+    expect(original).not.toBeNull();
+    expect(up()).toBe(original);
     button.click();
     await flush();
     const menu = () => dom.document.querySelector<HTMLElement>('[role="menu"][aria-label="Sort and filter"]')!;
@@ -307,26 +286,26 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     };
     await choose("Descending");
     expect(names(dom)).toEqual(["zebra.txt", "Archive", "alpha.png"]);
-    expect(firstRow()).toBe("Parent folder");
+    expect(up()).toBe(original);
     await choose("Group folders");
     expect(browseChanges.at(-1)?.groupFolders).toBe(false);
     expect(names(dom)).toEqual(["zebra.txt", "Archive", "alpha.png"]);
-    expect(firstRow()).toBe("Parent folder");
+    expect(up()).toBe(original);
     await choose("Group folders");
     await choose("Files");
     expect(names(dom)).toEqual(["zebra.txt", "Archive", "alpha.png"]);
     expect(browseChanges.at(-1)?.type).toBe("files");
-    expect(firstRow()).toBe("Parent folder");
+    expect(up()).toBe(original);
     await choose("Size");
     const checked = () => [...menu().querySelectorAll('[aria-checked="true"]')].map((node) => node.textContent?.trim());
     expect(checked()).toEqual(["Size", "Descending", "Files", "Group folders"]);
     await choose("Reset");
     expect(names(dom)).toEqual(["zebra.txt", "Archive", "alpha.png"]);
     expect(checked()).toEqual(["Name", "Ascending", "All", "Group folders"]);
-    expect(firstRow()).toBe("Parent folder");
+    expect(up()).toBe(original);
   });
 
-  test("dropping a dragged entry on a folder moves it and the parent row accepts drops too", async () => {
+  test("dropping a dragged entry on a folder moves it and the folder path accepts drops too", async () => {
     const dom = createDomTestHarness();
     const changed: string[] = [];
     await mount(dom, changed);
@@ -364,10 +343,10 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     );
     await flush();
     expect(changed).toEqual(["changed"]);
-    // The parent row moves entries to the parent folder.
+    // The way up moves entries to the parent folder.
     drag(row("alpha.png"), "dragstart");
     await flush();
-    const up = dom.root.querySelector<HTMLElement>(".filesv2-list__row--up")!;
+    const up = dom.root.querySelector<HTMLElement>(".filesv2-folder-path__target button")!;
     expect(drag(up, "dragover").defaultPrevented).toBe(true);
     drag(up, "drop");
     await flush();

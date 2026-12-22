@@ -160,9 +160,9 @@ describe("Chat v2 server render", () => {
           },
         }),
       );
-      expect(html).toContain('class="chat-discussion"');
-      expect(html).toContain("Besichtigung");
-      expect(html).toContain('href="/app/chat/c/Place01/t/Thread01"');
+      const card = html.match(/<a\b[^>]*href="\/app\/chat\/c\/Place01\/t\/Thread01"[^>]*>.*?<\/a>/s)?.[0];
+      expect(card).toMatch(/class="chat-discussion\s*"/);
+      expect(card).toContain("Besichtigung");
     });
     // The discussions about places load in the browser: until they answered, nobody knows there are none.
     test(`an empty list waits for the discussions before it says there are none in ${locale}`, () => {

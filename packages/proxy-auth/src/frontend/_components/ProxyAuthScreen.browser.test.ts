@@ -308,7 +308,9 @@ describe("Proxy Auth on v2", () => {
   test("a client that is gone says so beside the list", async () => {
     const { context, tab, errors } = await open(desktop, "/admin/proxy-auth?client=00000000-0000-4000-8000-00000000dead");
     try {
-      expect(await tab.getByText("Diesen Client gibt es nicht mehr.").isVisible()).toBe(true);
+      const state = tab.locator('.k2-state:has(> .k2-ill[data-name="missing"])');
+      expect(await state.getByText("Diesen Client gibt es nicht mehr.").isVisible()).toBe(true);
+      expect(await state.getByRole("link", { name: "Liste der Clients" }).getAttribute("href")).toBe("/admin/proxy-auth");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

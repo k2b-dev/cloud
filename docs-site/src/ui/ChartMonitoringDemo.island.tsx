@@ -1,4 +1,4 @@
-import { Chart, type ChartTooltipFormatter, createChartCursor, Paper } from "@k2b/ui";
+import { Chart, type ChartTooltipFormatter, createChartCursor } from "@k2b/ui";
 import { DemoCard } from "./DemoCard";
 
 const start = Date.UTC(2026, 8, 13, 17, 15);
@@ -44,7 +44,7 @@ export default function ChartMonitoringDemo() {
       }
     >
       <div class="ui-demo-monitoring">
-        <Paper class="ui-demo-monitoring__wide" style={{ padding: "1rem" }}>
+        <section class="ui-demo-monitoring__wide">
           <h3>p95 latency by service</h3>
           <p>Response times for four services.</p>
           <Chart
@@ -58,8 +58,8 @@ export default function ChartMonitoringDemo() {
             cursor={cursor}
             style={{ height: "18rem" }}
           />
-        </Paper>
-        <Paper style={{ padding: "1rem", "min-width": "0" }}>
+        </section>
+        <section>
           <h3>Request rate</h3>
           <p>Requests per minute across all services.</p>
           <Chart
@@ -74,8 +74,8 @@ export default function ChartMonitoringDemo() {
             cursor={cursor}
             style={{ height: "15rem" }}
           />
-        </Paper>
-        <Paper style={{ padding: "1rem", "min-width": "0" }}>
+        </section>
+        <section>
           <h3>Error rate</h3>
           <p>Share of requests that failed.</p>
           <Chart
@@ -90,7 +90,7 @@ export default function ChartMonitoringDemo() {
             cursor={cursor}
             style={{ height: "15rem" }}
           />
-        </Paper>
+        </section>
       </div>
     </DemoCard>
   );

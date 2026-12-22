@@ -267,7 +267,28 @@ const contextOf = (chatId: string, results = false, alarms = false) => ({
   runs: [],
 });
 
+const chapterMessages = Array.from({ length: 8 }, (_, index) =>
+  FIXTURE_MESSAGES.slice(0, 2).map((entry) => {
+    const seq = index * 2 + entry.seq;
+    return { ...entry, id: `m${seq}`, shortId: `m${seq}`, seq, loopId: entry.loopId ? `turn${seq}` : null };
+  }),
+).flat();
+const chapters = chapterMessages
+  .filter((row) => row.message.role === "user")
+  .map((row) => ({
+    id: row.id,
+    seq: row.seq,
+    loopId: row.loopId,
+    userPreview: `Frage ${row.seq}`,
+    assistantPreview: "Antwort zum Angebot",
+    isSteer: false,
+    inputFileCount: 0,
+    outputFileCount: 0,
+    toolCount: 0,
+    createdAt: row.createdAt,
+  }));
 type Scene = {
+  chapters?: boolean;
   state?: AssistantV2FixtureState;
   open?: boolean;
   waiting?: boolean;
@@ -576,13 +597,20 @@ const propsOf = (scene: Scene, url: URL) => {
     initialDetail: open
       ? {
           conversation: scene.busy ? { ...open, runStatus: "running", todoPlan: FIXTURE_TODO_PLAN } : open,
-          messages: (state === "worst" ? FIXTURE_WORST_MESSAGES : scene.results ? RESULT_MESSAGES : FIXTURE_MESSAGES).map((entry) => ({
+          messages: (scene.chapters
+            ? chapterMessages
+            : state === "worst"
+              ? FIXTURE_WORST_MESSAGES
+              : scene.results
+                ? RESULT_MESSAGES
+                : FIXTURE_MESSAGES
+          ).map((entry) => ({
             ...entry,
             conversationId: open.id,
           })),
           hasMoreMessages: false,
           activeTurn: scene.busy ? FIXTURE_RUNNING_TURN : null,
-          timeline: [],
+          timeline: scene.chapters ? chapters : [],
         }
       : null,
     initialContext: open ? contextOf(open.id, scene.results, scene.alarms) : null,
@@ -909,7 +937,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       if (suffix === "/viewed") return route.fulfill({ json: {} });
       if (suffix === "/dictations") return route.fulfill({ json: { items: [], nextCursor: null } });
       if (suffix === "/queue") return route.fulfill({ json: scene.busy ? FIXTURE_QUEUE : [] });
-      if (suffix === "/timeline") return route.fulfill({ json: [] });
+      if (suffix === "/timeline") return route.fulfill({ json: scene.chapters ? chapters : [] });
       const openChat = conversations.find((conversation) => conversation.id === chat[1]) ?? null;
       if (suffix === "/draft" && method === "PUT") {
         const body = route.request().postDataJSON() as { content: unknown; expectedRevision?: number };
@@ -932,7 +960,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
               draft: { content: [], revision: answered ? 9 : 0, updatedAt: FIXTURE_NOW },
             },
             messages: [
-              ...FIXTURE_MESSAGES.map((entry) => ({ ...entry, conversationId: openChat.id })),
+              ...(scene.chapters ? chapterMessages : FIXTURE_MESSAGES).map((entry) => ({ ...entry, conversationId: openChat.id })),
               ...(answered
                 ? [
                     {
@@ -956,7 +984,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
             ],
             hasMoreMessages: false,
             activeTurn: scene.busy && !answered ? FIXTURE_RUNNING_TURN : null,
-            timeline: [],
+            timeline: scene.chapters ? chapters : [],
           },
         });
       }
@@ -1082,6 +1110,12 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
 };
 
 /** A tab of the side panel's v2 `Tabs` by its name (its count follows the name). */
+const openDetail = async (panel: Locator, name: string) => {
+  await panel.getByRole("button", { name: "Inhalte dieses Chats", exact: true }).click();
+  await panel.page().getByRole("menuitem", { name, exact: true }).click();
+  await panel.locator('.k2-tab[aria-current="page"]', { hasText: name }).waitFor();
+  expect(await panel.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["In diesem Chat", name]);
+};
 const tab = (panel: Locator, name: string) => panel.locator(".k2-tab", { hasText: new RegExp(`^${name}\\d*$`) });
 
 /** The rules of v2 on the resting page: no outline problem and no layout finding outside the chat's own drawing. */
@@ -1121,6 +1155,25 @@ const visibleSearchControls = (page: Page) =>
       })
       .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? ""),
   );
+
+/** Resolve the AI colour inside the real app theme. Browsers serialize mixed colours differently. */
+const expectGustavButton = async (target: Locator) => {
+  const { actual, expected } = await target.evaluate((button) => {
+    const colors = (node: Element) => {
+      const style = getComputedStyle(node);
+      return [style.color, style.backgroundColor, style.borderTopColor];
+    };
+    const probe = document.createElement("span");
+    probe.style.color = "var(--k2-button-ai)";
+    probe.style.backgroundColor = "color-mix(in srgb, var(--k2-button-ai) 8%, var(--k2-surface))";
+    probe.style.borderColor = "color-mix(in srgb, var(--k2-button-ai) 23%, var(--k2-surface))";
+    button.append(probe);
+    const expected = colors(probe);
+    probe.remove();
+    return { actual: colors(button), expected };
+  });
+  expect(actual).toEqual(expected);
+};
 
 /** The computed face of the code field, one of its lines, a highlighted token in it and the file's name in its bar. */
 const codeFonts = (pane: Locator) =>
@@ -1181,16 +1234,10 @@ describe("Assistant on v2", () => {
         expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
         if (view === wide) {
           await page.getByText("Rückfrage an Berger Küchen").first().waitFor();
-          // The ported panel (mockup v2-assistant-panel-tabs, variant B): tabs as its one head, a tab only with
-          // content, 384 px at the chat's full height behind one line, and the timeline ends where it begins.
+          // The compact overview is permanent. A second tab replaces the last detail.
           const panel = page.getByRole("complementary", { name: "Seitenpanel" });
-          expect(await panel.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
-          expect(await panel.locator(".gv-feedgrp").allTextContents()).toEqual([
-            "10:28 · 1 Datei abgelegt, Dateien gelesen",
-            "10:20 · von dir geteilt",
-            "Als Nächstes",
-            "Projekt",
-          ]);
+          expect(await panel.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["In diesem Chat"]);
+          expect(await panel.locator(".gv-feedgrp").allTextContents()).toEqual(["Zuletzt hinzugefügt", "Verwendeter Kontext", "Wecker"]);
           const frame = await panel.evaluate((element) => {
             const place = element.getBoundingClientRect();
             const timeline = element.closest(".assistant-chat-layout")!.querySelector(".assistant-chat-messages")!.getBoundingClientRect();
@@ -1202,24 +1249,22 @@ describe("Assistant on v2", () => {
               start: place.left,
             };
           });
-          // 384 px, or the tab row's natural width where its four names need more: every tab stays whole, none in "Mehr".
-          expect(frame.width).toBeGreaterThanOrEqual(384);
-          expect(frame.width).toBeLessThanOrEqual(420);
+          expect(frame.width).toBe(288);
           expect(await panel.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]:not([hidden])").count()).toBe(0);
-          expect(frame.height).toBe(frame.layout);
-          // The alarm stands once: under "Als Nächstes" in the panel, not again in a row above the field (QA 29).
+          expect(frame.height).toBeLessThanOrEqual(frame.layout - 32);
+          // The alarm stands once: under "Wecker" in the panel, not again in a row above the field (QA 29).
           await page.locator(".assistant-wakeups").waitFor({ state: "attached" });
           await page.locator(".assistant-wakeups").waitFor({ state: "hidden" });
           expect(frame.timelineEnd).toBeLessThanOrEqual(frame.start);
           // Files shows the chat's files as pages, its way to add more, and Gustav's working files with the room used.
-          await tab(panel, "Dateien").click();
+          await panel.getByRole("button", { name: "Alle Dateien anzeigen" }).click();
           await panel.locator('.k2-tab[aria-current="page"]', { hasText: "Dateien" }).waitFor();
           expect(await panel.locator(".gv-tile .gv-nm").allTextContents()).toEqual(["Rechnung-2026-118.pdf", "Angebot-2026-031.pdf"]);
           await panel.getByRole("button", { name: "Dateien zur nächsten Nachricht hinzufügen" }).waitFor({ state: "visible" });
           expect(await panel.locator(".gv-working h3").textContent()).toBe("Arbeitsdateien2");
           await shoot(page, `${view.name}-chat-panel-files`);
           // Alarms and Sources, as in the mockup's "Normal" state.
-          await tab(panel, "Wecker").click();
+          await openDetail(panel, "Wecker");
           await settled(page);
           expect(await panel.locator(".gv-pbody .gv-nm").allTextContents()).toEqual(["Antwort von Berger prüfen"]);
           // The alarm's lone date at the row's end ("Mo., 30.11. 09:00") sets proportional figures: tabular ones give
@@ -1228,7 +1273,7 @@ describe("Assistant on v2", () => {
           expect(await date.textContent()).toContain("30.11.");
           expect(await date.evaluate((end) => getComputedStyle(end).fontVariantNumeric)).toBe("normal");
           await shoot(page, `${view.name}-chat-panel-alarms-normal`);
-          await tab(panel, "Quellen").click();
+          await openDetail(panel, "Quellen");
           expect(await panel.locator(".gv-feedgrp").allTextContents()).toEqual(["Aus deiner Cloud"]);
           expect(await panel.locator(".gv-pbody .gv-nm").allTextContents()).toEqual([
             "Angebot 2026-031 · Berger Küchen",
@@ -1242,21 +1287,23 @@ describe("Assistant on v2", () => {
         } else {
           // The chat's way back leads to its Project and stands alone: the chat's own row names the chat, once.
           expect(await page.locator('[data-k2-part="Back"]').textContent()).toContain("Buchhaltung 2026");
-          expect(await page.getByText("Rechnung 2026-118 prüfen", { exact: true }).filter({ visible: true }).count()).toBe(1);
+          expect(await page.locator(".gv-phead__title").count()).toBe(0);
           // No room beside the chat: its row names it and opens the same tabs as a sheet.
           // On the phone no panel names the alarm, so its row above the field stays.
           await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
-          const open = page.getByRole("button", { name: "Inhalte dieses Chats" });
+          const open = page.locator(".gv-phead").getByRole("button", { name: "In diesem Chat" });
           expect(await open.textContent()).not.toMatch(/\d/);
           // One quiet symbol among the row's symbols: no frame of its own.
           expect(await open.getAttribute("data-variant")).toBe("ghost");
           await open.click();
           const sheet = page.locator(".gv-sheet");
-          await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "Aktuell" }).waitFor();
-          // All four tabs stand in the sheet at 390, as in the mockup, in every engine: none hides in "Mehr". (The
-          // sheet's tabs measure once it opens; measured while closed, WebKit kept three of them folded.)
-          expect(await sheet.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
+          await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "In diesem Chat" }).waitFor();
+          expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+          expect(await sheet.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["In diesem Chat"]);
           expect(await sheet.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]:not([hidden])").count()).toBe(0);
+          await openDetail(sheet, "Dateien");
+          await sheet.getByRole("button", { name: "Tab schließen" }).click();
+          expect(await sheet.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["In diesem Chat"]);
           await shoot(page, `${view.name}-chat-panel-sheet`);
           // In the sheet a result unfolds as in the column.
           const draft = sheet.locator(".gv-r__main", { hasText: "Rückfrage an Berger Küchen" });
@@ -1278,6 +1325,21 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 60_000);
+  test("a busy chat keeps both blocked actions inside its menu", async () => {
+    const { page, context } = await open(wide, "/app/assistant", { busy: true });
+    try {
+      await openChatMenu(page);
+      const menu = page.getByRole("menu").filter({ hasText: "Chatdetails" });
+      await menu.waitFor();
+      expect(await menu.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      expect(await menu.getByRole("menuitem", { name: /Archivieren/ }).count()).toBe(1);
+      for (const name of [/Archivieren/, /Chat als fertig markieren/]) {
+        expect(await menu.getByRole("menuitem", { name }).getAttribute("aria-disabled")).toBe("true");
+      }
+    } finally {
+      await context.close();
+    }
+  }, 60000);
   test("chat details link to the selected chat's files and disambiguate duplicate names", async () => {
     const { page, context } = await open(wide, "/app/assistant");
     try {
@@ -1300,6 +1362,36 @@ describe("Assistant on v2", () => {
       await context.close();
     }
   }, 60000);
+  for (const view of [wide, narrow, phone, { ...phone, width: 320, name: "320" }])
+    test(`${view.name}: chat chapter markers stay beside the text and jump back to an earlier turn`, async () => {
+      const { page, context, errors } = await open(view, "/app/assistant", { chapters: true, results: true });
+      try {
+        const rail = page.locator(".ai-turn-navigator-shell nav");
+        await rail.waitFor({ state: "visible" });
+        expect(await rail.getAttribute("aria-label")).toBe("Im Chat springen");
+        const first = rail.getByRole("button", { name: "Nachricht: Frage 1", exact: true });
+        const box = await first.boundingBox();
+        const left = await page
+          .locator(".k2b-chat-timeline__content")
+          .first()
+          .evaluate((node) => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft));
+        expect(box!.x + box!.width).toBeLessThanOrEqual(left);
+        expect(box!.height).toBeGreaterThanOrEqual(24);
+        if (view.touch) await first.tap();
+        else {
+          await first.focus();
+          await rail.getByText("Antwort zum Angebot").waitFor();
+          await first.press("Escape");
+          expect(await rail.getByText("Antwort zum Angebot").count()).toBe(0);
+          await first.press("Enter");
+        }
+        await page.waitForFunction(() => document.querySelector(".k2b-chat-timeline__viewport")!.scrollTop < 40);
+        expect(await first.getAttribute("aria-current")).toBe("location");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30000);
   test("keyboard focus on chat history remains visible inside the viewport", async () => {
     const { page, context } = await open(wide, "/app/assistant");
     try {
@@ -1343,7 +1435,7 @@ describe("Assistant on v2", () => {
     try {
       const panel = page.getByRole("complementary", { name: "Seitenpanel" });
       expect(await panel.evaluate((element) => element.getBoundingClientRect().width)).toBe(460);
-      // The grip says its width and moves it with the keys; Enter puts it back to 384 (or the tabs' natural width).
+      // The grip says its width and moves it with the keys; Enter puts it back to 288.
       const grip = panel.getByRole("separator", { name: "Breite des Seitenpanels" });
       await grip.focus();
       await page.keyboard.press("ArrowLeft");
@@ -1351,7 +1443,7 @@ describe("Assistant on v2", () => {
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => {
         const width = document.querySelector(".gv-pnl")?.getBoundingClientRect().width ?? 0;
-        return width >= 384 && width < 468 && document.cookie.includes("assistant_chat_panel=384");
+        return width === 288 && document.cookie.includes("assistant_chat_panel=288");
       });
       // The grip says the width the panel has, once it measured it again.
       await page.waitForFunction(() => {
@@ -1363,16 +1455,16 @@ describe("Assistant on v2", () => {
       });
       // Hide folds it into a button at the chat's top end. Ctrl+Alt+B brings it back.
       await panel.getByRole("button", { name: "Seitenpanel ausblenden (Strg+Alt+B)" }).click();
-      const show = page.getByRole("button", { name: "Seitenpanel einblenden (Strg+Alt+B)" });
+      const show = page.locator(".gv-edgebtn").getByRole("button", { name: "In diesem Chat" });
       expect(await show.textContent()).not.toMatch(/\d/);
       // Folded away, the panel names no alarm: the row above the field says it again.
       await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
       const cookie = async () => (await storedCookie(page, "assistant_chat_panel"))?.value;
-      expect(await cookie()).toBe("384.c");
+      expect(await cookie()).toBe("288.c");
       await page.keyboard.press("Control+Alt+KeyB");
       await panel.waitFor();
-      expect(await cookie()).toBe("384");
-      // Beside the chat the panel names the alarm under "Als Nächstes": the row above the field gives way (QA 29).
+      expect(await cookie()).toBe("288");
+      // Beside the chat the panel names the alarm under "Wecker": the row above the field gives way (QA 29).
       await page.locator(".assistant-wakeups").waitFor({ state: "hidden" });
       expect(errors).toEqual([]);
       expect(unanswered).toEqual([]);
@@ -1384,10 +1476,10 @@ describe("Assistant on v2", () => {
     const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant", { alarms: true });
     try {
       const panel = page.getByRole("complementary", { name: "Seitenpanel" });
-      expect(await panel.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["Aktuell", "Wecker2"]);
+      expect(await panel.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["In diesem Chat"]);
       const needs = panel.getByRole("region", { name: "Braucht dich" });
       expect(await needs.locator(".gv-nm").allTextContents()).toEqual(["Skontofrist Berger nachhaken"]);
-      expect(await panel.getByRole("region", { name: "Als Nächstes" }).locator(".gv-nm").allTextContents()).toEqual([
+      expect(await panel.getByRole("region", { name: "Wecker" }).locator(".gv-nm").allTextContents()).toEqual([
         "Antwort von Berger prüfen",
       ]);
       await shoot(page, "1440-chat-panel-alarms");
@@ -1395,7 +1487,7 @@ describe("Assistant on v2", () => {
       await needs.getByRole("button", { name: "Nachholen" }).click();
       await caughtUp;
       expect(posted.filter((entry) => entry.path.endsWith("/catch-up"))).toHaveLength(1);
-      await tab(panel, "Wecker").click();
+      await openDetail(panel, "Wecker");
       expect(await panel.locator(".gv-pbody .gv-nm").allTextContents()).toEqual([
         "Antwort von Berger prüfen",
         "Skontofrist Berger nachhaken",
@@ -1498,7 +1590,7 @@ describe("Assistant on v2", () => {
         const queue = page.getByRole("region", { name: "Vorgemerkte Nachrichten" });
         await queue.waitFor();
         // The chat's own row names it and opens what it holds, once (mockup v2-assistant-panel-tabs, the phone's `.chead`).
-        expect(await page.locator(".gv-phead__title").textContent()).toBe("Rechnung 2026-118 prüfen");
+        expect(await page.locator(".gv-phead__title").count()).toBe(0);
         expect(await page.locator(".assistant-context-head").count()).toBe(0);
         const tops = await page.evaluate(() =>
           [".k2b-chat-tasks", ".gq", ".assistant-chat-composer__column textarea", ".assistant-panel-row"].map(
@@ -1509,9 +1601,9 @@ describe("Assistant on v2", () => {
         await settled(page);
         await shoot(page, `${view.name}-chat`);
         expect(await layoutProblems(page)).toEqual([]);
-        await page.getByRole("button", { name: "Inhalte dieses Chats" }).click();
+        await page.locator(".gv-phead").getByRole("button", { name: "In diesem Chat" }).click();
         const sheet = page.locator(".gv-sheet");
-        await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "Aktuell" }).waitFor();
+        await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "In diesem Chat" }).waitFor();
         await settled(page);
         await shoot(page, `${view.name}-sheet`);
         await sheet.getByRole("button", { name: "Schließen" }).click();
@@ -2259,11 +2351,11 @@ describe("Assistant on v2", () => {
           await pane.locator(".cp-why:visible", { hasText: "Mail hat das Senden abgelehnt" }).waitFor();
         }
         expect(await layoutProblems(page)).toEqual([]);
-        // HEAD RULE: no head row; "Anlegen" stands in the list's own bar, in Gustav's plum.
+        // HEAD RULE: no head row; "Anlegen" stands in the list's own bar, in Gustav's colour.
         expect(await page.locator('.k2-ws-main > [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
         const create = pane.getByRole("button", { name: "Anlegen", exact: true });
         await settled(page);
-        expect(await create.evaluate((button) => getComputedStyle(button).backgroundColor)).toBe("rgb(142, 27, 111)");
+        await expectGustavButton(create);
         await create.click();
         await until(() => created() === 1);
         await pane.waitFor({ state: "detached" });
@@ -2462,7 +2554,7 @@ describe("Assistant on v2", () => {
           const way = await back.boundingBox();
           expect(bar !== null && way !== null && Math.abs(way.y - bar.y) <= 1).toBe(true);
           await page.locator(".layout-header-title").waitFor({ state: "hidden" });
-          // The run's screen is a page of its own (a detail): Gustav's plum deed for a failed run stands in it.
+          // The run's screen is a page of its own (a detail): Gustav's action for a failed run stands in it.
           expect(await layoutProblems(page)).toEqual([]);
         }
         expect(errors).toEqual([]);
@@ -2696,7 +2788,7 @@ describe("Assistant on v2", () => {
         const oldest = pane.getByRole("link", { name: /Version 1\b/ }).last();
         // the list draws only the rows in view: it scrolls to its end until the oldest version is drawn there
         for (let step = 0; step < 10 && (await oldest.count()) === 0; step++) {
-          await pane.locator(".cp-vrow").first().evaluate(scrollListToEnd);
+          await pane.locator('.cp-vlist [data-k2-part="Digest.Entry"]').first().evaluate(scrollListToEnd);
           await settled(page);
         }
         await oldest.scrollIntoViewIfNeeded();
@@ -2724,7 +2816,7 @@ describe("Assistant on v2", () => {
       );
       try {
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
-        await pane.locator(".cp-vrow").first().waitFor();
+        await pane.locator('.cp-vlist [data-k2-part="Digest.Entry"]').first().waitFor();
         await settled(page);
         await shoot(page, `${view.name}-code-versions-head`);
         const boxes = await pane.locator(".cp").evaluate((cp) => {
@@ -2752,7 +2844,7 @@ describe("Assistant on v2", () => {
             footerLine: foot ? getComputedStyle(foot).borderTopWidth : null,
             footerText: note ? box(noteRange) : null,
             // Virtual rows outside the scroller are clipped; only their visible rect can cover the foot.
-            overlappingRows: [...(list?.querySelectorAll(".cp-vrow") ?? [])].filter((row) => {
+            overlappingRows: [...(list?.querySelectorAll('.cp-vlist [data-k2-part="Digest.Entry"]') ?? [])].filter((row) => {
               const rect = row.getBoundingClientRect();
               return scroll && footer && Math.min(rect.bottom, scroll.bottom, footer.bottom) > Math.max(rect.top, scroll.top, footer.top);
             }).length,
@@ -2807,12 +2899,12 @@ describe("Assistant on v2", () => {
       const pages = () => calls.filter((call) => call.includes("/queries/core/code.version.list"));
       try {
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
-        const rows = pane.locator(".cp-vrow");
+        const rows = pane.locator('.cp-vlist [data-k2-part="Digest.Entry"]');
         await rows.first().waitFor();
         await settled(page);
         // each row fills its slot of the list exactly, so a place restored by its offset finds the same row
-        const heights = await rows.evaluateAll((links) =>
-          links.map((link) => [link.getBoundingClientRect().height, link.parentElement?.getBoundingClientRect().height]),
+        const heights = await rows.evaluateAll((events) =>
+          events.map((event) => [event.getBoundingClientRect().height, event.parentElement?.getBoundingClientRect().height]),
         );
         expect(heights.every(([own, slot]) => own === 53 && slot === 53)).toBe(true);
         // the list's scroller: the nearest that scrolls, the page itself on the phone
@@ -3009,9 +3101,9 @@ describe("Assistant on v2", () => {
             expect(label(await tabs.locator('a[aria-current="page"]').textContent())).toBe(
               { overview: "Übersicht", runs: "Läufe", code: "Dateien", versions: "Dateien", routes: "Routen" }[tab],
             );
-            // Gustav's deed is plum in every app.
+            // Gustav's action uses the same tint in every app.
             const edit = head.getByRole("button", { name: "Bearbeiten mit Gustav", exact: true });
-            if (view !== phone) expect(await edit.evaluate((button) => getComputedStyle(button).backgroundColor)).toBe("rgb(142, 27, 111)");
+            if (view !== phone) await expectGustavButton(edit);
           }
           if (tab === "overview") {
             await pane.getByRole("heading", { level: 2, name: /Letzte Läufe/ }).waitFor();
@@ -3104,11 +3196,11 @@ describe("Assistant on v2", () => {
             expect(fonts).toEqual({ mono: fonts.mono, pre: fonts.mono, line: fonts.mono, token: fonts.mono, name: fonts.mono });
           }
           if (tab === "versions") {
-            // All versions live in the frame of Runs, their switcher the head of their column: a flat list and the chosen
+            // All versions live in the frame of Runs, their switcher the head of their column: a timeline and the chosen
             // version (the waiting one until the address names another), each scrolling in itself; no v1 islands, no
             // approval box.
             await pane.locator(".cp-versions [aria-label='Alle Versionen'] > [data-slot='head']").getByText("Alle Versionen").waitFor();
-            expect(await pane.locator(".cp-vrow").count()).toBeGreaterThan(0);
+            expect(await pane.locator('.cp-vlist [data-k2-part="Digest.Entry"]').count()).toBeGreaterThan(0);
             expect(await pane.locator(".cp").evaluate((root) => root.scrollHeight <= root.clientHeight + 1)).toBe(true);
             expect(await pane.locator(".cp-vers .cloud-code__island").count()).toBe(0);
             expect(await pane.locator(".cp-vers .cloud-approval-slot").count()).toBe(0);
@@ -3118,7 +3210,7 @@ describe("Assistant on v2", () => {
               // The detail is not shown, so the head keeps its "Review approval".
               await pane.locator('.cp-head [data-k2b-primary="blue"] a').waitFor();
               expect(await layoutProblems(page)).toEqual([]);
-              const chosen = await pane.locator(".cp-vrow").first().getAttribute("href");
+              const chosen = await pane.locator('.cp-vlist [data-k2-part="Digest.Entry"]').first().getByRole("link").getAttribute("href");
               await page.goto(`${ORIGIN}${chosen}`);
               await page.waitForSelector('body[data-ready="true"]');
               await settled(page);
@@ -3169,7 +3261,7 @@ describe("Assistant on v2", () => {
           const rights = pane.getByRole("navigation", { name: "Bereiche des Codes" }).locator('a[href$="?tab=rights"]');
           expect(await rights.locator(".cp-dot").getAttribute("data-tone")).toBe(state === "refused" ? "bad" : "warn");
           if (state === "refused") expect(await pane.locator('.cp-grant[data-refused=""]').textContent()).toContain("Zugriff fehlt");
-          // The head's "Freigabe ansehen" is the page's blue primary beside Gustav's plum deed, also in the assistant.
+          // The head's "Freigabe ansehen" is the page's blue primary beside Gustav's action, also in the assistant.
           if (state === "approval") {
             const fill = (name: string) =>
               pane
@@ -3215,7 +3307,7 @@ describe("Assistant on v2", () => {
           // a v2 Dialog with v2 fields; the v1 dialogs stay on the v1 page only
           expect(await page.locator('[data-k2-part="Dialog"]').count()).toBe(1);
           expect(await dialog.locator(".k2b-text-input, .cloud-code__secret-form").count()).toBe(0);
-          // its main button is the Code page's blue primary, not Gustav's plum deed
+          // its main button is the Code page's blue primary, not Gustav's action
           const fill = (node: Element) => getComputedStyle(node).backgroundColor;
           expect(await dialog.locator('[data-variant="primary"]').evaluate(fill)).not.toBe(
             await pane.getByRole("button", { name: "Bearbeiten mit Gustav", exact: true }).first().evaluate(fill),
@@ -3803,60 +3895,29 @@ describe("Assistant on v2", () => {
     await page.getByRole("menuitem", { name: "In diesem Chat" }).click();
   };
 
-  test("wide: In diesem Chat opens the chat's context as a tab beside the chat, and the chat stays", async () => {
-    const { context, page, errors } = await open(wide, "/app/assistant");
-    try {
-      await openInThisChat(page);
-      const tabs = page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]');
-      await tabs.waitFor();
-      await tabs.getByText("Kontext").first().waitFor();
-      expect(await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').count()).toBe(1);
-      await page.locator(".assistant-chat-composer").waitFor({ state: "visible" });
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
-  test("phone: In diesem Chat is the page with exactly one way back, which returns to the chat with the focus", async () => {
-    const { context, page, errors } = await open(phone, "/app/assistant");
-    try {
-      await openInThisChat(page, true);
-      const detail = page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"][data-detail]');
-      await detail.waitFor();
-      await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').waitFor({ state: "hidden" });
-      // One way back: the pane's own; v1's "back to the chat" above the tabs stays away.
-      const back = page.locator('[data-k2-part="Back"]').filter({ visible: true });
-      expect(await back.count()).toBe(1);
-      expect(await page.locator(".artifact-mobile-toggle").filter({ visible: true }).count()).toBe(0);
-      // Said once: the tab chip names "Kontext"; its content is v2's sections of rows (the chat's Project first).
-      await detail.locator('[data-k2-part="Section"]').first().waitFor();
-      // The pane's own heading stays for assistive technology only (1 px), so the eye reads "Kontext" once.
-      const seen = await detail.evaluate(
-        (pane) =>
-          [...pane.querySelectorAll("*")].filter(
-            (element) =>
-              element.childElementCount === 0 && element.textContent?.trim() === "Kontext" && element.getBoundingClientRect().width > 2,
-          ).length,
-      );
-      expect(seen).toBe(1);
-      expect(await detail.locator('[data-k2-part="Row"]', { hasText: "Projektanweisungen" }).count()).toBe(1);
-      // A long memory keeps its row short, as v1 clamped it: at most three lines of text.
-      const longMemory = detail.locator('[data-k2-part="Row"]', { hasText: "Bei Abweichungen" });
-      await longMemory.waitFor();
-      expect((await longMemory.boundingBox())?.height ?? 0).toBeLessThanOrEqual(80);
-      await shoot(page, "390-in-this-chat");
-      await back.getByRole("button").or(back.getByRole("link")).first().click();
-      // Back in the chat, the tabs give way: one pane at a time.
-      await page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]').waitFor({ state: "hidden" });
-      await page.locator(".assistant-chat-composer").waitFor({ state: "visible" });
-      await page.waitForFunction(() => document.activeElement !== document.body);
-      expect(await page.evaluate(() => document.activeElement?.closest(".assistant-chat-composer") !== null)).toBe(true);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
+  for (const view of [wide, phone]) {
+    test(view.name + ": In diesem Chat opens one overview without another workspace", async () => {
+      const { context, page, errors } = await open(view, "/app/assistant");
+      try {
+        await openInThisChat(page, view === phone);
+        const panel = page.locator(view === wide ? ".gv-pnl" : ".gv-sheet");
+        await panel.getByText("In diesem Chat", { exact: true }).first().waitFor();
+        expect(await page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]').count()).toBe(0);
+        await openDetail(panel, "Kontext");
+        await panel
+          .getByText("Secrets und Freigaben", { exact: false })
+          .or(panel.getByText("Secrets", { exact: false }))
+          .first()
+          .waitFor({ timeout: 5000 });
+        await panel.locator(".gv-end").click();
+        await panel.waitFor({ state: "hidden" });
+        await page.locator(".assistant-chat-composer").waitFor({ state: "visible" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
 
   test("All chats retries the failed second page without losing the first", async () => {
     const { page, context } = await open(wide, "/app/assistant", { state: "huge" });
@@ -3979,6 +4040,68 @@ describe("Assistant on v2", () => {
         const [phoneSearch, phoneMenu] = await toolHeights();
         expect(phoneSearch).toBeGreaterThan(wideSearch);
         expect(phoneSearch).toBeGreaterThanOrEqual(phoneMenu);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [wide, phone])
+    test(`${view.name}: the learning history keeps the source chat and keyboard focus while inspecting changes`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant?prefs=personalization");
+      try {
+        const run = {
+          id: "learn-1",
+          conversationId: FIXTURE_OPEN_ID,
+          conversationTitle: "Angebot Küche",
+          kind: "turn",
+          status: "ok",
+          modelId: "test-model",
+          durationMs: 980,
+          addedCount: 0,
+          updatedCount: 1,
+          mergedCount: 0,
+          retiredCount: 0,
+          inputTokens: 100,
+          outputTokens: 20,
+          accountedTokens: 120,
+          changes: [{ action: "updated", kind: "preference", content: "Antworten als Liste", previousContent: "Antworten als Absatz" }],
+          error: null,
+          createdAt: FIXTURE_NOW,
+        };
+        await page.route("**/api/ai/memory-learning-runs?*", (route) =>
+          route.fulfill({
+            json: {
+              runs: [run, { ...run, id: "learn-2", conversationId: null, conversationTitle: "Gelöschter Chat" }],
+              total: 2,
+              perPage: 20,
+              nextCursor: null,
+            },
+          }),
+        );
+        const openHistory = page.getByRole("button", { name: "Lernaktivität", exact: true });
+        await openHistory.click();
+        const dialog = page.getByRole("dialog", { name: "Lernaktivität der Personalisierung" });
+        const events = dialog.locator('[data-k2-part="Digest.Entry"]');
+        const link = events.first().getByRole("link", { name: run.conversationTitle });
+        await link.waitFor();
+        expect(new URL((await link.getAttribute("href"))!, page.url()).searchParams.get("conversation")).toBe(run.conversationId);
+        expect(await events.last().getByRole("link").count()).toBe(0);
+        const toggle = events.first().getByRole("button", { name: /Angebot Küche/ });
+        await toggle.press("Enter");
+        const changed = dialog.getByText("Antworten als Liste", { exact: true });
+        await changed.waitFor();
+        expect(await events.first().textContent()).toContain("Vorheriger Wert: Antworten als Absatz");
+        expect(await toggle.evaluate((button) => document.activeElement === button)).toBe(true);
+        expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+        await page.keyboard.press("Space");
+        await changed.waitFor({ state: "detached" });
+        expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(await toggle.evaluate((button) => document.activeElement === button)).toBe(true);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        expect(await openHistory.evaluate((button) => document.activeElement === button)).toBe(true);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {

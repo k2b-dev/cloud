@@ -1,4 +1,4 @@
-import { documentNavigate, refreshCurrentPath } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { confirm, Menu, Notice, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
@@ -180,7 +180,7 @@ function SecretNotices(props: {
           action: { label: t().checkStatus, onClick: () => refreshCurrentPath() },
         });
       if (failure) return void toast(t().secretSubmitFailedTitle, { status: "bad", retry: () => resubmit.mutate(name) });
-      documentNavigate(secretPageUrl(props.data, { secret: name, notice: "submitted" }));
+      void swapPage(secretPageUrl(props.data, { secret: name, notice: "submitted" }));
     },
   });
   const unsubmitted = () => (notice() === null ? (props.state.secrets?.items.find((item) => item.unsubmitted) ?? null) : null);

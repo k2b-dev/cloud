@@ -7,17 +7,14 @@ packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error inst
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | success
 packages/assistant/src/frontend/AssistantProjectsDialog.tsx | untitled | text("Project created")
-packages/assistant/src/frontend/assistant-workspace.tsx | untitled | contextText("Failed to dismiss the suggestion")
-packages/assistant/src/frontend/assistant-workspace.tsx | untitled | t().tabsNotSaved
 packages/assistant/src/frontend/assistant-dictation.tsx | untitled | message
 packages/assistant/src/frontend/assistant-dictation.tsx | untitled | t().alreadyInserted
+packages/assistant/src/frontend/assistant-workspace.tsx | untitled | contextText("Failed to dismiss the suggestion")
+packages/assistant/src/frontend/assistant-workspace.tsx | untitled | t().tabsNotSaved
 packages/assistant/src/frontend/lazy-action.ts | untitled | t.partLoadFailed
-packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-alert-circle"
 packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
 packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
 packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
-packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
-packages/chat/src/frontend/ChatConversation.tsx | untitled | states.includes("failed") ? t().attachmentsFailed : t().attachmentsUploading
 packages/chat/src/frontend/ChatConversation.tsx | untitled | t().attachmentFileTooLarge({ name: file.name })
 packages/chat/src/frontend/ChatConversation.tsx | untitled | t().tooManyAttachments
 packages/chat/src/frontend/ChatConversation.tsx | untitled | t().tooManyResources({ count: MAX_MESSAGE_REFS })
@@ -80,13 +77,10 @@ packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | unti
 packages/contacts/src/frontend/_components/ContactFavoriteButton.tsx | untitled | error.message
 packages/contacts/src/frontend/_components/ContactNotesSection.tsx | untitled | err.message
 packages/contacts/src/frontend/_components/ContactNotesSection.tsx | untitled | t().commentSavedReloadFailed
-packages/contacts/src/frontend/_components/ContactsBulkActions.tsx | untitled | error instanceof Error ? error.message : t().couldNotPrepareBulkAction
-packages/contacts/src/frontend/_components/ContactsBulkActions.tsx | untitled | error.message
 packages/contacts/src/frontend/_components/ContactsLiveEvents.island.tsx | untitled | t().liveUpdatesStopped
 packages/editor/src/markdown/mermaid-viewport.tsx | untitled | t().exportFailed
 packages/editor/src/markdown/notebook-charts.tsx | untitled | t().copyFailed
 packages/filesv2/src/frontend/Browser.tsx | untitled | [b().opCreated(result.entry.name), operation.summary].filter(Boolean).join(" · ")
-packages/filesv2/src/frontend/Browser.tsx | untitled | b().cursorReset
 packages/filesv2/src/frontend/Browser.tsx | untitled | b().hiddenLeftOut(input.hidden)
 packages/filesv2/src/frontend/Browser.tsx | untitled | b().opUndone
 packages/filesv2/src/frontend/Browser.tsx | untitled | b().uploadUnavailable

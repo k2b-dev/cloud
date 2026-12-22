@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import type { SpaceActivityEvent } from "./activity";
-import { spaceActivityRow } from "./activity-timeline";
+import { itemActivityRow, spaceActivityRow } from "./activity-timeline";
 
 const event: SpaceActivityEvent = {
   id: "1",
@@ -16,6 +16,21 @@ const event: SpaceActivityEvent = {
 const options = { viewer: { kind: "user" as const, id: "me" }, assigneeId: "me", locale: "en", timeZone: "Europe/Berlin" };
 beforeEach(() => setSystemTime(new Date("2026-10-24T12:00:00Z")));
 afterEach(() => setSystemTime());
+test("the detail heading and the actor follow the very same change as the public sentence", () => {
+  const moved = { ...event, action: "item.moved", metadata: { columnName: "Mara hat „A“ gesetzt" } };
+  const german = { ...options, locale: "de" };
+  expect(itemActivityRow(moved, german)).toMatchObject({
+    by: "Mara",
+    summary: "Status auf „Mara hat „A“ gesetzt“ gesetzt",
+    sentence: "Mara hat den Status auf „Mara hat „A“ gesetzt“ gesetzt",
+  });
+  const own = { ...event, actor: { ...event.actor, id: "me" }, action: "task.completed" };
+  expect(itemActivityRow(own, german)).toMatchObject({ by: "Du", summary: "Aufgabe erledigt" });
+  expect(itemActivityRow(own, options)).toMatchObject({ by: "You", summary: "Completed task" });
+  const mixed = { ...event, metadata: { changed: ["description", "title"] } };
+  expect(itemActivityRow(mixed, german).summary).toBe("Aufgabe geändert");
+  expect(spaceActivityRow(own, german)).not.toHaveProperty("summary");
+});
 test("formats actor-first status, self forms and bucket identity without item titles", () => {
   const moved = { ...event, action: "item.moved", metadata: { columnName: "In review" } };
   expect(spaceActivityRow(moved, options)).toMatchObject({

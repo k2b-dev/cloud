@@ -17,6 +17,7 @@ import type { z } from "zod";
 import { schemaReadQuery } from "./capabilities-schema";
 import {
   AlertDataSchema,
+  AlertDeleteDataSchema,
   AlertDeleteInputSchema,
   AlertListDataSchema,
   AlertListInputSchema,
@@ -31,17 +32,10 @@ import {
   BaseListInputSchema,
   BaseOperationDataSchema,
   BaseReadInputSchema,
-  BaseSavedQueryListInputSchema,
   BaseSourceListInputSchema,
   BaseSqlRunInputSchema,
   IngestWriteDataSchema,
   IngestWriteInputSchema,
-  SavedQueryDataSchema,
-  SavedQueryDeleteDataSchema,
-  SavedQueryDeleteInputSchema,
-  SavedQueryListDataSchema,
-  SavedQueryListInputSchema,
-  SavedQuerySaveInputSchema,
   SourceCreateInputSchema,
   SourceDataSchema,
   SourceListDataSchema,
@@ -63,7 +57,6 @@ import { alertRules } from "./service/alert-rules";
 import { checkBaseCreation } from "./service/base-management";
 import { requireOwnedIngestSource } from "./service/owned-ingest";
 import { projectBases, projectSources, resolvePublicId } from "./service/public-resources";
-import { savedQueries } from "./service/saved-queries";
 import { runBaseSql } from "./service/sql-service";
 import { SqlInputError, validateSqlInput } from "./sql-params";
 import { PULSE_NOT_CONFIGURED } from "./store/gate";
@@ -269,7 +262,7 @@ const sqlFailure = (error: {
     },
   };
 };
-const savedIdentity = (context: CapabilityExecutionContext, scope = scopeFor(context)) => ({
+const serviceIdentity = (context: CapabilityExecutionContext, scope = scopeFor(context)) => ({
   actor: context.actor,
   accessSubject: context.accessSubject,
   scope,
@@ -282,7 +275,7 @@ const baseTargetId = (context: CapabilityExecutionContext) =>
 const runAlertList = async (input: z.infer<typeof BaseAlertListInputSchema>, baseId: string, context: CapabilityExecutionContext) => {
   const cursor = decodeCursor(input.cursor, context.locale);
   if (!cursor.ok) return cursor;
-  const result = await alertRules.list({ ...savedIdentity(context), baseId, limit: input.limit, offset: cursor.data });
+  const result = await alertRules.list({ ...serviceIdentity(context), baseId, limit: input.limit, offset: cursor.data });
   if (!result.ok) return result;
   const items = [];
   for (const item of result.data.items) {
@@ -296,7 +289,7 @@ const runAlertList = async (input: z.infer<typeof BaseAlertListInputSchema>, bas
   return ok({ data: items, page: capabilityPage(next === null ? undefined : encodeCursor(next)) });
 };
 const runAlertRead = async (input: z.infer<typeof BaseAlertReadInputSchema>, baseId: string, context: CapabilityExecutionContext) => {
-  const result = await alertRules.get({ ...savedIdentity(context), baseId, ruleId: input.ruleId });
+  const result = await alertRules.get({ ...serviceIdentity(context), baseId, ruleId: input.ruleId });
   return result.ok ? ok({ data: result.data }) : result;
 };
 /** Every page runs the SQL again within the base's quota; the cursor names the first row of the next page. */
@@ -305,7 +298,7 @@ const runSql = async (input: z.infer<typeof BaseSqlRunInputSchema>, baseId: stri
   const cursor = decodeCursor(input.cursor, context.locale);
   if (!cursor.ok) return cursor;
   const result = await runBaseSql({
-    ...savedIdentity(context),
+    ...serviceIdentity(context),
     baseId,
     sql: input.sql,
     params: input.params,
@@ -317,83 +310,6 @@ const runSql = async (input: z.infer<typeof BaseSqlRunInputSchema>, baseId: stri
   const next = sqlCapabilityNextOffset(result.data, cursor.data, data);
   return ok({ data, page: capabilityPage(next === null ? undefined : encodeCursor(next)) });
 };
-const runSavedQueryList = async (
-  input: z.infer<typeof BaseSavedQueryListInputSchema>,
-  baseId: string,
-  context: CapabilityExecutionContext,
-) => {
-  const cursor = decodeCursor(input.cursor, context.locale);
-  if (!cursor.ok) return cursor;
-  const result = await savedQueries.list({ ...savedIdentity(context), baseId, limit: input.limit, offset: cursor.data });
-  if (!result.ok) return result;
-  const items = [];
-  for (const item of result.data.items) {
-    if (new TextEncoder().encode(JSON.stringify([...items, item])).length > CAPABILITY_MAX_RESULT_BYTES - 16 * 1024) {
-      if (items.length === 0)
-        return sqlFailure({
-          code: "RESULT_TOO_LARGE",
-          status: 422,
-          message: "This saved query exceeds the capability result budget. Read it with cld pulse queries get.",
-        });
-      break;
-    }
-    items.push(item);
-  }
-  const next = items.length < result.data.items.length ? cursor.data + items.length : result.data.nextOffset;
-  return ok({ data: items, page: capabilityPage(next === null ? undefined : encodeCursor(next)) });
-};
-
-const savedReview = async (
-  input: { queryId?: string; expectedRevision?: number; name?: string; sql?: string; params?: Record<string, string> },
-  context: CapabilityExecutionContext,
-  deleting = false,
-) => {
-  if (Boolean(input.queryId) !== (input.expectedRevision !== undefined))
-    return fail(err.badInput("Use queryId and expectedRevision together."));
-  if (input.sql !== undefined) {
-    try {
-      validateSqlInput(input.sql, input.params);
-    } catch (error) {
-      if (error instanceof SqlInputError) return sqlFailure(error);
-      throw error;
-    }
-  }
-  const scope = scopeFor(context);
-  if (!scope.ok) return scope;
-  const base = await internalId("bases", baseTargetId(context), context.locale);
-  if (!base.ok) return base;
-  const access = await authorizeBase(base.data, scope.data, "write");
-  if (!access.ok) return access;
-  let name = input.name ?? "";
-  if (input.queryId) {
-    const current = await savedQueries.get({
-      ...savedIdentity(context, scope),
-      baseId: baseIdFor(access.data, "write"),
-      queryId: input.queryId,
-    });
-    if (!current.ok) return current;
-    if (input.expectedRevision !== current.data.revision)
-      return fail({
-        code: "REVISION_CONFLICT",
-        message: "The saved query changed. Read its current revision and retry.",
-        status: 409 as const,
-      });
-    name = input.name ?? current.data.name;
-  }
-  const german = context.locale.toLowerCase().startsWith("de");
-  return ok({
-    message: deleting
-      ? german
-        ? `Gespeicherte Abfrage „${name}“ löschen?`
-        : `Delete saved query “${name}”?`
-      : german
-        ? `Abfrage „${name}“ speichern?`
-        : `Save query “${name}”?`,
-    details: input.expectedRevision === undefined ? [] : [{ label: "Revision", value: String(input.expectedRevision) }],
-    ...(deleting ? {} : { approvalScope: `pulse:base:${base.data}:saved-queries` }),
-  });
-};
-
 const alertReview = async (
   input: z.infer<typeof AlertSaveInputSchema> | z.infer<typeof AlertDeleteInputSchema>,
   context: CapabilityExecutionContext,
@@ -418,7 +334,7 @@ const alertReview = async (
   let name = "name" in input ? input.name : "";
   if (input.ruleId) {
     const current = await alertRules.get({
-      ...savedIdentity(context, scope),
+      ...serviceIdentity(context, scope),
       baseId: baseIdFor(access.data, "write"),
       ruleId: input.ruleId,
     });
@@ -538,7 +454,7 @@ const ingestTarget = async (input: z.infer<typeof IngestWriteInputSchema>, conte
   if (!base.ok) return base;
   const source = await internalId("sources", input.sourceId, context.locale);
   if (!source.ok) return source;
-  const identity = { ...savedIdentity(context), expectedRevision: input.expectedRevision };
+  const identity = { ...serviceIdentity(context), expectedRevision: input.expectedRevision };
   const owned = await requireOwnedIngestSource(base.data, source.data, identity);
   return owned.ok ? ok({ baseId: owned.data.baseId, sourceId: source.data, ownedSource: identity, name: owned.data.name }) : owned;
 };
@@ -597,16 +513,6 @@ export const pulseCapabilities = defineCapabilities({
       inputRefs: { baseId: "base" },
       run: (input, context) => runSql(input, input.baseId, context),
     },
-    "saved_query.list": {
-      title: "List saved Pulse queries",
-      description: "List saved SQL and parameter values in one readable base. Use query IDs and revisions when saving an update.",
-      input: SavedQueryListInputSchema,
-      data: SavedQueryListDataSchema,
-      openWorld: false,
-      // G1 checks the base named in baseId for the visitor of a Code page, like a target.
-      inputRefs: { baseId: "base" },
-      run: (input, context) => runSavedQueryList(input, input.baseId, context),
-    },
     // P1: the same reads with the base as target, recommended for Code. Cloud checks the base for the visitor of a
     // Code page (G1) in both forms: the app-wide forms above name it in `inputRefs`.
     "base.alert.list": {
@@ -635,15 +541,6 @@ export const pulseCapabilities = defineCapabilities({
       data: SqlRunDataSchema,
       openWorld: false,
       run: (input, context) => runSql(input, baseTargetId(context), context),
-    },
-    "base.saved_query.list": {
-      target: "base",
-      title: "List saved queries of a Pulse base",
-      description: "saved_query.list for the target base.",
-      input: BaseSavedQueryListInputSchema,
-      data: SavedQueryListDataSchema,
-      openWorld: false,
-      run: (input, context) => runSavedQueryList(input, baseTargetId(context), context),
     },
     "schema.read": schemaReadQuery,
     "base.source.list": {
@@ -848,7 +745,7 @@ export const pulseCapabilities = defineCapabilities({
       run: async (input, context) => {
         if (!context.idempotencyKey) return fail(err.badInput("An Idempotency-Key is required."));
         const result = await alertRules.save({
-          ...savedIdentity(context),
+          ...serviceIdentity(context),
           ...input,
           baseId: baseTargetId(context),
           requestId: context.requestId,
@@ -862,7 +759,7 @@ export const pulseCapabilities = defineCapabilities({
       title: "Delete Pulse alert rule",
       description: "Delete one alert rule at its current revision. Always asks for approval; telemetry remains.",
       input: AlertDeleteInputSchema,
-      data: SavedQueryDeleteDataSchema,
+      data: AlertDeleteDataSchema,
       destructive: true,
       openWorld: false,
       idempotency: "required",
@@ -870,7 +767,7 @@ export const pulseCapabilities = defineCapabilities({
       run: async (input, context) => {
         if (!context.idempotencyKey) return fail(err.badInput("An Idempotency-Key is required."));
         const result = await alertRules.remove({
-          ...savedIdentity(context),
+          ...serviceIdentity(context),
           ...input,
           baseId: baseTargetId(context),
           requestId: context.requestId,
@@ -918,62 +815,6 @@ export const pulseCapabilities = defineCapabilities({
         if (!result.ok) return result;
         const [source] = await projectSources([result.data]);
         return ok({ data: mapSource(source!) });
-      },
-    },
-    "saved_query.save": {
-      target: "base",
-      title: "Save Pulse query",
-      description:
-        "Create or update saved SQL in a writable base. Updates require the current revision. This reviewed action can be planned and uses an Idempotency-Key for safe retries.",
-      input: SavedQuerySaveInputSchema,
-      data: SavedQueryDataSchema,
-      destructive: false,
-      openWorld: false,
-      idempotency: "required",
-      approval: "rememberable",
-      review: (input, context) => savedReview(input, context),
-      run: async (input, context) => {
-        if (!context.idempotencyKey) return fail(err.badInput("An Idempotency-Key is required."));
-        try {
-          validateSqlInput(input.sql, input.params);
-        } catch (error) {
-          if (error instanceof SqlInputError) return sqlFailure(error);
-          throw error;
-        }
-        if (new TextEncoder().encode(JSON.stringify(input)).length > CAPABILITY_MAX_RESULT_BYTES - 16 * 1024)
-          return sqlFailure({
-            code: "RESULT_TOO_LARGE",
-            status: 422,
-            message: "The saved query would exceed the capability result budget. Use cld pulse queries save.",
-          });
-        const result = await savedQueries.save({
-          ...savedIdentity(context),
-          ...input,
-          baseId: baseTargetId(context),
-          idempotencyKey: context.idempotencyKey,
-        });
-        return result.ok ? ok({ data: result.data }) : result;
-      },
-    },
-    "saved_query.delete": {
-      target: "base",
-      title: "Delete saved Pulse query",
-      description: "Delete one saved query from a writable base. Always asks for approval; measurement data remains.",
-      input: SavedQueryDeleteInputSchema,
-      data: SavedQueryDeleteDataSchema,
-      destructive: true,
-      openWorld: false,
-      idempotency: "required",
-      review: (input, context) => savedReview(input, context, true),
-      run: async (input, context) => {
-        if (!context.idempotencyKey) return fail(err.badInput("An Idempotency-Key is required."));
-        const result = await savedQueries.remove({
-          ...savedIdentity(context),
-          ...input,
-          baseId: baseTargetId(context),
-          idempotencyKey: context.idempotencyKey,
-        });
-        return result.ok ? ok({ data: { deleted: true } }) : result;
       },
     },
   },

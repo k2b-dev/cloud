@@ -1,5 +1,6 @@
 import { formatDate, groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -19,6 +20,7 @@ import {
   Facts,
   Field,
   Icon,
+  Illustration,
   Inline,
   Input,
   Lookup,
@@ -336,8 +338,8 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       if (!response.ok) throw new Error(target === "new" ? t().failedCreate : t().failedUpdate);
       setEditing(null);
       if (target !== "new") {
-        location.reload();
-        return new Promise<never>(() => {});
+        await refreshCurrentPath();
+        return;
       }
       const body = await response.json().catch(() => null);
       if (!body || typeof body !== "object" || !("clientId" in body)) throw new Error(t().failedCreate);
@@ -402,8 +404,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       mutation: async (_: void, { abortSignal }) => {
         const response = await apiClient[":id"].$delete({ param: { id: client.id } }, { init: { signal: abortSignal } });
         if (!response.ok) throw new Error(client.registrationKind === "dynamic" ? t().notRevoked : t().notDeleted);
-        location.assign(list());
-        return new Promise<never>(() => {});
+        await swapPage(list());
       },
       // Menu and Notice actions have no bound Button.
       onError: (error, _context, call) => toast(error.message, { status: "bad", retry: () => void call.retry() }),
@@ -443,7 +444,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
   const closeSecret = () => {
     const shown = secret();
     setSecret(null);
-    if (shown?.reload) location.reload();
+    if (shown?.reload) void refreshCurrentPath();
   };
 
   // ── Parts ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -678,11 +679,19 @@ export default function OAuthScreen(props: OAuthScreenProps) {
         empty={
           props.search
             ? {
-                icon: "search-off",
+                illustration: <Illustration name="search" />,
                 text: t().noMatch({ query: props.search }),
-                action: { label: t().resetSearch, href: href({ search: "" }) },
+                inlineAction: {
+                  label: t().resetSearch,
+                  href: href({ search: "" }),
+                  onNavigate: () => swapPage(href({ search: "" }), { replace: true }),
+                },
               }
-            : { icon: "key", text: t().noClients, action: { label: t().newClient, icon: "plus", onClick: () => start("new") } }
+            : {
+                illustration: <Illustration name="welcome" />,
+                text: t().noClients,
+                inlineAction: { label: t().createFirst, onClick: () => start("new") },
+              }
         }
         phone={(client) => ({
           lines: [client.name, secondLine(client)],
@@ -854,8 +863,8 @@ export default function OAuthScreen(props: OAuthScreenProps) {
                   onKeyDown={(event) => {
                     if (isComposingKey(event)) return;
                     const input = event.currentTarget as HTMLInputElement;
-                    if (event.key === "Enter") location.assign(href({ search: input.value.trim(), client: null }));
-                    if (event.key === "Escape" && input.value) location.assign(href({ search: "", client: null }));
+                    if (event.key === "Enter") void swapPage(href({ search: input.value.trim(), client: null }), { replace: true });
+                    if (event.key === "Escape" && input.value) void swapPage(href({ search: "", client: null }), { replace: true });
                   }}
                 />
               </Show>
@@ -878,7 +887,11 @@ export default function OAuthScreen(props: OAuthScreenProps) {
                 when={open().found}
                 fallback={
                   <Pane detail label={t().clients} back={{ label: t().backToClients, href: list() }}>
-                    <Empty icon="file-off" text={t().notFound} action={{ label: t().backToClients, href: list() }} />
+                    <Empty
+                      illustration={<Illustration name="missing" />}
+                      text={t().notFound}
+                      inlineAction={{ label: t().clientList, href: list() }}
+                    />
                   </Pane>
                 }
               >

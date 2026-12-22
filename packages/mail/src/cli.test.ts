@@ -3888,6 +3888,30 @@ test("attachment link list exposes pagination and revoke requires confirmation",
   expect(JSON.parse(revoked.stdout)).toEqual({ ...link, revokedAt: "2026-07-21T10:10:00.000Z" });
 }, 15_000);
 
+test("Mail object storage separates inventory, probes, activation and the copy worker", async () => {
+  const requests: unknown[] = [];
+  const server = withMailbox(async (request) => {
+    if (new URL(request.url).pathname !== "/api/mail/admin/storage/objects") return api({ message: "unexpected" }, { status: 500 });
+    requests.push(request.method === "GET" ? "get" : await request.json());
+    return api({ databaseOnly: 4 });
+  });
+  servers.push(server);
+  const call = (...args: string[]) => runCli(`http://127.0.0.1:${server.port}`, ["--json", "mail", "admin", "storage", ...args]);
+  expect((await call("activate", "--bucket", "default")).exitCode).not.toBe(0);
+  expect(requests).toEqual([]);
+  for (const args of [["objects"], ["check"], ["activate", "--bucket", "default", "--yes"], ["transfer", "--operation", "copy"]]) {
+    const reply = await call(...args);
+    expect(reply.exitCode, reply.stderr).toBe(0);
+    expect(JSON.parse(reply.stdout)).toEqual({ databaseOnly: 4 });
+  }
+  expect(requests).toEqual([
+    "get",
+    { operation: "check" },
+    { operation: "activate", bucket: "default", writersDrained: true },
+    { operation: "copy" },
+  ]);
+}, 30000);
+
 test("admin storage commands preserve snapshot and queued reconciliation contracts", async () => {
   const snapshot = {
     mailboxes: [
@@ -5657,7 +5681,7 @@ test("protected summary CLI invokes the idempotent capability with explicit revi
   const server = withMailbox(async (request) => {
     const path = new URL(request.url).pathname;
     if (path === `/api/mail/mailboxes/${MAILBOX_ID}`) return api(mailbox);
-    if (path === "/api/capabilities/v1/actions/mail/conversation.summary.write") {
+    if (path === "/api/capabilities/v1/actions/mail/conversation.note.create") {
       received = await request.json();
       retry.key = request.headers.get("idempotency-key") ?? "";
       return api({
@@ -5671,9 +5695,9 @@ test("protected summary CLI invokes the idempotent capability with explicit revi
   const result = await runCli(`http://127.0.0.1:${server.port}`, [
     "--json",
     "mail",
-    "conversation",
-    "summary",
-    "write",
+    "comments",
+    "add",
+    "--summary",
     CONVERSATION_ID,
     "--mailbox",
     MAILBOX_ID,
@@ -5693,7 +5717,8 @@ test("protected summary CLI invokes the idempotent capability with explicit revi
       conversationId: CONVERSATION_ID,
       expectedRevision: 4,
       expectedSummaryRevision: 2,
-      summary: "My summary",
+      text: "My summary",
+      summary: true,
     },
   });
   expect(retry.key).toBe("summary-retry");

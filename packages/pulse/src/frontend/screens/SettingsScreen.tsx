@@ -2,7 +2,7 @@ import { principalLabel } from "@k2b/cloud/access/ui";
 import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
-import { navigateTo } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { text } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
 import { DEFAULT_ICON_OPTIONS, useLocale } from "@k2b/ui";
@@ -91,7 +91,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     confirm: (question) => Dialog.confirm({ ...question, cancel: words().cancel }),
     refreshBase,
     writeBlocked: () => refreshFailed(),
-    leave: () => navigateTo("/app/pulse"),
+    leave: () => void swapPage("/app/pulse"),
   });
   // A running provision, clear or delete ends in active or failed; the page shows that end without a reload.
   installPeriodicRefresh({
@@ -634,7 +634,7 @@ function Usage(props: { base: PulseBase; limits: SqlLimits | null; canAdmin: boo
         />
       </Section>
       <Section icon="code" title={t().settingsSqlLimits} summary={t().settingsOnlyCloudAdmin}>
-        <Show when={props.limits} fallback={<Failed text={t().settingsSqlFailed} onRetry={() => location.reload()} />}>
+        <Show when={props.limits} fallback={<Failed text={t().settingsSqlFailed} onRetry={() => void refreshCurrentPath()} />}>
           {(limits) => (
             <Facts
               // each limit on its own line with its name; this hour's queries stand in the cells above

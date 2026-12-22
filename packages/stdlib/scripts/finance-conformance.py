@@ -12,6 +12,7 @@ expected_failures = {
     "bad-payment-code": "BR-CL-16", "bad-payment-missing-code": "BR-49",
     "bad-payment-account": "BR-61", "bad-period-empty": "BR-CO-19",
     "bad-period-order": "BR-29", "bad-reference-id": "BR-55", "bad-K-date": "BR-IC-11",
+    "bad-line-period-empty": "BR-CO-20", "bad-line-period-order": "BR-30",
     "bad-rounding-due": "BR-CO-16", "bad-rounding-scale": "BR-DEC-17",
     "bad-total": "BR-CO-15", "bad-tax": "BR-S-09",
     "bad-country": "BR-CL-14", "bad-vat": "BR-CO-09",
@@ -32,6 +33,18 @@ for path in reports:
         assert expected_failures[path.stem] in failures, (path.name, failures)
     else:
         assert not failures, (path.name, failures)
+
+# Verify the placement of BG-26 independently of the TypeScript reader.
+def period(settlement):
+    node = settlement.find("{*}BillingSpecifiedPeriod")
+    return tuple(node.findtext(f"{{*}}{endpoint}DateTime/{{*}}DateTimeString") for endpoint in ("Start", "End"))
+
+
+sales = ET.parse(work / "invoices" / "line-sales.xml")
+assert [period(line) for line in sales.findall(".//{*}SpecifiedLineTradeSettlement")] == [
+    ("20260803", "20260803"), ("20260812", "20260812")
+]
+assert period(sales.find(".//{*}ApplicableHeaderTradeSettlement")) == ("20260801", "20260815")
 
 # Independent exact arithmetic over the emitted CII, without stdlib's reader/calculator.
 for path in (work / "invoices").glob("*.xml"):

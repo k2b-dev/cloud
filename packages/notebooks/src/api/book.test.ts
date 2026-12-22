@@ -154,6 +154,38 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       spy.mockRestore();
   });
 
+  test("the notes table checks access again for every page and takes the favorite scope from the actor", async () => {
+    const page = spyOn(notebooksService.pages, "next").mockResolvedValue({ items: [], hasMore: false });
+    const favorites = spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]);
+    try {
+      const load = (number: number) =>
+        app.request("/book01/note-list?sort=editor&direction=asc&q=plan&favorite=no&tag=team&page=" + number, { headers });
+      expect((await load(0)).status).toBe(400);
+      expect((await load(2001)).status).toBe(400);
+      const response = await load(2);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ items: [], page: 2, hasMore: false });
+      expect(page).toHaveBeenCalledWith({
+        notebookId: notebook.id,
+        userId: user.id,
+        sort: "editor",
+        direction: "asc",
+        search: "plan",
+        favorite: false,
+        tag: "team",
+        offset: 50,
+        limit: 50,
+      });
+      expect(favorites).not.toHaveBeenCalled();
+      permission.mockResolvedValue(["none", "none"]);
+      expect((await load(3)).status).toBe(403);
+      expect(page).toHaveBeenCalledTimes(1);
+    } finally {
+      favorites.mockRestore();
+      page.mockRestore();
+    }
+  });
+
   describe("Book HTTP boundary", () => {
     test("a request body cannot grant the trusted admin override", async () => {
       permission.mockResolvedValue(["none", "none"]);

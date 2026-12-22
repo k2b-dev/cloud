@@ -40,6 +40,15 @@ type InternalVariable = (typeof resolvedParamVariables)[keyof typeof resolvedPar
 type PublicParam = keyof typeof resolvedParamVariables;
 
 type RelationTable = publicResources.MailPublicResourceTable;
+type ResourcePaths = ReadonlyArray<{ path: readonly string[]; table: RelationTable }>;
+type RelationIds = Map<RelationTable, Set<string>>;
+
+const collectId = (ids: RelationIds, table: RelationTable, id: string) => {
+  const values = ids.get(table);
+  if (values) values.add(id);
+  else ids.set(table, new Set([id]));
+};
+
 const INTERNAL_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const relationTables: Record<string, RelationTable> = {
   mailboxId: "mailboxes",
@@ -100,7 +109,7 @@ const replaceId = (
   return replacement;
 };
 
-const collectRelations = (value: unknown, collected: Map<RelationTable, string[]>, direction: "internal" | "public"): void => {
+const collectRelations = (value: unknown, collected: RelationIds, direction: "internal" | "public"): void => {
   if (Array.isArray(value)) {
     for (const item of value) collectRelations(item, collected, direction);
     return;
@@ -112,7 +121,7 @@ const collectRelations = (value: unknown, collected: Map<RelationTable, string[]
       const values = Array.isArray(child) ? child : [child];
       for (const id of values) {
         if (typeof id === "string" && isSourceId(direction, id)) {
-          collected.set(table, [...(collected.get(table) ?? []), id]);
+          collectId(collected, table, id);
         }
       }
     }
@@ -136,15 +145,13 @@ const replaceRelations = (value: unknown, ids: Map<RelationTable, Map<string, st
 };
 
 const relationMaps = async (
-  value: unknown,
+  collected: RelationIds,
   direction: "internal" | "public",
   mailboxId?: string,
 ): Promise<Map<RelationTable, Map<string, string>> | null> => {
-  const collected = new Map<RelationTable, string[]>();
-  collectRelations(value, collected, direction);
   const entries = await Promise.all(
     [...collected].map(async ([table, values]): Promise<readonly [RelationTable, Map<string, string>] | null> => {
-      const unique = [...new Set(values)];
+      const unique = [...values];
       if (direction === "public") return [table, await publicResources.publicIds(table, unique)] as const;
       const resolved =
         table === "mailboxes"
@@ -161,7 +168,9 @@ const relationMaps = async (
 };
 
 export const resolvePublicRelations = async <T>(mailboxId: string, value: T): Promise<T | null> => {
-  const maps = await relationMaps(value, "internal", mailboxId);
+  const collected: RelationIds = new Map();
+  collectRelations(value, collected, "internal");
+  const maps = await relationMaps(collected, "internal", mailboxId);
   return maps ? (replaceRelations(value, maps, "internal") as T) : null;
 };
 
@@ -192,14 +201,14 @@ const requireAssignedResourceVisibility = async (
 };
 
 /** Body/query references and special message IDs use the same assigned visibility boundary as route parameters. */
-const assertAssignedRelationsVisible = async (c: Context<MailApiContext>, resources: Map<RelationTable, string[]>) => {
+const assertAssignedRelationsVisible = async (c: Context<MailApiContext>, resources: RelationIds) => {
   if (resources.size === 0) return;
   const context = requestContext(c);
   const mailboxId = internalMailboxId(c);
   const access = await mailboxAccess.requireMailboxAccess(context, mailboxId, "read");
   if (!access.ok || access.data.scope !== "assigned") return;
   for (const [table, ids] of resources) {
-    for (const id of new Set(ids)) {
+    for (const id of ids) {
       const visible = await requireAssignedResourceVisibility(context, access.data, mailboxId, table, id);
       if (!visible.ok) {
         const error = visible.error.code === "NOT_FOUND" ? err.notFound("Mail resource") : visible.error;
@@ -216,14 +225,14 @@ export const internalMailboxResourceId = async (
 ): Promise<string> => {
   const id = await publicResources.resolveMailboxPublicId(table, internalMailboxId(c), shortId);
   if (!id) throw new HTTPException(404, { message: localizeMailError(err.notFound("Mail resource"), getLocale(c)).message });
-  await assertAssignedRelationsVisible(c, new Map([[table, [id]]]));
+  await assertAssignedRelationsVisible(c, new Map([[table, new Set([id])]]));
   return id;
 };
 
 export const internalInput = async <T>(c: Context<MailApiContext>, value: T): Promise<T> => {
   const resolved = await resolvePublicRelations(internalMailboxId(c), value);
   if (!resolved) throw new HTTPException(404, { message: localizeMailError(err.notFound("Mail resource"), getLocale(c)).message });
-  const resources = new Map<RelationTable, string[]>();
+  const resources: RelationIds = new Map();
   collectRelations(resolved, resources, "public");
   await assertAssignedRelationsVisible(c, resources);
   return resolved;
@@ -244,9 +253,10 @@ export const internalDraftSeedInput = async <T extends { origin: DraftSeedOrigin
 export const projectDraftSeed = async <T extends { origin: DraftSeedOrigin }>(result: Promise<Result<T>>): Promise<Result<T>> =>
   projectResourcePaths(await result, [{ path: ["origin", "messageId"], table: "messages" }]);
 
-export const projectPublicRelations = async <T>(value: T): Promise<T> => {
-  const maps = await relationMaps(value, "public");
-  return replaceRelations(value, maps ?? new Map(), "public") as T;
+export const projectPublicRelations = <T>(value: T, paths: ResourcePaths = []): Promise<T> => {
+  const collected: RelationIds = new Map();
+  collectRelations(value, collected, "public");
+  return projectFields(value, paths, collected);
 };
 
 const projectRootIds = async (table: RelationTable, value: unknown): Promise<unknown> => {
@@ -346,48 +356,35 @@ export const projectRootRelation = async <T>(result: Result<T>, field: string, t
   return { ok: true, data: data as T };
 };
 
-export const projectResourcePaths = async <T>(
-  result: Result<T>,
-  paths: ReadonlyArray<{ path: readonly string[]; table: RelationTable }>,
-): Promise<Result<T>> => {
-  if (!result.ok) return result;
-  const values = paths.map(({ path }) => {
-    let value: unknown = result.data;
-    for (const segment of path) {
-      value = Array.isArray(value) ? value[Number(segment)] : isRecord(value) ? value[segment] : undefined;
-    }
-    return typeof value === "string" && INTERNAL_UUID_REGEX.test(value) ? value : null;
-  });
-  const tables = [...new Set(paths.map(({ table }) => table))];
-  const maps = new Map(
-    await Promise.all(
-      tables.map(async (table) => {
-        const ids = paths.flatMap(({ table: candidate }, index) => (candidate === table && values[index] ? [values[index]!] : []));
-        return [table, await publicResources.publicIds(table, ids)] as const;
-      }),
-    ),
-  );
-  const replaceAtPath = (value: unknown, path: readonly string[], replacement: string): unknown => {
-    if ((!isRecord(value) && !Array.isArray(value)) || path.length === 0) return value;
-    const [segment, ...rest] = path;
-    if (Array.isArray(value)) {
-      const index = Number(segment);
-      return value.map((item, candidate) =>
-        candidate === index ? (rest.length === 0 ? replacement : replaceAtPath(item, rest, replacement)) : item,
-      );
-    }
-    return {
-      ...value,
-      [segment!]: rest.length === 0 ? replacement : replaceAtPath(value[segment!], rest, replacement),
-    };
-  };
-  let data: unknown = result.data;
-  for (const [{ path, table }, id] of paths.map((entry, index) => [entry, values[index]] as const)) {
-    if (!id) continue;
-    data = replaceAtPath(data, path, publicResources.requirePublicId(maps.get(table)!, id));
+// A workspace carries both explicit row IDs and named relations to the same rows.
+// Batch both before reading any IDs. Other endpoints can still project explicit paths alone.
+const projectFields = async <T>(source: T, paths: ResourcePaths, relations?: RelationIds): Promise<T> => {
+  const collected = relations ?? new Map<RelationTable, Set<string>>();
+  const fields = [];
+  for (const { path, table } of paths) {
+    let value: unknown = source;
+    for (const segment of path) value = Array.isArray(value) ? value[Number(segment)] : isRecord(value) ? value[segment] : undefined;
+    if (typeof value !== "string" || !INTERNAL_UUID_REGEX.test(value)) continue;
+    collectId(collected, table, value);
+    fields.push({ path, table, id: value });
   }
-  return { ok: true, data: data as T };
+  const maps = (await relationMaps(collected, "public")) ?? new Map<RelationTable, Map<string, string>>();
+  const projected = relations ? replaceRelations(source, maps, "public") : structuredClone(source);
+  for (const { path, table, id } of fields) {
+    let parent: unknown = projected;
+    for (const segment of path.slice(0, -1))
+      parent = Array.isArray(parent) ? parent[Number(segment)] : isRecord(parent) ? parent[segment] : undefined;
+    const field = path.at(-1);
+    if (!field || (!Array.isArray(parent) && !isRecord(parent))) throw new Error("Missing Mail resource path");
+    const replacement = publicResources.requirePublicId(maps.get(table)!, id);
+    if (Array.isArray(parent)) parent[Number(field)] = replacement;
+    else parent[field] = replacement;
+  }
+  return projected as T;
 };
+
+export const projectResourcePaths = async <T>(result: Result<T>, paths: ResourcePaths): Promise<Result<T>> =>
+  result.ok ? ok(await projectFields(result.data, paths)) : result;
 
 type PublicSuccessResponse<T> = Response & TypedResponse<T, 200 | 201, "json">;
 type PublicErrorResponse<E extends ServiceError> = Response & TypedResponse<unknown, E["status"], "json">;

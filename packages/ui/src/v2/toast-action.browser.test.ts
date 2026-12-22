@@ -61,6 +61,93 @@ const gone = (page: Page) => page.waitForFunction(() => !document.querySelector(
 const buttonsOf = (toast: Locator) =>
   toast.evaluate((element) => [...element.querySelectorAll(".k2-btn")].map((button) => `${button.localName} ${button.textContent}`));
 
+// Mount the same standalone entry again, as a second island with its own bundle and Solid owner.
+const nextIsland = async (page: Page) => {
+  const first = await page.evaluateHandle(() => {
+    const root = document.getElementById("root");
+    if (!root) throw new Error("Missing first island");
+    root.id = "first";
+    const other = document.createElement("div");
+    other.id = "root";
+    document.body.append(other);
+    return { show: window.__k2Toast, leave: window.__k2Leave };
+  });
+  await page.addScriptTag({ content: client });
+  return first;
+};
+
+for (const width of [1440, 390])
+  test(`standalone islands at ${width} px: one stack, separate actions and the newest Undo`, async () => {
+    const page = await open(width, "standalone");
+    try {
+      const first = await nextIsland(page);
+      const a = await first.evaluate(({ show }) => show("Karte A", { undo: () => (window.__k2Deeds = ["A"]), keep: true }));
+      const b = await page.evaluate(() => window.__k2Toast("Karte B", { undo: () => (window.__k2Deeds = ["B"]), keep: true }));
+      const old = page.locator(".k2-toast", { hasText: "Karte A" });
+      const recent = page.locator(".k2-toast", { hasText: "Karte B" });
+      await old.waitFor();
+      await recent.waitFor();
+      await settled(page);
+      expect(a).not.toBe(b);
+      expect(await page.locator(".k2-toasts").count()).toBe(1);
+      const top = await box(old);
+      expect((await box(recent)).y).toBeGreaterThan(top.y + top.height);
+      await page.keyboard.press("Control+z");
+      await recent.waitFor({ state: "detached" });
+      expect(await page.evaluate(() => window.__k2Deeds)).toEqual(["B"]);
+      await page.evaluate(() => window.__k2Toast("Fehler", { status: "bad", retry: () => (window.__k2Deeds = ["retry"]), keep: true }));
+      await first.evaluate(({ leave }) => leave?.());
+      await old.waitFor({ state: "detached" });
+      await page.getByRole("button", { name: "Erneut versuchen" }).click();
+      await gone(page);
+      expect(await page.evaluate(() => window.__k2Deeds)).toEqual(["retry"]);
+      await page.evaluate(() => window.__k2Leave?.());
+      expect(await page.locator(".k2-toasts").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  });
+
+test("standalone islands: a late reply cannot add an action after its caller leaves", async () => {
+  const page = await open(1440, "standalone");
+  try {
+    const first = await nextIsland(page);
+    await first.evaluate(({ show }) => show("Läuft"));
+    await page.evaluate(() => window.__k2Toast("Karte B", { undo: () => (window.__k2Deeds = ["B"]), keep: true }));
+    await first.evaluate(({ leave }) => leave?.());
+    await first.evaluate(({ show }) => show("Zu spät", { undo: () => (window.__k2Deeds = ["A"]), keep: true }));
+    await settled(page);
+    expect(await page.locator(".k2-toast").allTextContents()).toEqual([expect.stringContaining("Karte B")]);
+    await page.keyboard.press("Control+z");
+    await gone(page);
+    expect(await page.evaluate(() => window.__k2Deeds)).toEqual(["B"]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("standalone islands: replacing a report transfers it to the caller that repeated it", async () => {
+  const page = await open(1440, "standalone");
+  try {
+    const first = await nextIsland(page);
+    const before = await first.evaluate(({ show }) => show("Kopiert", { status: "ok" }));
+    await page.evaluate(() => window.__k2Toast("Kopiert", { status: "ok" }));
+    await settled(page);
+    const reports = page.locator(".k2-toast", { hasText: "Kopiert" });
+    expect(await reports.count()).toBe(1);
+    await first.evaluate(({ show, leave }, id) => {
+      show.dismiss(id);
+      leave?.();
+    }, before);
+    await settled(page);
+    expect(await reports.count()).toBe(1);
+    await page.evaluate(() => window.__k2Leave?.());
+    await gone(page);
+  } finally {
+    await page.close();
+  }
+});
+
 for (const mode of ["workspace", "standalone", "region"])
   test(`the app dismisses only its Undo toast without running Undo (${mode})`, async () => {
     const page = await open(1440, mode);
@@ -111,9 +198,11 @@ for (const width of [1440, 390])
       const link = toast.getByRole("link", { name: "Zum Ziel" });
       expect(await link.getAttribute("href")).toBe("#ziel");
       expect(await buttonsOf(toast)).toEqual(["a Zum Ziel", "button "]);
-      // the link stands where and as tall as a deed's button, in a toast of the usual height
-      expect((await box(link)).height).toBe(deed.height);
-      expect((await box(toast)).height).toBe(54);
+      const linkBox = await box(link);
+      const text = await box(toast.locator(".k2-toast-text"));
+      expect(linkBox.height).toBe(deed.height);
+      expect(linkBox.y).toBeGreaterThan(text.y + text.height);
+      expect(linkBox.x).toBe(text.x);
       await link.click();
       await gone(page);
       expect(await page.evaluate(() => window.location.hash)).toBe("#ziel");
@@ -211,13 +300,14 @@ for (const width of [1440, 390])
       await kept.waitFor();
       expect(await buttonsOf(kept)).toEqual(["button Erneut versuchen", "button "]);
       const close = kept.getByRole("button", { name: "Schließen" });
-      // as tall as the text button beside it and on its line; on a wide screen the toast keeps its usual height (on the
-      // phone its words may take a second line)
       await settled(page);
       const retryBox = await box(kept.getByRole("button", { name: "Erneut versuchen" }));
       const closeBox = await box(close);
       expect(closeBox.height).toBe(retryBox.height);
-      expect(closeBox.y).toBe(retryBox.y);
+      const text = await box(kept.locator(".k2-toast-text"));
+      expect(retryBox.x).toBe(text.x);
+      expect(retryBox.y).toBeGreaterThan(text.y + text.height);
+      expect(closeBox.y + closeBox.height).toBeLessThan(retryBox.y);
       expect(closeBox.x).toBeGreaterThan(retryBox.x + retryBox.width);
       expect((await box(kept)).height).toBeGreaterThanOrEqual(54);
       await page.getByRole("button", { name: "Verschieben" }).focus();
@@ -290,20 +380,21 @@ test("at 390 with touch, Close and Retry each take a 44 px area that does not co
       );
     const middle = close.y + close.height / 2;
     const across = close.x + close.width / 2;
-    // 12 px apart; Close ends 8 px before the toast's end
-    expect(close.x - (retry.x + retry.width)).toBe(12);
+    const actionMiddle = retry.y + retry.height / 2;
+    expect(retry.y).toBeGreaterThan(close.y + close.height);
     expect(toast.x + toast.width - (close.x + close.width)).toBe(8);
-    // Close: 44 px high and 44 px wide, from the middle of the gap to the toast's end
+    // Close stays at the upper right with its full tap target.
     expect(await owner(across, middle - 21)).toBe("Schließen");
     expect(await owner(across, middle + 21)).toBe("Schließen");
     expect(await owner(across, middle - 23)).toBeNull();
     expect(await owner(across, middle + 23)).toBeNull();
     expect(await owner(close.x + close.width + 7, middle)).toBe("Schließen");
     expect(await owner(close.x - 5, middle)).toBe("Schließen");
-    // Retry: the other half of the gap, and 44 px high as well
-    expect(await owner(close.x - 7, middle)).toBe("Erneut versuchen");
-    expect(await owner(retry.x + retry.width / 2, middle - 21)).toBe("Erneut versuchen");
-    expect(await owner(retry.x + retry.width / 2, middle + 21)).toBe("Erneut versuchen");
+    // Retry has its own row and leaves the rest of that row free.
+    expect(await owner(across, actionMiddle)).toBeNull();
+    expect(await owner(retry.x + retry.width / 2, middle)).toBeNull();
+    expect(await owner(retry.x + retry.width / 2, actionMiddle - 21)).toBe("Erneut versuchen");
+    expect(await owner(retry.x + retry.width / 2, actionMiddle + 21)).toBe("Erneut versuchen");
 
     // real taps at the edges: beside Close it closes and runs nothing; beside Retry it tries again
     await page.touchscreen.tap(close.x - 5, middle + 20);
@@ -312,7 +403,7 @@ test("at 390 with touch, Close and Retry each take a 44 px area that does not co
     await keep();
     await kept.waitFor();
     await settled(page);
-    await page.touchscreen.tap(close.x - 7, middle - 20);
+    await page.touchscreen.tap(retry.x + 2, actionMiddle - 20);
     await kept.waitFor({ state: "detached" });
     expect(await page.evaluate(() => window.__k2Deeds ?? [])).toEqual(["retry"]);
   } finally {

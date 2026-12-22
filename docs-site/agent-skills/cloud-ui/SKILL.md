@@ -79,7 +79,8 @@ description: >
 - A `Layout` page MUST pass its title as a breadcrumb array. `AdminLayout` takes a string title. `MinimalLayout` takes no title.
 - A page MUST NOT build a back button. An application-owned header MUST use `PageTrail` from `@k2b/cloud/ssr/islands`.
 - An anonymous page MUST use its own page prefix, not `/public/<id>`. A moved path MUST redirect with its parameters.
-- Documentation: `/en/docs/frontend/ssr-pages-and-routing`, `/en/docs/frontend/layout-and-navigation`.
+- Use Cloud resource references for panel context. A declared resource page can supply the open item. For a changing detail, provide the same `scope` and `open` through `Layout context` and `publishPageContext(() => …)`. Publish the most specific confirmed item first. Clear it with `open: []`. Never publish selection, drafts, content or a pending navigation target.
+- Documentation: `/en/docs/frontend/ssr-pages-and-routing`, `/en/docs/frontend/layout-and-navigation`, `/en/docs/platform/panels`.
 
 ## 6. Island
 
@@ -109,7 +110,12 @@ description: >
 - The screen MUST pass projected, deduplicated rows with keys of stable identity, so that focus survives a refresh.
 - A long v1 feed that loads at either end MUST use `VirtualFeed` with its load callbacks.
 - A list without paging and windowing MAY exist only when configuration bounds its size.
-- A v2 list MUST declare its filters, sorts, and groups with `defineListQuery` from `@k2b/ui/v2/list-query`, and MUST show them with `FilterBar` and `ListOrder`. The service applies them (`cloud-dev`, section 6).
+- A v2 list MUST declare search, filters, sorts and groups once with `defineListQuery` from `@k2b/ui/v2/list-query`. The service applies them (`cloud-dev`, section 6).
+- For a searchable list with filters, use `FilterBar search={…} statements="below"` in `Pane status`. Keep the count on the active tab. Put shared view choices in `display`. The bar keeps active conditions below search and moves choices into the view sheet below 768 px of available width.
+- Sort a table with `columns[].sort` and `Table sort`. Use `ListOrder sort={false}` for grouping, or `sort="icon"` beside the tile switch when there are no headers. Both views use the same query state.
+- Use `Pending` for outstanding work before the list in the scrolling pane. Pass one item per kind and omit unknown counts. An empty array removes the section.
+- In free space, including a section, use `Empty` or `Failed` with a shared `Illustration`. Put the action in the sentence with `{action}` and `inlineAction` or `retryLabel`. Use `done` for completed work and reserve `inbox` for messages. A selection menu keeps its built-in single status line.
+- See `/en/ui/v2/filter-sort-group`, `/en/ui/v2/lists-and-tables` and `/en/ui/v2/states-and-notices`.
 
 ## 9. Mutations
 
@@ -135,8 +141,10 @@ description: >
 - Reloadable view state MUST be in the URL: filters, sorting, pagination, the selected resource, the active tab, and date ranges. The query source derives from the URL.
 - Hover, focus, open menus, and unsaved input MUST NOT be in the URL.
 - Navigation MUST start with anchors. Tables, pagination, and filters MUST work without JavaScript.
-- An island MUST change history only after it applied the new state, and it MUST listen to `popstate`.
-- Exception: `FilterBar` and `ListOrder` write the URL themselves, before they call `onChange`, and `FilterBar` follows `popstate`. The island MUST set its one state signal in `onChange` and MUST derive the query source from it. If the load for that state fails, the island MUST show `Failed` with a retry in place of the rows and MUST NOT show rows of the earlier state. The URL keeps the new state. The controls offer no way to defer the write: this is a platform gap.
+- Use `@k2b/ssr/nav` for navigation. An island MUST change history only after applying the new state. Use `listenPopState` or `navigation.follow` for its own history entries.
+- Declare the page prefixes in `defineApp({ pageSwap: [...] })` for in-app page swaps. Protect unsaved inputs with `protectUnsavedInput`. Test links, direct entry, Back, Forward and leaving the app. A change of application loads a new document.
+- Use `swapPage(href)` for a programmatic page change, `refreshCurrentPath()` after saving and `documentNavigate(href)` for a required document load such as signing in again. Await the operation inside a mutation so its pending state ends even if a newer navigation takes over.
+- For server-backed filters use `history="manual"` on both `FilterBar` and `ListOrder`. Bind the existing query to `createNavigation({ source, setSource, href, ready, error })` from `@k2b/ssr/nav`, follow Back and Forward with `navigation.follow` and show `navigation.failed()` with its retry. Search and filters replace the entry after the rows arrive. A selection adds an entry. Independent panes can use `trackNavigation` for explicit pending selections. Background refreshes stay quiet.
 - Reload, Back, and cancel MUST return the Cloud user to the same result.
 - Documentation: `/en/docs/frontend/url-state-and-navigation`.
 

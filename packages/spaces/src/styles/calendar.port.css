@@ -118,9 +118,6 @@
   flex: 0 1 auto;
   min-width: 0;
 }
-.sp-cal-toolbar .sp-cal-view-purpose {
-  display: none;
-}
 /* Reserve just the longest label inside the primitive's button; its frame adds the icon, chevron and padding. */
 .sp-cal-toolbar .sp-cal-menu-word {
   display: inline-grid;
@@ -182,8 +179,62 @@
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
 }
-/* the view: in words beside the bar, a named symbol on the phone (below) */
-.sp-cal-view {
+.sp-cal[data-compact] .sp-cal-group {
+  flex: none;
+  gap: 0;
+}
+@container sp-cal (max-width: 600px) {
+  .sp-cal[data-view] .k2b-calendar-header {
+    padding-inline: 8px;
+  }
+  .sp-cal[data-view] .k2b-calendar-header__navigation {
+    flex: 1 1 auto;
+  }
+  .sp-cal[data-view] .k2b-calendar-header__title {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .sp-cal-week-label {
+    display: none;
+  }
+}
+.sp-cal-overdue-count {
+  display: none;
+}
+@media (min-width: 64rem) {
+  @container sp-cal (max-width: 600px) {
+    .sp-cal[data-view] .k2b-calendar-header {
+      flex-wrap: wrap;
+      padding-block: 4px;
+    }
+    .sp-cal[data-view] .k2b-calendar-header__navigation,
+    .sp-cal[data-view] .k2b-calendar-header__content {
+      flex: 1 1 max-content;
+    }
+    .sp-cal[data-view] .k2b-calendar-header__title {
+      padding-inline: 6px;
+      margin-inline-start: 0;
+    }
+  }
+  @container sp-cal (380px <= width <= 500px) {
+    .sp-cal-exc {
+      margin-inline-end: 6px;
+    }
+    .sp-cal-overdue-label,
+    .sp-cal .sp-cal-exc > .ti {
+      display: none;
+    }
+    .sp-cal-overdue-count {
+      display: inline;
+    }
+    .sp-cal[data-view] .k2b-calendar-header__today {
+      padding-inline: 6px;
+      margin-inline-end: 0;
+    }
+  }
+}
+.sp-cal-view,
+.sp-cal-color {
   display: inline-flex;
   flex: none;
 }
@@ -587,20 +638,6 @@
   }
   .sp-cal-week-label {
     display: none;
-  }
-  /* the bar lets its end go on the phone but keeps its room; the colour choice leaves the phone's row entirely */
-  .sp-cal[data-view] .sp-cal-color {
-    display: none;
-  }
-  .sp-cal-toolbar .sp-cal-view-word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .sp-cal-toolbar .sp-cal-view-purpose {
-    display: inline;
   }
   .sp-cal-ptitle {
     margin-left: 2px;

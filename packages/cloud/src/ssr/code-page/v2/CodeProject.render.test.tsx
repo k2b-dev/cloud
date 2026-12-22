@@ -502,27 +502,29 @@ describe("CodeProject overview (code-ueberall v4)", () => {
       const markup = html({ data: ready({ ...patch, code: { ...state.code, ...code } }) });
       return markup.slice(markup.indexOf("<h2>Kontingent"), markup.indexOf("</dl>", markup.indexOf("<h2>Kontingent")));
     };
-    const day = { spentUsd: 0.12, limitUsd: 0.5 };
-    expect(words(quota({ ai: day }))).toContain("Kontingent KI heute 0,12 von 0,50 USD Datenbank");
+    const day = { spent: 0.12, limit: 0.5, unit: "Credits" };
+    expect(words(quota({ ai: day }))).toContain("Kontingent KI heute 0,12 von 0,50 Credits Datenbank");
     expect(quota({ ai: day })).toContain('<b style="width:24%"');
-    expect(words(quota({ ai: day }, { permission: "reader" }))).toContain("KI heute 0,12 von 0,50 USD");
+    expect(words(quota({ ai: day }, { permission: "reader" }))).toContain("KI heute 0,12 von 0,50 Credits");
     // Core could not price a call: no number is invented.
-    expect(words(quota({ ai: { spentUsd: null, limitUsd: 0.5 } }))).toContain("KI heute nicht messbar");
+    expect(words(quota({ ai: { spent: null, limit: 0.5, unit: "Credits" } }))).toContain("KI heute nicht messbar");
     // Without a database the section still holds the AI row; without both it steps aside.
-    expect(words(quota({ ai: day, database: undefined }))).toContain("Kontingent KI heute 0,12 von 0,50 USD");
+    expect(words(quota({ ai: day, database: undefined }))).toContain("Kontingent KI heute 0,12 von 0,50 Credits");
     expect(words(quota({ ai: day, database: undefined }))).not.toContain("Datenbank");
     expect(html({ data: ready({ code: { ...state.code, ai: undefined, database: undefined } }) })).not.toContain("Kontingent");
     const english = html({ data: ready({ code: { ...state.code, ai: day } }, {}, "en") }, "en");
-    expect(words(english)).toContain("AI today 0.12 of 0.50 USD");
+    expect(words(english)).toContain("AI today 0.12 of 0.50 Credits");
   });
 });
 
 describe("Files: all versions in the switcher", () => {
   /** The versions part of the page: from the list to the end. */
   const versionsPart = (markup: string) => markup.slice(markup.indexOf('class="cp-runs cp-vers"'));
-  /** Each version row's words: number, state word, who and when. */
   const versionRows = (markup: string) =>
-    [...markup.matchAll(/<a class="cp-vrow"[^>]*>(.*?)<\/a>/g)].map((match) => words(match[1]!).trim());
+    [...versionsPart(markup).matchAll(/<a ([^>]*data-k2-slot="open"[^>]*)>([\s\S]*?)<\/a>/g)].map(([, attributes, text]) => ({
+      current: attributes!.includes('aria-current="true"'),
+      label: words(text!).trim(),
+    }));
 
   test("?tab=versions opens all versions with their switcher as the head of their column, with the way back to the running version's files", () => {
     const markup = html({ data: ready({}, { tab: "versions" }) });
@@ -534,9 +536,12 @@ describe("Files: all versions in the switcher", () => {
     expect(markup).toContain('class="cp-runs cp-vers"');
   });
 
-  test("every version is a flat row with its state word; without a chosen version the default detail asks for one", () => {
+  test("the version timeline shows the status of each version and asks for a selection", () => {
     const markup = html({ data: codePageFixture("versions-list") });
-    const rows = versionRows(markup);
+    const rows = versionRows(markup).map((row) => row.label);
+    expect(markup.match(/data-k2-part="Digest.Entry"/g)).toHaveLength(5);
+    expect(markup.match(/data-connected=""/g)).toHaveLength(4);
+    expect(markup).toMatch(/<time datetime="[^"]+">heute, 13:41<\/time>/);
     expect(rows.map((row) => row.split(" ").slice(0, 2).join(" "))).toEqual([
       "Version 5",
       "Version 4",
@@ -559,7 +564,7 @@ describe("Files: all versions in the switcher", () => {
     const markup = html({ data: codePageFixture("versions") });
     const part = versionsPart(markup);
     expect(markup).toContain('data-step="version"');
-    expect(part).toMatch(/<a class="cp-vrow"[^>]*aria-current="true"[^>]*>.*?Version 5/);
+    expect(versionRows(markup).filter((row) => row.current)).toEqual([{ current: true, label: expect.stringContaining("Version 5") }]);
     expect(part).toContain('aria-label="Version 5"');
     expect(part).toContain('data-slot="head"');
     // Rights' flat approval (one shared part): a sentence and the page's blue primary, no approval box, no plum, no

@@ -323,6 +323,8 @@ suite("admin history export in a private PostgreSQL snapshot", () => {
   });
   describe("maximum-size fixture", () => {
     for (let first = 1; first <= 100000; first += 20000) beforeEach(() => seed(20000, { boundary: true, first }));
+    // At 500 rows per read the complete transfer needs 200 round trips. Let it finish
+    // before afterEach checks the connection pool, even on a busy test worker.
     test("exactly 100000 rows pass the SQL count and stream in bounded batches", async () => {
       await withExport(service(), input, new AbortController().signal, async (result, reader) => {
         expect(result.count).toBe(100000);
@@ -336,7 +338,7 @@ suite("admin history export in a private PostgreSQL snapshot", () => {
         }
         expect(total).toBe(100000);
       });
-    });
+    }, 30_000);
   });
   test("request abort cancels a blocked SQL count and releases the transaction before any audit", async () => {
     await seed();

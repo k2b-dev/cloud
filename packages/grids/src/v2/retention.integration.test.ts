@@ -141,7 +141,9 @@ describe("Grids v2 retention foundations", () => {
     if (database) for (const id of bases) await deleteBase(id, caller).catch(() => undefined);
     clearProcessApplicationId();
     await database?.drop();
-  });
+    // Removing all fixture bases can outlast the default hook timeout. As in rules and trash,
+    // finish cleanup before the next suite binds the process-wide application identity.
+  }, 120_000);
 
   const fixture = async () => {
     const made = await createBase({ name: "Retention fixture" }, caller);

@@ -82,6 +82,16 @@ describe("AI usage selectors", () => {
       latestUsageSnapshot([first, second, { ...third, usage: null, message: { role: "assistant", content: [], stopReason: "stop" } }]),
     ).toBeNull();
   });
+  test("fallback loop totals keep cache writes and identify estimates across tool calls", () => {
+    const first = storedAssistant({ usage: { input: 20, output: 1, total: 21, cacheRead: 2, cacheWrite: 5, estimated: true } });
+    const request = { input: 15, output: 2, total: 17, cacheWrite: 3 };
+    const final = storedAssistant({ usage: request });
+    expect(latestUsageSnapshot([first, final])).toEqual({
+      request,
+      loop: { input: 35, output: 3, total: 38, cacheRead: 2, cacheWrite: 8, estimated: true },
+      modelId: "model-1",
+    });
+  });
   test("separates the final provider request from cumulative loop usage", () => {
     const finalRequest = { input: 15_876, output: 32, total: 15_908 };
     const loopUsage = { input: 69_944, output: 819, total: 70_763 };
@@ -136,6 +146,7 @@ describe("AI tool icons", () => {
     ["load_tools", "ti ti-ai-gateway"],
     ["load_skill", "ti ti-sparkles"],
     ["list_apps", "ti ti-apps"],
+    ["current_view", "ti ti-layout-sidebar-right"],
     ["read_cloud_resource", "ti ti-ai-gateway"],
     ["local_bash", "ti ti-terminal-2"],
     ["card", "ti ti-layout-cards"],

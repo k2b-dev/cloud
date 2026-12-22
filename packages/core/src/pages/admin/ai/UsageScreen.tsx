@@ -1,4 +1,4 @@
-import type { AiUsageFeedback, AiUsageGroup, AiUsagePage, AiUsagePoint, AiUsageRun, AiUsageStats } from "@k2b/cloud/ai/admin";
+import type { AiUsageFeedback, AiUsageGroup, AiUsagePage, AiUsagePoint, AiUsageStats } from "@k2b/cloud/ai/admin";
 import {
   type AiUsageQuery,
   aiQuotaHref,
@@ -10,6 +10,7 @@ import {
   principalLabel,
 } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { listenPopState, swapPage } from "@k2b/ssr/nav";
 import {
   Avatar,
   Bar,
@@ -40,7 +41,7 @@ import StateWord from "../_area/StateWord";
 import { aiUsageMessages } from "../settings/_components/ai-usage-messages";
 import { AI_COLOR } from "./frame";
 import { hasPoints, TimeChart } from "./insight-chart";
-import type { AiUsageData } from "./insight-data";
+import type { AiUsageData, ShownRun } from "./insight-data";
 import { PageBar } from "./insight-parts";
 import {
   type UsageListState,
@@ -121,7 +122,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
     if (target === aiUsageHref({ ...q(), page: q().page })) return;
     const params = new URLSearchParams(target.split("?")[1]);
     if (q().view === "comparisons" && props.data.compare === "models") params.set("compare", "models");
-    window.location.replace(`/admin/ai?${params}`);
+    void swapPage(`/admin/ai?${params}`, { replace: true });
   };
 
   // The open run or rating, in the address; it opens and closes in place, and back and forward follow it.
@@ -131,8 +132,8 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
     setOpen({ run: params.get("run"), feedback: params.get("feedback") });
   };
   onMount(() => {
-    window.addEventListener("popstate", readOpen);
-    onCleanup(() => window.removeEventListener("popstate", readOpen));
+    const stopFollowing = listenPopState(readOpen);
+    onCleanup(() => stopFollowing());
   });
   const inPlace =
     (next: Open): OnNavigate =>
@@ -338,7 +339,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
     );
   };
 
-  const runFacts = (row: AiUsageRun): Fact[] => [
+  const runFacts = (row: ShownRun): Fact[] => [
     {
       label: t().backgroundTask,
       value: <Text href={link({ view: "runs", task: row.task, kind: row.kind, page: undefined }, {})}>{row.task}</Text>,
@@ -361,7 +362,11 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
     ...(row.providerModel ? [{ label: t().providerModel, value: row.providerModel, mono: true, copy: row.providerModel }] : []),
     ...(row.appId ? [{ label: t().application, value: row.appId }] : []),
     { label: t().tokens, value: n(row.tokens) },
-    { label: `${t().cost} (${unit()})`, value: `${cost(row.cost)}${row.estimated ? ` · ${t().estimated}` : ""}` },
+    ...(row.cacheRead === null ? [] : [{ label: t().cachedInput, value: n(row.cacheRead) }]),
+    ...(row.cacheWrite === null ? [] : [{ label: t().cacheWrite, value: n(row.cacheWrite) }]),
+    ...(row.audioMs === null ? [] : [{ label: t().audioDuration, value: cost(row.audioMs / 1000) + " s" }]),
+    { label: `${t().referenceCost} (${unit()})`, value: `${cost(row.cost)}${row.estimated ? ` · ${t().estimated}` : ""}` },
+    ...(row.reportedCost ? [{ label: t().providerCharge, value: cost(row.reportedCost.amount) + " " + row.reportedCost.currency }] : []),
     { label: t().averageDuration, value: duration(row.durationMs) },
     ...(row.attempts === null ? [] : [{ label: t().attempts, value: n(row.attempts) }]),
     ...(row.errorCode ? [{ label: t().errorCode, value: row.errorCode, mono: true, copy: row.errorCode }] : []),
@@ -483,6 +488,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
           width={openRun() || openFeedback() ? { min: 440, default: 720 } : undefined}
           status={
             <FilterBar
+              history="manual"
               query={query()}
               state={state()}
               onChange={change}
@@ -692,7 +698,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                       cell: (row) => person(row.userId, row.userLabel),
                     },
                     // beside an open run its time stands in the detail; the column only fits without one
-                    ...(openRun() ? [] : [{ title: t().received, drop: true, cell: (row: AiUsageRun) => date(row.createdAt) }]),
+                    ...(openRun() ? [] : [{ title: t().received, drop: true, cell: (row: ShownRun) => date(row.createdAt) }]),
                   ]}
                 />
                 {pager(view().runs)}

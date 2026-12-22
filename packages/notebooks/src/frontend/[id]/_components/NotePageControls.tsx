@@ -1,5 +1,6 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
+import { Link } from "@k2b/ssr/nav";
 import { Dropdown, type DropdownItem, useLocale } from "@k2b/ui";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { NoteLook } from "../../../lib/note-appearance";
@@ -47,21 +48,15 @@ const useViews = (props: NotePageProps) => {
   // Another view goes through the editor's leave guard, as a link click does, so unsent text is never dropped. The
   // view already shown keeps the page, the editor and its unsent text as they are.
   const open = (view: View) => {
-    if (!shown(view)) void navigateToNotebookNote(buildNoteUrl(props.notebookId, props.noteId(), view));
+    if (!shown(view)) return navigateToNotebookNote(buildNoteUrl(props.notebookId, props.noteId(), view));
   };
   return { t, views, shown, open, href: (view: View) => buildNoteUrl(props.notebookId, props.noteId(), view) };
 };
 
 const toggleDetails = () => window.dispatchEvent(new CustomEvent(DETAIL_PANEL_TOGGLE_EVENT));
 
-/**
- * The page half of the note's tool pill (ported from cloud-dev/notebooks-editor-pill v1): the two views as one
- * segmented switch, the other people here, the Details toggle (tinted while the details are open) and the note's menu.
- * In Write it stands right of the writing tools in the same pill; in Read it is the whole pill. The stylesheet decides
- * which words show (note.port.css): all of them over a wide note, only the current view's in the docked bar, none
- * beside the open details.
- */
-export function NotePagePill(props: NotePageProps) {
+/** Note actions float over the cover, independently of the editor and its keyboard. */
+export function NotePagePill(props: NotePageProps & { favorite?: boolean; toggleFavorite?: () => void }) {
   const views = useViews(props);
   const t = views.t;
   const [open, setOpen] = createSignal(props.initialDetailsOpen);
@@ -83,37 +78,32 @@ export function NotePagePill(props: NotePageProps) {
       .filter((person) => person.userId !== props.me)
       .map((person) => ({ name: person.displayName, color: person.color, image: cloudAvatarSource(person.userId, person.avatarHash) }));
   return (
-    <div class="nb-pill-page">
+    <div class="nb-pill-page k2-floatbar k2-floatbar-plain">
+      <Show when={props.toggleFavorite}>
+        <button
+          type="button"
+          class="nb-det nb-favorite"
+          aria-label={props.favorite ? t().removeFavorite : t().addFavorite}
+          aria-pressed={props.favorite}
+          onClick={props.toggleFavorite}
+        >
+          <i aria-hidden="true" class="ti ti-star" />
+        </button>
+      </Show>
       <nav class="nb-seg" aria-label={t().view}>
-        <For each={views.views()}>
+        <For each={views.views().filter((entry) => !views.shown(entry.view))}>
           {(entry) => (
-            <a
-              href={views.href(entry.view)}
-              aria-current={views.shown(entry.view) ? "page" : undefined}
-              title={entry.label}
-              onClick={(event) => {
-                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-                event.preventDefault();
-                views.open(entry.view);
-              }}
-            >
+            <Link href={views.href(entry.view)} title={entry.label} onNavigate={() => views.open(entry.view)}>
               <i class={`ti ti-${entry.icon}`} aria-hidden="true" />
               <span class="nb-seg-word">{entry.label}</span>
-            </a>
+            </Link>
           )}
         </For>
       </nav>
-      <span class="nb-sep" aria-hidden="true" />
       <Show when={others().length > 0}>
         <span class="nb-faces">
           <PageFaces people={others()} />
         </span>
-      </Show>
-      <Show when={props.hasDetails}>
-        <button type="button" class="nb-det" aria-pressed={open() ? "true" : "false"} title={t().detailPanel} onClick={toggleDetails}>
-          <i class="ti ti-layout-sidebar-right" aria-hidden="true" />
-          <span class="nb-det-word">{t().details}</span>
-        </button>
       </Show>
       <NoteViewMenu
         mode={props.mode}
@@ -123,6 +113,12 @@ export function NotePagePill(props: NotePageProps) {
         versionsHref={buildVersionsUrl(props.notebookId, props.noteId())}
         host={() => document.querySelector(".notebook-document-surface")}
       />
+      <Show when={props.hasDetails}>
+        <button type="button" class="nb-det" aria-pressed={open() ? "true" : "false"} title={t().detailPanel} onClick={toggleDetails}>
+          <i class="ti ti-layout-sidebar-right" aria-hidden="true" />
+          <span class="nb-det-word">{t().details}</span>
+        </button>
+      </Show>
     </div>
   );
 }
@@ -203,26 +199,24 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
 const ROOM_TOOLS: { icon: string; wideOnly?: boolean }[] = [
   { icon: "ti-bold" },
   { icon: "ti-italic" },
+  { icon: "ti-code" },
+  { icon: "ti-strikethrough", wideOnly: true },
+  { icon: "ti-highlight", wideOnly: true },
   { icon: "ti-link" },
+  { icon: "ti-list-check" },
   { icon: "ti-list", wideOnly: true },
-  { icon: "ti-checkbox" },
-  { icon: "ti-table" },
-  { icon: "ti-paperclip", wideOnly: true },
-  { icon: "ti-message-circle", wideOnly: true },
-  { icon: "ti-dots-vertical" },
+  { icon: "ti-quote", wideOnly: true },
+  { icon: "ti-plus" },
 ];
 
-/**
- * The pill as the server draws it, and in Read the only one: the page half, and in Write the room the editor's tools
- * take once it has loaded (the editor then draws the whole pill), so the pill keeps its width and place.
- */
+/** Reserve the toolbar while the interactive editor loads. */
 export default function NotePillRow(props: NotePageProps) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   return (
     <div class="notebooks-editor-toolbar nb-pillrow">
-      <div class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain k2-floatbar-dock" data-mode={props.mode}>
-        <Show when={props.mode === "edit"}>
+      <Show when={props.mode === "edit"}>
+        <div class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain" data-mode={props.mode}>
           {/* The editor's writing tools as the server draws them, asleep: the same signs in the same places, so the pill
               shows its whole self at once, as the mockup does; the editor's live tools take their place once it loads. */}
           <span class="nb-pill-tools-room" aria-hidden="true">
@@ -238,10 +232,8 @@ export default function NotePillRow(props: NotePageProps) {
               )}
             </For>
           </span>
-          <span class="nb-sep" aria-hidden="true" />
-        </Show>
-        <NotePagePill {...props} />
-      </div>
+        </div>
+      </Show>
       <NotePageSheet {...props} />
     </div>
   );

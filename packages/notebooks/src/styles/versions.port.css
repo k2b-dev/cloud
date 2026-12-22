@@ -1,6 +1,6 @@
 /* Ported from cloud-dev/notebooks-v2-mockup v1, screen 3 (Versionen): the note's tinted object head (taste.css
-   `.ohead`, `.orow`, `.mark.m40`, `.facts`, `.tabs` and their phone form), the versions by day (notebooks.css `.vr`; the day's head
-   is a VirtualList group) and the changes against the other side (`.vdbody`, `.dl`, `.dgap`), nearly 1:1. Values map to @k2b/ui v2
+   `.ohead`, `.orow`, `.mark.m40`, `.facts`, `.tabs` and their phone form) and the changes against the other side
+   (`.vdbody`, `.dl`, `.dgap`). Values map to @k2b/ui v2
    tokens where one exists. Scopes: `.nb-vhead` (the head's Canvas), `.nb-versions` (around the list) and
    `.nb-vdiff` (the changes' Canvas).
 
@@ -9,7 +9,6 @@
      facts; the sign 40 px, radius 11, symbol 21, its tint 16 % (phone: 34 px, symbol 18); the name 18/600 on 24 px
      (phone 17 on 22), the meta line 1 px under it; facts 32 px apart, their value 2 px under the term, 13/500;
    - the views 16 px under the row, 24 px apart, 13/500 with 10 px under the words and a line of 2 px;
-   - row 46 px, 10 px gap, its face 22 px; the day's head is the list group's of @k2b/ui;
    - a changed line 30 px with 10 px inside, radius 6; the text column at most 760 px, 24 px around it;
    - added #e8f6ec / #166534, removed #fbeaea / #b42318 (dark: the same hues mixed into the surface).
    The tinted head draws no line under it (maintainer, 29.11.: no line beside a box its ground already parts).
@@ -20,83 +19,6 @@
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
-.nb-versions .nb-vr {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 0 var(--k2-edge);
-  border-top: 1px solid var(--k2-line-subtle);
-  color: inherit;
-  text-decoration: none;
-}
-/* A row fills its slot of the virtual list (VERSION_ROW, 46 px with its line); the day's head stands above its first row
-   with the line of a list group, so that row draws none. */
-.nb-versions .nb-vr {
-  box-sizing: border-box;
-  height: 100%;
-}
-.nb-versions .nb-vr.nb-vfirst {
-  border-top: 0;
-}
-.nb-versions .nb-vr:hover {
-  background: var(--k2-n50);
-}
-.nb-versions .nb-vr[aria-current] {
-  background: var(--k2-app-tint);
-}
-.nb-versions .nb-vr[aria-current] .nb-vm {
-  color: var(--k2-muted);
-}
-.nb-versions .nb-vr:focus-visible {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: -2px;
-}
-.nb-versions .nb-vicon {
-  display: grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  flex: none;
-  font-size: 14px;
-  color: var(--k2-n500);
-}
-.nb-versions .nb-vt {
-  flex: none;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--k2-n950);
-}
-.nb-versions .nb-vm {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--k2-t-meta);
-  color: var(--k2-n500);
-}
-/* Later pages keep the port's 46 px row, 24 px face, time column and name line. */
-.nb-versions .nb-vr-loading {
-  pointer-events: none;
-}
-.nb-versions .nb-vface {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--k2-n100);
-}
-.nb-versions .nb-vbar {
-  display: block;
-  color: transparent;
-  background: linear-gradient(var(--k2-n100), var(--k2-n100)) left center / 100% 8px no-repeat;
-}
-.nb-versions .nb-vm > .nb-vbar {
-  width: 120px;
-  max-width: 100%;
-  height: 16px;
-}
-
 .nb-vdiff {
   display: flex;
   flex-direction: column;

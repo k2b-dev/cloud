@@ -267,15 +267,13 @@ const open = async (view: View, scenario: Scenario, theme: "light" | "dark" = "l
   await hydrated(page);
   return page;
 };
-/** Solid attaches its delegated click handler to each item once the island has taken over the server markup. */
+/** The calendar arrows also hydrate in an empty week, where there is no event to click. */
 const hydrated = async (page: Page) => {
   await page.evaluate(() => window.document.fonts.ready);
   await page.waitForFunction(
-    // on a phone the compact month and its agenda stand in for the grid, and carry no event element of their own
-    () => Boolean((window.document.querySelector("[data-calendar-event], .sp-cal-phone") as { $$click?: unknown } | null)?.$$click),
-    {
-      timeout: 15_000,
-    },
+    () => Boolean((document.querySelector(".k2b-calendar-header__nav-button") as { $$click?: unknown } | null)?.$$click),
+    undefined,
+    { timeout: 15_000 },
   );
 };
 
@@ -388,14 +386,20 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
           const title = (await head.locator(".k2b-calendar-header__title").boundingBox())!;
           expect(title.width).toBeGreaterThan(0);
           expect(title.x + title.width).toBeLessThanOrEqual(before);
-          const overflow = await head.locator("button:visible, .k2-stmt, .sp-cal-exc").evaluateAll((elements) =>
-            elements.some((element) => {
+          const overflow = await head.locator("button:visible, .k2-stmt:visible, .sp-cal-exc:visible").evaluateAll((elements) =>
+            elements.flatMap((element) => {
               const rect = element.getBoundingClientRect();
               const row = element.closest("header")!.getBoundingClientRect();
-              return rect.left < row.left - 1 || rect.right > row.right + 1;
+              return rect.left < row.left - 1 || rect.right > row.right + 1
+                ? [[element.className, rect.left, rect.right, row.left, row.right]]
+                : [];
             }),
           );
-          expect(overflow).toBe(false);
+          expect(overflow).toEqual([]);
+          if (width === 1024) {
+            const active = head.getByRole("button", { name: "Filter", exact: true });
+            expect(await active.locator("..").getAttribute("data-active")).toBe("");
+          }
           expect(group.x + group.width).toBeLessThanOrEqual(header.x + header.width);
           await head.locator(".k2b-calendar-header__nav-button").last().click();
           await page.waitForFunction((label) => document.querySelector(".k2b-calendar-week__corner")?.textContent === label, `${prefix} 1`);
@@ -451,7 +455,65 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       }
     }, 60_000);
 
-  test("phone: Filter is a named icon button and follows the view in Tab order", async () => {
+  test("a narrow pane keeps the period and three icon buttons visible with a full-width desktop outside it", async () => {
+    const page = await open(desktop, { locale: "de", view: "month" });
+    try {
+      const host = page.locator(".sp-cal");
+      const head = host.locator(".k2b-calendar-header");
+      const view = head.locator(".sp-cal-view button");
+      const color = head.locator(".sp-cal-color button");
+      const filter = head.getByRole("button", { name: "Filter", exact: true });
+      await view.focus();
+      for (const width of [440, 390, 320]) {
+        await host.evaluate((element, width) => {
+          element.style.width = width + "px";
+        }, width);
+        await settled(page);
+        await shoot(page, "toolbar-" + width);
+        for (const action of [view, color, filter]) {
+          expect(await action.getAttribute("data-icon-only")).toBe("");
+          expect((await action.innerText()).trim()).toBe("");
+        }
+        expect(await view.getAttribute("aria-label")).toBe("Kalenderansicht: Monat");
+        expect(await color.getAttribute("aria-label")).toBe("Tags (Farbe nach)");
+        expect(await filter.locator('.ti-filter, [data-icon="filter"]').count()).toBe(1);
+        const layout = await head.evaluate((header) => {
+          const row = header.getBoundingClientRect();
+          const boxes = Array.from(header.querySelectorAll("a, button"))
+            .map((element) => element.getBoundingClientRect())
+            .filter((box) => box.width > 0)
+            .sort((a, b) => a.left - b.left);
+          return {
+            visible: boxes.length,
+            titleFits: Array.from(header.querySelectorAll(".k2b-calendar-header__zoom")).some((e) => e.scrollWidth <= e.clientWidth),
+            overflow: boxes.filter((box) => box.left < row.left - 1 || box.right > row.right + 1).map((box) => box.left),
+            overlaps: boxes
+              .filter((box, i) =>
+                boxes.slice(0, i).some((other) => other.right > box.left + 1 && other.bottom > box.top + 1 && other.top < box.bottom - 1),
+              )
+              .map((box) => box.left),
+          };
+        });
+        expect(layout.visible).toBe(8);
+        expect(layout.overflow).toEqual([]);
+        expect(layout.overlaps).toEqual([]);
+        expect(layout.titleFits).toBe(true);
+        await head.getByRole("link", { name: "3 überfällig" }).waitFor({ state: "visible" });
+        expect(await view.evaluate((button) => button === document.activeElement)).toBe(true);
+      }
+      await filter.click();
+      await page.getByRole("dialog").waitFor();
+      await page.keyboard.press("Escape");
+      await host.evaluate((element) => element.style.removeProperty("width"));
+      await settled(page);
+      expect(await view.innerText()).toContain("Monat");
+      expect(await color.innerText()).toContain("Tags");
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
+  test("phone: Filter is a named icon button and follows view and colour in Tab order", async () => {
     const page = await open(phone, { locale: "de", view: "week", search: "?view=calendar&cv=week&cd=2026-10-12&cpriority=high" });
     try {
       const head = page.locator(".k2b-calendar-header");
@@ -462,7 +524,12 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       await filter.locator("..").locator("span[aria-hidden=true]").waitFor({ state: "visible" });
       expect(await filter.locator('.ti-filter, [data-icon="filter"]').count()).toBe(1);
       const view = head.locator(".sp-cal-view button");
+      const color = head.getByRole("button", { name: "Tags (Farbe nach)", exact: true });
+      expect(await view.getAttribute("data-icon-only")).toBe("");
+      expect(await color.getAttribute("data-icon-only")).toBe("");
       await view.focus();
+      await page.keyboard.press("Tab");
+      expect(await color.evaluate((button) => button === document.activeElement)).toBe(true);
       await page.keyboard.press("Tab");
       expect(await filter.evaluate((button) => button === document.activeElement)).toBe(true);
       const viewBox = (await view.boundingBox())!;
@@ -511,7 +578,12 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
             const views = head.locator(".sp-cal-view").getByRole("button");
             expect(await head.locator(".sp-cal-view button").count()).toBe(1);
             expect(await views.count()).toBe(1);
-            expect(await views.textContent()).toContain(label);
+            if (width === 390) {
+              expect(await views.getAttribute("aria-label")).toContain(label);
+              expect(await head.locator(".sp-cal-color button").getAttribute("aria-label")).toContain(
+                locale === "de" ? "Farbe nach" : "Color by",
+              );
+            } else expect(await views.textContent()).toContain(label);
             expect(await head.getByRole("button", { name: locale === "de" ? "Tag" : "Day", exact: true }).count()).toBe(0);
             const overdue = page.locator(width === 390 ? ".sp-cal-excl" : ".sp-cal-exc");
             await overdue.waitFor({ state: "visible" });

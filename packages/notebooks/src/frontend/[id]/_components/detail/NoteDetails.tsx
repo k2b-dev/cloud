@@ -4,7 +4,7 @@ import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import type { NamedBlockSummary } from "@k2b/editor/markdown";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { type DateContext, dates, fileIcons } from "@k2b/stdlib";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
@@ -12,10 +12,10 @@ import { type DetailPresencePerson, type DetailPresenceState, fileKindLabel, for
 import {
   Button,
   Canvas,
+  Digest,
   type Fact,
   Facts,
   Failed,
-  Input,
   Loading,
   Menu,
   type MenuEntry,
@@ -55,11 +55,8 @@ import {
   type IndexRow,
   IndexSection,
   LinkEntryView,
-  LinkList,
   type LinkRow,
   LinkRowLoading,
-  LinkRowsLoading,
-  linkEntries,
   type MapRow,
   OutlineMap,
   TasksOnly,
@@ -98,6 +95,7 @@ import {
   TOC_UPDATE_EVENT,
   TOGGLE_RICH_MODE_EVENT,
 } from "./events";
+import { OUTLINE_OPEN } from "./MarginContents";
 import { openNotePdfDialog } from "./NotePdfDialog";
 import { launchNotebookNoteAssistant } from "./notebook-assistant-launch";
 import { useSaveAsTemplate } from "./save-as-template";
@@ -186,10 +184,6 @@ const NEWEST_ACTIVITY = 4;
 const ACTIVITY_PAGE_SIZE = 10;
 /** Backlinks per page: the server's first page (`NOTE_LINKS_PAGE`) and the API's `per_page` maximum. */
 const BACKLINKS_PAGE = 100;
-/** The pause in typing after which the backlinks search asks the server. */
-const SEARCH_PAUSE_MS = 250;
-/** Headings the map shows before "n more headings" (mockup B3); the current one always stands. */
-const OUTLINE_OPEN = 12;
 /** The map's tree goes this many levels below its top level, as before (mockup B3: "bis Ebene 3"). */
 const OUTLINE_DEPTH = 2;
 /** "Changed since yesterday" compares with the newest version older than this. */
@@ -208,18 +202,8 @@ const REFERENCE_ICONS: Partial<Record<NamedBlockSummary["type"], string>> = {
   section: "ti-section",
 };
 
-/**
- * The rows of a list of links in the port's look (`LinkEntryView`, 32 px and 40 px on the phone): a notebook's header
- * is a row of its own. The list draws only the rows in view and, with `paging`, loads the next page before its end
- * (#5064).
- */
-const LinkRows = (props: { label: string; rows: LinkRow[]; grouped: boolean; paging?: VirtualPaging; restoreKey?: string }) => {
-  const entries = createMemo(() => linkEntries(props.rows, props.grouped));
-  /** A row's time is told again when the list grows, as it is when the list opens. */
-  const meta = (row: LinkRow) => {
-    entries();
-    return row.meta;
-  };
+// Incoming and outgoing links have identical rows. Incoming links page as the reader scrolls.
+const LinkRows = (props: { label: string; rows: LinkRow[]; paging?: VirtualPaging; restoreKey: string }) => {
   // false in the server's markup, then the window's own answer once the panel is live
   const [phone, setPhone] = createSignal(false);
   onMount(() => {
@@ -230,16 +214,18 @@ const LinkRows = (props: { label: string; rows: LinkRow[]; grouped: boolean; pag
     onCleanup(() => media.removeEventListener("change", follow));
   });
   return (
-    <VirtualList
-      items={entries()}
-      rowKey={(entry) => entry.key}
-      label={props.label}
-      restoreKey={props.restoreKey}
-      rowHeight={phone() ? 40 : 32}
-      paging={props.paging}
-      loadingRow={() => <LinkRowLoading />}
-      row={(entry) => <LinkEntryView entry={entry()} meta={meta(entry().row)} />}
-    />
+    <section class="nb-links" aria-label={props.label}>
+      <VirtualList
+        items={props.rows}
+        rowKey={(entry) => entry.key}
+        label={props.label}
+        restoreKey={props.restoreKey}
+        rowHeight={phone() ? 40 : 32}
+        paging={props.paging}
+        loadingRow={() => <LinkRowLoading />}
+        row={(entry) => <LinkEntryView row={entry()} />}
+      />
+    </section>
   );
 };
 
@@ -280,25 +266,21 @@ export default function NoteDetails(props: NoteDetailsProps) {
     data: props.backlinks,
     total: props.backlinksTotal,
   });
-  /** The search the list answers ("" for all of them), and what is typed into its field. */
-  const [backlinksQuery, setBacklinksQuery] = createSignal("");
-  const [linkSearch, setLinkSearch] = createSignal("");
-  const backlinksSource = createMemo(() => ({ ...backlinksSnapshot(), q: backlinksQuery() }));
-  const firstBacklinksPage = (source: ReturnType<typeof backlinksSource>) => ({
+  const firstBacklinksPage = (source: ReturnType<typeof backlinksSnapshot>) => ({
     ...source,
     nextPage: source.data.length < source.total ? 2 : null,
   });
-  // The server sent page 1 of all links; a search and every further page ask it, a page at a time.
-  const backlinkPages = query.createInfinite<ReturnType<typeof backlinksSource>, ReturnType<typeof firstBacklinksPage>, number>({
-    source: backlinksSource,
-    initial: { source: backlinksSource(), pages: [firstBacklinksPage(backlinksSource())] },
+  // The server sends page one with the note. Only subsequent pages need another request.
+  const backlinkPages = query.createInfinite<ReturnType<typeof backlinksSnapshot>, ReturnType<typeof firstBacklinksPage>, number>({
+    source: backlinksSnapshot,
+    initial: { source: backlinksSnapshot(), pages: [firstBacklinksPage(backlinksSnapshot())] },
     loadPage: async (source, { cursor, abortSignal }) => {
-      if (cursor === undefined && !source.q) return firstBacklinksPage(source);
-      const page = cursor ?? 1;
+      if (cursor === undefined) return firstBacklinksPage(source);
+      const page = cursor;
       const response = await apiClient[":id"].notes[":noteId"].backlinks.$get(
         {
           param: { id: props.notebookId, noteId: source.noteId },
-          query: { page: String(page), per_page: String(BACKLINKS_PAGE), ...(source.q ? { q: source.q } : {}) },
+          query: { page: String(page), per_page: String(BACKLINKS_PAGE) },
         },
         { init: { signal: abortSignal } },
       );
@@ -306,7 +288,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
       const result = await response.json();
       return {
         noteId: source.noteId,
-        q: source.q,
         data: result.data,
         total: result.pagination.total,
         nextPage: result.pagination.has_next ? page + 1 : null,
@@ -314,9 +295,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
     },
     getNextCursor: (page) => page.nextPage,
   });
-  const currentBacklinkPages = () => backlinkPages.pages().filter((page) => page.noteId === noteId() && page.q === backlinksQuery());
-  /** The list answers its search: another search or note shows none of the old one's rows. */
-  const backlinksLoaded = () => currentBacklinkPages().length > 0;
+  const currentBacklinkPages = () => backlinkPages.pages().filter((page) => page.noteId === noteId());
   const backlinks = createMemo(() => {
     const seen = new Set<string>();
     return currentBacklinkPages()
@@ -327,20 +306,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         return true;
       });
   });
-  /** How many the search found, and how many link here at all. */
-  const backlinksFound = () => currentBacklinkPages().at(-1)?.total ?? backlinksSnapshot().total;
-  const backlinksTotal = createMemo<number>((total) => (backlinksQuery() === "" ? backlinksFound() : total), props.backlinksTotal);
-  /** The rows on screen when a search was asked: so many wait for its answer, so nothing moves more than it must. */
-  const backlinksShown = createMemo<number>((shown) => (backlinksLoaded() ? backlinks().length : shown), props.backlinks.length);
-  const backlinksFailed = createMemo<boolean>((failed) => Boolean(backlinkPages.error()) || (backlinkPages.loadingMore() && failed), false);
-  // The search asks the server after a pause in typing, never on every key.
-  let searchTimer: ReturnType<typeof setTimeout> | undefined;
-  const searchBacklinks = (value: string) => {
-    setLinkSearch(value);
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => setBacklinksQuery(value.trim()), SEARCH_PAUSE_MS);
-  };
-  onCleanup(() => clearTimeout(searchTimer));
+  const backlinksTotal = () => currentBacklinkPages().at(-1)?.total ?? backlinksSnapshot().total;
   const [relations, setRelations] = createSignal<NoteDetailRelations>(props.relations);
   /** The tags of the note's text: the server's first, then the editor's after each pause, also after an undo. */
   const [tags, setTags] = createSignal(props.relations.tags);
@@ -354,6 +320,23 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const [sync, setSync] = createSignal<SyncStateEventDetail>({ connected: true, lastSavedAt: null });
   const offline = () => props.mode === "edit" && !sync().connected;
   const [reconnecting, setReconnecting] = createSignal(false);
+  const [propertiesOpen, setPropertiesOpen] = createSignal(false);
+  // The two newest recovery points are enough for the shortcut. The full view owns paging and comparison.
+  const [versionsOpen, setVersionsOpen] = createSignal(false);
+  const recentVersions = query.create({
+    source: noteId,
+    enabled: () => open() && versionsOpen(),
+    load: async (id, { abortSignal }) => {
+      const response = await apiClient[":id"].notes[":noteId"].versions.$get(
+        { param: { id: props.notebookId, noteId: id }, query: { page: "1", per_page: "2" } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(t().versionsCouldNotLoad);
+      const page = await response.json();
+      return { id, rows: page.data, total: page.pagination.total };
+    },
+  });
+  const latest = () => (recentVersions.data()?.id === noteId() ? recentVersions.data() : undefined);
   const [activityExpanded, setActivityExpanded] = createSignal(false);
   /** What the activity read last asked for: a failed refresh says so above the rows, a failed older page at their end. */
   const [activityRead, setActivityRead] = createSignal<"fresh" | "older">("fresh");
@@ -482,7 +465,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         noteId: noteId(),
         noteTitle: noteTitle(),
       });
-      navigateTo(launch.href);
+      void swapPage(launch.href);
     },
     // one sentence: the outcome and, when the server gives one, its reason
     onError: (error) =>
@@ -712,9 +695,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
       setTocItems(detail.tocItems);
       setActiveHeading(null);
       setTasks(detail.taskProgress);
-      clearTimeout(searchTimer);
-      setBacklinksQuery("");
-      setLinkSearch("");
       setBacklinksSnapshot({ noteId: detail.noteId, data: detail.backlinks, total: detail.backlinksTotal });
       setActivityRead("fresh");
       setActivitySnapshot({ noteId: detail.noteId, page: detail.initialActivity ?? null, retry: 0 });
@@ -723,6 +703,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
       setRelations(detail.relations);
       setTags(detail.relations.tags);
       setActivityExpanded(false);
+      setPropertiesOpen(false);
+      setVersionsOpen(false);
       const ids = detail.attachments.map((attachment) => attachment.id);
       setAttachmentSnapshot({ source: buildAttachmentSource(detail.noteId, ids), attachments: detail.attachments });
       setAttachmentRoute({ noteId: detail.noteId, ids });
@@ -869,7 +851,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const activityRows = createMemo<(NoteActivityItem | "created")[]>(() =>
     activityComplete() ? [...visibleActivity(), "created"] : visibleActivity(),
   );
-  const activityItem = (entry: NoteActivityItem | "created") => (entry === "created" ? undefined : entry);
   const retryActivity = () => {
     if (!activityLoaded()) setActivitySnapshot((snapshot) => ({ ...snapshot, retry: snapshot.retry + 1 }));
     else void noteActivity.refresh();
@@ -1180,26 +1161,17 @@ export default function NoteDetails(props: NoteDetailsProps) {
       onOpen: visibleAttachments().length > 0 || attachmentMetadata.error() ? () => toggleList("attachments") : undefined,
     },
   ];
-  const linkRow = (link: Backlink, grouped: boolean): LinkRow => ({
+  const linkRow = (link: Backlink): LinkRow => ({
     key: `${link.notebookId}:${link.noteId}`,
     title: link.title || t().untitled,
     href: `/app/notebooks/${link.notebookId}/notes/${link.noteId}`,
     // the row stays while the clock goes on: its time is told whenever it is shown
     get meta() {
-      return grouped || link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName;
+      return link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName;
     },
-    group: link.notebookName,
-    groupId: link.notebookId,
-    groupCount: link.notebookTotal !== undefined ? formatCount(link.notebookTotal) : undefined,
   });
-  // One row per link, kept while the list grows: a further page adds its rows and leaves the others alone.
-  const backlinkRows = createMemo(mapArray(backlinks, (link) => linkRow(link, true)));
-  const outgoingRows = createMemo(
-    mapArray(
-      () => relations().outgoing,
-      (link) => linkRow(link, false),
-    ),
-  );
+  const backlinkRows = createMemo(mapArray(backlinks, linkRow));
+  const outgoingRows = createMemo(mapArray(() => relations().outgoing, linkRow));
   // The details stay mounted while closed, so they follow the note through soft navigation and the toggle.
   return (
     <Show when={open()}>
@@ -1359,47 +1331,11 @@ export default function NoteDetails(props: NoteDetailsProps) {
                 <Match when={view() === "linkedBy"}>
                   <Canvas label={t().linkedBy}>
                     <div class="nb-details">
-                      <LinkList
+                      <LinkRows
                         label={t().linkedBy}
-                        search={
-                          <Input
-                            type="search"
-                            icon="search"
-                            label={t().searchBacklinksLabel}
-                            placeholder={t().searchBacklinks({ count: formatCount(backlinksTotal()) })}
-                            value={linkSearch()}
-                            onInput={searchBacklinks}
-                          />
-                        }
-                        list={
-                          <LinkRows
-                            label={t().linkedBy}
-                            grouped
-                            rows={backlinkRows()}
-                            // another search's rows wait for its answer: only the loaded list pages on
-                            paging={backlinksLoaded() ? backlinkPages : undefined}
-                            restoreKey={`notebook-backlinks:${props.notebookId}:${noteId()}:${backlinksQuery()}`}
-                          />
-                        }
-                        end={
-                          <>
-                            {/* Another search: rows in the shape of the answer, as many as stood there; none found keeps saying so. */}
-                            <Show when={!backlinksLoaded() && !backlinksFailed() && backlinksShown() > 0}>
-                              <LinkRowsLoading rows={Math.min(backlinksShown(), BACKLINKS_PAGE)} label={t().loadingMore} />
-                            </Show>
-                            <Show when={(backlinksLoaded() ? backlinks().length : !backlinksFailed() ? backlinksShown() : 1) === 0}>
-                              <p class="nb-quiet nb-none">{t().noBacklinkMatches}</p>
-                            </Show>
-                            <Show when={!backlinksLoaded() && backlinksFailed()}>
-                              <div class="nb-notice-frame">
-                                <Failed
-                                  text={t().backlinksSearchFailed}
-                                  onRetry={() => setBacklinksSnapshot((snapshot) => ({ ...snapshot }))}
-                                />
-                              </div>
-                            </Show>
-                          </>
-                        }
+                        rows={backlinkRows()}
+                        paging={backlinkPages}
+                        restoreKey={`notebook-backlinks:${props.notebookId}:${noteId()}`}
                       />
                     </div>
                   </Canvas>
@@ -1408,7 +1344,11 @@ export default function NoteDetails(props: NoteDetailsProps) {
                 <Match when={view() === "linksTo"}>
                   <Canvas label={t().linksTo}>
                     <div class="nb-details">
-                      <LinkList label={t().linksTo} list={<LinkRows label={t().linksTo} grouped={false} rows={outgoingRows()} />} />
+                      <LinkRows
+                        label={t().linksTo}
+                        rows={outgoingRows()}
+                        restoreKey={`notebook-outgoing:${props.notebookId}:${noteId()}`}
+                      />
                     </div>
                   </Canvas>
                 </Match>
@@ -1459,18 +1399,54 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Section>
         </Show>
 
+        <Section level={3} title={t().properties} open={propertiesOpen()} onOpenChange={setPropertiesOpen}>
+          <Facts items={propertyFacts} />
+        </Section>
         <Section
           level={3}
-          title={t().properties}
+          title={t().versionHistory}
+          count={latest()?.total}
+          open={versionsOpen()}
+          onOpenChange={setVersionsOpen}
           more={{ label: t().openVersionHistory, href: buildVersionsUrl(props.notebookId, noteId()) }}
         >
-          <Facts items={propertyFacts} />
+          <Show when={recentVersions.error()}>
+            <Failed text={t().versionsCouldNotLoad} onRetry={() => void recentVersions.refresh()} />
+          </Show>
+          <Show
+            when={latest()}
+            fallback={
+              <Show when={recentVersions.loading()}>
+                <Loading rows={2} lines={2} lead="timeline" />
+              </Show>
+            }
+          >
+            {(page) => (
+              <Show when={page().rows.length} fallback={<Row lines={[t().noVersions]} />}>
+                <Digest
+                  timeline
+                  label={t().versionHistory}
+                  activity={page().rows.map((version) => ({
+                    id: version.id,
+                    icon: "history",
+                    person: version.contributors?.[0] ? person(version.contributors[0]) : undefined,
+                    actor: version.contributors?.map((entry) => entry.displayName).join(", ") || null,
+                    text: t().versionSaved,
+                    time: relative(version.createdAt),
+                    at: version.createdAt,
+                    href: buildVersionsUrl(props.notebookId, noteId(), version.id),
+                  }))}
+                />
+              </Show>
+            )}
+          </Show>
         </Section>
 
         {/* The first activity page comes from the same authorized server snapshot as the note. */}
         <Section
           level={3}
           title={t().activity}
+          onOpenChange={() => {}}
           more={
             // the opened activity loads its older pages at its end; closed, it shows the newest entries
             activityExpanded()
@@ -1488,40 +1464,35 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Show>
           <Show
             when={!noteActivity.loading() && !(noteActivity.refreshing() && !activityLoaded())}
-            fallback={<Loading rows={Math.max(1, visibleActivity().length)} lines={2} lead="avatar" time />}
+            fallback={<Loading rows={Math.max(1, visibleActivity().length)} lines={2} lead="timeline" />}
           >
             <VirtualList
               items={activityRows()}
               rowKey={(entry) => (entry === "created" ? "created" : entry.id)}
               lines={2}
-              loadingShape={{ lead: "avatar", time: true }}
+              loadingShape={{ lead: "timeline" }}
               label={t().activity}
               paging={activityExpanded() ? activityPaging : undefined}
-              row={(entry) => (
-                <Show
-                  when={activityItem(entry())}
-                  fallback={
-                    <Row
-                      avatar={person(authors().createdBy)}
-                      lines={[person(authors().createdBy).name, t().createdNote]}
-                      time={relative(createdAt())}
-                      href={buildVersionsUrl(props.notebookId, noteId())}
-                    />
-                  }
-                >
-                  {(item) => (
-                    <Row
-                      avatar={person(item().actor)}
-                      lines={[
-                        person(item().actor).name,
-                        `${describeNoteActivityEntry(item().action, locale())}${item().occurrenceCount > 1 ? ` ${t().times({ count: item().occurrenceCount })}` : ""}`,
-                      ]}
-                      time={relative(item().lastOccurredAt)}
-                      href={buildVersionsUrl(props.notebookId, noteId())}
-                    />
-                  )}
-                </Show>
-              )}
+              row={(entry, index) => {
+                const event = createMemo(() => {
+                  const value = entry();
+                  const item = value === "created" ? undefined : value;
+                  const by = person(item ? item.actor : authors().createdBy);
+                  const at = item?.lastOccurredAt ?? createdAt();
+                  return {
+                    actor: by.name,
+                    person: by,
+                    text: item
+                      ? describeNoteActivityEntry(item.action, locale()) +
+                        (item.occurrenceCount > 1 ? ` ${t().times({ count: item.occurrenceCount })}` : "")
+                      : t().createdNote,
+                    time: relative(at),
+                    at,
+                    href: buildVersionsUrl(props.notebookId, noteId()),
+                  };
+                });
+                return <Digest.Event virtual timeline connected={index() < activityRows().length - 1} entry={event()} />;
+              }}
             />
           </Show>
           <Show when={activityRefreshFailed() && activityRead() === "fresh" && activityItems().length > 0}>

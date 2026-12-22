@@ -20,7 +20,6 @@ for (const locale of ["de", "en"]) {
           get children() {
             return createComponent(AiWorkContext.Provider, {
               value: {
-                followed: () => false,
                 ending: () => null,
                 liveDuration: () => formatStepDuration(61_000, aiChatMessages(locale)),
                 turnId: () => undefined,

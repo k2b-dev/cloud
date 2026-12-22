@@ -1,5 +1,5 @@
 import { dates } from "@k2b/stdlib";
-import { Button, Placeholder, prompts, useLocale } from "@k2b/ui";
+import { Button, Illustration, Placeholder, prompts, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { ActionCard } from "../ai/chat/action-card";
 import { refreshAppBadges } from "../browser/app-badges";
@@ -34,6 +34,8 @@ export type ApprovalsProps = {
   link?: string;
   /** The first page for the same query, loaded during SSR with `loadPendingApprovals`; without, the browser loads it. */
   initial?: ApprovalPage;
+  /** A request now shows its receipt, including when another person handled it. An adjacent index may mark that row done. */
+  onSettled?: (id: string) => void;
 };
 
 /** A click meant for the page must not approve a row that just appeared: decision buttons arm after this delay. */
@@ -317,9 +319,11 @@ export default function Approvals(props: ApprovalsProps) {
       refreshAppBadges();
     } catch {
       setFailed((current) => new Map(current).set(item.id, true));
+      return;
     } finally {
       setBusy((current) => toggle(current, item.id, false));
     }
+    props.onSettled?.(item.id);
   };
 
   const open = createMemo(() => items().filter((item) => !outcomes().has(item.id)));
@@ -390,20 +394,19 @@ export default function Approvals(props: ApprovalsProps) {
             <Show when={loadError()} fallback={<Placeholder state="loading" title={t().loading} variant="panel" />}>
               <Placeholder
                 state="error"
-                title={t().loadFailed}
                 variant="panel"
-                action={
-                  <Button size="sm" variant="secondary" onClick={() => void reload()}>
-                    {t().retry}
-                  </Button>
-                }
+                illustration={<Illustration name="error" />}
+                description={t().loadFailed}
+                inlineAction={{ label: t().retry, onClick: () => void reload() }}
               />
             </Show>
           }
         >
           <Show
             when={items().length > 0}
-            fallback={<Placeholder icon="ti ti-circle-check" title={t().emptyTitle} description={t().emptyBody} variant="panel" />}
+            fallback={
+              <Placeholder title={t().emptyTitle} description={t().emptyBody} variant="panel" illustration={<Illustration name="done" />} />
+            }
           >
             {/* A single request needs no count: the card is the count, and the navigation already shows it. The row
                 depends on the shown requests, which stay in place when decided, so deciding never moves the list. */}

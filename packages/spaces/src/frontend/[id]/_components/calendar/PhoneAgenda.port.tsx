@@ -1,3 +1,4 @@
+import { Link } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
@@ -167,19 +168,8 @@ export default function PhoneAgenda(props: {
       setBusy((set) => toggle(set, item.id, false));
     }
   };
-  const open = (event: MouseEvent) => {
-    if (!props.onOpen || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return;
-    const link = (event.target as Element).closest<HTMLAnchorElement>("a.sp-cal-pd, a.xp-t");
-    if (!link) return;
-    event.preventDefault();
-    props.onOpen(link.getAttribute("href") ?? "", link.classList.contains("xp-t") ? "item" : "day");
-  };
-
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the click only opens the links inside in place
-    // biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a link raises the same click
-    <div class="sp-cal-phone" data-port onClick={open}>
+    <div class="sp-cal-phone" data-port>
       <div class="sp-cal-pm" classList={{ "sp-cal-pwk": props.view === "week" }}>
         <Show when={props.view === "month"}>
           <div class="sp-cal-pmh" aria-hidden="true">
@@ -191,14 +181,17 @@ export default function PhoneAgenda(props: {
             {(day) => {
               const list = () => on(day);
               return (
-                <a
-                  class="sp-cal-pd"
-                  classList={{
-                    "sp-cal-out": props.view === "month" && day.slice(0, 7) !== month(),
-                    "sp-cal-past": day < today(),
-                    "sp-cal-today": day === today(),
-                    "sp-cal-cur": day === chosen(),
-                  }}
+                <Link
+                  onNavigate={props.onOpen ? ({ href }) => props.onOpen?.(href, "day") : undefined}
+                  class={[
+                    "sp-cal-pd",
+                    props.view === "month" && day.slice(0, 7) !== month() && "sp-cal-out",
+                    day < today() && "sp-cal-past",
+                    day === today() && "sp-cal-today",
+                    day === chosen() && "sp-cal-cur",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                   href={props.dayHref(day)}
                   aria-current={day === chosen() ? "date" : undefined}
                   aria-description={`${fmt({ weekday: "long", day: "numeric", month: "long" }, day)}${list().length > 0 ? `, ${list().length} ${t.calendarEntries({ count: list().length })}` : ""}`}
@@ -215,7 +208,7 @@ export default function PhoneAgenda(props: {
                       <i class="sp-cal-more">+</i>
                     </Show>
                   </span>
-                </a>
+                </Link>
               );
             }}
           </For>
@@ -283,9 +276,13 @@ export default function PhoneAgenda(props: {
                             </button>
                           </Show>
                           <div class="xp-tm">
-                            <a class="xp-t" href={props.itemHref(entry.item)}>
+                            <Link
+                              onNavigate={props.onOpen ? ({ href }) => props.onOpen?.(href, "item") : undefined}
+                              class="xp-t"
+                              href={props.itemHref(entry.item)}
+                            >
                               {entry.item.title}
-                            </a>
+                            </Link>
                             <span class="xp-meta">{meta(entry, block.day)}</span>
                           </div>
                           <span class="xp-urg">
@@ -345,25 +342,23 @@ export function PhoneNav(props: {
     const day = (value: Date) => new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", timeZone: zone() }).format(value);
     return `${day(start)} – ${day(end)}`;
   };
-  const open = (event: MouseEvent) => {
-    if (!props.onOpen || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const link = event.currentTarget as HTMLAnchorElement;
-    event.preventDefault();
-    props.onOpen(link.getAttribute("href") ?? "");
-  };
   return (
     <span class="sp-cal-pnav" data-port>
-      <a class="sp-cal-ptoday" href={props.dayHref(dates.today(props.dateConfig))} onClick={open}>
+      <Link
+        class="sp-cal-ptoday"
+        href={props.dayHref(dates.today(props.dateConfig))}
+        onNavigate={props.onOpen ? ({ href }) => props.onOpen?.(href) : undefined}
+      >
         {t.today}
-      </a>
-      <a class="sp-cal-parrow" href={props.dayHref(step(-1))} onClick={open}>
+      </Link>
+      <Link class="sp-cal-parrow" href={props.dayHref(step(-1))} onNavigate={props.onOpen ? ({ href }) => props.onOpen?.(href) : undefined}>
         <i class="ti ti-chevron-left" aria-hidden="true" />
         <span class="sr-only">{t.calendarPrevious}</span>
-      </a>
-      <a class="sp-cal-parrow" href={props.dayHref(step(1))} onClick={open}>
+      </Link>
+      <Link class="sp-cal-parrow" href={props.dayHref(step(1))} onNavigate={props.onOpen ? ({ href }) => props.onOpen?.(href) : undefined}>
         <i class="ti ti-chevron-right" aria-hidden="true" />
         <span class="sr-only">{t.calendarNext}</span>
-      </a>
+      </Link>
       <span class="sp-cal-ptitle">{title()}</span>
     </span>
   );

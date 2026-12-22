@@ -1,6 +1,6 @@
-import { documentNavigate, refreshCurrentPath } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, NoticeCard, Placeholder, prompts, TextInput, toast, useLocale } from "@k2b/ui";
+import { Button, Illustration, NoticeCard, Placeholder, prompts, TextInput, toast, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { secretCheck as checkDestination, valueAllowed, writeSecret } from "../../browser/code-secrets";
 import { CodeSecretNameSchema } from "../../contracts/code-secrets";
@@ -228,11 +228,11 @@ function ValueDialog(props: { data: CodePageData; state: CodePageReady; secret: 
           return;
         }
         props.close();
-        documentNavigate(pageUrl(props.data, { secret: props.secret.name, notice: status >= 400 && status < 500 ? "refused" : "unknown" }));
+        void swapPage(pageUrl(props.data, { secret: props.secret.name, notice: status >= 400 && status < 500 ? "refused" : "unknown" }));
         return;
       }
       props.close();
-      documentNavigate(pageUrl(props.data, { secret: props.secret.name, notice: "replaced" }));
+      void swapPage(pageUrl(props.data, { secret: props.secret.name, notice: "replaced" }));
     },
   });
   const submit = () => {
@@ -505,7 +505,7 @@ function SecretNotice(props: { data: CodePageData; state: CodePageReady; t: Code
         toast.error(failure === "conflict" ? t().secretSubmitConflict : t().secretSubmitFailed, { title: t().secretSubmitFailedTitle });
         return;
       }
-      documentNavigate(pageUrl(props.data, { secret: props.secret.name, notice: "submitted" }));
+      void swapPage(pageUrl(props.data, { secret: props.secret.name, notice: "submitted" }));
     },
   });
   const askAgain = () => {
@@ -573,7 +573,7 @@ function SecretNotice(props: { data: CodePageData; state: CodePageReady; t: Code
               type="button"
               size="sm"
               variant="secondary"
-              onClick={() => documentNavigate(pageUrl(props.data, props.secret ? { secret: props.secret.name } : {}))}
+              onClick={() => void swapPage(pageUrl(props.data, props.secret ? { secret: props.secret.name } : {}))}
             >
               {t().checkStatus}
             </Button>
@@ -640,10 +640,10 @@ export function CodeSecretsTab(props: { data: CodePageData; state: CodePageReady
               fallback={
                 <Placeholder
                   variant="panel"
-                  icon="ti ti-key-off"
                   title={t().secretNone}
                   description={t().secretNoneNext}
-                  action={createButton()}
+                  illustration={<Illustration name="lock" />}
+                  inlineAction={{ label: t().secretNew, onClick: create }}
                 />
               }
             >

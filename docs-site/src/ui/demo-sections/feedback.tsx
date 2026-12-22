@@ -12,7 +12,6 @@ import {
   NoticeCard,
   NoticeRow,
   PanelDialog,
-  ProgressPath,
   panelDialogOptions,
   prompts,
   SplitButton,
@@ -738,7 +737,7 @@ const placeFacts: Record<string, { detail: string; items: { term: string; descri
   },
 };
 
-/** The small path in a row: one icon per stage and a bar for how far the item got. App-owned; the card shows it large. */
+/** The app supplies the small progress glyph. The hover card lists the dates behind it. */
 const PathGlyph = (props: { done: number }) => (
   <span class="ui-hover-card-demo__glyph" aria-hidden="true">
     <span>
@@ -756,14 +755,14 @@ const HoverCardDemo = () => {
       chip={[
         { kind: "component", name: "HoverCard", from: "@k2b/ui" },
         { kind: "component", name: "HoverCard.Trigger", from: "@k2b/ui" },
-        { kind: "component", name: "ProgressPath", from: "@k2b/ui" },
+        { kind: "component", name: "DescriptionList", from: "@k2b/ui" },
       ]}
-      description="Rest the mouse on a small path or a place, or move the keyboard focus there. The path opens large with a word and a day per stage; the place lists what lies there. A tap on a path opens it on a phone as a sheet; a click on a place filters."
+      description="Hover over the progress indicator or focus it to see the date of each stage. On a phone, tap it to open the dates in a sheet. A place lists the equipment there and filters the list on click."
       code={`<HoverCard.Trigger
   aria-label="Path of B7A02"
   title="B7A02 Conference camera"
   width="34rem"
-  content={<ProgressPath label="Path" steps={steps} />}
+  content={<DescriptionList layout="compact" size="sm" items={dates} />}
 >
   <PathGlyph done={3} />
 </HoverCard.Trigger>
@@ -798,13 +797,12 @@ const HoverCardDemo = () => {
                     width="34rem"
                     content={
                       <>
-                        <ProgressPath
-                          label={`Path of ${item.number}`}
-                          steps={pathStages.map((stage, index) => ({
-                            label: stage.label,
-                            icon: stage.icon,
-                            done: index < item.days.length,
-                            detail: item.days[index] ?? "not yet",
+                        <DescriptionList
+                          layout="compact"
+                          size="sm"
+                          items={pathStages.map((stage, index) => ({
+                            term: stage.label,
+                            description: item.days[index] ?? "Not yet",
                           }))}
                         />
                         <p class="ui-hover-card-demo__next">

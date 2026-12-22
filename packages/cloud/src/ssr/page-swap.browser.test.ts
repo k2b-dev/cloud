@@ -8,6 +8,7 @@ import { buildIslands } from "../../../ssr/src/build";
 import { islandIdFromFile } from "../../../ssr/src/island-id";
 import { launchBrowser, storedCookie } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { appV2Ink } from "./app-color";
 
 setDefaultTimeout(30_000);
 const rootDir = resolve(import.meta.dir, "../..");
@@ -163,8 +164,8 @@ const trackDocuments = (page: Page) => {
   });
   return documents;
 };
-async function fixture(width = 1440, path = "/app/fixture/A") {
-  const context = await browser.newContext({ viewport: { width, height: 900 }, locale: "en", timezoneId: "UTC", reducedMotion: "reduce" });
+async function fixture(width = 1440, path = "/app/fixture/A", reducedMotion: "reduce" | "no-preference" = "reduce") {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, locale: "en", timezoneId: "UTC", reducedMotion });
   await context.addCookies([{ name: "cloud.timezone", value: "UTC", url: origin }]);
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -195,6 +196,44 @@ const swapOnce = async (f: { page: Page; documents: string[] }) => {
   expect(f.documents).toEqual([]);
 };
 const panelReady = (page: Page) => page.waitForFunction(() => document.getElementById("cloud-panel")?.dataset.state === "ready");
+
+for (const width of [390, 1440]) {
+  test(`classic and v2 columns share the document and its app colours at ${width}px`, async () => {
+    const first = width === 390 ? "v2" : "A";
+    const next = first === "A" ? "v2" : "A";
+    const f = await fixture(width, `/app/fixture/${first}`);
+    const ink = appV2Ink("#f59e0b");
+    const check = async (name: string) => {
+      await column(f.page, name);
+      expect(f.documents).toEqual([]);
+      expect(
+        await f.page.evaluate(() => {
+          const main = document.querySelector("[data-nav-root] main.layout-content-main");
+          const body = getComputedStyle(document.body);
+          return {
+            v2: main?.classList.contains("k2-ui"),
+            navigation: main?.hasAttribute("data-k2-host-navigation"),
+            light: body.getPropertyValue("--app-v2-ink-light").trim(),
+            dark: body.getPropertyValue("--app-v2-ink-dark").trim(),
+          };
+        }),
+      ).toEqual({ v2: name === "v2", navigation: name === "v2", light: ink.light, dark: ink.dark });
+    };
+    try {
+      await check(first);
+      await f.page.locator(`#to-${next}`).click();
+      await check(next);
+      await f.page.goBack();
+      await check(first);
+      await f.page.goForward();
+      await check(next);
+      await f.page.locator(`#to-${first}`).click();
+      await check(first);
+    } finally {
+      await f.close();
+    }
+  });
+}
 
 // The twenty-swap test exercises a real provider document, not an iframe-shaped mock.
 test("20 regular/fullPage swaps keep the slot, provider, draft, pending work and context", async () => {
@@ -227,7 +266,12 @@ test("20 regular/fullPage swaps keep the slot, provider, draft, pending work and
     let seq = initial.context.seq;
     for (let index = 0; index < 20; index++) {
       const name = index % 2 === 0 ? "B" : "A";
-      await swapTo(f.page, name);
+      if (index === 0) {
+        // A provider link must go through the host's swap too, preserving the provider and its unsent draft.
+        await provider.locator("#provider-page").click();
+        await column(f.page, name);
+        expect(f.documents).toEqual([]);
+      } else await swapTo(f.page, name);
       await f.page.waitForFunction((name) => {
         const frame = document.querySelector<HTMLIFrameElement>("#cloud-panel iframe");
         return JSON.parse(frame?.contentDocument?.getElementById("provider-context")?.textContent ?? "null")?.scope?.id === name;
@@ -298,10 +342,10 @@ test("a first visit in a different zone reloads once to correct displayed times"
   }
 });
 
-test("the shell skips fast swaps and finishes a visible progress bar before fading", async () => {
-  const f = await fixture(1440, "/app/fixture/runs");
+test("the shell shows progress immediately, delays only the cursor and finishes the bar before fading", async () => {
+  // Switching away from reduced motion also transitions the hidden bar back to zero.
+  const f = await fixture(1440, "/app/fixture/runs", "no-preference");
   try {
-    await f.page.emulateMedia({ reducedMotion: "no-preference" });
     const canvas = f.page.locator(".cloud-app-canvas[data-nav-shell]");
     const progress = () =>
       canvas.evaluate((el) => {
@@ -313,8 +357,14 @@ test("the shell skips fast swaps and finishes a visible progress bar before fadi
       el.removeAttribute("data-nav-pending");
     });
     // settled: a synchronous start and end must never flash, even in the first frame.
-    expect((await progress()).opacity).toBe(0);
-    await canvas.evaluate((el) => el.setAttribute("data-nav-pending", ""));
+    expect(await progress()).toEqual({ width: 0, opacity: 0 });
+    expect(
+      await canvas.evaluate(async (el) => {
+        el.setAttribute("data-nav-pending", "");
+        await Promise.resolve();
+        return [el.hasAttribute("data-nav-progress"), el.hasAttribute("data-nav-wait")];
+      }),
+    ).toEqual([true, false]);
     await f.page.waitForFunction(() => {
       const el = document.querySelector("[data-nav-progress]");
       return el && new DOMMatrix(getComputedStyle(el, "::before").transform).a > 0;
@@ -369,6 +419,7 @@ test("switching runs on a full page replaces the result for a query-only link wi
     try {
       await second.click();
       await f.page.locator("a[data-nav-loading]").waitFor();
+      await f.page.locator("[data-nav-wait]").waitFor();
       expect(await second.evaluate((link) => [getComputedStyle(link).cursor, getComputedStyle(link).textDecorationLine])).toEqual([
         "progress",
         "underline",
@@ -379,6 +430,7 @@ test("switching runs on a full page replaces the result for a query-only link wi
     }
     await see("second");
     expect(await f.page.locator("[data-nav-loading]").count()).toBe(0);
+    expect(await f.page.locator("[data-nav-wait]").count()).toBe(0);
     await f.page.goBack();
     await see("first");
     await f.page.goForward();

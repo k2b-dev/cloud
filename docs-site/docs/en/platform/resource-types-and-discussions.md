@@ -5,7 +5,7 @@ section: Platform services
 order: 564
 description: Declare resource containment, a standard reader presentation, and a discussions provider without application-specific consumers.
 tags: [capabilities, resources, discussions, authorization]
-updated: 2026-12-08
+updated: 2026-12-21
 ---
 
 # Resource types and discussions
@@ -325,6 +325,12 @@ array results remain available. Activity uses `space.activity` and
 `notebook` field. At least one is required; if both are present, their IDs must
 match. Both accept `timeZone`; notebook activity has no date presentation
 that changes with that option.
+
+For a single item, `GET /api/spaces/{id}/items/{itemId}/activity` returns
+the complete description in `row.sentence`. To put the actor below the
+change in a timeline, render `row.summary` as the title and `row.by` beside
+the time. Use only the links the server supplies in `row.origin.href` and
+`row.origin.runHref`.
 
 Spaces and Notebooks readers preserve their existing domain fields, including the item's
 `container: { ref, name, permission }`, beside `view`. Ordinary readers and

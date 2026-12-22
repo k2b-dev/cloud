@@ -50,7 +50,7 @@ describe("independent Book live metadata regression", () => {
         }),
       dom.root,
     );
-    const head = () => dom.root.querySelector('[data-k2-workspace] [data-k2-part="Tabs"]');
+    const head = () => dom.root.querySelector("[data-k2-workspace] [data-nb-book-view]");
     const write = () => head()?.querySelector<HTMLAnchorElement>('a[href*="mode=write"]') ?? null;
     try {
       const first = head();

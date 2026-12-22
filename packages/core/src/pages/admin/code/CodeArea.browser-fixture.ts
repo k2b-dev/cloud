@@ -156,12 +156,14 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
                 key: "core.code.wall_clock_ms",
                 label: locale === "de" ? "Laufzeit je Lauf" : "Wall-clock time per run",
                 who: "Lea Muster",
+                at: "2026-11-01T08:40:00.000Z",
                 when: "01.11.2026, 09:40",
               },
               {
                 key: "core.code.ai_daily_budget_usd",
                 label: locale === "de" ? "KI-Tagesbudget" : "Daily AI budget",
                 who: "Ben Schulz",
+                at: "2026-10-28T15:05:00.000Z",
                 when: "28.10.2026, 16:05",
               },
             ]

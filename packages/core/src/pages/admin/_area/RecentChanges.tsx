@@ -1,12 +1,11 @@
 import { useLocale } from "@k2b/ui";
-import { List, Row, Section } from "@k2b/ui/v2";
-import { For } from "solid-js";
+import { Digest, Section } from "@k2b/ui/v2";
 import { localizeSettingField } from "../settings/_components/setting-copy";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
 import { areaFormMessages } from "./messages";
 
 /** One stored change of a setting: who and when, the time worded by the server so both renders agree. */
-export type RecentChange = { key: string; label: string; who: string; when: string };
+export type RecentChange = { key: string; label: string; who: string; at: string; when: string };
 
 /** The latest stored changes of the given settings that name a person, newest first. */
 export const recentChanges = (
@@ -26,6 +25,7 @@ export const recentChanges = (
       // the name the form shows for the setting, in the page's language
       label: localizeSettingField(entry, locale).label,
       who: entry.updatedBy.name,
+      at: entry.updatedAt,
       when: word(entry.updatedAt),
     }));
 
@@ -47,9 +47,18 @@ export default function RecentChanges(props: { items: readonly RecentChange[] })
   const t = () => areaFormMessages.resolve([locale()]).t;
   return (
     <Section icon="history" title={t().recentChanges}>
-      <List label={t().recentChanges}>
-        <For each={props.items}>{(item) => <Row avatar={{ name: item.who }} lines={[item.label, item.who]} time={item.when} />}</For>
-      </List>
+      <Digest
+        timeline
+        label={t().recentChanges}
+        activity={props.items.map((item) => ({
+          id: item.key,
+          person: { name: item.who },
+          actor: item.who,
+          text: item.label,
+          at: item.at,
+          time: item.when,
+        }))}
+      />
     </Section>
   );
 }

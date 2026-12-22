@@ -1,3 +1,4 @@
+import { Link, swapPage } from "@k2b/ssr/nav";
 import type { MapDialogMenuItem, MapPlace, MapViewLine, MapViewMarker, MapViewOwnLocation } from "@k2b/ui";
 import { Button, ButtonLink, Checkbox, MapDialog, MapTile, NumberInput, Select, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
@@ -60,6 +61,8 @@ export function AiMapToolBlock(props: { block: ToolBlock }) {
       });
   });
   const [loadFailed, setLoadFailed] = createSignal(false);
+  const lifetime = new AbortController();
+  onCleanup(() => lifetime.abort());
   return (
     <Show
       when={parsed()}
@@ -73,27 +76,29 @@ export function AiMapToolBlock(props: { block: ToolBlock }) {
         <Show
           when={result().anchor}
           fallback={
-            <a
+            <Link
               class="ai-map__jump"
               href={`?conversation=${encodeURIComponent(result().map.conversationId)}${result().map.anchorSeq ? `&message=${result().map.anchorSeq}` : ""}#${mapAnchor(result().map.id)}`}
-              onClick={async (event) => {
-                const href = event.currentTarget.href;
+              onNavigate={async ({ url, signal: navigation }) => {
+                const signal = AbortSignal.any([navigation, lifetime.signal]);
+                if (signal.aborted) return;
+                setLoadFailed(false);
                 const target = document.getElementById(mapAnchor(result().map.id));
                 if (target) {
-                  event.preventDefault();
                   target.scrollIntoView({ block: "start", behavior: "instant" });
                   (target.querySelector<HTMLElement>(".k2b-map-tile__open") ?? target).focus({ preventScroll: true });
                 } else {
-                  event.preventDefault();
                   try {
-                    const current = responseSchema.parse(
-                      await (
-                        await fetch(`/api/ai/conversations/${encodeURIComponent(result().map.conversationId)}/maps/${result().map.id}`)
-                      ).json(),
-                    ).map;
+                    const response = await fetch(
+                      `/api/ai/conversations/${encodeURIComponent(result().map.conversationId)}/maps/${result().map.id}`,
+                      { signal },
+                    );
+                    if (!response.ok) throw new Error("MAP_LOAD_FAILED");
+                    const current = responseSchema.parse(await response.json()).map;
+                    if (signal.aborted) return;
                     // The host can be full Assistant or its panel. Keep the link's SSR/browser path
                     // when loading an older map instead of navigating the panel to the full app.
-                    const targetUrl = new URL(href);
+                    const targetUrl = new URL(url);
                     targetUrl.searchParams.set("conversation", current.conversationId);
                     if (current.anchorSeq) targetUrl.searchParams.set("message", String(current.anchorSeq));
                     targetUrl.hash = mapAnchor(current.id);
@@ -102,10 +107,11 @@ export function AiMapToolBlock(props: { block: ToolBlock }) {
                       href: destination,
                       ref: { type: "assistant.chat", id: current.conversationId },
                     });
-                    if (!handled) window.location.assign(destination);
+                    if (signal.aborted) return;
+                    if (!handled) await swapPage(destination);
                     else document.getElementById(mapAnchor(current.id))?.scrollIntoView({ block: "start" });
                   } catch {
-                    setLoadFailed(true);
+                    if (!signal.aborted) setLoadFailed(true);
                   }
                 }
               }}
@@ -114,7 +120,7 @@ export function AiMapToolBlock(props: { block: ToolBlock }) {
               <Show when={loadFailed()}>
                 <span role="alert"> · {t().failed}</span>
               </Show>
-            </a>
+            </Link>
           }
         >
           <Show

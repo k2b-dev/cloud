@@ -218,6 +218,9 @@ export function Fixture() {
             <Field name="accent" label="Akzentfarbe">
               <ColorInput value="#0f766e" swatches={["#0f766e", "#1d4ed8"]} />
             </Field>
+            <Field name="fill" label="Füllfarbe" hint="Eine freie Fläche bleibt durchsichtig.">
+              <ColorInput compact none swatches={["#0f766e", "#1d4ed8"]} />
+            </Field>
             <Field name="format" label="Format">
               <SegmentedControl
                 value="webp"

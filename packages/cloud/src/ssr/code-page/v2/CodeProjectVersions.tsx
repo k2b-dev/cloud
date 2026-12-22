@@ -1,27 +1,13 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
-import { Bar, Canvas, Pane, Text, VirtualList } from "@k2b/ui/v2";
-import { batch, createSignal, For, type JSX, Show } from "solid-js";
-import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
+import { Bar, Canvas, Pane, Text } from "@k2b/ui/v2";
+import { For, type JSX, Show } from "solid-js";
 import type { CodeVersionReadModel } from "../../../contracts/code-read-model";
-import { type CodePageData, type CodePageReady, type CodePageVersion, coreQuery, VersionListSchema } from "../data";
-import { versionStatus, withQuery } from "../page-kit";
+import type { CodePageData, CodePageReady, CodePageVersion } from "../data";
+import { versionMeta, versionStatus, versionTone } from "../page-kit";
+import { VersionHistory } from "../VersionHistory";
 import type { CodeProjectText } from "./CodeProject";
 import { CodeProjectApproval, CodeProjectDiff } from "./CodeProjectApproval";
 import { Empty } from "./parts";
-
-/** Each page of older versions asks Core for this many more, as on the v1 page. */
-const MORE = 20;
-/** A version's row: two lines (20 + 16 px), 8 px above and below, and its line (`.cp-vrow`). */
-const VERSION_ROW = 53;
-/** The error of an older page that did not load, for the continuation the list hands to `VirtualList`. */
-const OLDER_FAILED = new Error("Older versions could not be loaded.");
-
-/**
- * A version's tone as the v2 page draws it: neutral while all is well (the running version keeps a quiet word beside
- * its dot), warn while it waits for a decision or for switching on, red once revoked.
- */
-const toneOf = (tone: ReturnType<typeof versionStatus>["tone"]) =>
-  tone === "ok" ? "ok" : tone === "warn" || tone === "ai" ? "warn" : tone === "danger" ? "bad" : "none";
 
 /**
  * All versions in two panes (mockup code-ueberall v4, the files' versions list
@@ -40,11 +26,6 @@ export function CodeProjectVersions(props: {
 }) {
   const v = props.text.v;
   const t = props.text.t;
-  const [older, setOlder] = createSignal<CodePageVersion[]>([]);
-  const [more, setMore] = createSignal(props.state.moreVersions);
-  const [loading, setLoading] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
-  const all = () => [...props.state.versions, ...older()];
   const selected = () => props.state.diff?.version ?? null;
   const title = () => (selected() ? t().versionLine({ version: selected()!.number }) : t().pickVersion);
   const words = (): CodeVersionReadModel | null => {
@@ -53,44 +34,8 @@ export function CodeProjectVersions(props: {
     const models = props.state.words;
     return [models?.selected, models?.proposal, models?.current].find((model) => model?.versionId === version.id) ?? null;
   };
-  const status = (version: CodePageVersion) => versionStatus(version, props.state.active, t());
   // Loading again keeps the address, so the chosen version stays chosen.
   const retry = () => ({ label: v().tryAgain, onClick: () => void refreshCurrentPath() });
-  const meta = (version: CodePageVersion) =>
-    t().versionMeta({ name: version.createdBy?.name ?? null, date: props.text.short(version.createdAt), decision: version.decisionLabel });
-  const loadOlder = async () => {
-    const before = all().at(-1)?.number;
-    if (!before || loading()) return;
-    setLoading(true);
-    setFailed(false);
-    const result = await invokeCapabilityWithDataSchema(
-      coreQuery("code.version.list", { codeId: props.state.code.id, limit: MORE, before }),
-      VersionListSchema,
-    ).catch(() => null);
-    // one update: the list never sees the page done without its rows, which would ask for the same page again
-    batch(() => {
-      setLoading(false);
-      if (!result?.ok) return setFailed(true);
-      setOlder([
-        ...older(),
-        ...result.data.data.items.map((receipt) => ({
-          id: receipt.version.id,
-          number: receipt.version.number,
-          status: receipt.status,
-          // Names come with the page; older entries read on demand show their date only.
-          createdBy: null,
-          createdAt: receipt.version.createdAt,
-          decisionLabel: receipt.decision?.label ?? null,
-          decidedBy: null,
-          active: receipt.version.id === props.state.code.activeVersionId,
-        })),
-      ]);
-      setMore(result.data.data.nextBefore !== null);
-    });
-  };
-  // The list's continuation: the list loads the next page near its end, and after a reload or Back the pages up to
-  // the stored place.
-  const paging = { hasMore: more, loadingMore: loading, error: () => (failed() ? OLDER_FAILED : null), loadMore: loadOlder };
   return (
     <Show
       when={!props.state.versionsFailed}
@@ -113,34 +58,8 @@ export function CodeProjectVersions(props: {
               }
             >
               <Canvas label={v().versionsAll} height="fill">
-                {/* A history has no end the page knows of: only the rows in view are drawn, and the older versions load
-                  before the list's end comes into view; a page that fails says so there, with its retry. */}
                 <div class="cp-rscroll cp-vlist">
-                  <VirtualList
-                    label={v().versionsAll}
-                    items={all()}
-                    rowKey={(version) => version.id}
-                    rowHeight={VERSION_ROW}
-                    restoreKey={`code-versions:${props.state.code.id}`}
-                    paging={paging}
-                    row={(version) => (
-                      <a
-                        class="cp-vrow"
-                        href={withQuery(props.data.href, { tab: "versions", version: version().id })}
-                        aria-current={version().id === selected()?.id ? "true" : undefined}
-                      >
-                        <span class="cp-dot" data-tone={toneOf(status(version()).tone)} aria-hidden="true" />
-                        <span class="cp-vt">
-                          <b>{t().versionLine({ version: version().number })}</b>
-                          <span class="cp-vst" data-tone={toneOf(status(version()).tone)}>
-                            {" · "}
-                            {status(version()).label}
-                          </span>
-                        </span>
-                        <span class="cp-vm">{meta(version())}</span>
-                      </a>
-                    )}
-                  />
+                  <VersionHistory data={props.data} state={props.state} text={props.text} label={v().versionsAll} />
                 </div>
               </Canvas>
             </Pane>
@@ -206,16 +125,10 @@ function VersionDetail(props: {
     <>
       <section class="cp-ds">
         <p class="cp-dfacts">
-          <span class="cp-state" data-tone={toneOf(status().tone)}>
+          <span class="cp-state" data-tone={versionTone(status().tone) ?? "none"}>
             {status().label}
           </span>
-          <span>
-            {t().versionMeta({
-              name: props.version.createdBy?.name ?? null,
-              date: props.text.short(props.version.createdAt),
-              decision: props.version.decisionLabel,
-            })}
-          </span>
+          <span>{versionMeta(props.version, props.text)}</span>
         </p>
         <Show when={waits()}>
           <div class="cp-vapp">

@@ -449,7 +449,7 @@ for (const width of [1440, 390, 320])
         expect(await frame.getByText("Sending", { exact: true }).count()).toBe(0);
         expect(await frame.locator(".k2b-placeholder, .k2b-notice-card").count()).toBe(0);
         const place = await sent.evaluate((state) => {
-          const sign = state.querySelector(".k2-sign")!.getBoundingClientRect();
+          const sign = state.querySelector('[data-k2-part="Illustration"][data-name="inbox"]')!.getBoundingClientRect();
           const box = state.getBoundingClientRect();
           return { across: sign.left + sign.width / 2 - window.innerWidth / 2, top: box.top, bottom: window.innerHeight - box.bottom };
         });
@@ -614,6 +614,7 @@ const sentPanel = async (
     await page.waitForFunction(() => typeof window.unmountComposer === "function");
     const state = page.locator('[data-k2-part="Empty"][data-fill]');
     await state.waitFor();
+    expect(await state.locator('[data-k2-part="Illustration"]').getAttribute("data-name")).toBe(sent.scheduledAt ? "calendar" : "inbox");
     await run(page, state);
     expect(errors).toEqual([]);
     // Only the successful Undo may reload the document, after Mail answers.
@@ -640,7 +641,7 @@ test("the countdown reads the server's deadline and ends Undo exactly when it pa
     await state.getByText("The message goes out in 1 s.", { exact: true }).waitFor();
     expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(1);
     await page.clock.runFor(1);
-    await state.getByText("The message is on its way.", { exact: true }).waitFor();
+    await state.getByText("The message is on its way. Show the current draft", { exact: true }).waitFor();
     expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(0);
     expect(await state.getByRole("link", { name: "Show the current draft", exact: true }).count()).toBe(1);
   }));
@@ -655,7 +656,7 @@ for (const skew of [60_000, -60_000])
         await state.getByText("The message goes out in 1 s.", { exact: true }).waitFor();
         expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(1);
         await page.clock.runFor(1);
-        await state.getByText("The message is on its way.", { exact: true }).waitFor();
+        await state.getByText("The message is on its way. Show the current draft", { exact: true }).waitFor();
         expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(0);
       },
       skew,
@@ -670,7 +671,7 @@ test("a throttled timer never keeps Undo past the deadline: Undo reads the clock
     const undo = state.getByRole("button", { name: "Undo", exact: true });
     expect(await undo.count()).toBe(1);
     await undo.click();
-    await state.getByText("The message is on its way.", { exact: true }).waitFor();
+    await state.getByText("The message is on its way. Show the current draft", { exact: true }).waitFor();
     expect(cancelRequests).toBe(0);
   }));
 
@@ -680,7 +681,7 @@ test("a panel shown again reads the clock at once, before any late timer", () =>
     // playwright clock: the fake timers are the subject; the time jumps while no timer fires
     await page.clock.setSystemTime(Date.parse(now) + 25_000);
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await state.getByText("The message is on its way.", { exact: true }).waitFor();
+    await state.getByText("The message is on its way. Show the current draft", { exact: true }).waitFor();
     expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(0);
   }));
 
@@ -692,7 +693,7 @@ test("a scheduled send names its time and offers Change until that time, then it
     await page.clock.runFor(3_599_999);
     expect(await state.getByRole("button", { name: "Change", exact: true }).count()).toBe(1);
     await page.clock.runFor(1);
-    await state.getByText("The message is on its way.", { exact: true }).waitFor();
+    await state.getByText("The message is on its way. Show the current draft", { exact: true }).waitFor();
     expect(await state.getByRole("button", { name: "Change", exact: true }).count()).toBe(0);
   }));
 

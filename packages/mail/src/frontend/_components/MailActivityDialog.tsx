@@ -1,7 +1,8 @@
 import type { DateContext } from "@k2b/stdlib";
-import { ActivityList, openActivityDialog, prompts } from "@k2b/ui";
+import { Dialog, Digest, Empty, Failed, Icon, openDialog, Section } from "@k2b/ui/v2";
+import { For, Show } from "solid-js";
 import type { MailActivityEvent } from "../../service/collaboration";
-import { mailActivityEntry } from "./mail-activity-presentation";
+import { conversationActivityDays } from "./mail-activity-presentation";
 import { mailReaderMessages } from "./mail-reader-messages";
 
 /** "…" → "Show activity": what happened to the conversation as the shared timeline, newest first. */
@@ -13,24 +14,64 @@ export const openMailActivityDialog = (options: {
   locale: string;
 }): Promise<unknown> => {
   const t = mailReaderMessages.resolve([options.locale]).t;
-  if (options.unavailable)
-    return prompts.dialog<void>(
-      (close) => (
-        <ActivityList.Error
-          text={t.activityUnavailable}
-          onReload={() => {
-            close();
-            options.onRetry();
-          }}
-        />
-      ),
-      { title: t.activityTitle, icon: "ti ti-activity", size: "large" },
-    );
-  return openActivityDialog({
-    entries: () => options.activity.map((event) => mailActivityEntry(event, options.locale)),
-    title: t.activityTitle,
-    icon: "ti ti-activity",
-    emptyText: t.noActivity,
-    dateConfig: options.dateConfig,
-  });
+  const days = conversationActivityDays(options.activity, options.locale, options.dateConfig, new Date());
+  return openDialog<void>(
+    (close) => (
+      <Dialog
+        wide
+        open
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
+        title={t.activityTitle}
+        foot={null}
+      >
+        <Show
+          when={!options.unavailable}
+          fallback={
+            <Failed
+              text={t.activityUnavailable}
+              onRetry={() => {
+                close();
+                options.onRetry();
+              }}
+            />
+          }
+        >
+          <For each={days} fallback={<Empty icon="history" text={t.noActivity} />}>
+            {([day, entries]) => (
+              <Section title={day}>
+                <Digest
+                  timeline
+                  label={day}
+                  activity={entries.map((entry) => ({
+                    id: entry.id,
+                    at: entry.at,
+                    time: entry.times[0]!.time,
+                    actor: entry.actor,
+                    person: entry.avatar.kind === "person" ? { name: entry.avatar.name, image: entry.avatar.src } : undefined,
+                    icon: entry.avatar.kind === "service" ? "robot" : entry.avatar.kind === "deleted" ? "user-off" : "settings",
+                    end: (
+                      <Icon
+                        name={entry.icon.replace(/^ti ti-/, "")}
+                        tone={entry.tone === "danger" ? "bad" : undefined}
+                        label={entry.iconLabel}
+                      />
+                    ),
+                    text: entry.text,
+                    count: entry.times.length,
+                    detail:
+                      entry.times.length > 1
+                        ? () => <Digest timeline label={entry.text} activity={entry.times.map((time) => ({ ...time, text: entry.text }))} />
+                        : undefined,
+                  }))}
+                />
+              </Section>
+            )}
+          </For>
+        </Show>
+      </Dialog>
+    ),
+    options.locale,
+  );
 };

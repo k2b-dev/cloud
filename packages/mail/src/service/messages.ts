@@ -1,13 +1,25 @@
 import { sql } from "@k2b/cloud";
+import { authorizedId } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { convert } from "html-to-text";
 import { z } from "zod";
 import type { ConversationView, ConversationWorkStatus, FolderDisplay, MailSearchExpression } from "../contracts";
 import { FILING_FOLDER_ROLES, isAggregatedListing, mailListingOpenOnly, mailSearchOpenWorkTerms } from "../folder-display-rules";
 import type { MailSecurityAssessment } from "../security-contracts";
-import { conversationVisibleTo, draftVisibleTo, type MailboxAccess, messageVisibleTo, requireVisibleConversation } from "./access";
+import {
+  admitConversations,
+  conversationRule,
+  conversationVisibleTo,
+  draftVisibleTo,
+  type MailboxAccess,
+  mailboxStillOpen,
+  messageVisibleTo,
+  requireMailboxAccess,
+  requireVisibleConversation,
+} from "./access";
 import { attachmentMimeOrder } from "./attachment-order";
 import { type MailRequestContext, personalPrincipal } from "./auth";
+import { type MailObject, readableMailObject } from "./blob-objects";
 import { isUnassignedConversation, type LapsedAssignee, listLapsedAssignees } from "./collaborators";
 import {
   type ConversationCursorGroup,
@@ -26,6 +38,7 @@ import {
   staysInAggregatedViews,
 } from "./folder-display";
 import { FOLLOW_UP_VIEWS, isFollowUpConversation, isOpenConversation } from "./follow-up-scope";
+import { listParticipantsQuery, mapListParticipants } from "./list-participants";
 import { mailingListMetadata } from "./mailing-list-metadata";
 import { parseMessageProtocolFacts } from "./message-protocol";
 import { missingMessageTextSql, repairMessageText } from "./message-text-repair";
@@ -103,11 +116,59 @@ export const isEffectiveDraftsFolder = (folder: FolderRoles, folders: FolderRole
   folder.configuredRole === "drafts" ||
   (folder.providerRole === "drafts" && !folders.some((candidate) => candidate.configuredRole === "drafts"));
 
-export const listFolders = async (context: MailRequestContext, mailboxId: string): Promise<Result<MailFolderView[]>> => {
-  const access = await resolveMailExecution({ mailboxId, operation: "actorRead", conversationScoped: true, context });
+type ListingFolder = Omit<MailFolderView, "unread" | "total">;
+
+export const listFolders = (context: MailRequestContext, mailboxId: string) => readFolders(context, mailboxId, "sidebar");
+
+/** Switching lists keeps the sidebar. Only the folder roles and display rules can affect the new page. */
+export const listWorkspaceFolders = (context: MailRequestContext, mailboxId: string) => readFolders(context, mailboxId, "listing");
+
+function readFolders(context: MailRequestContext, mailboxId: string, mode: "sidebar"): Promise<Result<MailFolderView[]>>;
+function readFolders(context: MailRequestContext, mailboxId: string, mode: "listing"): Promise<Result<ListingFolder[]>>;
+async function readFolders(context: MailRequestContext, mailboxId: string, mode: "sidebar" | "listing"): Promise<Result<ListingFolder[]>> {
+  // The folder projection is local, including when synchronization is paused.
+  const access = await requireMailboxAccess(context, mailboxId, "read");
   if (!access.ok) return access;
-  const visibility = access.data.access;
-  if (!visibility) return fail(err.forbidden("Access denied"));
+  const visibility = access.data;
+  // Assigned-only access hides empty folders. Test for one visible placement even without the
+  // sidebar, never count all the messages of a mailbox just to navigate to a different folder.
+  const sidebar = mode === "sidebar";
+  const checkContents = sidebar || visibility.scope === "assigned";
+  const totals = checkContents
+    ? sql`
+    LEFT JOIN LATERAL (
+      SELECT ${sidebar ? sql`COUNT(*)::int` : sql`1`} AS total
+      FROM mail.message_placements placement
+      WHERE placement.folder_id = f.id
+        AND placement.deleted_at IS NULL
+        AND ${messageVisibleTo(visibility, sql`placement.message_id`)}
+      LIMIT 1
+    ) placement_counts ON true
+  `
+    : sql``;
+  const unread = sidebar
+    ? sql`
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*)::int AS unread
+      FROM mail.message_placements placement
+      WHERE placement.folder_id = f.id
+        AND placement.deleted_at IS NULL
+        AND ${messageVisibleTo(visibility, sql`placement.message_id`)}
+        AND NOT ('\\Seen' = ANY(placement.flags))
+        -- Like the folder's list, a work folder counts only open conversations; filing folders count everything.
+        AND (
+          COALESCE(role_override.role, f.role) IN (SELECT value FROM jsonb_array_elements_text(${FILING_FOLDER_ROLES}::jsonb))
+          OR NOT EXISTS (
+            SELECT 1
+            FROM mail.conversation_messages closed_cm
+            JOIN mail.conversations closed_c ON closed_c.id = closed_cm.conversation_id
+            WHERE closed_cm.message_id = placement.message_id
+              AND NOT ${isOpenConversation(sql`closed_c`)}
+          )
+        )
+    ) unread_counts ON true
+  `
+    : sql``;
   const rows = await sql<
     {
       id: string;
@@ -146,40 +207,17 @@ export const listFolders = async (context: MailRequestContext, mailboxId: string
       f.discovery_state,
       f.missing_since,
       f.sync_status,
-      COALESCE(placement_counts.total, 0)::int AS total,
-      COALESCE(unread_counts.unread, 0)::int AS unread
+      ${checkContents ? sql`COALESCE(placement_counts.total, 0)::int` : sql`0`} AS total,
+      ${sidebar ? sql`COALESCE(unread_counts.unread, 0)::int` : sql`0`} AS unread
     FROM mail.folders f
     JOIN mail.remote_resources rr ON rr.id = f.remote_resource_id
     LEFT JOIN mail.folder_role_overrides role_override
       ON role_override.mailbox_id = rr.mailbox_id
      AND role_override.folder_id = f.id
-    LEFT JOIN LATERAL (
-      SELECT COUNT(*)::int AS total
-      FROM mail.message_placements placement
-      WHERE placement.folder_id = f.id
-        AND placement.deleted_at IS NULL
-        AND ${messageVisibleTo(visibility, sql`placement.message_id`)}
-    ) placement_counts ON true
-    LEFT JOIN LATERAL (
-      SELECT COUNT(*)::int AS unread
-      FROM mail.message_placements placement
-      WHERE placement.folder_id = f.id
-        AND placement.deleted_at IS NULL
-        AND ${messageVisibleTo(visibility, sql`placement.message_id`)}
-        AND NOT ('\\Seen' = ANY(placement.flags))
-        -- Like the folder's list, a work folder counts only open conversations; filing folders count everything.
-        AND (
-          COALESCE(role_override.role, f.role) IN (SELECT value FROM jsonb_array_elements_text(${FILING_FOLDER_ROLES}::jsonb))
-          OR NOT EXISTS (
-            SELECT 1
-            FROM mail.conversation_messages closed_cm
-            JOIN mail.conversations closed_c ON closed_c.id = closed_cm.conversation_id
-            WHERE closed_cm.message_id = placement.message_id
-              AND NOT ${isOpenConversation(sql`closed_c`)}
-          )
-        )
-    ) unread_counts ON true
+    ${totals}
+    ${unread}
     WHERE rr.mailbox_id = ${mailboxId}::uuid
+      AND ${mailboxStillOpen(mailboxId)}
       AND NOT (f.discovery_state = 'missing' AND f.dismissed_at IS NOT NULL)
     ORDER BY
       CASE f.role
@@ -197,14 +235,16 @@ export const listFolders = async (context: MailRequestContext, mailboxId: string
   // Sync hands the Drafts folder to the draft projection, not to placements: it holds the mailbox's drafts.
   const roles = rows.map((row) => ({ providerRole: row.provider_role, configuredRole: row.configured_role }));
   const draftsFolders = roles.map((folder) => isEffectiveDraftsFolder(folder, roles));
-  const [draftCount] = draftsFolders.includes(true)
-    ? await sql<{ total: number }[]>`
-        SELECT COUNT(*)::int AS total
+  const [draftCount] =
+    checkContents && draftsFolders.includes(true)
+      ? await sql<{ total: number }[]>`
+        SELECT ${sidebar ? sql`COUNT(*)::int` : sql`1`} AS total
         FROM mail.drafts d
         WHERE d.mailbox_id = ${mailboxId}::uuid AND d.origin = 'user' AND d.state = 'draft'
           AND ${draftVisibleTo(visibility, sql`d`)}
+        LIMIT 1
       `
-    : [];
+      : [];
   const displayStates = folderDisplayStates(
     rows.map((row) => ({
       id: row.id,
@@ -217,30 +257,29 @@ export const listFolders = async (context: MailRequestContext, mailboxId: string
     })),
   );
   return ok(
-    rows
-      .map((row, index) => {
-        const draftsFolder = draftsFolders[index];
-        return {
-          ...displayStates.get(row.id)!,
-          id: row.id,
-          parentId: row.parent_id,
-          name: row.name,
-          role: row.role,
-          providerRole: row.provider_role,
-          configuredRole: row.configured_role,
-          selectable: row.selectable,
-          display: row.display,
-          namespaceKinds: row.namespace_kinds,
-          discoveryState: row.discovery_state,
-          missingSince: row.missing_since ? toIso(row.missing_since) : null,
-          syncStatus: row.sync_status,
-          total: draftsFolder ? (draftCount?.total ?? 0) : row.total,
-          unread: draftsFolder ? 0 : row.unread,
-        };
-      })
-      .filter((folder) => visibility.scope === "mailbox" || folder.total > 0),
+    rows.flatMap((row, index) => {
+      const draftsFolder = draftsFolders[index];
+      const total = draftsFolder ? (draftCount?.total ?? 0) : row.total;
+      if (visibility.scope === "assigned" && !total) return [];
+      const folder = {
+        ...displayStates.get(row.id)!,
+        id: row.id,
+        parentId: row.parent_id,
+        name: row.name,
+        role: row.role,
+        providerRole: row.provider_role,
+        configuredRole: row.configured_role,
+        selectable: row.selectable,
+        display: row.display,
+        namespaceKinds: row.namespace_kinds,
+        discoveryState: row.discovery_state,
+        missingSince: row.missing_since ? toIso(row.missing_since) : null,
+        syncStatus: row.sync_status,
+      };
+      return [sidebar ? { ...folder, total, unread: draftsFolder ? 0 : row.unread } : folder];
+    }),
   );
-};
+}
 
 export type ConversationSummary = {
   kept: boolean;
@@ -249,6 +288,7 @@ export type ConversationSummary = {
   subject: string;
   participantSummary: string;
   participantLabels: string[];
+  participantAddress?: string;
   latestMessageAt: string;
   workStatus: "needs_action" | "waiting" | "done";
   assigneeUserIds: string[];
@@ -274,6 +314,7 @@ type DbConversation = {
   subject: string;
   participant_summary: string;
   participant_labels: unknown;
+  participant_address: string | null;
   latest_message_at: Date | string;
   work_status: ConversationSummary["workStatus"];
   assignee_user_ids: string[];
@@ -292,10 +333,11 @@ type DbConversation = {
 };
 
 const unreadFolderIdsSchema = z.array(z.uuid());
-const participantLabelsSchema = z.array(z.string().trim().min(1));
 
 const includedPlacementCondition = (excludedFolderIds: readonly string[]) => (folderId: Bun.SQL.Query<unknown>) =>
-  sql`
+  excludedFolderIds.length === 0
+    ? sql`true`
+    : sql`
   NOT (${folderId} IN (
     SELECT value::uuid FROM jsonb_array_elements_text(${excludedFolderIds}::jsonb)
   ))
@@ -422,6 +464,7 @@ export const conversationCandidatesQuery = (params: {
     SELECT c.*
     FROM mail.conversations c
     WHERE c.mailbox_id = ${params.mailboxId}::uuid
+      AND ${mailboxStillOpen(params.mailboxId)}
       AND ${conversationVisibleTo(params.visibility, sql`c.id`)}
       AND ${params.openOnly ? isOpenConversation(sql`c`) : sql`true`}
       AND ${params.status ? sql`c.work_status = ${params.status}` : sql`true`}
@@ -447,7 +490,7 @@ export const conversationCandidatesQuery = (params: {
               LEFT JOIN mail.message_placements visible_mp
                 ON visible_mp.message_id = visible_cm.message_id
                AND visible_mp.deleted_at IS NULL
-               AND ${params.excludedFolderIds.length === 0 ? sql`true` : includedPlacement(sql`visible_mp.folder_id`)}
+               AND ${includedPlacement(sql`visible_mp.folder_id`)}
               LEFT JOIN mail.outbox_submissions visible_outbox
                 ON visible_outbox.message_id = visible_cm.message_id
                AND visible_outbox.state <> 'cancelled'
@@ -487,16 +530,10 @@ export const listConversations = async ({
   cursor?: string;
   limit?: number;
 }): Promise<Result<{ items: ConversationSummary[]; nextCursor: string | null; openOnly: boolean }>> => {
-  const access = await resolveMailExecution({
-    mailboxId: input.mailboxId,
-    operation: "actorRead",
-    conversationScoped: true,
-    context: input.context,
-  });
+  const access = await admitConversations(input.context, input.mailboxId, "read");
   if (!access.ok) return access;
-  const params = { ...input, mailboxId: access.data.mailboxId };
+  const params = { ...input, mailboxId: authorizedId(access.data.proof, conversationRule, "read") };
   const visibility = access.data.access;
-  if (!visibility) return fail(err.forbidden("Access denied"));
   const limit = Math.min(Math.max(Math.floor(params.limit ?? 50), 1), 100);
   const currentUserId = personalPrincipal(params.context).id;
   const view = params.view ?? null;
@@ -574,6 +611,7 @@ export const listConversations = async ({
       c.subject,
       c.participant_summary,
       participant_state.labels AS participant_labels,
+      participant_state.address AS participant_address,
       c.latest_message_at,
       c.work_status,
       COALESCE((SELECT array_agg(a.principal_id::text ORDER BY a.assigned_at, a.principal_id) FROM mail.conversation_assignees a WHERE a.conversation_id = c.id), ARRAY[]::text[]) AS assignee_user_ids,
@@ -582,10 +620,10 @@ export const listConversations = async ({
       c.updated_at,
       ${conversationSortColumn(view)} AS sort_date,
       to_char(${conversationSortColumn(view)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at,
-      cardinality(unread_state.folder_ids) > 0 AS unread,
-      unread_state.folder_ids AS unread_folder_ids,
-      active_state.folder_ids AS active_folder_ids,
-      COALESCE(flagged_state.present, false) AS flagged,
+      cardinality(placement.unread) > 0 AS unread,
+      placement.unread AS unread_folder_ids,
+      placement.folder_ids AS active_folder_ids,
+      COALESCE(placement.flagged, false) AS flagged,
       COALESCE(attachment_state.count, 0) AS attachment_count,
       (
         SELECT COUNT(*)::int FROM mail.conversation_messages count_cm WHERE count_cm.conversation_id = c.id
@@ -596,23 +634,24 @@ export const listConversations = async ({
       -- often Sent or Gmail's All Mail rather than the folder the user acts on.
       CASE
         WHEN ${folderId}::uuid IS NOT NULL THEN ${folderId}::uuid
-        WHEN cardinality(active_state.folder_ids) = 1 THEN active_state.folder_ids[1]::uuid
+        WHEN cardinality(placement.folder_ids) = 1 THEN placement.folder_ids[1]::uuid
         ELSE NULL
       END AS folder_id
     FROM candidates c
+    -- Unread, flagged and source folders all refer to the same visible copies of this page.
     LEFT JOIN LATERAL (
-      SELECT ARRAY(
-        SELECT DISTINCT unread_mp.folder_id::text
-        FROM mail.conversation_messages unread_cm
-        JOIN mail.message_placements unread_mp ON unread_mp.message_id = unread_cm.message_id
-        WHERE unread_cm.conversation_id = c.id
-          AND unread_mp.deleted_at IS NULL
-          AND ${includedPlacement(sql`unread_mp.folder_id`)}
-          AND NOT ('\\Seen' = ANY(unread_mp.flags))
-          AND (${folderId}::uuid IS NULL OR unread_mp.folder_id = ${folderId}::uuid)
-        ORDER BY unread_mp.folder_id::text
-      ) AS folder_ids
-    ) unread_state ON true
+      SELECT
+        COALESCE(array_agg(DISTINCT mp.folder_id::text ORDER BY mp.folder_id::text), ARRAY[]::text[]) AS folder_ids,
+        COALESCE(array_agg(DISTINCT mp.folder_id::text ORDER BY mp.folder_id::text)
+          FILTER (WHERE NOT ('\\Seen' = ANY(mp.flags))), ARRAY[]::text[]) AS unread,
+        bool_or('\\Flagged' = ANY(mp.flags)) AS flagged
+      FROM mail.conversation_messages cm
+      JOIN mail.message_placements mp ON mp.message_id = cm.message_id
+      WHERE cm.conversation_id = c.id
+        AND mp.deleted_at IS NULL
+        AND ${includedPlacement(sql`mp.folder_id`)}
+        AND ${folderId ? sql`mp.folder_id = ${folderId}::uuid` : sql`true`}
+    ) placement ON true
     LEFT JOIN LATERAL (
       SELECT reference.value
       FROM mail.conversation_references reference
@@ -621,67 +660,20 @@ export const listConversations = async ({
       LIMIT 1
     ) primary_reference ON true
     LEFT JOIN LATERAL (
-      SELECT ARRAY(
-        SELECT DISTINCT active_mp.folder_id::text
-        FROM mail.conversation_messages active_cm
-        JOIN mail.message_placements active_mp ON active_mp.message_id = active_cm.message_id
-        WHERE active_cm.conversation_id = c.id
-          AND active_mp.deleted_at IS NULL
-          AND ${includedPlacement(sql`active_mp.folder_id`)}
-          AND (${folderId}::uuid IS NULL OR active_mp.folder_id = ${folderId}::uuid)
-        ORDER BY active_mp.folder_id::text
-      ) AS folder_ids
-    ) active_state ON true
-    LEFT JOIN LATERAL (
       SELECT
         mc.id AS message_id,
-        LEFT(COALESCE(mc.plain_text, ''), 320) AS preview,
-        EXISTS (
-          SELECT 1
-          FROM mail.message_addresses sender
-          JOIN mail.sender_identities identity
-            ON identity.mailbox_id = c.mailbox_id
-           AND lower(identity.from_address) = sender.normalized_email
-          WHERE sender.message_id = mc.id AND sender.role = 'from'
-        ) AS outbound
+        LEFT(COALESCE(mc.plain_text, ''), 320) AS preview
       FROM mail.conversation_messages cm
       JOIN mail.message_contents mc ON mc.id = cm.message_id
       WHERE cm.conversation_id = c.id
+        AND mc.mailbox_id = c.mailbox_id
         AND NOT ${isUnsentOutboundMessage(sql`mc.id`)}
       ORDER BY mc.internal_date DESC, mc.id DESC
       LIMIT 1
     ) latest ON true
     LEFT JOIN LATERAL (
-      SELECT ARRAY(
-        SELECT participant.label
-        FROM (
-          SELECT DISTINCT ON (address.normalized_email)
-            address.normalized_email,
-            COALESCE(NULLIF(address.display_name, ''), address.email) AS label,
-            CASE address.role WHEN 'to' THEN 0 WHEN 'cc' THEN 1 WHEN 'bcc' THEN 2 ELSE 3 END AS role_order,
-            address.position
-          FROM mail.message_addresses address
-          WHERE address.message_id = latest.message_id
-            AND (
-              (latest.outbound AND address.role IN ('to', 'cc', 'bcc'))
-              OR (NOT latest.outbound AND address.role = 'from')
-            )
-          ORDER BY address.normalized_email, role_order, address.position
-        ) participant
-        ORDER BY participant.role_order, participant.position, participant.normalized_email
-      ) AS labels
+      ${listParticipantsQuery(sql`latest.message_id`, sql`c.mailbox_id`)}
     ) participant_state ON true
-    LEFT JOIN LATERAL (
-      SELECT true AS present
-      FROM mail.conversation_messages flagged_cm
-      JOIN mail.message_placements flagged_mp ON flagged_mp.message_id = flagged_cm.message_id
-      WHERE flagged_cm.conversation_id = c.id
-        AND flagged_mp.deleted_at IS NULL
-        AND ${includedPlacement(sql`flagged_mp.folder_id`)}
-        AND '\\Flagged' = ANY(flagged_mp.flags)
-        AND (${folderId}::uuid IS NULL OR flagged_mp.folder_id = ${folderId}::uuid)
-      LIMIT 1
-    ) flagged_state ON true
     LEFT JOIN LATERAL (
       SELECT COUNT(*)::int AS count
       FROM mail.conversation_messages attachment_cm
@@ -698,7 +690,7 @@ export const listConversations = async ({
     primaryReference: row.primary_reference,
     subject: row.subject,
     participantSummary: row.participant_summary,
-    participantLabels: participantLabelsSchema.parse(row.participant_labels),
+    ...mapListParticipants(row),
     latestMessageAt: toIso(row.latest_message_at),
     workStatus: row.work_status,
     assigneeUserIds: row.assignee_user_ids,
@@ -1321,6 +1313,7 @@ export const conversationMessageDetailsQuery = (params: {
   conversationId: string;
   preferredFolderId?: string | null;
   limit: number;
+  readerId?: string;
 }) => sql`
     WITH selected_messages AS (
       SELECT conversation_message.message_id
@@ -1331,7 +1324,15 @@ export const conversationMessageDetailsQuery = (params: {
       ORDER BY content.internal_date DESC, content.id DESC
       LIMIT ${params.limit}
     )
-    SELECT ${messageDetailSelect()}
+    SELECT ${messageDetailSelect()},
+      COALESCE(NULLIF(mc.in_reply_to, ''), mc.reference_ids[array_upper(mc.reference_ids, 1)]) AS parent_header,
+      CASE WHEN delivery.command_id IS NOT NULL THEN (
+        SELECT jsonb_build_object('name', COALESCE(NULLIF(person.display_name, ''), person.uid),
+          'mine', (command.actor_id = ${params.readerId ?? null}::uuid) IS TRUE)
+        FROM mail.commands command
+        JOIN auth.users person ON person.id = command.actor_id
+        WHERE command.id = delivery.command_id AND command.actor_kind = 'user' AND command.mailbox_id = mc.mailbox_id
+      ) END AS writer
     FROM selected_messages selected_message
     JOIN mail.message_contents mc ON mc.id = selected_message.message_id
     ${messageSummaryJoins(params.preferredFolderId)}
@@ -1341,6 +1342,13 @@ export const conversationMessageDetailsQuery = (params: {
     ORDER BY mc.internal_date, mc.id
 `;
 
+// The shared From address does not identify a colleague. Only a recorded send can say who wrote it.
+// No account ID or reference outside the visible conversation leaves the service.
+export type ConversationMessageDetail = MessageDetail & {
+  writer?: { name: string; mine: boolean };
+  parentMessageId?: string;
+};
+
 export const listConversationMessageDetails = async ({
   ...input
 }: {
@@ -1349,7 +1357,7 @@ export const listConversationMessageDetails = async ({
   conversationId: string;
   preferredFolderId?: string | null;
   limit?: number;
-}): Promise<Result<MessageDetail[]>> => {
+}): Promise<Result<ConversationMessageDetail[]>> => {
   const access = await resolveMailExecution({
     mailboxId: input.mailboxId,
     operation: "actorRead",
@@ -1363,13 +1371,17 @@ export const listConversationMessageDetails = async ({
   const visible = await requireVisibleConversation(visibility, params.conversationId);
   if (!visible.ok) return visible;
   const limit = Math.min(Math.max(Math.floor(params.limit ?? 50), 1), 100);
-  const rows = await sql<DbMessageDetail[]>`${conversationMessageDetailsQuery({
+  const reader = personalPrincipal(params.context);
+  const rows = await sql<
+    (DbMessageDetail & { parent_header: string | null; writer: ConversationMessageDetail["writer"] | null })[]
+  >`${conversationMessageDetailsQuery({
     mailboxId: params.mailboxId,
     conversationId: params.conversationId,
     preferredFolderId: params.preferredFolderId,
+    readerId: reader.kind === "user" ? reader.id : undefined,
     limit,
   })}`;
-  return attachMessageMetadata(
+  const result = await attachMessageMetadata(
     params.context,
     params.mailboxId,
     (
@@ -1381,6 +1393,20 @@ export const listConversationMessageDetails = async ({
         signal: params.context.signal,
       })
     ).map(mapMessageDetail),
+  );
+  if (!result.ok) return result;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const visibleIds = new Set(result.data.map((message) => message.messageId));
+  return ok(
+    result.data.map((message) => {
+      const row = byId.get(message.id);
+      const parent = row?.parent_header;
+      return {
+        ...message,
+        ...(row?.writer ? { writer: row.writer } : {}),
+        ...(parent && visibleIds.has(parent) && parent !== message.messageId ? { parentMessageId: parent } : {}),
+      };
+    }),
   );
 };
 
@@ -1419,6 +1445,7 @@ export const getMessage = async ({
 };
 
 export type AttachmentDownload = {
+  object?: MailObject;
   blobId: string;
   total: number;
   chunkSize: number;
@@ -1461,6 +1488,9 @@ export const openAttachment = async ({
       byte_length: string | number;
       chunk_size: number;
       chunk_count: number;
+      object_id: string | null;
+      object_bucket: string | null;
+      copy_error: string | null;
     }[]
   >`
     SELECT
@@ -1470,7 +1500,7 @@ export const openAttachment = async ({
       blob.content_hash,
       blob.byte_length,
       blob.chunk_size,
-      blob.chunk_count
+      blob.chunk_count, blob.object_id, blob.object_bucket, blob.copy_error
     FROM mail.attachments a
     JOIN mail.message_contents mc ON mc.id = a.message_id
     JOIN mail.message_part_blobs blob ON blob.id = a.blob_id AND blob.complete = true
@@ -1495,7 +1525,7 @@ export const openAttachment = async ({
     attachment.chunk_size <= 0 ||
     !Number.isSafeInteger(attachment.chunk_count) ||
     attachment.chunk_count < 0 ||
-    (total === 0 ? attachment.chunk_count !== 0 : attachment.chunk_count === 0)
+    (!attachment.object_id && (total === 0 ? attachment.chunk_count !== 0 : attachment.chunk_count === 0))
   ) {
     return fail(err.internal("Attachment metadata is invalid"));
   }
@@ -1504,69 +1534,11 @@ export const openAttachment = async ({
     total,
     chunkSize: attachment.chunk_size,
     chunkCount: attachment.chunk_count,
+    object: readableMailObject(attachment),
     contentHash: attachment.content_hash,
     contentType: attachment.content_type,
     filename: attachment.filename,
   });
 };
 
-export const createAttachmentStream = (params: {
-  blobId: string;
-  chunkSize: number;
-  chunkCount: number;
-  start: number;
-  endExclusive: number;
-  /** Runs before each chunk; `last` is true before the final one. */
-  assertCurrentAccess?: (last: boolean) => Promise<void>;
-}): ReadableStream<Uint8Array> => {
-  const firstPosition = Math.floor(params.start / params.chunkSize);
-  const lastPosition = params.endExclusive > params.start ? Math.floor((params.endExclusive - 1) / params.chunkSize) : firstPosition - 1;
-  let nextPosition = firstPosition;
-  let buffered: Array<{ position: number; bytes: Uint8Array }> = [];
-  let cancelled = false;
-
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      if (cancelled) return;
-      if (nextPosition > lastPosition) {
-        controller.close();
-        return;
-      }
-      await params.assertCurrentAccess?.(nextPosition === lastPosition);
-      if (buffered.length === 0) {
-        const batchEnd = Math.min(lastPosition, nextPosition + 7);
-        buffered = await sql<{ position: number; bytes: Uint8Array }[]>`
-          SELECT position, bytes
-          FROM mail.message_part_chunks
-          WHERE blob_id = ${params.blobId}::uuid
-            AND position BETWEEN ${nextPosition} AND ${batchEnd}
-          ORDER BY position
-        `;
-      }
-      const chunk = buffered.shift();
-      if (!chunk || chunk.position !== nextPosition || chunk.position >= params.chunkCount) {
-        controller.error(new Error("Attachment blob is incomplete"));
-        return;
-      }
-      const chunkStart = chunk.position * params.chunkSize;
-      const startInChunk = Math.max(0, params.start - chunkStart);
-      const endInChunk = Math.min(chunk.bytes.byteLength, params.endExclusive - chunkStart);
-      const bytes = chunk.bytes.subarray(startInChunk, endInChunk);
-      nextPosition += 1;
-      controller.enqueue(bytes);
-    },
-    cancel() {
-      cancelled = true;
-      buffered = [];
-    },
-  });
-};
-
-export const readAttachmentPrefix = async (blobId: string, byteLength = 16): Promise<Uint8Array> => {
-  const [row] = await sql<{ bytes: Uint8Array }[]>`
-    SELECT substring(bytes FROM 1 FOR ${Math.min(Math.max(Math.floor(byteLength), 1), 64)}) AS bytes
-    FROM mail.message_part_chunks
-    WHERE blob_id = ${blobId}::uuid AND position = 0
-  `;
-  return row?.bytes ?? new Uint8Array();
-};
+export { createAttachmentStream, readAttachmentPrefix } from "./message-blobs";

@@ -5,7 +5,7 @@ section: Reference
 order: 1251
 description: Apply the application migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-12
+updated: 2026-12-18
 ---
 
 # Application migrations
@@ -287,6 +287,18 @@ No database migration or per-warning setting is required.
 
 Historical change. In-app Help has since been removed; see [the removal note](/en/docs/operations/in-app-help-removal).
 
+## Contacts indexes missing email addresses and phone numbers
+
+No operator action is required. Contacts builds indexes in the background and
+counts email addresses and phone numbers for existing contacts in batches of
+up to 500. Allow extra database I/O and disk space during the upgrade.
+Contacts skips locked rows and retries unfinished work every minute. A restart
+resumes the work. Filters check the original records until the counts are ready.
+
+Database triggers keep the counts current, including writes from older replicas.
+Changing an address or phone list adds work to the transaction. Updating the
+counts alone leaves contact timestamps unchanged and sends no contact events.
+
 ## Contacts requires finished short IDs
 
 Contacts creates `short_id` as a required column on books, contacts, tags, and
@@ -360,7 +372,7 @@ are unchanged. Operators must update Core and Assistant together; see
 A Mail conversation can have up to 20 assignees, and a mailbox grant can cover
 only the conversations assigned to a person. The single assignee fields are
 gone without an alias; see
-[Assign conversations and limit access to them](/en/apps/mail#assign-conversations-and-limit-access-to-them).
+[Assign conversations and limit access to them](/en/apps/mail/guide#assign-conversations-and-limit-access-to-them).
 
 | Before | Now |
 | --- | --- |
@@ -440,7 +452,7 @@ and [operator migration steps](/en/docs/operations/outgoing-mail#move-an-applica
 Writers can now arrange the notes of a level in Notebooks; the sidebar, Book,
 export, and `cld notebooks ls` and `tree` follow that order. A level whose notes
 all have `position` 0 reads by title, and arranging one note numbers the whole
-level from 1. See [Notebooks](/en/apps/notebooks#use-notebooks).
+level from 1. See [Notebooks](/en/apps/notebooks/guide#use-notebooks).
 
 The first start of this release sets every existing `position` to 0 once and
 records that in `notebooks.data_migrations`. Earlier releases stored the
@@ -478,8 +490,8 @@ an affected folder alphabetically from its menu.
 This breaking Assistant change replaces the `ui` tree with HTML apps. An app's
 interface is now `index.html`, optional `style.css` and `app.js`, and further
 JavaScript modules, running in a locked frame with the same `cloud` library as
-scripts. See [Assistant](/en/apps/assistant#build-apps-as-html). Existing app
-source is not migrated: an app without `index.html` has no interface until it is
+scripts. For later releases, see [Studio retirement](/en/docs/operations/studio-retirement).
+Existing app source is not migrated: an app without `index.html` has no interface until it is
 rebuilt, for example with **Edit**, and its published actions keep working.
 
 | Previous | Replacement |
@@ -492,7 +504,7 @@ rebuilt, for example with **Edit**, and its published actions keep working.
 | `code_present({runId, title})` | `code_present({title, files})` for a one-off app, `code_present({id})` for a saved app |
 | `code_run({id})` on an app with a GUI | `code_open` or `code_present`; `code_run` refuses an `index.html` entry |
 | Runner route `GET /api/assistant/runner/:id/compiled` | `GET /api/assistant/runner/:id/app` returns published files and the viewer context |
-| Public links to apps | switched off for now; see [Assistant](/en/apps/assistant#standalone-apps-and-public-links) |
+| Public links to apps | switched off for now; see [Studio retirement](/en/docs/operations/studio-retirement) |
 
 Chat presentations saved as UI-tree snapshots cannot be shown anymore. The
 Assistant startup migration clears them once and stores new presentations as
@@ -597,7 +609,7 @@ a Spaces link, a Grids resource field, Assistant App data, a copied reference,
 or a `cld filesv2` file ID, it answers `not_found` until Files runs this
 release or a later one again.
 
-See [Refer to files and folders](/en/apps/filesv2#refer-to-files-and-folders).
+See [Refer to files and folders](/en/apps/filesv2/automation#refer-to-files-and-folders).
 
 ## Files supports Filegate 7
 
@@ -640,7 +652,7 @@ A Mail folder's sidebar switch became a display with three values:
 in `folder_only` or `hidden` folders leaves All mail, the work views except
 Assigned to me and Send problems, their counts, the cross-mailbox overview, and
 the agent tools that list them; search and saved views still find it. See
-[Mail](/en/apps/mail#choose-where-a-folder-s-mail-appears).
+[Mail](/en/apps/mail/guide#choose-where-a-folder-s-mail-appears).
 
 Folders that were hidden from the sidebar keep their mail out of those views
 from now on, including folders older versions hid on discovery because they

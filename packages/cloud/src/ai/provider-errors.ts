@@ -92,6 +92,7 @@ export const withProviderErrors = (provider: Provider, providerId?: string): Pro
       transport?.status ? { status: transport.status } : transportFailed(transport) ? new TypeError() : fallback;
     let iterator: AsyncIterator<StreamEvent> | undefined;
     const shownCallIds = new Set<string>();
+    const previewedBlocks = new Set<string>();
     try {
       const activeIterator = provider.stream(observeTransport(request, (report) => (transport = report)))[Symbol.asyncIterator]();
       iterator = activeIterator;
@@ -116,6 +117,13 @@ export const withProviderErrors = (provider: Provider, providerId?: string): Pro
           if (providerId && !request.signal?.aborted) await recordAiProviderStatus(providerId, classifyProviderFailure(failure({})));
         }
         if (event.type === "tool_args_delta") shownCallIds.add(event.callId);
+        // The normalizer replays a previewed tool's entire JSON between block_start and block_end.
+        // Cloud consumes the preview and the final parsed call. Passing the replay to accounting
+        // would charge both copies when the stream stops before the final block.
+        if (event.type === "block_start" && event.kind === "tool_call" && event.callId && shownCallIds.has(event.callId))
+          previewedBlocks.add(event.blockId);
+        if (event.type === "block_delta" && previewedBlocks.has(event.blockId)) continue;
+        if (event.type === "block_end") previewedBlocks.delete(event.blockId);
         yield event.type === "issue" ? { type: "issue", issue: providerIssue(event.issue, request.tools, shownCallIds) } : event;
       }
       if (providerId && !failed && !request.signal?.aborted)

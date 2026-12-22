@@ -1,0 +1,71 @@
+import type { AiModelPricing } from "@k2b/cloud/shared";
+import { Field, Input, Text, useLocale } from "@k2b/ui/v2";
+import { Show } from "solid-js";
+import { aiAreaMessages } from "./messages";
+
+export function tokenDraft(price?: AiModelPricing | null) {
+  const tokens = price && "inputPerMillion" in price ? price : null;
+  return {
+    inputPerMillion: tokens?.inputPerMillion ?? null,
+    outputPerMillion: tokens?.outputPerMillion ?? null,
+    cacheReadPerMillion: tokens?.cacheReadPerMillion ?? null,
+    cacheWritePerMillion: tokens?.cacheWritePerMillion ?? null,
+  };
+}
+
+type Prices = ReturnType<typeof tokenDraft>;
+
+export function tokenPricing({ inputPerMillion, outputPerMillion, cacheReadPerMillion, cacheWritePerMillion }: Prices) {
+  if (inputPerMillion === null || outputPerMillion === null) return null;
+  return {
+    inputPerMillion,
+    outputPerMillion,
+    ...(cacheReadPerMillion !== null ? { cacheReadPerMillion } : {}),
+    ...(cacheWritePerMillion !== null ? { cacheWritePerMillion } : {}),
+  };
+}
+
+export function PriceFields(props: {
+  value: Prices;
+  unit: string | null;
+  example?: string;
+  disabled: boolean;
+  onChange: (values: Partial<Prices>) => void;
+}) {
+  const locale = useLocale();
+  const t = () => aiAreaMessages.resolve([locale()]).t;
+  function rate(key: keyof Prices) {
+    return (
+      <Input
+        type="number"
+        min={0}
+        value={String(props.value[key] ?? "")}
+        disabled={props.disabled}
+        end={<Show when={props.unit}>{(unit) => <Text type="meta">{t().perMillion({ unit: unit() })}</Text>}</Show>}
+        onInput={(raw) => props.onChange({ [key]: raw.trim() === "" ? null : Number(raw) })}
+      />
+    );
+  }
+  return (
+    <>
+      <Field.Row>
+        <Field label={t().inPrice} hint={props.example}>
+          {rate("inputPerMillion")}
+        </Field>
+        <Field label={t().outPrice}>{rate("outputPerMillion")}</Field>
+      </Field.Row>
+      <Field.Row>
+        <Field
+          label={t().cachedInput}
+          optional={t().optional}
+          hint={(props.value.cacheReadPerMillion ?? 0) > (props.value.inputPerMillion ?? Infinity) ? t().cacheFallback : undefined}
+        >
+          {rate("cacheReadPerMillion")}
+        </Field>
+        <Field label={t().cacheWrite} optional={t().optional}>
+          {rate("cacheWritePerMillion")}
+        </Field>
+      </Field.Row>
+    </>
+  );
+}

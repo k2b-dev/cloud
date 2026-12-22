@@ -9,6 +9,7 @@ const controlMessages = i18n.define({
       amountIncoming: "incoming",
       amountOutgoing: "outgoing",
       removeValue: ({ label }: { label: string }) => `Remove ${label}`,
+      done: "Done",
       chooseOne: "Choose at least one option.",
       notAnAddress: ({ text }: { text: string }) => `“${text}” is not an e-mail address.`,
       tooManyAddresses: ({ max, left }: { max: number; left: number }) =>
@@ -23,6 +24,7 @@ const controlMessages = i18n.define({
       noImage: "No image",
       imageFailed: "The image could not be read. Choose another one.",
       pickColor: "Pick a colour",
+      customColor: "Custom colour",
       noColor: "No colour",
       colorArea: "Saturation and brightness",
       hue: "Hue",
@@ -53,6 +55,7 @@ const controlMessages = i18n.define({
       amountIncoming: "eingehend",
       amountOutgoing: "ausgehend",
       removeValue: ({ label }: { label: string }) => `${label} entfernen`,
+      done: "Fertig",
       chooseOne: "Mindestens eine Option auswählen.",
       notAnAddress: ({ text }: { text: string }) => `„${text}“ ist keine E-Mail-Adresse.`,
       tooManyAddresses: ({ max, left }: { max: number; left: number }) =>
@@ -67,6 +70,7 @@ const controlMessages = i18n.define({
       noImage: "Kein Bild",
       imageFailed: "Das Bild ließ sich nicht lesen. Ein anderes Bild auswählen.",
       pickColor: "Farbe wählen",
+      customColor: "Eigene Farbe",
       noColor: "Keine Farbe",
       colorArea: "Sättigung und Helligkeit",
       hue: "Farbton",

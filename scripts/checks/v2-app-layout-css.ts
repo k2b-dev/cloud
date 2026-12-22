@@ -32,9 +32,10 @@ import type { Finding, Rule } from "./rule";
  *
  * A screen ported from its mockup (the MOCKUP-PORT standard) may split its markup into components: a file named
  * `*.port.tsx`, beside its `*.port.css`, draws the mockup's markup with `class` and `classList` on its own elements and
- * uses v2 controls in it (Menu, Button, Avatar). It writes no `style`, puts no class on a v2 part and carries the other
- * limits above; the root of each component it exports carries `data-port` (where the root is a plain element, so the
- * rule can see it; `measureV2Layout` then measures the markup). Every JSX use of a component imported from a
+ * uses v2 controls in it (Menu, Button, Avatar). The SSR Link is the port's own anchor with navigation behavior.
+ * A port writes no `style`, puts no class on a v2 part and carries the other limits above. When the exported
+ * component has a plain element at its root, that element carries `data-port` for `measureV2Layout`.
+ * Every JSX use of a component imported from a
  * `*.port.tsx` stands inside a `<Canvas>`, also in a file that does not use v2 itself, so a port never leaves its
  * drawing surface. Ports nest: a port file places other ports without a Canvas of its own, so the chain starts at a
  * Canvas and every link is a port (an island in that chain is named `*.port.island.tsx`). The check reads file names
@@ -148,6 +149,7 @@ type Bindings = {
   members: Map<string, V2Exports>;
   control: Set<string>;
   surfaces: Map<string, string>;
+  anchors: Set<string>;
   usesV2: boolean;
 };
 
@@ -156,6 +158,7 @@ const bindingsOf = (file: string, sourceFile: ts.SourceFile, readModule: (path: 
   const members = new Map<string, V2Exports>();
   const control = new Set<string>();
   const surfaces = new Map<string, string>();
+  const anchors = new Set<string>();
   let usesV2 = false;
   const all: V2Exports = { names: new Map(), star: true };
   for (const statement of sourceFile.statements) {
@@ -171,6 +174,9 @@ const bindingsOf = (file: string, sourceFile: ts.SourceFile, readModule: (path: 
     }
     const surface = CLOUD_SURFACES[specifier];
     const named = clause && !clause.isTypeOnly ? clause.namedBindings : undefined;
+    if (specifier === "@k2b/ssr/nav" && named && ts.isNamedImports(named))
+      for (const element of named.elements)
+        if (!element.isTypeOnly && (element.propertyName ?? element.name).text === "Link") anchors.add(element.name.text);
     if (surface && named && ts.isNamedImports(named))
       for (const element of named.elements)
         if (!element.isTypeOnly && (element.propertyName ?? element.name).text === surface.name)
@@ -226,7 +232,7 @@ const bindingsOf = (file: string, sourceFile: ts.SourceFile, readModule: (path: 
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return { names, members, control, surfaces, usesV2 };
+  return { names, members, control, surfaces, anchors, usesV2 };
 };
 
 const readText = (path: string): string | null => {
@@ -368,7 +374,7 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
       if (ts.isJsxAttribute(attribute)) {
         const name = attributeName(attribute.name);
         const written = attribute.name.getText(sourceFile);
-        if (port && plain(tag) && name !== "style") {
+        if (port && ((plain(tag) && name !== "style") || (v2.anchors.has(tagText(tag)) && name === "class"))) {
           // a port's own markup carries its classes (`*.port.css`)
         } else if (port && LAYOUT_ATTRIBUTES.has(name))
           hits.push({

@@ -28,7 +28,7 @@ test("the server renders no password, and the chips the browser shows after it m
   // the drawing's signs are empty: no secret in the markup, and nothing the island would replace with another one
   expect(html).toMatch(/font-size:min\([^"]*"><\/span>/);
   expect(html).toContain("Stärke: –");
-  // the chips come from the settings (20 signs with upper case, lower case and digits), as after mount
+  // The slider already shows the length. The chips name only the character classes.
   const chips = [...html.matchAll(/data-k2-part="Chip"[^>]*><span class="k2-chip-text">([^<]+)</g)].map((match) => match[1]);
-  expect(chips).toEqual(["20 Zeichen", "Großbuchstaben", "Kleinbuchstaben", "Ziffern"]);
+  expect(chips).toEqual(["Großbuchstaben", "Kleinbuchstaben", "Ziffern"]);
 });

@@ -107,7 +107,6 @@ const germanText: Record<string, string> = {
   "No done chats.": "Noch keine fertigen Chats.",
   "Chat details": "Chatdetails",
   "Chat settings": "Chat-Einstellungen",
-  "Stop the response before marking it done": "Vor dem Abschließen die Antwort stoppen",
   "Could not update chat. Stop the response first or try again.":
     "Chat konnte nicht aktualisiert werden. Stoppe die Antwort oder versuche es erneut.",
   "Could not load context": "Kontext konnte nicht geladen werden",

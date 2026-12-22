@@ -11,6 +11,7 @@ import {
   type AiModelVariant,
   type AiProvider,
   AiVariantSchema,
+  hasBillableAiPricing,
   principalLabel,
 } from "@k2b/cloud/shared";
 import { mutation } from "@k2b/stdlib/solid";
@@ -44,6 +45,7 @@ import { aiAreaHref } from "./area";
 import { type AiAdminConflict, aiAdminApi, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
 import { ConflictNotice } from "./conflict";
 import { aiAreaMessages } from "./messages";
+import { PriceFields, tokenDraft, tokenPricing } from "./PriceFields";
 import { type AiAreaMessages, aiProviderState, aiSlotLabel, isAiModelClass } from "./presentation";
 import { AiProviderNotice } from "./provider-notice";
 import { effortLabel } from "./variants";
@@ -55,7 +57,7 @@ const DetailSchema = AiModelSchema.extend({
 });
 type Grant = { principal: Principal; displayName?: string; avatarHash?: string | null };
 
-type Draft = {
+type Draft = ReturnType<typeof tokenDraft> & {
   enabled: boolean;
   label: string;
   description: string;
@@ -71,8 +73,7 @@ type Draft = {
   maxToolRounds: number | null;
   extraBody: string;
   priced: boolean;
-  inputPerMillion: number | null;
-  outputPerMillion: number | null;
+  audioPerSecond: number | null;
   restricted: boolean;
   grants: Grant[];
 };
@@ -95,8 +96,8 @@ const toDraft = (model: AiModelDetailData): Draft => {
     maxToolRounds: model.maxToolRounds,
     extraBody: model.extraBody ? JSON.stringify(model.extraBody, null, 2) : "",
     priced: Boolean(model.pricing),
-    inputPerMillion: model.pricing?.inputPerMillion ?? null,
-    outputPerMillion: model.pricing?.outputPerMillion ?? null,
+    ...tokenDraft(model.pricing),
+    audioPerSecond: model.pricing && "audioPerSecond" in model.pricing ? model.pricing.audioPerSecond : null,
     restricted: !entries.some((entry) => entry.principal.type === "authenticated"),
     grants: entries
       .filter((entry) => entry.principal.type !== "authenticated")
@@ -124,6 +125,9 @@ const CONFLICT_FIELDS = [
   "priced",
   "inputPerMillion",
   "outputPerMillion",
+  "cacheReadPerMillion",
+  "cacheWritePerMillion",
+  "audioPerSecond",
 ] as const;
 
 /** An uploaded icon becomes a 64 px picture (the people's chooser shows it at most that large). */
@@ -148,10 +152,10 @@ const readImage = (file: File): Promise<string> =>
 
 export const aiMoney = (locale: string, value: number, unit: string, digits = 4) =>
   new Intl.NumberFormat(locale, {
-    style: unit.length === 3 ? "currency" : "decimal",
-    currency: unit.length === 3 ? unit : undefined,
+    style: /^[a-z]{3}$/i.test(unit) ? "currency" : "decimal",
+    currency: /^[a-z]{3}$/i.test(unit) ? unit : undefined,
     maximumFractionDigits: digits,
-  }).format(value) + (unit.length === 3 ? "" : ` ${unit}`);
+  }).format(value) + (/^[a-z]{3}$/i.test(unit) ? "" : ` ${unit}`);
 
 const emojiOf = (icon: AiModelIconSetting) => (icon.kind === "emoji" ? icon.emoji : "✨");
 const imageOf = (icon: AiModelIconSetting) => (icon.kind === "image" && icon.dataUrl ? icon.dataUrl : null);
@@ -191,22 +195,29 @@ export default function ModelDetail(props: {
   const providerState = () => aiProviderState(props.provider);
   const audio = () => draft().kind === "transcription" || draft().kind === "live-transcription";
   const chat = () => draft().kind === "chat";
+  const pricing = (value: Draft) =>
+    !value.priced
+      ? null
+      : value.kind === "transcription" || value.kind === "live-transcription"
+        ? value.audioPerSecond === null
+          ? null
+          : { audioPerSecond: value.audioPerSecond }
+        : tokenPricing(value);
+  const incompletePrice = () => draft().priced && !pricing(draft());
   const limitsMissing = () => {
     const value = draft();
     if (value.kind !== "chat") return false;
-    const priced = value.priced && ((value.inputPerMillion ?? 0) > 0 || (value.outputPerMillion ?? 0) > 0);
+    const priced = hasBillableAiPricing(pricing(value));
     const missing = (output: number | null | undefined) =>
       !value.contextWindow || !(output ?? value.maxOutputTokens ?? base().outputTokenLimit);
     return (
       (priced && missing(null)) ||
       base().variants.some(
-        (variant) =>
-          (variant.pricing ? variant.pricing.inputPerMillion > 0 || variant.pricing.outputPerMillion > 0 : priced) &&
-          missing(variant.maxOutputTokens),
+        (variant) => (variant.pricing ? hasBillableAiPricing(variant.pricing) : priced) && missing(variant.maxOutputTokens),
       )
     );
   };
-  const unit = () => props.accountingUnit ?? "EUR";
+  const unit = () => props.accountingUnit ?? "";
   const update = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
   const dirty = () => JSON.stringify(draft()) !== JSON.stringify(toDraft(base()));
 
@@ -233,13 +244,7 @@ export default function ModelDetail(props: {
       maxLoadedTools: value.kind === "decision" ? null : value.maxLoadedTools,
       maxToolRounds: value.kind === "decision" ? null : value.maxToolRounds,
       extraBody: value.kind === "decision" ? null : extraBody,
-      pricing:
-        (value.kind === "chat" || value.kind === "decision") &&
-        value.priced &&
-        value.inputPerMillion !== null &&
-        value.outputPerMillion !== null
-          ? { ...base().pricing, inputPerMillion: value.inputPerMillion, outputPerMillion: value.outputPerMillion }
-          : null,
+      pricing: pricing(value),
       enabled: value.enabled,
     };
   };
@@ -310,22 +315,20 @@ export default function ModelDetail(props: {
 
   const variantSlots = (variantId: string) =>
     (Object.keys(props.assignments) as AiModelSlot[]).filter((slot) => props.assignments[slot] === variantId);
-  const priceText = (pricing: { inputPerMillion: number; outputPerMillion: number } | null) =>
-    pricing
-      ? `${aiMoney(locale(), pricing.inputPerMillion, unit())} / ${aiMoney(locale(), pricing.outputPerMillion, unit())}`
-      : t().inherited;
+  const priceText = (price: AiModel["pricing"]) => {
+    if (!price) return t().inherited;
+    if (!unit()) return t().noDataShort;
+    return "audioPerSecond" in price
+      ? aiMoney(locale(), price.audioPerSecond, unit(), 6) + " / s"
+      : aiMoney(locale(), price.inputPerMillion, unit(), 6) + " / " + aiMoney(locale(), price.outputPerMillion, unit(), 6);
+  };
   const example = () => {
     const value = draft();
     if (value.inputPerMillion === null || value.outputPerMillion === null) return "";
     return t().example({ p: aiMoney(locale(), value.inputPerMillion * 0.01 + value.outputPerMillion * 0.002, unit()) });
   };
   const stats = () => props.usage?.stats;
-  const unpricedChat = () =>
-    chat() &&
-    (!draft().priced ||
-      draft().inputPerMillion === null ||
-      draft().outputPerMillion === null ||
-      !((draft().inputPerMillion ?? 0) > 0 || (draft().outputPerMillion ?? 0) > 0));
+  const unpricedChat = () => chat() && !hasBillableAiPricing(pricing(draft()));
   const kinds = () => [
     { value: "chat", label: t().kindChat },
     ...(props.provider.type === "openai-compatible" ? [{ value: "decision", label: t().kindDecision }] : []),
@@ -371,7 +374,7 @@ export default function ModelDetail(props: {
                 variant="primary"
                 icon="check"
                 keep
-                disabled={!dirty() || Boolean(conflict())}
+                disabled={!dirty() || Boolean(conflict()) || incompletePrice()}
                 mutation={saveMutation}
                 failed={false}
                 action={() => void save()}
@@ -461,6 +464,9 @@ export default function ModelDetail(props: {
                 priced: t().setPrices,
                 inputPerMillion: t().inPrice,
                 outputPerMillion: t().outPrice,
+                cacheReadPerMillion: t().cachedInput,
+                cacheWritePerMillion: t().cacheWrite,
+                audioPerSecond: t().priceSecond,
               }[key],
             }))}
             base={toDraft(base())}
@@ -618,45 +624,41 @@ export default function ModelDetail(props: {
         </Field>
       </Section>
 
-      <Section icon="coin" title={t().prices} summary={audio() ? t().audioNoPrice : t().pricesSub}>
-        <Show when={!audio()}>
-          <Field label={t().setPrices}>
-            <Check
-              switch
-              label={draft().priced ? t().on : t().off}
-              checked={draft().priced}
-              disabled={saving()}
-              onChange={(priced) => update({ priced })}
-            />
-          </Field>
-          <Show when={draft().priced} fallback={<Notice tone="warn">{t().unpricedWarn}</Notice>}>
-            <Field label={t().inPrice} hint={example()}>
+      <Section icon="coin" title={t().prices} summary={audio() ? t().audioPrice : t().pricesSub}>
+        <Field label={t().setPrices}>
+          <Check
+            switch
+            label={draft().priced ? t().on : t().off}
+            checked={draft().priced}
+            disabled={saving()}
+            onChange={(priced) => update({ priced })}
+          />
+        </Field>
+        <Show when={draft().priced} fallback={<Notice tone="warn">{t().unpricedWarn}</Notice>}>
+          <Show
+            when={audio()}
+            fallback={<PriceFields unit={props.accountingUnit} value={draft()} example={example()} disabled={saving()} onChange={update} />}
+          >
+            <Field label={t().priceSecond}>
               <Input
                 type="number"
                 min={0}
-                value={numberText(draft().inputPerMillion)}
+                value={numberText(draft().audioPerSecond)}
                 disabled={saving()}
-                end={<Text type="meta">{t().perMillion({ unit: unit() })}</Text>}
-                onInput={(value) => update({ inputPerMillion: numberOf(value) })}
-              />
-            </Field>
-            <Field label={t().outPrice}>
-              <Input
-                type="number"
-                min={0}
-                value={numberText(draft().outputPerMillion)}
-                disabled={saving()}
-                end={<Text type="meta">{t().perMillion({ unit: unit() })}</Text>}
-                onInput={(value) => update({ outputPerMillion: numberOf(value) })}
+                end={<Text type="meta">{unit()} / s</Text>}
+                onInput={(raw) => update({ audioPerSecond: numberOf(raw) })}
               />
             </Field>
           </Show>
-          <Show when={unpricedChat()}>
-            <Notice tone="note">{t().automationPriceRequired}</Notice>
+          <Show when={incompletePrice()}>
+            <Notice tone="warn">{t().incompletePrice}</Notice>
           </Show>
-          <Show when={limitsMissing()}>
-            <Notice tone="warn">{t().modelLimitsRequired}</Notice>
-          </Show>
+        </Show>
+        <Show when={unpricedChat()}>
+          <Notice tone="note">{t().automationPriceRequired}</Notice>
+        </Show>
+        <Show when={limitsMissing()}>
+          <Notice tone="warn">{t().modelLimitsRequired}</Notice>
         </Show>
       </Section>
 

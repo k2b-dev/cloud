@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createSignal, type JSX } from "solid-js";
-import { isServer, render } from "solid-js/web";
+import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type {
   ActivityBatchContext,
@@ -29,6 +29,8 @@ const deferred = <T,>() => {
   });
   return { promise, resolve, reject };
 };
+const event = '[data-k2-part="Digest.Entry"]';
+const placeholders = '[data-k2-part="Loading"] > [aria-hidden="true"]';
 const buttonNamed = (root: ParentNode, label: string) =>
   [...root.querySelectorAll<HTMLButtonElement | HTMLAnchorElement>("button, a")].find((element) => element.textContent?.trim() === label);
 
@@ -43,6 +45,8 @@ describe("Files history components", () => {
   let dom!: ReturnType<typeof createDomTestHarness>;
   beforeEach(() => {
     dom = createDomTestHarness();
+    // The retry button uses Solid's delegated click handler. Each test owns a new document.
+    delegateEvents(["click"], dom.document);
     cleanup = () => dom.cleanup();
   });
   const mount = async (view: () => JSX.Element, locale = "de") => {
@@ -91,7 +95,7 @@ describe("Files history components", () => {
     await flush();
     expect(dom.root.textContent).toContain(historyMessages(locale).historyUnavailable);
     expect(buttonNamed(dom.root, historyMessages(locale).retry)).toBeUndefined();
-    expect(dom.root.querySelectorAll(".filesv2-history-row")).toHaveLength(0);
+    expect(dom.root.querySelectorAll(event)).toHaveLength(0);
   });
 
   test.each(["de", "en"])("POSIX-only overview shows one accurate unavailable notice in %s", async (locale) => {
@@ -148,7 +152,7 @@ describe("Files history components", () => {
     expect(dom.root.textContent).toContain(text);
     pending.resolve(page([entry({ action: "file.upload" })]));
     await flush();
-    expect(dom.root.querySelectorAll(".filesv2-history-row").length).toBeGreaterThan(0);
+    expect(dom.root.querySelectorAll(event).length).toBeGreaterThan(0);
     expect(dom.root.textContent).toContain(text);
     setFilters({ q: "missing" });
     await flush();
@@ -208,7 +212,7 @@ describe("Files history components", () => {
     expect(dom.root.textContent).not.toContain("Version 2 wiederherstellen");
   });
 
-  test("activity shows the SSR page without a request, expands a batch to its visible members, and recovers a failed older page", async () => {
+  test("activity keeps the SSR page and requests only older entries, expands a batch to its visible members, and recovers a failed older page", async () => {
     const { default: ActivityView } = await import("../src/frontend/ActivityView");
     const batch = Array.from({ length: 5 }, (_, index) =>
       entry({
@@ -245,34 +249,35 @@ describe("Files history components", () => {
       />
     ));
     await flush();
-    expect(requests).toHaveLength(0);
+    expect(requests.map(({ request }) => request)).toEqual([{ baseId: "cloud:groups:vertrieb", cursor: "cursor-2" }]);
     const text = () => dom.root.textContent ?? "";
     expect(text()).toContain("Heute");
-    // Under "All" the actor has its own column and the change reads in note style, the item first.
-    const proof = () => [...dom.root.querySelectorAll("article")].find((row) => row.textContent?.includes("Proof.pdf"))!;
-    expect(proof().querySelector(".filesv2-history-row__actor")?.textContent).toBe("Mia Schulz");
-    expect(proof().querySelector(".filesv2-history-row__sentence")?.textContent).toBe("Proof.pdf überschrieben in Team Vertrieb");
-    // A batch has no note form and keeps its full sentence, which names the actor itself.
+    // A compact note names the actor alongside the time. A batch uses its own full sentence.
+    const proof = () => [...dom.root.querySelectorAll(event)].find((row) => row.textContent?.includes("Proof.pdf"))!;
+    expect(proof().textContent).toContain("Proof.pdf überschrieben in Team Vertrieb");
+    expect(proof().querySelector("time")?.parentElement?.textContent).toBe("Mia Schulz · 14:12 · Office-Editor");
     expect(text()).toContain("Assistant im Auftrag von Lukas Pohl hat 5 Elemente nach Team Vertrieb › Archiv › 2025 verschoben");
-    expect(dom.root.querySelectorAll(".filesv2-history-row__members li")).toHaveLength(3);
-    const more = buttonNamed(dom.root, "2 weitere")!;
+    const more = dom.root.querySelector<HTMLButtonElement>(event + " button[aria-expanded]")!;
     expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(more.closest(event)!.querySelectorAll(event)).toHaveLength(0);
     more.click();
     await flush();
-    expect(dom.root.querySelectorAll(".filesv2-history-row__members li")).toHaveLength(5);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById(more.getAttribute("aria-controls")!)!.querySelectorAll(event)).toHaveLength(5);
 
-    buttonNamed(dom.root, "Ältere Einträge laden")!.click();
-    await flush();
-    expect(requests[0]!.request).toEqual({ baseId: "cloud:groups:vertrieb", cursor: "cursor-2" });
+    expect(requests).toHaveLength(1);
     requests[0]!.reply.reject(new Error("offline"));
     await flush();
     expect(text()).toContain("Ältere Einträge konnten nicht geladen werden.");
     expect(proof().textContent).toContain("Proof.pdf überschrieben in Team Vertrieb");
     buttonNamed(dom.root, "Erneut versuchen")!.click();
     await flush();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.request).toEqual(requests[0]!.request);
     const older = entry({ action: "item.trash", time: "2026-10-01T08:00:00.000Z", before: gone("vertrieb/Alt.docx") });
     requests.at(-1)!.reply.resolve(page([older]));
     await flush();
+    expect(more.getAttribute("aria-expanded")).toBe("true");
     expect(text()).toContain("Alt.docx in den Papierkorb verschoben");
     expect(text()).not.toContain("Ältere Einträge konnten nicht geladen werden.");
   });
@@ -547,7 +552,7 @@ describe("Files history components", () => {
       />
     ));
     await flush();
-    expect(dom.root.querySelectorAll(".filesv2-history-row--skeleton")).toHaveLength(4);
+    expect(dom.root.querySelectorAll(placeholders)).toHaveLength(4);
     replies[0]!.reject(new Error("down"));
     await flush();
     expect(dom.root.textContent).toContain("Verlauf nicht geladen.");
@@ -555,7 +560,7 @@ describe("Files history components", () => {
     await flush();
     replies.at(-1)!.resolve(page(items));
     await flush();
-    const rows = () => dom.root.querySelectorAll(".filesv2-history-row:not(.filesv2-history-row--skeleton)");
+    const rows = () => dom.root.querySelectorAll(event);
     expect(rows()).toHaveLength(4);
     expect(dom.root.textContent).toContain("Tom Albers hat die Datei im Editor bearbeitet");
     expect(dom.root.textContent).toContain("4-mal gespeichert");
@@ -622,7 +627,6 @@ describe("Files history components", () => {
           env={env}
           shares={links()}
           period={period}
-          load={load}
           onRevoke={async () => {
             throw new Error("Der Link konnte nicht widerrufen werden.");
           }}
@@ -639,27 +643,32 @@ describe("Files history components", () => {
     expect(text()).toContain("2001:db8:4f2::");
     expect(text()).toContain("192.0.2.x");
     expect(text()).not.toContain("/24");
-    expect(dom.root.querySelectorAll(".filesv2-share-facts__networks li")).toHaveLength(3);
+    expect(dom.root.querySelectorAll('.filesv2-share-facts__networks [role="listitem"] code')).toHaveLength(3);
     buttonNamed(dom.root, "2 weitere Netze")!.click();
     await flush();
-    expect(dom.root.querySelectorAll(".filesv2-share-facts__networks li")).toHaveLength(4);
-    buttonNamed(dom.root, "Weitere Netze laden")!.click();
-    await flush();
+    expect(dom.root.querySelectorAll('.filesv2-share-facts__networks [role="listitem"] code')).toHaveLength(4);
     const retry = buttonNamed(dom.root, "Erneut versuchen")!;
     const alert = dom.root.querySelector('[role="alert"]');
     expect(alert).not.toBeNull();
     retry.click();
     await flush();
-    expect(retry.disabled).toBe(true);
-    expect(retry.textContent?.trim()).toBe("Erneut versuchen");
-    expect(dom.root.querySelector('[role="alert"]')).toBe(alert);
+    expect(dom.root.querySelector('.filesv2-share-facts__networks [aria-busy="true"]')).not.toBeNull();
+    expect(dom.root.querySelector('[role="alert"]')).toBeNull();
+    expect(dom.root.querySelectorAll('.filesv2-share-facts__networks [role="listitem"] code')).toHaveLength(4);
     retryPage.resolve(last);
     await flush();
     expect(requests).toEqual(Array(2).fill({ shareId: share.id, networkAfter: "198.51.100.0/24" }));
     expect(text()).toContain("203.0.113.x");
     expect(text()).toContain("seit 18.10. · 9-mal");
     expect(text()).toContain("148-mal");
-    expect(buttonNamed(dom.root, "Weitere Netze laden")).toBeUndefined();
+    expect(dom.root.querySelectorAll('.filesv2-share-facts__networks [role="listitem"] code')).toHaveLength(5);
+    buttonNamed(dom.root, "Weniger anzeigen")!.click();
+    await flush();
+    expect(dom.root.querySelectorAll('.filesv2-share-facts__networks [role="listitem"] code')).toHaveLength(3);
+    buttonNamed(dom.root, "2 weitere Netze")!.click();
+    await flush();
+    expect(text()).toContain("203.0.113.x");
+    expect(requests).toHaveLength(2);
     buttonNamed(dom.root, "Link widerrufen")!.click();
     await flush();
     const dialog = dom.document.querySelector("dialog")!;
@@ -667,8 +676,25 @@ describe("Files history components", () => {
     await flush();
     expect(dom.root.querySelector("[role='alert']")?.textContent).toBe("Der Link konnte nicht widerrufen werden.");
   });
-  test("rows use the approved avatar sizes, a finding without a Cloud entry reads as a warning, and link figures stay flat", async () => {
-    const { HistoryAvatar } = await import("../src/frontend/history-rows");
+  test("rows name the actor, a finding without a Cloud entry reads as a warning, and link figures stay flat", async () => {
+    const { HistoryRow } = await import("../src/frontend/history-rows");
+    const { historyRows } = await import("../src/frontend/history-actions");
+    const rows = historyRows(
+      [
+        entry({
+          action: "file.upload",
+          actor: { kind: "user", userId: "mia", name: "Mia Schulz" },
+          after: current("vertrieb/Proof.pdf", { directory: false }),
+        }),
+        entry({
+          action: "item.differs",
+          via: "observed",
+          actor: { kind: "observed", userId: null, name: null },
+          before: current("vertrieb/Proof.pdf", { directory: false }),
+        }),
+      ],
+      { batches: false },
+    );
     const { default: ShareHistory, createShareAccess } = await import("../src/frontend/ShareHistory");
     const share = {
       id: "22222222-2222-4222-8222-222222222222",
@@ -689,8 +715,11 @@ describe("Files history components", () => {
     };
     const dom = await mount(() => (
       <>
-        <HistoryAvatar actor={{ kind: "person", label: "Mia Schulz", person: null, agent: null, icon: null }} size="sm" />
-        <HistoryAvatar actor={{ kind: "observed", label: "ohne Eintrag", person: null, agent: null, icon: "ti ti-server" }} size="xs" />
+        <div role="list">
+          {rows.map((row) => (
+            <HistoryRow row={row} variant="compact" dated env={env} context="activity" />
+          ))}
+        </div>
         {(() => {
           const period = { from: "2026-09-21", to: "2026-10-20" };
           const links = createShareAccess({
@@ -699,16 +728,17 @@ describe("Files history components", () => {
             initial: { [share.id]: counts },
             load: async () => counts,
           });
-          return <ShareHistory env={env} shares={links()} period={period} load={async () => counts} />;
+          return <ShareHistory env={env} shares={links()} period={period} />;
         })()}
       </>
     ));
     await flush();
-    const [person, observed] = [...dom.root.querySelectorAll<HTMLElement>(".k2b-avatar")];
-    expect([person!.style.width, person!.style.height]).toEqual(["30px", "30px"]);
-    expect([observed!.style.width, observed!.style.height]).toEqual(["26px", "26px"]);
-    expect(observed!.style.background).toContain("--k2b-warning-surface");
-    expect(person!.style.background).toBe("");
+    const [person, observed] = [...dom.root.querySelectorAll(event)];
+    expect(person!.textContent).toContain("Mia Schulz");
+    expect(person!.querySelector('[data-k2-part="Icon"][data-tone="warn"]')).toBeNull();
+    expect(observed!.textContent).toContain("ohne Eintrag in Cloud");
+    expect(observed!.textContent).toContain("Ursache unbekannt");
+    expect(observed!.querySelector('[data-k2-part="Icon"][data-tone="warn"]')).not.toBeNull();
     // Figures are a plain description list: value under its label's semantics, no stat cards.
     const figures = dom.root.querySelector("dl.filesv2-share-facts__stats")!;
     expect([...figures.querySelectorAll("dt")].map((term) => term.textContent)).toEqual([
@@ -865,7 +895,94 @@ describe("Files history components", () => {
     networks: { known: 21, overflow: false, incomplete: true, rolledUp: false, next: null, items: [] },
   });
   const rowTimes = (root: ParentNode) =>
-    [...root.querySelectorAll(".filesv2-history-rows > li time")].map((time) => time.getAttribute("datetime"));
+    [...root.querySelectorAll(".filesv2-history-rows > " + event + " time")].map((time) => time.getAttribute("datetime"));
+
+  for (const outcome of ["new-period", "removed", "not_found", "share_access_cursor_expired"] as const) {
+    test(`a network continuation cannot outlive its authorized counts: ${outcome}`, async () => {
+      const { default: ShareHistory, createShareAccess } = await import("../src/frontend/ShareHistory");
+      const { default: ItemHistory } = await import("../src/frontend/ItemHistory");
+      const { FilesApiError } = await import("../src/frontend/file-preview");
+      const share = accessShare("sample-link", "Team");
+      const first = accessCounts([accessPeriod("2026-10-19T10:00:00.000Z", { pages: 99 })]);
+      first.networks = {
+        ...first.networks,
+        known: 5,
+        next: "198.18.3.0/24",
+        items: Array.from({ length: 4 }, (_, index) => ({
+          network: "198.18." + index + ".0/24",
+          pages: 10 - index,
+          downloads: 0,
+          passwordFailed: 0,
+          firstSeen: "2026-10-19T07:00:00.000Z",
+          lastSeen: "2026-10-19T12:00:00.000Z",
+        })),
+      };
+      const [period, setPeriod] = createSignal({ from: first.from, to: first.to });
+      const [shown, setShown] = createSignal(true);
+      const calls: { request: ShareAccessRequest; signal: AbortSignal; reply: ReturnType<typeof deferred<ShareAccessCounts>> }[] = [];
+      const load = (request: ShareAccessRequest, signal: AbortSignal) => {
+        const reply = deferred<ShareAccessCounts>();
+        calls.push({ request, signal, reply });
+        return reply.promise;
+      };
+      const dom = await mount(() => {
+        const links = createShareAccess({
+          shares: () => (shown() ? [{ share, creatorName: null }] : []),
+          period,
+          initial: { [share.id]: first },
+          load,
+        });
+        return (
+          <>
+            <ShareHistory env={env} shares={links()} period={period()} />
+            <ItemHistory
+              env={env}
+              directory
+              source="team"
+              initial={{ source: "team", page: page([]) }}
+              load={async () => page([])}
+              links={{ items: links(), state: "complete" }}
+            />
+          </>
+        );
+      });
+      await flush();
+      const totals = () => dom.root.querySelector(".filesv2-share-facts__stats dd")?.textContent;
+      expect(totals()).toBe("99");
+      expect(calls).toHaveLength(0);
+      buttonNamed(dom.root, "2 weitere Netze")!.click();
+      await flush();
+      expect(calls[0]!.request).toEqual({ shareId: share.id, networkAfter: first.networks.next });
+      if (outcome === "new-period" || outcome === "removed") {
+        if (outcome === "new-period") setPeriod({ ...period(), from: "2026-10-01" });
+        else setShown(false);
+        await flush();
+        expect(calls[0]!.signal.aborted).toBe(true);
+        calls[0]!.reply.resolve(first);
+      } else {
+        calls[0]!.reply.reject(new FilesApiError(outcome, "Access failed"));
+      }
+      await flush();
+      if (outcome === "not_found") {
+        expect(totals()).toBeUndefined();
+        expect(rowTimes(dom.root)).toEqual([]);
+        expect(dom.root.textContent).not.toContain("198.18.");
+        buttonNamed(dom.root.querySelector(".filesv2-share-history")!, "Erneut versuchen")!.click();
+        await flush();
+      }
+      if (outcome === "removed") {
+        expect(calls).toHaveLength(1);
+      } else {
+        expect(calls).toHaveLength(2);
+        expect(calls[1]!.request).toEqual({ shareId: share.id });
+        calls[1]!.reply.resolve({ ...accessCounts([]), ...period(), pages: 8 });
+        await flush();
+      }
+      expect(totals()).toBe(outcome === "removed" ? undefined : "8");
+      expect(dom.root.textContent).not.toContain("198.18.");
+      expect(rowTimes(dom.root)).toEqual([]);
+    });
+  }
 
   test("item source changes hide old rows and counts through failure, retry from the first page, and retain same-source pages", async () => {
     const { default: ItemHistory } = await import("../src/frontend/ItemHistory");
@@ -913,7 +1030,7 @@ describe("Files history components", () => {
     expect(rowTimes(dom.root)).toEqual([]);
     expect(chips()).toEqual([]);
     expect(dom.root.querySelector(".filesv2-item-history")?.getAttribute("aria-busy")).toBe("true");
-    expect(dom.root.querySelectorAll(".filesv2-history-row--skeleton")).toHaveLength(4);
+    expect(dom.root.querySelectorAll(placeholders)).toHaveLength(4);
     calls[0]!.reply.reject(new Error("offline"));
     await flush();
     expect(dom.root.querySelector("[role='alert']")?.textContent).toContain("Verlauf nicht geladen.");
@@ -996,7 +1113,7 @@ describe("Files history components", () => {
           links = createShareAccess({ shares: () => [{ share, creatorName: null }], period, initial: { [share.id]: old }, load });
           return (
             <>
-              <ShareHistory env={env} shares={links()} period={period()} load={load} />
+              <ShareHistory env={env} shares={links()} period={period()} />
               <ItemHistory
                 env={env}
                 directory
@@ -1125,7 +1242,7 @@ describe("Files history components", () => {
       const links = createShareAccess({ shares: () => [{ share, creatorName: "Mia Schulz" }], period: () => period, load });
       return (
         <>
-          <ShareHistory env={env} shares={links()} period={period} load={load} />
+          <ShareHistory env={env} shares={links()} period={period} />
           <ItemHistory
             env={env}
             directory
@@ -1150,9 +1267,12 @@ describe("Files history components", () => {
       "2026-10-15T08:00:00.000Z",
     ]);
     expect(chips()).toEqual(["1"]);
-    expect(dom.root.querySelectorAll("[data-kind='link-access']")).toHaveLength(3);
-    expect(dom.root.querySelectorAll("[data-kind='link-access'] .k2b-avatar")).toHaveLength(3);
-    expect(dom.root.querySelector("[data-kind='link-access'] button")).toBeNull();
+    const accesses = [...dom.root.querySelectorAll(event)].filter((row) => row.textContent?.includes("Link „Druckdaten für Hoffmann“"));
+    expect(accesses).toHaveLength(3);
+    for (const row of accesses) {
+      expect(row.querySelector('[data-k2-part="Icon"][data-name="link"]')).not.toBeNull();
+      expect(row.querySelector("button")).toBeNull();
+    }
     expect(text()).toContain("Die Seite des Links wurde 96-mal aus einem Netz aufgerufen");
     expect(text()).toContain("18.10., 22:00 bis 23:00");
     expect(text()).toContain("Link „Druckdaten für Hoffmann“");
@@ -1312,11 +1432,11 @@ describe("Files history components", () => {
     ));
     await flush();
     const chainSection = dom.root.querySelector(".filesv2-history-chain")!;
-    const lead = chainSection.querySelector(".filesv2-history-row")!;
+    const lead = chainSection.querySelector(event)!;
     expect(lead.textContent).toContain("mit 41 weiteren Elementen");
     expect(lead.querySelector("a.filesv2-history-link")?.getAttribute("href")).toBe(`/app/filesv2/executions/${moved.id}`);
     // The hit above owns the jump; chain rows never repeat it.
-    expect(chainSection.querySelector(".filesv2-history-row__action button")).toBeNull();
+    expect(chainSection.querySelector("button")).toBeNull();
     expect(buttonNamed(dom.root, "Dorthin springen")).toBeDefined();
   });
 

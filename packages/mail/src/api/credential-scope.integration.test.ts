@@ -308,7 +308,7 @@ suiteFor(
               (SELECT count(*)::int FROM notifications.events) AS notifications,
               (SELECT count(*)::int FROM audit.events WHERE outcome = 'allowed' AND action LIKE 'mail.%') AS audits`;
                 for (const [method, path, action, input] of [
-                  ["POST", "comments", "conversation.comment.create", { body: "New comment" }],
+                  ["POST", "comments", "conversation.note.create", { body: "New comment" }],
                   [
                     "PATCH",
                     `comments/${comment.id}`,
@@ -338,13 +338,16 @@ suiteFor(
                           headers: {
                             ...headers,
                             "content-type": "application/json",
-                            ...(["conversation.comment.create", "conversation.comment.delete"].includes(action)
+                            ...(["conversation.note.create", "conversation.comment.delete"].includes(action)
                               ? { "idempotency-key": crypto.randomUUID() }
                               : {}),
                           },
                           body: JSON.stringify({
                             target: { type: "mail.mailbox", id: row.short_id },
-                            input: { ...input, conversationId: conversation.short_id },
+                            input: {
+                              ...(action === "conversation.note.create" ? { text: input.body } : input),
+                              conversationId: conversation.short_id,
+                            },
                           }),
                         });
                   expect({

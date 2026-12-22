@@ -1,6 +1,7 @@
 import { caretIntoTableCell, createEditor, tableCellCompletions } from "@k2b/editor";
 import { noteLinkPreview } from "../../../lib/editor/note-link-autocomplete";
 import { sectionFolding } from "../../../lib/editor/section-folding";
+import { tagBody, taggedCells } from "../../../lib/editor/tag-inline";
 /**
  * The Notebook editor composition from NoteEditor.tsx around the shared
  * @k2b/ui TextEditor, with an in-page server and a second person instead of
@@ -144,6 +145,7 @@ function Harness() {
   const [readOnly, setReadOnly] = createSignal(false);
   const [unknown, setUnknown] = createSignal<UnknownTableAction | null>(null);
   const [format, setFormat] = createSignal(caretFormat(EditorState.create()), { equals: sameCaretFormat });
+  const decorateNotice = tagBody("Book01");
   const presentation = createNotebookTablePresentation({ ...notebookTableOptions("Book01"), locale: () => locale });
 
   const structure = createNotebookTableStructure({
@@ -216,7 +218,7 @@ function Harness() {
           tableCellCompletions,
           editor.imageExtension(notebookUrlOptions("Book01")),
           editor.listsExtension(notebookListOptions),
-          editor.infoBlocksExtension(locale),
+          editor.infoBlocksExtension(locale, decorateNotice),
           editor.dataBlocksExtension(),
           blockPreviews.extension,
           editor.namedBlocksExtension(),
@@ -372,7 +374,7 @@ function Harness() {
               },
               boundary: () => undoManager.stopCapturing(),
               structure,
-              renderCell: presentation.renderCell,
+              renderCell: taggedCells("Book01", presentation.renderCell),
             }}
             onDroppedImages={(count, files) => files.length >= count}
             onReady={(controller, next) => {

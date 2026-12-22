@@ -36,6 +36,7 @@ import { AiMessageQueueConflict } from "./queue-conflict";
 import { AI_QUEUED_START_TIMEOUT_MS, queuedMessageHoldsChat } from "./queue-waits";
 import { type AiMessageQuote, aiCheckedQuotesOnly } from "./quote-markers";
 import { collectRecentSentResourceRefs, RECENT_SENT_CONVERSATION_SCAN_LIMIT, RECENT_SENT_MESSAGE_SCAN_LIMIT } from "./recent-sent-refs";
+import { modelCapabilityMessage } from "./result-view";
 import {
   compactCapabilityReview,
   compactReviewMapSql,
@@ -574,6 +575,10 @@ const todoMetaJson = () => sql`(CASE WHEN jsonb_typeof(meta) = 'string' THEN (me
 /** Copies retain plans, reviews/checks and host facts so their display and model trust boundary stay the same. */
 const copiedMessageMetaJson = () => sql`NULLIF(jsonb_strip_nulls(jsonb_build_object(
   'todoPlan', ${todoMetaJson()}->'todoPlan',
+  'resultRef', ${todoMetaJson()}->'resultRef',
+  'resultHidden', ${todoMetaJson()}->'resultHidden',
+  'retainedSeqs', ${todoMetaJson()}->'retainedSeqs',
+  'steerId', ${todoMetaJson()}->'steerId',
   'toolReviews', ${todoMetaJson()}->'toolReviews',
   'toolChecks', ${todoMetaJson()}->'toolChecks',
   'codeDecision', ${todoMetaJson()}->'codeDecision',
@@ -584,6 +589,15 @@ const copiedMessageMetaJson = () => sql`NULLIF(jsonb_strip_nulls(jsonb_build_obj
   'chatDone', ${todoMetaJson()}->'chatDone',
   'turnTrigger', ${todoMetaJson()}->'turnTrigger'
 )), '{}'::jsonb)`;
+
+// A summary can retain the original request and steering. When copying its active context, keep exactly
+// those user rows too, still archived. The summary references rows in its own conversation only.
+const copiedContext = (sourceId: string, through: number) => sql`(
+  compacted_at IS NULL OR (role = 'user' AND seq IN (
+    SELECT jsonb_array_elements_text(${todoMetaJson()}->'retainedSeqs')::int FROM ai.messages
+    WHERE conversation_id = ${sourceId}::uuid AND kind = 'summary' AND compacted_at IS NULL AND seq <= ${through}
+  ))
+)`;
 
 // A background result arriving during an interactive turn becomes context on the next turn.
 const visibleToTurn = (turnId?: string) => sql`(
@@ -1608,16 +1622,17 @@ export const aiConversations: AiConversationService = {
       await tx`
         INSERT INTO ai.messages (
           short_id, conversation_id, seq, kind, role, message, search_text, loop_id,
-          model_profile_id, provider_model, usage, stop_reason, loop_aggregate, loop_done_reason, meta, created_at
+          model_profile_id, provider_model, usage, stop_reason, loop_aggregate, loop_done_reason, meta, compacted_at, created_at
         )
         SELECT
           short_id, ${target.id}::uuid, seq, kind, role, message, search_text, loop_id,
           model_profile_id, provider_model, usage, stop_reason, loop_aggregate, loop_done_reason,
           ${copiedMessageMetaJson()},
+          compacted_at,
           created_at
         FROM ai.messages
         WHERE conversation_id = ${input.sourceConversationId}::uuid
-          AND compacted_at IS NULL
+          AND ${copiedContext(input.sourceConversationId, Math.floor(input.throughSeq))}
           AND seq <= ${Math.floor(input.throughSeq)}
         ORDER BY seq ASC
       `;
@@ -2910,6 +2925,7 @@ export const aiConversations: AiConversationService = {
           loop_aggregate,
           loop_done_reason,
           meta,
+          compacted_at,
           created_at
         )
         SELECT
@@ -2928,10 +2944,11 @@ export const aiConversations: AiConversationService = {
           loop_aggregate,
           loop_done_reason,
           ${copiedMessageMetaJson()},
+          compacted_at,
           created_at
         FROM ai.messages
         WHERE conversation_id = ${input.sourceConversationId}
-          AND compacted_at IS NULL
+          AND ${copiedContext(input.sourceConversationId, throughSeq)}
           AND seq <= ${throughSeq}
         ORDER BY seq ASC
       `;
@@ -2984,19 +3001,38 @@ export const aiConversations: AiConversationService = {
     )
       throw new Error("AI compaction requires a complete, nonempty summary.");
     const checkpointSeq = Math.floor(input.checkpointSeq);
-    if (!Number.isFinite(checkpointSeq) || checkpointSeq <= 0) return;
+    if (!Number.isSafeInteger(input.checkpointSeq) || checkpointSeq <= 0) throw new Error("Invalid AI summary checkpoint.");
+    const retained = input.retainedSeqs ?? [];
+    if (retained.some((seq, i) => !Number.isSafeInteger(seq) || seq <= (retained[i - 1] ?? 0) || seq > checkpointSeq))
+      throw new Error("Invalid retained AI input.");
 
     await sql.begin(async (tx) => {
       await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE`;
-      const rows = await tx<{ count: number }[]>`
-        SELECT COUNT(*)::int AS count
-        FROM ai.messages
-        WHERE conversation_id = ${input.conversationId}
-          AND compacted_at IS NULL
-          AND seq <= ${checkpointSeq}
-          AND ${visibleToTurn(input.turnId)}
+      if (input.leaseOwner) {
+        const [turn] = await tx`
+          SELECT id FROM ai.turns WHERE id = ${input.turnId ?? null} AND conversation_id = ${input.conversationId}::uuid
+            AND status IN ('running', 'waiting_for_action') AND lease_owner = ${input.leaseOwner}
+            AND lease_expires_at > now() AND cancel_requested_at IS NULL
+          FOR UPDATE
+        `;
+        if (!turn) throw new Error("AI turn lost its lease before the summary was saved.");
+      }
+      const [checkpoint] = await tx`
+        SELECT id FROM ai.messages
+        WHERE conversation_id = ${input.conversationId} AND compacted_at IS NULL
+          AND kind = 'message' AND seq = ${checkpointSeq} AND ${visibleToTurn(input.turnId)}
+        FOR UPDATE
       `;
-      if ((rows[0]?.count ?? 0) === 0) return;
+      if (!checkpoint) throw new Error("Stale AI summary checkpoint.");
+      if (retained.length) {
+        const originals = await tx`
+          SELECT seq FROM ai.messages
+          WHERE conversation_id = ${input.conversationId}::uuid AND kind = 'message' AND role = 'user'
+            AND seq = ANY(${toPgTextArray(retained.map(String))}::int[]) AND ${visibleToTurn(input.turnId)}
+          FOR UPDATE
+        `;
+        if (originals.length !== retained.length) throw new Error("Missing retained AI input.");
+      }
 
       const plans = await tx<{ plan: unknown }[]>`
         SELECT CASE WHEN role = 'tool_result' THEN ${todoMessageJson()}->'result' ELSE ${todoMetaJson()}->'todoPlan' END AS plan
@@ -3036,7 +3072,11 @@ export const aiConversations: AiConversationService = {
           seq: checkpointSeq,
           loopId: null,
           modelId: input.modelId ?? null,
-          meta: { compactedCount: archived[0]?.count ?? 0, ...(todoPlan ? { todoPlan } : {}) },
+          meta: {
+            compactedCount: archived[0]?.count ?? 0,
+            ...(retained.length ? { retainedSeqs: retained } : {}),
+            ...(todoPlan ? { todoPlan } : {}),
+          },
         },
         tx,
       );
@@ -4269,39 +4309,74 @@ export const aiConversations: AiConversationService = {
       return consumed;
     }),
 
-  createSessionStore: (input): SessionStore => ({
-    markToolStarted: async (callId) => {
-      await sql.begin(async (tx) => {
-        // The conversation lock serializes sibling starts and uses the same order as message appends.
-        await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid FOR UPDATE`;
-        if (input.turnId && input.leaseOwner) {
-          const [owner] = await tx`SELECT id FROM ai.turns WHERE id = ${input.turnId}::uuid
+  createSessionStore: (input): SessionStore => {
+    // Nessi retains the exact user objects returned by load(). Keep the durable row identity, never
+    // the provider-only turn input (which may include inline file contents).
+    const userRows = new WeakMap<Message, number>();
+    const messageFor = (row: AiStoredMessage): Message => {
+      const message = aiCheckedQuotesOnly(
+        input.turnInput !== undefined && input.turnId === row.loopId && row.message.role === "user" && !row.meta?.steerId
+          ? {
+              role: "user" as const,
+              content:
+                typeof input.turnInput === "string"
+                  ? [{ type: "text" as const, text: input.turnInput }]
+                  : input.turnInput.map((part) => (typeof part === "string" ? { type: "text" as const, text: part } : part)),
+            }
+          : row.message,
+        row.meta?.quotes,
+      );
+      if (message.role === "user") userRows.set(message, row.seq);
+      // Nessi prepares the summary transcript before the chat provider sees its request.
+      return modelCapabilityMessage(message);
+    };
+    return {
+      setResultHidden: async (ref, hidden) => {
+        const changed = await sql`
+        UPDATE ai.messages SET meta = COALESCE(${todoMetaJson()}, '{}'::jsonb) || jsonb_build_object('resultHidden', ${hidden}::boolean)
+        WHERE id = (
+          SELECT id FROM ai.messages
+          WHERE conversation_id = ${input.conversationId}::uuid AND compacted_at IS NULL AND role = 'tool_result'
+            AND ${todoMetaJson()}->>'resultRef' = ${ref} AND ${visibleToTurn(input.turnId ?? undefined)}
+        ) AND compacted_at IS NULL AND (${input.leaseOwner ?? null}::text IS NULL OR EXISTS (
+          SELECT 1 FROM ai.turns WHERE id = ${input.turnId ?? null} AND conversation_id = ${input.conversationId}::uuid
+            AND status IN ('running', 'waiting_for_action') AND lease_owner = ${input.leaseOwner ?? null}
+            AND lease_expires_at > now() AND cancel_requested_at IS NULL FOR UPDATE
+        )) RETURNING id`;
+        if (!changed.length) throw new Error("Unknown AI result in this session.");
+      },
+      markToolStarted: async (callId) => {
+        await sql.begin(async (tx) => {
+          // The conversation lock serializes sibling starts and uses the same order as message appends.
+          await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid FOR UPDATE`;
+          if (input.turnId && input.leaseOwner) {
+            const [owner] = await tx`SELECT id FROM ai.turns WHERE id = ${input.turnId}::uuid
             AND conversation_id = ${input.conversationId}::uuid AND status = 'running'
             AND lease_owner = ${input.leaseOwner} AND lease_expires_at > now()
             AND (cancel_requested_at IS NULL OR cancellation_reason = 'queue_interrupt') FOR UPDATE`;
-          if (!owner) throw new Error("AI turn lost its lease while starting a tool.");
-        }
-        const [row] = await tx<{ id: string; message: Message }[]>`SELECT id, message FROM ai.messages
+            if (!owner) throw new Error("AI turn lost its lease while starting a tool.");
+          }
+          const [row] = await tx<{ id: string; message: Message }[]>`SELECT id, message FROM ai.messages
           WHERE conversation_id = ${input.conversationId}::uuid AND role = 'assistant' AND kind = 'message'
             AND compacted_at IS NULL AND (${input.turnId ?? null}::text IS NULL OR loop_id = ${input.turnId ?? null})
           ORDER BY seq DESC LIMIT 1 FOR UPDATE`;
-        const message = row?.message;
-        const call =
-          message?.role === "assistant" ? message.content.find((block) => block.type === "tool_call" && block.id === callId) : undefined;
-        if (!row || message?.role !== "assistant" || call?.type !== "tool_call" || call.started === true)
-          throw new Error("Missing or already started AI tool call.");
-        const updated = { ...message, content: message.content.map((block) => (block === call ? { ...block, started: true } : block)) };
-        await tx`UPDATE ai.messages SET message = ${JSON.stringify(updated)}::text::jsonb WHERE id = ${row.id}::uuid`;
-      });
-    },
-    load: async (): Promise<StoreEntry[]> => {
-      const projectCalls = (entries: StoreEntry[]) =>
-        input.turnId ? projectMigratedCapabilityCalls(sql, input.conversationId, input.turnId, entries) : Promise.resolve(entries);
-      // Results delivered after this turn started belong to the next turn's context.
-      // Compare durable message sequences rather than wall-clock timestamps.
-      const rows = input.turnId
-        ? (
-            await sql<MessageRow[]>`
+          const message = row?.message;
+          const call =
+            message?.role === "assistant" ? message.content.find((block) => block.type === "tool_call" && block.id === callId) : undefined;
+          if (!row || message?.role !== "assistant" || call?.type !== "tool_call" || call.started === true)
+            throw new Error("Missing or already started AI tool call.");
+          const updated = { ...message, content: message.content.map((block) => (block === call ? { ...block, started: true } : block)) };
+          await tx`UPDATE ai.messages SET message = ${JSON.stringify(updated)}::text::jsonb WHERE id = ${row.id}::uuid`;
+        });
+      },
+      load: async (): Promise<StoreEntry[]> => {
+        const projectCalls = (entries: StoreEntry[]) =>
+          input.turnId ? projectMigratedCapabilityCalls(sql, input.conversationId, input.turnId, entries) : Promise.resolve(entries);
+        // Results delivered after this turn started belong to the next turn's context.
+        // Compare durable message sequences rather than wall-clock timestamps.
+        const rows = input.turnId
+          ? (
+              await sql<MessageRow[]>`
             SELECT id, short_id, conversation_id, seq, kind, message, loop_id, model_profile_id, provider_model,
               usage, stop_reason, loop_aggregate, loop_done_reason, compacted_at, created_at,
               feedback_rating, feedback_reasons, feedback_comment, feedback_updated_at,
@@ -4311,81 +4386,115 @@ export const aiConversations: AiConversationService = {
               AND ${visibleToTurn(input.turnId)}
             ORDER BY seq ASC
           `
-          )
-            .map(rowToMessage)
-            .map(aiCodeDecisionContext)
-        : await aiConversations.listContextMessages({ conversationId: input.conversationId });
-      return projectCalls(
-        projectSettledAiToolChecks(
-          (await projectAiMaps(rows, true)).map((row) => ({
-            seq: row.seq,
-            kind: row.kind,
-            meta: row.meta,
-            // Only the quotes Cloud checked reach the model as quotes; any other marker is broken here.
-            message: aiCheckedQuotesOnly(
-              input.turnInput !== undefined && input.turnId === row.loopId && row.message.role === "user" && !row.meta?.steerId
-                ? {
-                    role: "user" as const,
-                    content:
-                      typeof input.turnInput === "string"
-                        ? [{ type: "text" as const, text: input.turnInput }]
-                        : input.turnInput.map((part) => (typeof part === "string" ? { type: "text" as const, text: part } : part)),
-                  }
-                : row.message,
-              row.meta?.quotes,
-            ),
-          })),
-        ),
-      );
-    },
-    append: async (message, opts) => {
-      // Initial input and durable steering are already persisted transactionally before Nessi appends them.
-      if (message.role === "user") return;
-      const stop = message.role === "assistant" && opts?.kind !== "summary" ? input.codeAuthoringStop?.() : null;
-      const toolMeta = toolMessageMeta(message, input.toolPresentations, input.rejectedToolCallIds, input.approvedToolCallIds);
-      const automationStop = message.role === "assistant" && opts?.kind !== "summary" ? input.automationTurnStop?.() : null;
-      const meta = stop
-        ? { ...toolMeta, codeAuthoringStop: stop }
-        : automationStop
-          ? { ...toolMeta, automationTurnStop: automationStop }
-          : toolMeta;
-
-      if (input.turnId && input.leaseOwner) {
-        const appended = await appendTurnOwnedMessage({
-          conversationId: input.conversationId,
-          turnId: input.turnId,
-          leaseOwner: input.leaseOwner,
-          message,
-          kind: opts?.kind,
-          seq: opts?.seq,
-          loopId: opts?.kind === "summary" ? null : input.turnId,
-          modelId: input.modelId,
-          meta,
-        });
-        if (!appended) {
-          throw new Error("AI turn lost its lease while writing a message.");
+            )
+              .map(rowToMessage)
+              .map(aiCodeDecisionContext)
+          : await aiConversations.listContextMessages({ conversationId: input.conversationId });
+        const summary = rows.find((row) => row.kind === "summary");
+        const seqs = summary?.meta?.retainedSeqs ?? [];
+        const retained: NonNullable<StoreEntry["retained"]> = [];
+        if (seqs.length) {
+          const originals = await sql<MessageRow[]>`
+          SELECT ${turnMessageColumns()} FROM ai.messages
+          WHERE conversation_id = ${input.conversationId}::uuid AND kind = 'message' AND role = 'user'
+            AND seq = ANY(${toPgTextArray(seqs.map(String))}::int[]) AND compacted_at IS NOT NULL
+            AND ${visibleToTurn(input.turnId ?? undefined)}
+          ORDER BY seq`;
+          for (const original of originals) {
+            const message = messageFor(rowToMessage(original));
+            if (message.role === "user") retained.push(message);
+          }
+          if (retained.length !== seqs.length) throw new Error("Missing retained AI input.");
         }
-        await input.onMessage?.(appended);
-        return;
-      }
-
-      await sql.begin(async (tx) => {
-        await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE`;
-        await insertMessageLocked(
-          {
+        // A result deliberately deferred to this turn can predate the checkpoint. Nessi projects the
+        // retained request immediately after the leading summary and before those delayed results.
+        const active = summary && rows[0] !== summary ? [summary, ...rows.filter((row) => row !== summary)] : rows;
+        return projectCalls(
+          projectSettledAiToolChecks(
+            (await projectAiMaps(active, true)).map((row) => ({
+              seq: row.seq,
+              kind: row.kind,
+              meta: row.meta,
+              message: messageFor(row),
+              ...(row.kind === "summary" && retained.length ? { retained } : {}),
+              ...(row.message.role === "user" && row.meta?.steerId ? { steering: true as const } : {}),
+              ...(row.message.role === "tool_result" && row.meta?.resultRef
+                ? { ref: row.meta.resultRef, hidden: row.meta.resultHidden ?? false }
+                : {}),
+            })),
+          ),
+        );
+      },
+      append: async (message, opts) => {
+        // Initial input and durable steering are already persisted transactionally before Nessi appends them.
+        if (message.role === "user") return;
+        if (opts?.kind === "summary") {
+          if (!opts.seq) throw new Error("Missing AI summary checkpoint.");
+          await aiConversations.compactMessages({
             conversationId: input.conversationId,
+            turnId: input.turnId ?? undefined,
+            leaseOwner: input.leaseOwner ?? undefined,
+            modelId: input.modelId,
+            checkpointSeq: opts.seq,
+            summary: message,
+            retainedSeqs: opts.retained?.map((user) => {
+              const seq = userRows.get(user);
+              if (seq === undefined) throw new Error("Cannot retain input from a different AI session.");
+              return seq;
+            }),
+          });
+          return;
+        }
+        const stop = message.role === "assistant" ? input.codeAuthoringStop?.() : null;
+        const presentation = toolMessageMeta(message, input.toolPresentations, input.rejectedToolCallIds, input.approvedToolCallIds);
+        const toolMeta =
+          message.role === "tool_result" && opts?.ref
+            ? { ...presentation, resultRef: opts.ref, ...(opts.hidden ? { resultHidden: true } : {}) }
+            : presentation;
+        const automationStop = message.role === "assistant" ? input.automationTurnStop?.() : null;
+        const meta = stop
+          ? { ...toolMeta, codeAuthoringStop: stop }
+          : automationStop
+            ? { ...toolMeta, automationTurnStop: automationStop }
+            : toolMeta;
+
+        if (input.turnId && input.leaseOwner) {
+          const appended = await appendTurnOwnedMessage({
+            conversationId: input.conversationId,
+            turnId: input.turnId,
+            leaseOwner: input.leaseOwner,
             message,
             kind: opts?.kind,
             seq: opts?.seq,
-            loopId: input.turnId && opts?.kind !== "summary" ? input.turnId : null,
+            loopId: input.turnId,
             modelId: input.modelId,
             meta,
-          },
-          tx,
-        );
-      });
-    },
-  }),
+          });
+          if (!appended) {
+            throw new Error("AI turn lost its lease while writing a message.");
+          }
+          await input.onMessage?.(appended);
+          return;
+        }
+
+        await sql.begin(async (tx) => {
+          await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE`;
+          await insertMessageLocked(
+            {
+              conversationId: input.conversationId,
+              message,
+              kind: opts?.kind,
+              seq: opts?.seq,
+              loopId: input.turnId ?? null,
+              modelId: input.modelId,
+              meta,
+            },
+            tx,
+          );
+        });
+      },
+    };
+  },
 };
 
 /** Cloud-authored timeline fact, persisted without a model call. Caller holds the conversation lock. */

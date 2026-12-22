@@ -95,7 +95,7 @@ decides.
    differ in height by more than 1 px (rows marked `data-v2="Row"`). No box in a
    box, no shadow except on what floats, no coloured stripe at a box's
    edge, no gradient. The state colours (green, amber, red) only for
-   state, the filled blue only for the one primary action, the app colour
+   state, the blue tint for the one primary action, the app colour
    only for identity (point 3):
    OK standing on its own is normal: a quiet grey dot and its word (inside a chip with a ground the dot keeps the
    chip's green; an unread or new mark is a signal, not a state); a problem has a coloured dot with its word in

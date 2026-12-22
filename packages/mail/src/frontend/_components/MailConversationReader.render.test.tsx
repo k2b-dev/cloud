@@ -78,6 +78,7 @@ const renderReader = (
   conversationDrafts: ConversationDraftSummary[],
   options: {
     messages?: MessageDetail[];
+    error?: string;
     activity?: MailActivityEvent[];
     selectedMessageId?: string | null;
     keep?: ConversationKeep | null;
@@ -118,7 +119,7 @@ const renderReader = (
       conversationSummary: null,
       conversationDrafts,
       totalMessageCount: messages.length,
-      error: null,
+      error: options.error ?? null,
       dateConfig: { locale: "en", timeZone: "Europe/Berlin" },
       readingFormat: options.readingFormat ?? "automatic",
       theme: options.theme === undefined ? "light" : options.theme,
@@ -180,6 +181,13 @@ describe("Mail conversation reader", () => {
     } finally {
       setSystemTime();
     }
+  });
+  test("a failed read replaces the invitation to choose a message", () => {
+    const unavailable = renderReader([], { messages: [], error: "Connection failed." });
+    expect(unavailable).toContain('data-name="error"');
+    expect(unavailable).not.toContain('data-name="preview"');
+    expect(unavailable).toContain("Connection failed.");
+    expect(renderReader([], { messages: [] })).toContain('data-name="preview"');
   });
   test("renders one HTML body with a whitespace-only alternative in every theme", () => {
     for (const theme of [null, "light", "dark"] as const) {

@@ -440,3 +440,45 @@ for (const [kind, next, what, words] of [
       await tab.close();
     }
   });
+
+test("an HTML GET search and its clear link keep one history entry and leave Back to the previous page", async () => {
+  const tab = await open("old");
+  try {
+    const documents: string[] = [];
+    tab.on("request", (request) => {
+      if (request.isNavigationRequest()) documents.push(request.url());
+    });
+    await tab.locator("#away").click();
+    await tab.waitForURL((url) => url.searchParams.get("q") === "other");
+    const length = await tab.evaluate(() => history.length);
+    await tab.evaluate(() => {
+      document
+        .querySelector("main")!
+        .insertAdjacentHTML(
+          "beforeend",
+          '<form method="get" action="/app/list?page=9#matches" data-nav-replace><input type="hidden" name="kind" value="search"><input type="hidden" name="tag" value="A"><input type="hidden" name="tag" value="B"><input type="hidden" name="skip" value="no" disabled><input type="search" id="native-query" name="q"><button>Go</button></form>',
+        );
+    });
+    const input = tab.locator("#native-query");
+    await input.fill("a & b");
+    await input.press("Enter");
+    await tab.waitForURL((url) => url.searchParams.get("q") === "a & b");
+    expect(tab.url()).toBe(`${origin}/app/list?kind=search&tag=A&tag=B&q=a+%26+b#matches`);
+    expect(await tab.evaluate(() => history.length)).toBe(length);
+    await tab.evaluate(() =>
+      document
+        .querySelector("main")!
+        .insertAdjacentHTML("beforeend", '<a id="reset" data-nav-replace href="/app/list?tag=A&amp;tag=B">Clear</a>'),
+    );
+    await tab.locator("#reset").click();
+    await tab.waitForURL((url) => !url.searchParams.has("q"));
+    expect(await tab.evaluate(() => history.length)).toBe(length);
+    expect(new URL(tab.url()).searchParams.getAll("tag")).toEqual(["A", "B"]);
+    await tab.goBack();
+    await tab.waitForFunction(() => document.querySelector("h1")!.textContent === "Results for old");
+    expect(new URL(tab.url()).searchParams.get("q")).toBe("old");
+    expect(documents).toEqual([]);
+  } finally {
+    await tab.close();
+  }
+});

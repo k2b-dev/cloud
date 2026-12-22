@@ -232,14 +232,8 @@ const said = (page: Page) =>
       ].join(" "),
     );
 
-const expectFolderError = async (page: Page) => {
-  const failure = page.locator(".fp-failed").getByRole("alert");
-  await failure.waitFor();
-  expect((await failure.innerText()).replace(/\s+/g, " ").trim()).toBe("Folder offline Retry");
-  expect(await failure.getByRole("button", { name: "Retry", exact: true }).count()).toBe(1);
-};
-
 /** The shared end of a windowed list: its loading rows while the next page comes, or its failure with a retry. */
+const folderError = (page: Page) => page.locator('.fp-failed [data-k2-part="Failed"] .k2-state-text');
 const listEnd = (page: Page) => page.locator(".fp-rows .k2-virtual-end");
 
 test.each([1440, 390])(
@@ -338,6 +332,7 @@ test.each([1440, 390])(
       reply = { path: "", items: [], next: null };
       await gate.release();
       await page.getByText("This folder is empty.", { exact: true }).waitFor();
+      expect(await page.locator('.fp-entries .k2-ill[data-name="folder"]').count()).toBe(1);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -395,14 +390,17 @@ test("an empty folder leaves no empty-state text while its parent loads", async 
     });
     await page.getByRole("button", { name: "Docs Folder" }).click();
     await page.getByText("This folder is empty.", { exact: true }).waitFor();
+    expect(await page.locator('.fp-entries .k2-ill[data-name="folder"]').count()).toBe(1);
     const requested = page.waitForRequest("**/share/filesv2/s/test-token/api?*");
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await requested;
     expect(await page.locator(".fp-row[data-loading]").count()).toBe(1);
     expect(await page.locator(".fp-entries").textContent()).not.toContain("This folder is empty.");
+    expect(await page.locator('.fp-entries .k2-ill[data-name="folder"]').count()).toBe(0);
     expect(await page.locator(".fp-entries").getByRole("status").count()).toBe(1);
     await gate.release();
     await page.getByText("This folder is empty.", { exact: true }).waitFor();
+    expect(await page.locator('.fp-entries .k2-ill[data-name="folder"]').count()).toBe(1);
   } finally {
     gate.close();
     await page.close();
@@ -444,7 +442,8 @@ test("a download failure remains visible and retryable while its folder row is u
     await retried;
     expect(paths).toEqual(["Report.txt", "Report.txt"]);
     await readGate.release();
-    await expectFolderError(page);
+    await folderError(page).waitFor();
+    expect(await folderError(page).innerText()).toBe("Folder offline Retry");
   } finally {
     releaseDownload();
     readGate.close();
@@ -469,7 +468,8 @@ test.each([1440, 390])(
         );
       });
       await page.getByRole("button", { name: "Docs Folder" }).click();
-      await expectFolderError(page);
+      await folderError(page).waitFor();
+      expect(await folderError(page).innerText()).toBe("Folder offline Retry");
       expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(1);
       expect(await page.getByText("Report.txt", { exact: true }).count()).toBe(0);
       expect(await listEnd(page).count()).toBe(0);
@@ -490,7 +490,7 @@ test.each([1440, 390])(
 );
 
 test.each([1440, 390])(
-  "a failed folder keeps Back in its loaded position and aligns Failed with the rows (%s)",
+  "a failed folder keeps Back in its loaded position and centers its illustration and retry (%s)",
   async (width) => {
     const page = await open("share", width);
     try {
@@ -508,12 +508,17 @@ test.each([1440, 390])(
       const back = await page.getByRole("button", { name: "Back", exact: true }).boundingBox();
       const rows = await page.locator(".fp-rows").boundingBox();
       await page.getByRole("button", { name: "Missing Folder" }).click();
-      await expectFolderError(page);
+      await folderError(page).waitFor();
+      expect(await folderError(page).innerText()).toBe("Folder offline Retry");
       await settled(page);
       expect(await page.getByRole("button", { name: "Back", exact: true }).boundingBox()).toEqual(back);
-      const sign = await page.locator('[data-k2-part="Failed"] > .k2-sign').boundingBox();
-      expect(sign!.x).toBe(rows!.x);
-      expect(sign!.x).toBe(width === 1440 ? 400 : 16);
+      const image = await page.locator('[data-k2-part="Failed"] > .k2-ill[data-name="error"]').boundingBox();
+      const sentence = await folderError(page).boundingBox();
+      const center = rows!.x + rows!.width / 2;
+      for (const box of [image, sentence]) {
+        expect(Math.abs(box!.x + box!.width / 2 - center)).toBeLessThan(1);
+      }
+      expect(await folderError(page).getByRole("button", { name: "Retry" }).count()).toBe(1);
       expect(await page.locator(".fp-rows").count()).toBe(0);
     } finally {
       await page.close();

@@ -30,8 +30,8 @@ export const buildNoteUrl = (notebookShortId: string, noteShortId: string, mode?
 };
 
 /** Build URL for version history. */
-export const buildVersionsUrl = (notebookShortId: string, noteShortId: string): string =>
-  `/app/notebooks/${notebookShortId}/notes/${noteShortId}?${QueryParams.MODE}=versions`;
+export const buildVersionsUrl = (notebookShortId: string, noteShortId: string, versionId?: string): string =>
+  `/app/notebooks/${notebookShortId}/notes/${noteShortId}?${QueryParams.MODE}=versions${versionId ? `&version=${encodeURIComponent(versionId)}` : ""}`;
 
 /**
  * Build URL for the link graph. `note` is the note it starts from; `from` preserves the

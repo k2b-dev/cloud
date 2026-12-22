@@ -41,7 +41,7 @@ describe("Tools i18n catalogs", () => {
     expect(registry.categories.security.label).toBe("Sicherheit");
     expect(registry.categories.text.label).toBe("Text und Codes");
     expect(toolCatalogMessages.resolve(["de"]).t.emptyTitle).toBe(
-      "Kein Werkzeug passt zu dieser Aufgabe. Suche nach einem Werkzeug, Format oder Arbeitsschritt.",
+      "Kein Werkzeug passt zu dieser Aufgabe. {action}, um alle Werkzeuge zu sehen.",
     );
   });
 
@@ -120,6 +120,9 @@ describe("Tools i18n catalogs", () => {
     const empty = renderToString(() => createComponent(ToolCatalog, { search: "zzzzzzzzzzzzzzzzzzzzzzzzzzzz" }));
     expect(empty).toContain("No tool matches this task");
     expect(empty).toContain("Clear search");
+    expect(empty).toContain('data-name="search"');
+    expect(empty).toContain('class="k2-state-inline"');
+    expect(empty).not.toContain("{action}");
     expect(empty).not.toContain('data-k2-part="List"');
   });
 

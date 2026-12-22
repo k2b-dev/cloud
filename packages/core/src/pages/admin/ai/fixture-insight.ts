@@ -8,7 +8,7 @@ import {
   AiUsageQuerySchema,
 } from "@k2b/cloud/shared";
 import type { AiFixtureApi, AiFixtureInput } from "./fixture-types";
-import type { AiPeopleData, AiUsageData, AiUsageViewData } from "./insight-data";
+import { type AiPeopleData, type AiUsageData, type AiUsageViewData, shownRuns } from "./insight-data";
 
 const UNTIL = Date.parse("2026-11-26T12:00:00.000Z");
 const DAY = 86_400_000;
@@ -82,6 +82,9 @@ const run = (index: number, worst: boolean): AiUsageRun => {
     estimated: index % 13 === 0,
     traceId: `trace-${index.toString(16).padStart(8, "0")}`,
     tokens: failed ? null : 800 + index * 37,
+    reportedCost: failed ? null : { amount: 0.00052, currency: "USD" },
+    cacheRead: failed ? null : 234,
+    cacheWrite: failed ? null : 12,
     cost: failed ? null : Math.round((0.003 + index * 0.0007) * 10000) / 10000,
     durationMs: 900 + index * 113,
     audioMs: null,
@@ -224,7 +227,7 @@ export const usageFixture = (input: AiFixtureInput): AiUsageData => {
         ? { kind: "comparisons", overview: report.overview, rows: report[compare] }
         : report.query.view === "feedback"
           ? { kind: "feedback", chat: report.chat, feedback: report.feedback }
-          : { kind: "runs", runs: report.runs };
+          : { kind: "runs", runs: shownRuns(report.runs) };
   const userId = report.query.userId;
   return {
     report: { query: report.query, since: report.since, until: report.until, unit: report.unit },

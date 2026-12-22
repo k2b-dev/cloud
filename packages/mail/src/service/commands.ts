@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
 import { audit, logger, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
@@ -30,7 +31,7 @@ import { invalidateDraftLeaseAfterSend } from "./draft-leases";
 import { resolveMailExecution } from "./execution";
 import { mailLive } from "./live";
 import { loadInlineLogoContent } from "./mailbox-logos";
-import { createBlobReadable } from "./message-blobs";
+import { createBlobReadable, storeReadableBlob } from "./message-blobs";
 import { BASE_MAINTENANCE_KINDS, getOperatorActionEligibility } from "./operator-actions";
 import { OUTBOX_DISPATCH_GRACE_SECONDS } from "./outbound-delivery";
 import { materializeOutboundMessage, type OutboundMessageProjection } from "./outbound-message-projection";
@@ -462,7 +463,55 @@ const validateCommandTargets = async (params: {
   return ok();
 };
 
+type PreparedMime = { stableMessageId: string; mimeDate: Date; byteLength: number; snapshotHash: string; inlineLogoBlobId: string | null };
+
+/** Measure exactly the bytes to send before taking mailbox locks. A second render
+ * under lock binds the result to the same draft, attachments and frozen logo. */
+async function prepareSendFiles(
+  context: MailRequestContext,
+  mailboxId: string,
+  input: ProviderMessageCommandInput,
+  frozenDrafts: FrozenDraftSends,
+): Promise<PreparedMime | undefined> {
+  if (input.kind !== "send") return;
+  const [existing] =
+    await sql`SELECT 1 FROM mail.commands WHERE mailbox_id=${mailboxId}::uuid AND idempotency_key=${input.idempotencyKey.trim()}`;
+  if (existing) return;
+  const access = await requireDraftAccess(context, mailboxId, input.draftId, "write");
+  if (!access.ok) throw access.error;
+  const edited = frozenDrafts.get(input.draftId)?.edited;
+  const send = await loadSendContent({
+    db: sql,
+    context,
+    mailboxId,
+    draftId: input.draftId,
+    expectedRevision: edited?.revision ?? input.expectedDraftRevision,
+    senderIdentityId: input.senderIdentityId,
+    actor: actorRefFromRequest(context),
+    edits: edited ? undefined : { subject: input.subject, body: input.body },
+  });
+  if (!send.ok) throw send.error;
+  if (send.data.contentHash !== (edited?.contentHash ?? input.expectedContentHash)) throw sendContentChanged();
+  const { snapshot, source } = send.data;
+  const senderDomain = source.from_address.split("@")[1]?.toLowerCase() || "mail.invalid";
+  const stableMessageId = `<${crypto.randomUUID()}@${senderDomain}>`;
+  const mimeDate = new Date();
+  const inlineLogoContent = await loadInlineLogoContent(snapshot.inlineLogo);
+  const inlineLogoBlobId = inlineLogoContent
+    ? (source.logo_blob_id ?? (await storeReadableBlob(Readable.from([inlineLogoContent]), inlineLogoContent.length)).id)
+    : null;
+  const byteLength = await measureMimeStream({
+    snapshot,
+    messageId: stableMessageId,
+    date: mimeDate,
+    openAttachment: createBlobReadable,
+    inlineLogoContent,
+  });
+  return { stableMessageId, mimeDate, byteLength, snapshotHash: sha256Json(snapshot), inlineLogoBlobId };
+}
+
 const createSendOutbox = async (params: {
+  mime?: PreparedMime;
   db: typeof sql;
   mailboxId: string;
   commandId: string;
@@ -516,8 +565,8 @@ const createSendOutbox = async (params: {
     subject: prepared.subject,
   });
   if (!safety.ok) throw Object.assign(new Error(safety.error.message), safety.error);
-  const senderDomain = draft.from_address.split("@")[1]?.toLowerCase() || "mail.invalid";
-  const stableMessageId = `<${crypto.randomUUID()}@${senderDomain}>`;
+  if (!params.mime || params.mime.snapshotHash !== sha256Json(send.data.snapshot)) throw sendContentChanged();
+  const { stableMessageId, mimeDate, byteLength, inlineLogoBlobId } = params.mime;
   const scheduledAt = prepared.scheduledAt ? new Date(prepared.scheduledAt) : new Date();
   if (!Number.isFinite(scheduledAt.getTime())) {
     throw Object.assign(new Error("Invalid scheduled send time"), { code: "INVALID_SCHEDULE" });
@@ -534,15 +583,6 @@ const createSendOutbox = async (params: {
         effectiveScheduledAt.getTime() + (prepared.undoSeconds > 0 ? prepared.undoSeconds + OUTBOX_DISPATCH_GRACE_SECONDS : 0) * 1_000,
       );
   const snapshot = { data: send.data.snapshot };
-  const mimeDate = new Date();
-  const inlineLogoContent = await loadInlineLogoContent(snapshot.data.inlineLogo, params.db);
-  const byteLength = await measureMimeStream({
-    snapshot: snapshot.data,
-    messageId: stableMessageId,
-    date: mimeDate,
-    openAttachment: createBlobReadable,
-    inlineLogoContent,
-  });
   const providerLimits = await loadBindingProviderLimits(params.db, params.selectedBindingId);
   const rawIdentityTransportCapabilities =
     typeof draft.identity_transport_capabilities === "string"
@@ -657,7 +697,7 @@ const createSendOutbox = async (params: {
     stableMessageId,
     conversationId: draft.conversation_id,
     snapshot: snapshot.data,
-    inlineLogoContent,
+    inlineLogoBlobId,
     internalDate: effectiveScheduledAt,
     byteLength,
   });
@@ -683,6 +723,7 @@ type CreateActorCommandParams = {
 type CreateActorCommandInternalParams = Omit<CreateActorCommandParams, "context" | "input"> & {
   context: MailRequestContext;
   input: ProviderMessageCommandInput;
+  mime?: PreparedMime;
   frozenDrafts?: FrozenDraftSends;
   afterCreate?: (tx: typeof sql, command: MailCommand) => Promise<void>;
 };
@@ -827,6 +868,7 @@ const createActorCommandInTransaction = async (params: CreateActorCommandInterna
   let command = mapCommand(row);
   await params.afterCreate?.(tx, command);
   const projection = await createSendOutbox({
+    mime: params.mime,
     db: tx,
     frozenDrafts: params.frozenDrafts,
     mailboxId: params.mailboxId,
@@ -935,9 +977,10 @@ const invalidateSentDraftLeases = async (commands: MailCommand[]): Promise<void>
 
 const createActorCommandWithActor = async (params: CreateActorCommandInternalParams): Promise<Result<MailCommand>> => {
   try {
-    const result = await withFrozenDraftSends({ ...params, inputs: [params.input] }, (frozenDrafts) =>
-      withDraftDocumentCommit((tx) => createActorCommandInTransaction({ ...params, frozenDrafts }, tx)),
-    );
+    const result = await withFrozenDraftSends({ ...params, inputs: [params.input] }, async (frozenDrafts) => {
+      const mime = await prepareSendFiles(params.context, params.mailboxId, params.input, frozenDrafts);
+      return withDraftDocumentCommit((tx) => createActorCommandInTransaction({ ...params, mime, frozenDrafts }, tx));
+    });
     if (result.ok) mailLive.wake();
     if (result.ok) await invalidateSentDraftLeases([result.data]);
     if (result.ok && params.enqueue !== false) await enqueueMailCommand(result.data.id, result.data.kind).catch(() => undefined);
@@ -957,11 +1000,12 @@ const createActorCommandWithActor = async (params: CreateActorCommandInternalPar
 
 export const createActorCommand = (params: CreateActorCommandParams): Promise<Result<MailCommand>> => createActorCommandWithActor(params);
 
-export const createActorCommandsInTransaction = async (
+const createActorCommandsInTransaction = async (
   params: {
     context: MailRequestContext;
     mailboxId: string;
     inputs: ProviderMessageCommandInput[];
+    files: ReadonlyMap<ProviderMessageCommandInput, PreparedMime>;
     frozenDrafts?: FrozenDraftSends;
     afterCreate?: (tx: typeof sql, commands: MailCommand[]) => Promise<void>;
   },
@@ -970,7 +1014,14 @@ export const createActorCommandsInTransaction = async (
   const commands: MailCommand[] = [];
   for (const input of params.inputs) {
     const command = await createActorCommandInTransaction(
-      { context: params.context, mailboxId: params.mailboxId, input, enqueue: false, frozenDrafts: params.frozenDrafts },
+      {
+        context: params.context,
+        mailboxId: params.mailboxId,
+        input,
+        mime: params.files.get(input),
+        enqueue: false,
+        frozenDrafts: params.frozenDrafts,
+      },
       tx,
     );
     if (!command.ok) throw command.error;
@@ -987,12 +1038,17 @@ export const createActorCommands = async (params: {
   afterCreate?: (tx: typeof sql, commands: MailCommand[]) => Promise<void>;
 }): Promise<Result<MailCommand[]>> => {
   try {
-    const result = await withFrozenDraftSends(params, (frozenDrafts) =>
-      sql.begin(async (tx) => {
-        const commands = await createActorCommandsInTransaction({ ...params, frozenDrafts }, tx);
+    const result = await withFrozenDraftSends(params, async (frozenDrafts) => {
+      const files = new Map<ProviderMessageCommandInput, PreparedMime>();
+      for (const input of params.inputs) {
+        const mime = await prepareSendFiles(params.context, params.mailboxId, input, frozenDrafts);
+        if (mime) files.set(input, mime);
+      }
+      return sql.begin(async (tx) => {
+        const commands = await createActorCommandsInTransaction({ ...params, files, frozenDrafts }, tx);
         return ok(commands);
-      }),
-    );
+      });
+    });
     if (result.ok) await invalidateSentDraftLeases(result.data);
     if (result.ok) await enqueueCreatedActorCommands(result.data);
     return result.ok ? ok(await normalizeCommands(result.data)) : result;

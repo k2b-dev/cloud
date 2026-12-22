@@ -607,11 +607,35 @@ membership. Resource-bound accounts can be added to their own conversation.
 Member responses include `serviceAccountKind`; an active standalone or agent
 manager can receive management when another member leaves.
 
-## AI runtime upgrade: Nessi 2
+## AI runtime upgrade to Nessi 5
 
-Cloud pins `@k2b/nessi` 2.0.0. Before replacing workers, settle or inspect
-pending approvals and client actions. Existing messages remain readable; no
-schema backfill or new configuration is required. Older calls lack execution
+Cloud pins `@k2b/nessi` 5.0.0. Upgrade the platform, Core, workers, and apps
+calling the AI runtime together. Mixed workers can apply different spending
+rules. Save a consistent database backup and matching images before changing
+versions. Restoring the matching backup and images together is the recovery
+path if an upgrade fails.
+
+The quota migration adds an opaque request ID, a unique index for new IDs,
+cache writes, provider amounts and currencies, and automation attribution.
+It preserves prior entries and price snapshots. Older records keep a null
+request ID. The owner and attempt indexes build concurrently. Allow for the
+unique index build during startup. Keep historical Code counters and turn
+receipts. Cloud excludes their outstanding holds from the opening balance.
+
+Review [AI usage](/en/docs/ai/usage-and-feedback) and
+[Code budgets](/en/docs/operations/code-policy#set-execution-budgets).
+The next call stops when the known charges reach the limit. No funds are
+held for in-flight calls, which can exceed a limit. The installation's
+accounting unit applies to the existing Code budget values. The upgrade
+does not convert amounts. Clients reading `code.ai` now use `spent`, `limit`
+and `unit`.
+
+Drain running turns and inspect pending
+approvals and client actions before replacing workers. Upgrade all workers
+together. Older workers cannot replay the retained instructions of a new
+intra-task checkpoint. Keep the pre-upgrade backup and the matching worker
+images together for recovery. Existing messages remain readable and require
+no schema backfill or configuration change. Older calls lack execution
 start evidence: an approved unsafe call whose execution is uncertain ends as
 `not_returned` rather than running again. Reconcile its external effect before
 asking for a new attempt. A safe replay policy must still describe an

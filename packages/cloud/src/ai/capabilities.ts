@@ -36,6 +36,7 @@ import { resolveAppIdentityPresentation } from "../shared/app-presentation";
 import { DEFAULT_LOCALE } from "../shared/locale";
 import { recordRejectedAiCapability } from "./capability-execution";
 import { AiCapabilityExecutionError } from "./capability-result";
+import { type AiBoundView, createCurrentViewTool } from "./current-view";
 import { CLOUD_AI_DEFERRED_BUILTIN_TOOL_NAMES } from "./default-tools";
 import { addCloudResourceHrefs } from "./resource-refs";
 import { type AiToolPreparationContext, defineAiTool, type PreparedAiTools, prepareAiTools } from "./tools";
@@ -109,7 +110,8 @@ export type AiRememberableCapabilityApprovals = ReadonlyMap<string, string>;
 export const AI_TOOL_UNAVAILABLE_REASONS = ["unknown", "skill", "not_offered_in_turn", "not_allowed", "app_offline"] as const;
 export type AiToolUnavailableReason = (typeof AI_TOOL_UNAVAILABLE_REASONS)[number];
 
-const DEFAULT_SEARCH_LIMIT = 10;
+const DEFAULT_SEARCH_LIMIT = 20;
+const searchQuery = z.string().trim().min(1).max(200);
 const DEFAULT_APP_LIST_LIMIT = 20;
 const MAX_APP_LIST_LIMIT = 25;
 const MAX_APP_DIRECTORY_DESCRIPTION_CHARS = 2_000;
@@ -340,7 +342,7 @@ export const buildAiToolCatalog = (
     ),
   ].sort((left, right) => left.name.localeCompare(right.name));
 
-export const searchAiTools = (
+const searchAiToolTerm = (
   catalog: readonly AiToolCatalogEntry[],
   input: { query: string; appId?: string },
 ): { tools: AiToolCatalogItem[] } => {
@@ -386,7 +388,7 @@ export const searchAiTools = (
   // resolver has already removed inaccessible, unoffered and disallowed tools.
   // Keep successful scoped searches precise; recover a mistaken owner once.
   if (matches.length === 0 && input.appId) {
-    return searchAiTools(
+    return searchAiToolTerm(
       catalog.filter((entry) => entry.appId !== input.appId),
       { query: input.query },
     );
@@ -400,6 +402,25 @@ export const searchAiTools = (
       ...(entry.appId ? { appId: entry.appId } : {}),
     })),
   };
+};
+
+/** Give each term a turn before filling additional slots from the same ranking. */
+export const searchAiTools = (
+  catalog: readonly AiToolCatalogEntry[],
+  input: { query: string | readonly string[]; appId?: string },
+): { tools: AiToolCatalogItem[] } => {
+  if (typeof input.query === "string") return searchAiToolTerm(catalog, { query: input.query, appId: input.appId });
+  const terms = new Set(input.query.map(normalizeSearchText).filter(Boolean));
+  const groups = [...terms].map((query) => searchAiToolTerm(catalog, { query, appId: input.appId }).tools);
+  const hits = new Map<string, AiToolCatalogItem>();
+  for (let rank = 0; rank < DEFAULT_SEARCH_LIMIT; rank++) {
+    for (const group of groups) {
+      const hit = group[rank];
+      if (hit) hits.set(hit.name, hit);
+      if (hits.size === DEFAULT_SEARCH_LIMIT) return { tools: [...hits.values()] };
+    }
+  }
+  return { tools: [...hits.values()] };
 };
 
 /** `null` when the registry could not be read. */
@@ -698,12 +719,12 @@ export const createAiToolMetaTools = (input: {
   appOperations?: "not_offered" | "not_allowed" | "offered";
   /** Why a requested name that is not in `catalog` cannot be loaded; defaults to `unknown`. */
   unavailableReason?: (name: string) => AiToolUnavailableReason;
-}): AiRuntimeTool[] => {
+}) => {
   const apps = buildAiCapabilityAppCatalog(input.apps);
   const directoryEntries: string[] = [];
   let directoryLength = 0;
   for (const app of apps) {
-    const entry = `${app.appId} (${app.appName})`;
+    const entry = `${app.appId} (${app.appName.replace(/[<>\r\n]+/g, " ")})`;
     const addedLength = entry.length + (directoryEntries.length > 0 ? 2 : 0);
     if (directoryLength + addedLength > MAX_APP_DIRECTORY_DESCRIPTION_CHARS) break;
     directoryEntries.push(entry);
@@ -729,10 +750,12 @@ export const createAiToolMetaTools = (input: {
       : "";
   const search = defineAiTool({
     name: "search_tools",
-    description: `Search available Cloud tools and installed app operations by concise task terms.${liveAppDirectory} When the app is known, set its exact appId. If that app has no matches, search also returns matching available tools from other apps or built-ins. If the owner is unclear, omit appId or use list_apps. This only discovers tools; call load_tools with the exact returned names before using deferred tools.${unavailableLoadedNotice}`,
+    description:
+      "Search Cloud tools by one task or up to ten related searches. Prefer an exact appId when known. Each empty scoped search falls back to other available tools. Load exact result names with load_tools.",
+    promptHint: (liveAppDirectory + unavailableLoadedNotice).trim(),
     inputSchema: z
       .object({
-        query: z.string().trim().min(1).max(200).describe("What the tool should do."),
+        query: z.union([searchQuery, z.array(searchQuery).min(1).max(10)]).describe("One task or a list of independent searches."),
         appId: z
           .string()
           .trim()
@@ -912,6 +935,7 @@ export const createAiToolResolver =
   (input: {
     conversationId: string;
     actor: RequestActor;
+    currentView?: AiBoundView;
     place?: () => Promise<{ ref: CloudResourceRef; tools: readonly string[] } | null>;
     onRejected?: (callId: string) => void;
     onUnavailablePlaceTools?: (snapshot: { ref: CloudResourceRef; unavailable: readonly string[]; available: readonly string[] }) => void;
@@ -939,6 +963,8 @@ export const createAiToolResolver =
     ) => void | Promise<void>;
     onPrepared?: (snapshot: {
       prepared: PreparedAiTools;
+      /** Current availability changes independently of the provider tool schemas. */
+      discoveryHint: string;
       presentations: Map<string, AiToolPresentation>;
       rememberableApprovals: AiRememberableCapabilityApprovals;
     }) => void;
@@ -996,7 +1022,30 @@ export const createAiToolResolver =
       input.execute && (capabilityCatalog.length > 0 || input.staticTools.some((tool) => tool.def.name === "code_read"))
         ? createAiResourceReaderTool({ apps: registry, catalog: capabilityCatalog, execute: input.execute })
         : null;
-    const allBuiltIns = [...input.staticTools, ...(resourceTool ? [resourceTool] : [])];
+    // Resolve only the declared readers in this person's active tool scope. Returning a ref
+    // must not read its contents. read_cloud_resource performs the actual resource authorization.
+    const bound = input.currentView;
+    const app = bound && registry.find((entry) => entry.appId === bound.view.app);
+    const permitted = (ref: CloudResourceRef) => {
+      const reader = app && resolveCapabilityResourceReader(app.manifest, ref);
+      return (
+        reader &&
+        capabilityCatalog.some((entry) => entry.appId === app.appId && entry.kind === "query" && entry.operation.localId === reader.localId)
+      );
+    };
+    const viewTool =
+      bound &&
+      app &&
+      resourceTool &&
+      (!allowed || allowed.has("read_cloud_resource")) &&
+      input.actor.kind === "user" &&
+      input.actor.user.id === bound.userId &&
+      input.authority &&
+      bound.view.open.every(permitted) &&
+      (!bound.view.scope || permitted(bound.view.scope))
+        ? createCurrentViewTool(bound)
+        : null;
+    const allBuiltIns = [...input.staticTools, ...(resourceTool ? [resourceTool] : []), ...(viewTool ? [viewTool] : [])];
     const builtIns = allBuiltIns.filter((tool) => !allowed || allowed.has(tool.def.name));
     const catalog = buildAiToolCatalog(builtIns, capabilityCatalog);
     const catalogNames = new Set(catalog.map((entry) => entry.name));
@@ -1038,18 +1087,19 @@ export const createAiToolResolver =
       unavailableReason,
     });
     const activeBuiltIns = builtIns.filter((tool) => eagerNames.has(tool.def.name) || loadedNames.includes(tool.def.name));
+    const discovery = createAiToolMetaTools({
+      apps: allowed ? registry.filter((app) => capabilityCatalog.some((entry) => entry.appId === app.appId)) : registry,
+      catalog,
+      eagerNames,
+      conversationId: input.conversationId,
+      store: input.store,
+      maxLoadedTools: input.maxLoadedTools,
+      unavailableLoadedNames,
+      appOperations: !input.listRegistry ? "not_offered" : scopeExcludesAppOperations ? "not_allowed" : "offered",
+      unavailableReason,
+    });
     const runtimeTools = [
-      ...createAiToolMetaTools({
-        apps: allowed ? registry.filter((app) => capabilityCatalog.some((entry) => entry.appId === app.appId)) : registry,
-        catalog,
-        eagerNames,
-        conversationId: input.conversationId,
-        store: input.store,
-        maxLoadedTools: input.maxLoadedTools,
-        unavailableLoadedNames,
-        appOperations: !input.listRegistry ? "not_offered" : scopeExcludesAppOperations ? "not_allowed" : "offered",
-        unavailableReason,
-      }),
+      ...discovery,
       ...activeBuiltIns,
       ...(input.execute
         ? createLoadedAiCapabilityTools({
@@ -1097,6 +1147,11 @@ export const createAiToolResolver =
       // Rememberable scopes are resolved by the owning app for each concrete
       // call and attached when its live review completes.
     }
-    input.onPrepared?.({ prepared, presentations, rememberableApprovals });
+    input.onPrepared?.({
+      prepared,
+      presentations,
+      rememberableApprovals,
+      discoveryHint: discovery.find((tool) => tool.def.name === "search_tools")?.def.promptHint ?? "",
+    });
     return prepared.tools;
   };

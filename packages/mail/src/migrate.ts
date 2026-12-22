@@ -32,7 +32,15 @@ import {
 import baselineSchema from "./schema.sql" with { type: "text" };
 import { MAIL_ACTIVITY_FEED_ACTIONS } from "./service/activity-feed";
 import { migrateAttachmentFiles } from "./service/attachment-file-index";
-import { migrateConversationSummaries, SUMMARY_ENTRIES_NAME, SUMMARY_ENTRIES_VERSION } from "./service/conversation-summary-migrate";
+import { addMailBlobStorage, OBJECT_STORAGE_NAME, OBJECT_STORAGE_VERSION } from "./service/blob-storage-schema";
+import {
+  INTERNAL_NOTES_NAME,
+  INTERNAL_NOTES_VERSION,
+  migrateConversationSummaries,
+  migrateInternalNotes,
+  SUMMARY_ENTRIES_NAME,
+  SUMMARY_ENTRIES_VERSION,
+} from "./service/conversation-summary-migrate";
 import { migrateRoomAccessEvents, ROOM_ACCESS_INDEXES } from "./service/room-access-events";
 import { MAIL_RULE_RETIREMENT_NAME, MAIL_RULE_RETIREMENT_VERSION, retireMailRules } from "./service/rule-retirement-migrate";
 import { migrateSourceNames } from "./service/source-names-migrate";
@@ -72,6 +80,8 @@ const assertSupportedSchema = (applied: readonly { version: number; name: string
   const baseline = applied.some((row) => row.version === BASELINE_VERSION && row.name === BASELINE_NAME);
   const foreign = applied.filter(
     (row) =>
+      !(row.version === OBJECT_STORAGE_VERSION && row.name === OBJECT_STORAGE_NAME) &&
+      !(row.version === INTERNAL_NOTES_VERSION && row.name === INTERNAL_NOTES_NAME) &&
       !(row.version === SUMMARY_ENTRIES_VERSION && row.name === SUMMARY_ENTRIES_NAME) &&
       !(row.version === BASELINE_VERSION && row.name === BASELINE_NAME) &&
       !(row.version === PRINCIPAL_ASSIGNEES_VERSION && row.name === PRINCIPAL_ASSIGNEES_NAME) &&
@@ -203,6 +213,56 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
   await tx`ALTER TABLE mail.draft_attachment_uploads ADD COLUMN IF NOT EXISTS capability_write_started boolean NOT NULL DEFAULT false`;
   // One checkpoint per folder lets waiting sync commands finish without retaining empty runs.
   await tx`ALTER TABLE mail.folders ADD COLUMN IF NOT EXISTS last_sync_snapshot jsonb`;
+  // The current reservation belongs to the fenced resource. Quiet runs never acquire
+  // rows or index entries in diagnostic history. No rewrite of existing runs.
+  await addColumns(tx, "mail.remote_resources", {
+    sync_run_id: "uuid",
+    sync_run_binding_id: "uuid",
+    sync_run_folder_id: "uuid",
+    sync_run_kind: "text",
+    sync_run_started_at: "timestamptz",
+    sync_recovery_pending: "boolean",
+  });
+  await addColumns(tx, "mail.folders", { sync_recovery_pending: "boolean" });
+  // NULL on upgrade asks the first fenced commit to consult the previous history once.
+  await tx`ALTER TABLE mail.folders ALTER COLUMN sync_recovery_pending SET DEFAULT false`;
+  await tx`ALTER TABLE mail.remote_resources ALTER COLUMN sync_recovery_pending SET DEFAULT false`;
+  await tx`CREATE OR REPLACE VIEW mail.active_sync_runs AS
+    SELECT sync_run_id AS id, id AS remote_resource_id, sync_run_binding_id AS binding_id,
+      current_fence_token AS fence_token, sync_generation AS generation,
+      sync_run_kind AS kind, 'running'::text AS state,
+      jsonb_strip_nulls(jsonb_build_object('folderId', sync_run_folder_id)) AS stats,
+      NULL::text AS error_code, sync_run_started_at AS started_at, NULL::timestamptz AS finished_at
+    FROM mail.remote_resources WHERE sync_run_id IS NOT NULL`.simple();
+  await tx`CREATE OR REPLACE VIEW mail.sync_activity AS
+    SELECT id, remote_resource_id, binding_id, fence_token, generation, kind, state, stats, error_code, started_at, finished_at
+      FROM mail.sync_runs
+    UNION ALL SELECT * FROM mail.active_sync_runs`.simple();
+  // A generation change, including one made by a previous version, invalidates a
+  // running claim. Archive it from OLD while the same row is locked.
+  await tx`CREATE OR REPLACE FUNCTION mail.supersede_sync_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+    DECLARE cancelled boolean := NEW.status = 'paused';
+    BEGIN
+      INSERT INTO mail.sync_runs
+        (id, remote_resource_id, binding_id, fence_token, generation, kind, state, stats, error_code, error_message, started_at, finished_at)
+      VALUES (OLD.sync_run_id, OLD.id, OLD.sync_run_binding_id, OLD.current_fence_token, OLD.sync_generation,
+        OLD.sync_run_kind, CASE WHEN cancelled THEN 'cancelled' ELSE 'stale_fence' END,
+        jsonb_strip_nulls(jsonb_build_object('folderId', OLD.sync_run_folder_id)),
+        CASE WHEN cancelled THEN NEW.last_error_code ELSE 'STALE_SYNC_FENCE' END,
+        CASE WHEN cancelled THEN NEW.last_error_message END, OLD.sync_run_started_at, now());
+      IF OLD.sync_run_id = NEW.sync_run_id THEN
+        NEW.sync_run_id := NULL;
+        NEW.sync_run_binding_id := NULL;
+        NEW.sync_run_folder_id := NULL;
+        NEW.sync_run_kind := NULL;
+        NEW.sync_run_started_at := NULL;
+      END IF;
+      RETURN NEW;
+    END; $$`.simple();
+  await tx`CREATE OR REPLACE TRIGGER supersede_sync_claim BEFORE UPDATE OF sync_generation, current_fence_token
+    ON mail.remote_resources FOR EACH ROW WHEN (OLD.sync_run_id IS NOT NULL AND
+      (OLD.sync_generation <> NEW.sync_generation OR OLD.current_fence_token <> NEW.current_fence_token))
+    EXECUTE FUNCTION mail.supersede_sync_claim()`.simple();
   await tx`DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns
       WHERE table_schema = 'mail' AND table_name = 'drafts' AND column_name = 'adopted_at') THEN
@@ -394,6 +454,7 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
     created_by_actor_id uuid NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 )`.simple();
+  await addMailBlobStorage(tx);
   await tx`CREATE INDEX IF NOT EXISTS mailbox_logo_versions_mailbox_idx ON mail.mailbox_logo_versions (mailbox_id)`.simple();
   await tx`ALTER TABLE mail.mailboxes ADD COLUMN IF NOT EXISTS logo_version_id uuid REFERENCES mail.mailbox_logo_versions(id)`.simple();
   await tx`ALTER TABLE mail.outbox_submissions ADD COLUMN IF NOT EXISTS inline_logo_version_id uuid REFERENCES mail.mailbox_logo_versions(id) ON DELETE SET NULL`.simple();
@@ -963,6 +1024,7 @@ export const migrate = async (): Promise<ReplyDraftMigrationResult> => {
         const [history] = await tx`SELECT 1 FROM mail.schema_migrations
           WHERE version = ${SUMMARY_ENTRIES_VERSION} AND name = ${SUMMARY_ENTRIES_NAME}`;
         if (!history) await migrateConversationSummaries(tx);
+        await migrateInternalNotes(tx);
       });
       return replyDrafts;
     } catch (error) {
@@ -1309,6 +1371,19 @@ export const startMailIndexBuilds = async (): Promise<void> => {
       activityFeedIndex,
       actorAssignmentIndex,
       draftRemoteIdIndex,
+      {
+        name: "blobs_verify_due_idx",
+        table: "mail.message_part_blobs",
+        definition: "(object_verified_at, id) WHERE object_id IS NOT NULL",
+      },
+      {
+        name: "blobs_copy_due_idx",
+        table: "mail.message_part_blobs",
+        definition: "(copy_after NULLS FIRST, id) WHERE complete AND object_id IS NULL",
+      },
+      { name: "blobs_object_idx", table: "mail.message_part_blobs", definition: "(object_id) WHERE object_id IS NOT NULL" },
+      { name: "draft_upload_object_idx", table: "mail.draft_attachment_uploads", definition: "(object_id) WHERE object_id IS NOT NULL" },
+      { name: "logo_blob_idx", table: "mail.mailbox_logo_versions", definition: "(blob_id) WHERE blob_id IS NOT NULL" },
     ];
     // One failed table must not suppress the remaining independent optimization indexes.
     for (const table of new Set(indexes.map((index) => index.table))) {

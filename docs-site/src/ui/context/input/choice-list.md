@@ -6,7 +6,7 @@ With `variant="cards"` (the default), cards sit side by side while each gets 11r
 
 ## Use ChoiceList
 
-Use it when the person must understand the consequence of each choice before choosing, and there are only a handful of choices that should stay visible. A choice with consequences, such as how a job is billed or how often it repeats, is a card list, not a `SegmentedControl`; segments switch views. Use `ChoiceChips` for quick picks without explanation, `RichSelect` when the list is longer and belongs in a dropdown, `ChoiceTiles` when a preview decides faster than words, and `Switch` for a single on or off.
+Use it when the person must understand the consequence of each choice before choosing, and there are only a handful of choices that should stay visible. A choice with consequences, such as how a job is billed or how often it repeats, is a card list, not a `SegmentedControl`; segments switch views. Use `ChoiceChips` for quick picks without explanation, `RichSelect` when the list is longer and belongs in a dropdown, `TileButton` from v2 when each choice has a preview, and `Switch` for a single on or off.
 
 ## Compact framed rows
 

@@ -1,5 +1,6 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { createSettingsDraft, SaveRejected, saveFailure, settingsSaveControls } from "@k2b/cloud/ssr/settings-draft";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { readSettingsError, useLocale } from "@k2b/ui";
 import { Bar, Button, Check, Chip, Field, Notice, Section } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
@@ -200,7 +201,7 @@ export default function RegistryForm(props: {
         throw new SaveRejected(message);
       }
       if (keys.some((key) => props.reloadAfter?.includes(key))) {
-        window.location.reload();
+        void refreshCurrentPath();
         return value;
       }
       setFieldErrors({});
@@ -333,7 +334,7 @@ export default function RegistryForm(props: {
               {outcome().message} {t().notSavedKeep}
             </Notice>
           ) : (
-            <Notice tone="warn" title={t().unknownOutcome} actions={[{ label: t().checkNow, onClick: () => window.location.reload() }]}>
+            <Notice tone="warn" title={t().unknownOutcome} actions={[{ label: t().checkNow, onClick: () => void refreshCurrentPath() }]}>
               {t().unknownOutcomeKeep}
             </Notice>
           )

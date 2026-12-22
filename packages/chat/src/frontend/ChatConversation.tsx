@@ -15,6 +15,7 @@ import {
   type DictationSource,
   FileDropTarget,
   IconButtonLink,
+  lightboxRenderers,
   MessageEventGroup,
   MessageEventRow,
   MessageRow,
@@ -286,6 +287,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
   type Upload = { upload: true; state: "pending" | "done" | "failed"; view?: AttachmentView };
   const uploadOf = (attachment: ChatAttachment) =>
     attachment.data && typeof attachment.data === "object" && "upload" in attachment.data ? (attachment.data as Upload) : null;
+  const hasUpload = (state: Upload["state"]) => shared().some((chip) => uploadOf(chip)?.state === state);
   const uploads = new Map<string, { file: File; abort: AbortController; preview?: string }>();
   const forgetUpload = (id: string) => {
     const entry = uploads.get(id);
@@ -334,8 +336,6 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
       },
       () => {
         if (signal.aborted || !uploads.has(id)) return;
-        // The chip shows the failure and its Try again in place; a short notice, not an error that stays over the composer.
-        toast(`${t().uploadFailed}: ${entry.file.name}`, { iconClass: "ti ti-alert-circle" });
         updateChip(id, {
           icon: "ti ti-alert-circle",
           data: { upload: true, state: "failed" } satisfies Upload,
@@ -866,17 +866,14 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
         <div class="chat-conversation__composer" data-k2b-shell-bottom>
           <Chat.Composer
             variant="conversation"
+            submitDisabled={hasUpload("pending") || hasUpload("failed")}
+            error={hasUpload("failed") ? t().attachmentsFailed : undefined}
             dictation={props.dictation ? { source: props.dictation } : undefined}
             value={props.draft}
             onValueChange={props.onDraftChange}
             onSubmit={async ({ text, attachments, mentions: typed }) => {
               submitting = true;
               try {
-                const states = attachments.map((attachment) => uploadOf(attachment)?.state);
-                if (states.includes("pending") || states.includes("failed")) {
-                  toast(states.includes("failed") ? t().attachmentsFailed : t().attachmentsUploading, { iconClass: "ti ti-info-circle" });
-                  return false;
-                }
                 const sent = await props.onSend(text, refsOf(attachments), filesOf(attachments), mentionsOf(typed ?? []));
                 if (sent) {
                   // The message holds the files now: their chips and previews go, the stored files stay.
@@ -926,6 +923,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
           <Show when={lightbox()}>
             {(open) => (
               <Lightbox
+                renderers={lightboxRenderers}
                 items={open().map((attachment) =>
                   lightboxItem(attachment, t(), locale(), [
                     {

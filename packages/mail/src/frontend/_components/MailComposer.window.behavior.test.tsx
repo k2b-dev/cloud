@@ -298,9 +298,10 @@ describe("MailComposer in a floating window", () => {
   const status = () => statusSlot.querySelector(".mail-compose-window-status")?.textContent?.trim() ?? "";
   const foot = () => dom.root.querySelector<HTMLElement>(".mail-compose-window-foot")!;
 
-  test("the window's head carries the save status; the bar starts with Send and ends with the trash", async () => {
+  test("the window's head keeps routine saves silent; the bar starts with Send and ends with the trash", async () => {
     await mount();
-    await waitFor(() => status() === "Saved");
+    await waitFor(() => Boolean(statusSlot.querySelector('[data-mail-save-status="saved"]')));
+    expect(status()).toBe("");
     expect(statusSlot.querySelector("[role=status]")).not.toBeNull();
     // The window has its own Minimize, Maximize, and Close; the draft shows no intent, full screen, or collapse.
     expect(dom.root.querySelector(".mail-inline-draft-intent")).toBeNull();
@@ -323,7 +324,8 @@ describe("MailComposer in a floating window", () => {
       isDefault: false,
     };
     await mount({ identities: [identity, info] });
-    await waitFor(() => status() === "Saved");
+    await waitFor(() => Boolean(statusSlot.querySelector('[data-mail-save-status="saved"]')));
+    expect(status()).toBe("");
     const trigger = statusSlot.querySelector<HTMLButtonElement>("[data-mail-compose-sender] button");
     expect(trigger?.getAttribute("aria-label")).toBe("Change sender identity. Current sender: Support, support@example.test");
     expect(trigger?.textContent).toBe("fromSupport");
@@ -659,7 +661,8 @@ describe("MailComposer in a floating window", () => {
       expect(frameRow("Subject")!.querySelector<HTMLInputElement>('input[aria-label="Subject"]')).not.toBeNull();
       // The window's head keeps its title and its own controls; sender and save state stand in the draft.
       expect(statusSlot.childElementCount).toBe(0);
-      await waitFor(() => frameFoot().querySelector(".mail-compose-window-status")?.textContent?.trim() === "Saved");
+      await waitFor(() => Boolean(frameFoot().querySelector('[data-mail-save-status="saved"]')));
+      expect(frameFoot().querySelector(".mail-compose-window-status")?.textContent?.trim()).toBe("");
       const controls = [...frameFoot().querySelectorAll("button")].map(
         (button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
       );

@@ -45,7 +45,6 @@ import { Failed } from "./failed";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
-import { MediaMark } from "./media-mark";
 import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
@@ -2093,13 +2092,7 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
       data-selected={selected() ? "" : undefined}
     >
       <span class="k2-tile-media">
-        <MediaMark
-          icon={props.tile.icon}
-          color={props.tile.color}
-          image={props.tile.image}
-          video={props.tile.video}
-          kind={props.tile.kind}
-        />
+        <Mark icon={props.tile.icon} color={props.tile.color} image={props.tile.image} video={props.tile.video} kind={props.tile.kind} />
         <Show when={props.select}>
           {(select) => (
             <span class="k2-tile-check">

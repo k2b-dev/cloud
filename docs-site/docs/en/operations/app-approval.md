@@ -15,7 +15,7 @@ One website can connect directly to multiple Clouds, with a separate key pair
 for every Cloud/account pairing. There is no central credential server or
 Cloud-cookie sharing.
 
-Cloud includes app sign-in, device management under **My account → Security**,
+Cloud includes app sign-in, device management under **My account → Sign-in and devices**,
 and administrator-assisted pairing and device revocation from a user's
 Accounts detail page.
 The [Cloud Login authenticator](./cloud-login.md) is deployed separately. Existing email, FreeIPA
@@ -44,7 +44,7 @@ The optional `label` in new pairing payloads is a suggested local display name
 [Name in Cloud Login](./cloud-login.md#suggest-a-cloud-label). Existing device
 records are unaffected. Update strict authenticator parsers before Cloud.
 
-In Cloud, open **My account → Security → Pair a device**. Scan the QR code,
+In Cloud, open **My account → Sign-in and devices → Pair a device**. Scan the QR code,
 copy its pairing link into the authenticator, or choose **Open app on this
 device**. All three paths transfer the Cloud URL and the same short-lived
 pairing secret. Keep the Cloud page open, compare the six-digit codes shown
@@ -852,7 +852,7 @@ their history.
 
 ## Revoke and recover
 
-**My account → Security → Paired devices** lists names, enrollment dates,
+**My account → Sign-in and devices → Paired devices** lists names, enrollment dates,
 last use and administrator-assisted provenance. Rename or explicitly revoke
 an active device here. Revoked devices remain visible, including their
 revocation time. Use **Load more** to page through older device records.

@@ -44,6 +44,7 @@ import {
 } from "./transport";
 
 type ComposerDraftInput = {
+  currentView?: import("../current-view").AiCurrentView;
   draftContent?: AiDraftContentPart[];
   /** Bind local content to the server draft it was actually based on. */
   conversationId?: string;
@@ -387,6 +388,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       completedDuringSend.set(conversationId, event.turnId);
     }
 
+    if (event.type === "next_message") {
+      reduceEvent(conversationId, event);
+      return;
+    }
     if (event.type === "state") setHasMore(conversationId, event.hasMoreMessages ?? false);
     const nextRunError = runErrorFromEvent(event, state.activeTurn?.turnId);
     if (nextRunError !== undefined) setRunError(nextRunError);
@@ -912,6 +917,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       message: input.message,
       content: input.content,
       draftContent: input.draftContent,
+      currentView: input.currentView,
       resources: input.resources,
       storedFiles: input.storedFiles,
       model: input.model,
@@ -933,6 +939,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         const queueId = crypto.randomUUID();
         const body = JSON.stringify({
           draftRevision: saved.revision,
+          currentView: input.currentView,
           queueId,
           model: input.model,
           clientToolIds: options.clientToolIds?.filter((id) => options.frontendTools?.[id]),
@@ -1047,6 +1054,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         submittedContent = savedDraft.content;
         const submissionBody = JSON.stringify({
           draftRevision: savedDraft.revision,
+          currentView: input.currentView,
           clientToolIds: options.clientToolIds?.filter((id) => options.frontendTools?.[id]),
           model: input.model,
         });
@@ -1104,7 +1112,13 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
           submissionBodies.delete(conversationId);
           clearPendingSend(conversationId);
           if (isActiveConversation(conversationId)) setRunStatusRaw(null);
-          queueFallback = { conversationId, draftContent: submittedContent, expectedDraftRevision: submittedRevision, model: input.model };
+          queueFallback = {
+            conversationId,
+            currentView: input.currentView,
+            draftContent: submittedContent,
+            expectedDraftRevision: submittedRevision,
+            model: input.model,
+          };
           return false;
         }
         // A 4xx on this first submission rejects it. Transport/5xx failures may have committed.

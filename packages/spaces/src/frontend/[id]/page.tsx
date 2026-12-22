@@ -5,7 +5,6 @@ import { spaceRequest, spaceRule } from "@/permissions";
 import { ssr } from "../../config";
 import { ResourceShortIdSchema } from "../../contracts";
 import { spacesService } from "../../service";
-import { isEstimateSuggestionAvailable } from "../../service/estimate-suggestion";
 import { isMailInvitationIntegrationAvailable } from "../../service/mail-integration";
 import { loadSpacesSidebar } from "../../service/overview";
 import { spacesPublicResources } from "../../service/public-resources";
@@ -55,16 +54,11 @@ export default ssr<AuthContext>(async (c) => {
       ? spacesService.item.listAssignableUsers({ spaceId: authorizedId(access.data, spaceRule, "write"), search: "", limit: 20 })
       : [];
   });
-  // Only people who can edit see the estimate field; whether the assistant can suggest one is known before it renders.
-  const estimatePromise = statePromise.then((state) =>
-    state.kind === "ok" && state.canWrite ? isEstimateSuggestionAvailable(c.get("accessSubject")) : false,
-  );
-  const [state, mailIntegrationAvailable, sidebar, people, estimateSuggestions] = await Promise.all([
+  const [state, mailIntegrationAvailable, sidebar, people] = await Promise.all([
     statePromise,
     mailAvailable,
     loadSpacesSidebar({ userId: user.id, cookieHeader: c.req.header("Cookie"), dateConfig, openSpaceId: spaceShortId }),
     peoplePromise,
-    estimatePromise,
   ]);
 
   if (state.kind !== "ok")
@@ -76,7 +70,10 @@ export default ssr<AuthContext>(async (c) => {
   const packed = packWorkspaceState(state);
   return () => (
     <Layout
-      context={{ scope: { type: "spaces.space", id: state.space.id } }}
+      context={{
+        scope: { type: "spaces.space", id: state.space.id },
+        open: state.selectedItemDetail ? [{ type: "spaces.item", id: state.selectedItemDetail.item.id }] : [],
+      }}
       c={c}
       fullWidth
       ui="v2"
@@ -88,7 +85,6 @@ export default ssr<AuthContext>(async (c) => {
         state={packed}
         dateConfig={dateConfig}
         mailIntegrationAvailable={mailIntegrationAvailable}
-        estimateSuggestions={estimateSuggestions}
         sidebar={sidebar}
         people={people}
       />

@@ -1,29 +1,30 @@
 import { toast, useLocale } from "@k2b/ui";
-import { createEffect, createSignal } from "solid-js";
+import { createEffect, createSignal, on } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SidebarNote } from "../../../../lib/sidebar-tree";
 import { notebookWorkspaceMessages } from "../../messages";
 
-export function useFavoriteNotes(params: { notebookId: string; initialFavoriteNoteIds: () => string[] }) {
+type FavoriteNote = Pick<SidebarNote, "id" | "favorite">;
+
+export function useFavoriteNotes(params: { notebookId: string; snapshot: () => { ids: ReadonlySet<string>; complete: boolean } }) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
-  const [favoriteNoteIds, setFavoriteNoteIds] = createSignal(new Set(params.initialFavoriteNoteIds()));
+  const [changes, setChanges] = createSignal(new Map<string, boolean>());
   const pendingNoteIds = new Set<string>();
+  createEffect(on(params.snapshot, () => setChanges(new Map()), { defer: true }));
 
-  createEffect(() => setFavoriteNoteIds(new Set(params.initialFavoriteNoteIds())));
+  const isFavorite = (note: FavoriteNote) => {
+    const snapshot = params.snapshot();
+    return changes().get(note.id) ?? (snapshot.ids.has(note.id) || (!snapshot.complete && note.favorite === true));
+  };
 
-  const toggleFavorite = async (note: SidebarNote, event?: MouseEvent) => {
+  const toggleFavorite = async (note: FavoriteNote, event?: MouseEvent) => {
     event?.preventDefault();
     event?.stopPropagation();
     if (pendingNoteIds.has(note.id)) return;
     pendingNoteIds.add(note.id);
-    const next = !favoriteNoteIds().has(note.id);
-    setFavoriteNoteIds((current) => {
-      const copy = new Set(current);
-      if (next) copy.add(note.id);
-      else copy.delete(note.id);
-      return copy;
-    });
+    const next = !isFavorite(note);
+    setChanges((current) => new Map(current).set(note.id, next));
 
     try {
       const response = await apiClient[":id"].notes[":noteId"].favorite.$put({
@@ -33,17 +34,12 @@ export function useFavoriteNotes(params: { notebookId: string; initialFavoriteNo
       if (response.ok) return;
       throw new Error("Favorite request failed");
     } catch {
-      setFavoriteNoteIds((current) => {
-        const copy = new Set(current);
-        if (next) copy.delete(note.id);
-        else copy.add(note.id);
-        return copy;
-      });
+      setChanges((current) => (current.has(note.id) ? new Map(current).set(note.id, !next) : current));
       toast.error(t().favoriteUpdateFailed);
     } finally {
       pendingNoteIds.delete(note.id);
     }
   };
 
-  return { favoriteNoteIds, toggleFavorite };
+  return { isFavorite, toggleFavorite };
 }

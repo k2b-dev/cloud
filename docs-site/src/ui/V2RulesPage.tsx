@@ -1,6 +1,7 @@
 import { DocCode } from "@k2b/ui";
 import { typeRoles } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
+import { UiArticle, uiHome } from "./showcase/UiArticle";
 
 /** A crop of the mockup, taken at device pixel ratio 2; width and height are its CSS size, so nothing moves on load. */
 type Excerpt = { src: string; alt: string; width: number; height: number };
@@ -215,20 +216,20 @@ const roleExamples: Record<keyof typeof typeRoles, string> = {
   lead: "the main statement or a name",
   body: "a title in a head, reading text",
   row: "rows and controls",
+  preview: "message excerpts in a list",
   meta: "labels, times, counters",
   figure: "the one number that answers the page's question (Figures)",
 };
 
 export function V2RulesPage(props: { title: string; description: string }) {
   return (
-    <article class="ui-showcase ui-reference-showcase">
-      <header class="ui-reference-heading">
-        <div class="ui-page-heading">
-          <p>@k2b/ui/v2 · provisional</p>
-          <h1>{props.title}</h1>
-        </div>
-        <p>{props.description}</p>
-      </header>
+    <UiArticle
+      class="ui-show--wide"
+      crumbs={[{ label: "UI", href: uiHome }, { label: "Design rules" }]}
+      title={props.title}
+      lead={props.description}
+      outline={rules.map((rule) => ({ id: `${rule.id}-title`, title: rule.title }))}
+    >
       <div class="k2b-ui ui-v2-rules">
         <div class="k2-ui ui-v2-rules__scope">
           <p class="k2-t-lead ui-v2-rules__lead">Eight rules, each with an excerpt of the approved mockup and the check that holds it.</p>
@@ -282,6 +283,6 @@ export function V2RulesPage(props: { title: string; description: string }) {
           </For>
         </div>
       </div>
-    </article>
+    </UiArticle>
   );
 }

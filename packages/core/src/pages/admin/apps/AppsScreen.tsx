@@ -1,10 +1,10 @@
 import { AppAccessEditor } from "@k2b/cloud/access/ui";
 import { apiClient } from "@k2b/cloud/clients/core";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Failed, Input, type NavProps, Notice, Pane, StatusRow, Table, Tabs, Text, useToast } from "@k2b/ui/v2";
+import { Bar, Button, Failed, Illustration, Input, type NavProps, Notice, Pane, StatusRow, Table, Tabs, Text, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js";
 import { adminToasts } from "../_area/toasts";
 import AddApp from "./AddApp";
@@ -77,10 +77,11 @@ export default function AppsScreen(props: { nav: NavProps; data: AppsViewData })
     setRedelivering(id);
     const response = await apiClient["app-events"].deliveries[":id"].redeliver.$post({ param: { id } }).catch(() => null);
     setRedelivering(null);
-    if (response?.ok) return navigateTo(appsHref({ app: app()?.entry.id, view: "events", list: list() }));
+    if (response?.ok) return void swapPage(appsHref({ app: app()?.entry.id, view: "events", list: list() }));
     toast(response?.status === 409 ? n().notRedeliverable : n().notQueued, { status: "bad" });
   };
-  const search = (value: string) => navigateTo(appsHref({ app: query().app, view: query().view, list: { ...list(), q: value.trim() } }));
+  const search = (value: string) =>
+    void swapPage(appsHref({ app: query().app, view: query().view, list: { ...list(), q: value.trim() } }), { replace: true });
   const viewLabel = (view: AppView | null) =>
     view === null
       ? t().overview
@@ -193,7 +194,13 @@ export default function AppsScreen(props: { nav: NavProps; data: AppsViewData })
           </Show>
           <Show
             when={props.data.list.state === "ok" && props.data.list}
-            fallback={<Failed text={t().listFailed} onRetry={() => navigateTo(appsHref({ list: list() }))} />}
+            fallback={
+              <Failed
+                illustration={<Illustration name="error" />}
+                text={t().listFailed}
+                onRetry={() => void swapPage(appsHref({ app: query().app, view: query().view, list: list() }), { replace: true })}
+              />
+            }
           >
             {(ok) => (
               <>
@@ -217,8 +224,16 @@ export default function AppsScreen(props: { nav: NavProps; data: AppsViewData })
                   open={(entry) => ({ href: appsHref({ app: entry.id, list: list() }) })}
                   empty={
                     apps().length === 0
-                      ? { icon: "apps", text: t().empty }
-                      : { icon: "filter-off", text: t().noMatch, action: { label: t().showAllApps, href: appsHref({ app: query().app }) } }
+                      ? { illustration: <Illustration name="folder" />, text: t().empty }
+                      : {
+                          illustration: <Illustration name="filter" />,
+                          text: t().noMatch,
+                          inlineAction: {
+                            label: t().showAllApps,
+                            href: appsHref({ app: query().app, view: query().view }),
+                            onNavigate: ({ href }) => swapPage(href, { replace: true }),
+                          },
+                        }
                   }
                   phone={(entry) => ({
                     // slot for #4208 (DP): the app's mark in its colour leads the phone row

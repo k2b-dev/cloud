@@ -1,3 +1,12 @@
+import {
+  beginNavigation,
+  listenPopState,
+  navigate,
+  type PopStateNavigationEvent,
+  refreshCurrentPath,
+  replaceUrl,
+  swapPage,
+} from "@k2b/ssr/nav";
 import { type FilterBarViews, ListOrder, useLocale, useToast } from "@k2b/ui/v2";
 import type { SavedListView, ViewStore } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
@@ -110,7 +119,8 @@ export default function ViewScreen(props: ViewScreenProps) {
   const [failed, setFailed] = createSignal<string>();
   // a read of a whole state runs (not a next page): after a failure its placeholders stand in place of the failure
   const [reading, setReading] = createSignal(false);
-  let reads = 0;
+  let committed = state();
+  let active: Promise<void> | undefined;
   const [entries, setEntries] = createSignal(props.calendar?.entries ?? []);
   const tablePath = v2Paths.table(props.base.id, props.table.name);
   // the view's own state, which "Zurücksetzen" returns to: it names the view, so the address it writes keeps it
@@ -379,33 +389,51 @@ export default function ViewScreen(props: ViewScreenProps) {
    * A load a person asked for, and a newer load replaces it. A failed next page is a toast: the tiles that show still
    * belong to the state. A failed first page is the failure in their place, with its retry.
    */
-  const load = (state: TableListState, opts: { after?: PageCursor } = {}) => {
-    const read = opts.after ? reads : ++reads;
-    if (!opts.after) setReading(true);
-    // within the view's bound: the last step reads only what is left, and none once the bound is reached
-    const reading =
-      !opts.after && boardQuery(state)
-        ? readBoard(state)
-        : readTiles(state, { wanted: opts.after ? Math.min(size(), TILES_MAX - tiles().length) : size(), ...opts });
-    return reading
+  const loadMore = async (after: PageCursor | undefined) => {
+    if (!after || reading()) return;
+    try {
+      await readTiles(state(), { wanted: Math.min(size(), TILES_MAX - tiles().length), after });
+    } catch (error) {
+      if (!life.signal.aborted && !(error instanceof DOMException && error.name === "AbortError"))
+        toast(error instanceof Error ? error.message : t().loadFailed, { status: "bad" });
+    }
+  };
+
+  const change = (target: TableListState, traversal?: PopStateNavigationEvent) => {
+    const intent = (traversal?.beginNavigation ?? beginNavigation)();
+    const restore = traversal?.deferScrollRestore();
+    const next = { ...target, ...(props.view ? { view: props.view } : {}) };
+    setState(next);
+    setReading(true);
+    const pending = boardQuery(next) ? readBoard(next, intent.signal) : readTiles(next, { wanted: size(), signal: intent.signal });
+    const read = loading;
+    const cancel = () => {
+      if (read !== loading || life.signal.aborted) return;
+      setState(committed);
+      setReading(false);
+    };
+    intent.signal.addEventListener("abort", cancel, { once: true });
+    const settling = pending
+      .then(() => {
+        if (intent.signal.aborted || life.signal.aborted || read !== loading || read?.signal.aborted) return;
+        committed = next;
+        if (restore) restore();
+        else replaceUrl(address(next));
+      })
       .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        const text = error instanceof Error ? error.message : t().loadFailed;
-        if (opts.after) toast(text, { status: "bad" });
-        else setFailed(text);
+        if (intent.signal.aborted || life.signal.aborted || read !== loading) return;
+        if (traversal) replaceUrl(address(committed));
+        setFailed(error instanceof Error ? error.message : t().loadFailed);
       })
       .finally(() => {
-        // the newest read of a whole state ends what shows as running; an older one a newer replaced does not
-        if (!opts.after && read === reads) setReading(false);
+        intent.signal.removeEventListener("abort", cancel);
+        intent.finish();
+        if (active === settling) {
+          setReading(false);
+          active = undefined;
+        }
       });
-  };
-  const change = (next: TableListState) => {
-    setState({ ...next, ...(props.view ? { view: props.view } : {}) });
-    void load(next);
-  };
-  const order = (next: TableListState) => {
-    history.pushState(null, "", address(next));
-    change(next);
+    active = settling;
   };
   onMount(() => {
     // an address that named only the view now holds its state, so a filter changed later reloads as it was left
@@ -413,11 +441,9 @@ export default function ViewScreen(props: ViewScreenProps) {
     if (props.view && own.get("stand") !== "eigen") {
       const held = list().serialize({ ...state(), view: props.view }, own);
       held.set("stand", "eigen");
-      history.replaceState(history.state, "", `${tablePath}?${held.toString()}`);
+      navigate(`${tablePath}?${held.toString()}`, { replace: true, scroll: "manual", viewTransition: false });
     }
-    const back = () => change({ ...list().parse(new URLSearchParams(location.search)).state, ...(props.view ? { view: props.view } : {}) });
-    window.addEventListener("popstate", back);
-    onCleanup(() => window.removeEventListener("popstate", back));
+    if (props.kind === "tiles") onCleanup(listenPopState((event) => change(list().parse(event.url.searchParams).state, event)));
   });
 
   // views are saved for everyone with Read; Write may save, rename and remove them
@@ -448,8 +474,8 @@ export default function ViewScreen(props: ViewScreenProps) {
   const views: FilterBarViews = {
     stores: [store],
     ...(current ? { current: { key: current.id, label: current.name, query: props.viewQuery, scope: "app" as const } } : {}),
-    onSaved: (view) => location.assign(viewHref(view.key)),
-    onRemoved: () => location.assign(tablePath),
+    onSaved: (view) => void swapPage(viewHref(view.key)),
+    onRemoved: () => void swapPage(tablePath),
   };
   const newView = async () => {
     try {
@@ -459,7 +485,7 @@ export default function ViewScreen(props: ViewScreenProps) {
         { name: t().newViewName({ n: props.views.length + 1 }), kind: props.kind, config: { query: list().serialize(state()).toString() } },
         t().saveFailed,
       );
-      location.assign(viewHref(made.id));
+      void swapPage(viewHref(made.id));
     } catch (error) {
       toast(error instanceof Error ? error.message : t().saveFailed, { status: "bad" });
     }
@@ -584,7 +610,10 @@ export default function ViewScreen(props: ViewScreenProps) {
               // the base changed: the page again, so the schema it reads is the one the person may see now
               // a failed read reaches the live client, which shows it and does not move on past these changes
               refresh: async (signal, reason) => {
-                if (reason !== "records") location.reload();
+                // A live read of the departing query must never supersede a filter the person just chose.
+                while (active && !signal.aborted) await active;
+                if (signal.aborted || life.signal.aborted) return;
+                if (reason !== "records") await refreshCurrentPath();
                 else if (props.kind === "tiles" && boardQuery(state())) await readBoard(state(), signal, true);
                 else if (props.kind === "tiles")
                   await readTiles(state(), { wanted: Math.min(Math.max(tiles().length, size()), TILES_MAX), signal });
@@ -607,8 +636,8 @@ export default function ViewScreen(props: ViewScreenProps) {
             kind: "tiles",
             href: kindHref,
           }}
-          columns={<ColumnsMenu query={list()} state={state()} onChange={order} />}
-          order={<ListOrder history="push" query={list()} state={state()} onChange={order} grouping={false} />}
+          columns={<ColumnsMenu query={list()} state={state()} onChange={change} />}
+          order={<ListOrder history="manual" sort="icon" query={list()} state={state()} onChange={change} grouping={false} />}
           table={{ name: props.table.label, record, total: total() }}
           view={props.view || "alle"}
           newRecord={paths.newRecord}
@@ -621,7 +650,7 @@ export default function ViewScreen(props: ViewScreenProps) {
           board={boardProps()}
           failed={(() => {
             const text = failed();
-            return text === undefined ? undefined : { text, reading: reading(), onRetry: () => void load(state()) };
+            return text === undefined ? undefined : { text, reading: reading(), onRetry: () => change(state()) };
           })()}
           shown={matching()}
           more={(() => {
@@ -630,7 +659,7 @@ export default function ViewScreen(props: ViewScreenProps) {
               ? address(state(), { nach: JSON.stringify(after) })
               : undefined;
           })()}
-          onMore={() => void load(state(), { after: next() })}
+          onMore={() => void loadMore(next())}
         />
       ) : (
         <CalendarScreen

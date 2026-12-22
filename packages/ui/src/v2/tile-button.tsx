@@ -4,7 +4,7 @@ import { Icon } from "./marks";
 import { safeProps } from "./safe-props";
 
 type TileContent = {
-  /** Visible title and accessible name. */
+  /** Accessible name and, unless labelHidden is set, visible title. */
   label: string;
   /** A short sentence below the title. */
   description?: string;
@@ -20,6 +20,7 @@ type TileContent = {
 
 type TileAction = {
   type?: "button";
+  labelHidden?: never;
   checked?: never;
   onChange?: never;
 } & (
@@ -33,9 +34,14 @@ type TileSelection<T extends string> = {
   onNavigate?: never;
   onClick?: never;
 } & (
-  | { type: "radio"; name: string; value: T; onChange: (value: T) => void }
-  | { type: "checkbox"; name?: string; value?: string; onChange: (checked: boolean) => void }
-);
+  | { labelHidden?: false }
+  /** Choose a picture itself. Keep the label as the name of the native input. */
+  | { labelHidden: true; visual: JSX.Element; description?: never }
+) &
+  (
+    | { type: "radio"; name: string; value: T; onChange: (value: T) => void }
+    | { type: "checkbox"; name?: string; value?: string; onChange: (checked: boolean) => void }
+  );
 
 /** One tile. The surrounding screen owns the layout and any confirmation step. */
 export type TileButtonProps<T extends string = string> = TileContent & (TileAction | TileSelection<T>);
@@ -86,6 +92,7 @@ export const ChoiceMark = (props: { checkbox?: boolean; checked: boolean; childr
 /** Choice supplies its own form input so group validation and reset stay in one place. */
 export const TileOption = (props: {
   content: TileContent;
+  labelHidden?: boolean;
   checkbox?: boolean;
   checked: boolean;
   input: (descriptionId: string) => JSX.Element;
@@ -96,6 +103,8 @@ export const TileOption = (props: {
     <label
       class="k2-tile-button"
       data-k2-part="TileButton"
+      data-label-hidden={props.labelHidden ? "" : undefined}
+      title={props.labelHidden ? props.content.label : undefined}
       data-checked={props.checked ? "" : undefined}
       data-disabled={props.content.disabled ? "" : undefined}
     >
@@ -136,6 +145,7 @@ export function TileButton<T extends string = string>(incoming: TileButtonProps<
     return (
       <TileOption
         content={props}
+        labelHidden={props.labelHidden}
         checkbox={props.type === "checkbox"}
         checked={props.checked}
         input={(descriptionId) => (

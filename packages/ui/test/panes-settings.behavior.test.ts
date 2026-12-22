@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
-import { delegateEvents, isServer, render } from "solid-js/web";
+import { isServer, render } from "solid-js/web";
 import { applyPanesIntent, type PanesLayout } from "../src/layout/panes-layout";
 import { createDomTestHarness } from "./dom";
 
@@ -16,7 +16,7 @@ const rect = (left: number, top: number, width: number, height: number): DOMRect
   toJSON: () => ({}),
 });
 
-describe("@k2b/ui Panes and SettingsModal behavior", () => {
+describe("@k2b/ui Panes and SettingsCollection behavior", () => {
   if (isServer) {
     test.skip("runs in the dedicated browser-conditions test process", () => {});
     return;
@@ -938,121 +938,6 @@ describe("@k2b/ui Panes and SettingsModal behavior", () => {
     expect(tabsLayout().root).toEqual({ type: "group", items: ["middle", "source", "end"], active: "source" });
     disposeTabs();
     dom.cleanup();
-  });
-
-  test("keeps settings tab props live and only controls the rendered panel", async () => {
-    const dom = createDomTestHarness();
-    const { default: SettingsModal } = await import("../src/layout/SettingsModal");
-    const [title, setTitle] = createSignal("General");
-    const [icon, setIcon] = createSignal("ti ti-settings");
-    const dispose = render(() => {
-      const tabs = [
-        createComponent(SettingsModal.Tab, {
-          id: "general",
-          get title() {
-            return title();
-          },
-          get icon() {
-            return icon();
-          },
-          children: "General content",
-        }),
-        createComponent(SettingsModal.Tab, {
-          id: "security",
-          title: "Security",
-          icon: "ti ti-lock",
-          children: ["Security content", createComponent(SettingsModal.Footer, { children: "Security save controls" })],
-        }),
-      ];
-      return createComponent(SettingsModal, {
-        title: "Application settings",
-        get children() {
-          return [
-            createComponent(SettingsModal.Group, { title: "Workspace", children: tabs[0] }),
-            createComponent(SettingsModal.Group, { title: "Restricted", children: tabs[1] }),
-          ];
-        },
-      });
-    }, dom.root);
-    const tabs = () => Array.from(dom.root.querySelectorAll<HTMLElement>('[role="tab"]'));
-    const activeControls = () =>
-      tabs()
-        .find((tab) => tab.getAttribute("aria-selected") === "true")
-        ?.getAttribute("aria-controls");
-    expect(tabs()[0]?.getAttribute("aria-controls")).toBeTruthy();
-    expect(tabs()[1]?.hasAttribute("aria-controls")).toBe(false);
-    setTitle("Workspace");
-    setIcon("ti ti-layout");
-    expect(tabs()[0]?.textContent).toContain("Workspace");
-    tabs()[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    expect(dom.document.getElementById(activeControls() ?? "")?.textContent).toContain("Security content");
-    expect(dom.root.querySelector(".k2b-settings__footer")?.textContent).toContain("Security save controls");
-    dispose();
-    dom.cleanup();
-  });
-
-  test("scrolls only the row to the selected settings category when it opens past the edge or changes", async () => {
-    const dom = createDomTestHarness();
-    // Solid binds delegated clicks to the document of the first import, an earlier test's.
-    delegateEvents(["click"], dom.document);
-    const { default: SettingsModal } = await import("../src/layout/SettingsModal");
-    // Every category sits past the row's right edge, so each selection must scroll the row, and only the row.
-    const revealed: string[] = [];
-    const ancestorsMoved: string[] = [];
-    const prototype = HTMLElement.prototype;
-    prototype.getBoundingClientRect = function (this: HTMLElement) {
-      return this.getAttribute("role") === "tablist" ? rect(0, 0, 100, 40) : rect(200, 0, 80, 40);
-    };
-    prototype.scrollBy = function (this: HTMLElement) {
-      revealed.push(this.querySelector('[data-active="true"]')?.textContent ?? "");
-    } as HTMLElement["scrollBy"];
-    prototype.scrollIntoView = function (this: HTMLElement) {
-      ancestorsMoved.push(this.textContent ?? "");
-    };
-    const tabs = () =>
-      ["General", "Tags", "Defaults", "Access", "Keys"].map((title) =>
-        createComponent(SettingsModal.Tab, { id: title.toLowerCase(), title, children: `${title} content` }),
-      );
-    const [active, setActive] = createSignal("access");
-    const dispose = render(
-      () => [
-        createComponent(SettingsModal, {
-          title: "Local settings",
-          defaultTab: "defaults",
-          get children() {
-            return tabs();
-          },
-        }),
-        createComponent(SettingsModal, {
-          title: "Owned settings",
-          get activeTab() {
-            return active();
-          },
-          onTabChange: setActive,
-          get children() {
-            return tabs();
-          },
-        }),
-      ],
-      dom.root,
-    );
-    try {
-      await Promise.resolve();
-      expect(revealed).toEqual(["Defaults", "Access"]);
-      setActive("keys");
-      await Promise.resolve();
-      expect(revealed.at(-1)).toBe("Keys");
-      const local = dom.root.querySelector<HTMLElement>('[aria-label="Local settings"]')!;
-      Array.from(local.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
-        .find((tab) => tab.textContent === "Tags")
-        ?.click();
-      await Promise.resolve();
-      expect(revealed).toEqual(["Defaults", "Access", "Keys", "Tags"]);
-      expect(ancestorsMoved).toEqual([]);
-    } finally {
-      dispose();
-      dom.cleanup();
-    }
   });
 
   test("moves ordered settings items only in available directions", async () => {

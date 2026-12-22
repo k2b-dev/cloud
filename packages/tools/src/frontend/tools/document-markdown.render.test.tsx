@@ -24,14 +24,15 @@ describe("Document to Markdown tool", () => {
   test("offers one way to choose a document, names what it takes, and says where it is sent", () => {
     const html = renderView();
 
+    expect(html).toContain('data-name="upload"');
     expect(html.match(/Choose document/g)?.length).toBeGreaterThanOrEqual(2);
     expect(ACCEPTED_DOCUMENTS).toBe(".pdf,.doc,.docx,.odt,.rtf,.ppt,.pptx,.odp,.xlsx,.ods,.csv,.epub");
     expect(html).toContain("PDF, Word, PowerPoint, spreadsheets, RTF, EPUB, or CSV");
     expect(html).toContain("sent to this Cloud server for conversion");
     expect(html).toContain("Neither the upload nor the Markdown result is stored");
-    expect(html).toContain("Choose one supported document");
-    // head rule: no head row at all (the sidebar's current entry shows the place) and no status row
-    expect(html).not.toContain('data-k2-part="Path"');
+    expect(html).toContain("Drop one document here");
+    expect(html).toContain('data-k2-part="Empty" data-fill');
+    expect(html).toContain('data-k2-part="Path"');
     expect(html).not.toContain('data-k2-part="StatusRow"');
     expect(html).not.toContain('data-k2-part="Loading"');
     expect(html.match(/role="status"[^>]*aria-live="polite"/g)).toHaveLength(1);
@@ -55,8 +56,8 @@ describe("Document to Markdown tool", () => {
     expect(html).not.toContain("<script>alert");
     expect(html).toContain(">Copy<");
     expect(html).toContain("Download .md");
-    // the name stands once, in the converted file's head; there is no path row above it
-    expect(html).not.toContain('data-k2-part="Path"');
+    // The path names the tool, the result names the converted file once.
+    expect(html).toContain('data-k2-part="Path"');
     expect(html.match(/quarterly-report\.docx<\/h1>/g)).toHaveLength(1);
     // the ported head (u2-tools-mockup): the file's kind, its sizes and that nothing is kept, under its name
     expect(html).toContain('class="dm-head"');

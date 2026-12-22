@@ -1,6 +1,6 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Empty, Pane, Workspace } from "@k2b/ui/v2";
+import { Canvas, Empty, Illustration, Pane, Workspace } from "@k2b/ui/v2";
 import { type Component, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { AnnotationProjection } from "../../../lib/annotation-contracts";
@@ -40,13 +40,7 @@ export type NoteView = {
   details: NoteDetailsProps | null;
 };
 
-/**
- * A note on v2 (ported from cloud-dev/notebooks-editor-pill v1): the notebook's sidebar, the note in the whole height
- * of its column with no head row above it (its title is the first line), one tool pill over its bottom edge with the
- * writing tools, the views, the people here, the Details toggle and the note's menu, and the details beside it. The
- * editor itself (@k2b/editor with its slash and bubble menus, comments and sync bars) keeps its behaviour; it loads in
- * the browser after the first picture, which the server draws as the note's preview and the pill's page half.
- */
+/** Page actions stay mounted over the cover as the editor replaces the server preview. */
 export default function NoteWorkspace(props: NoteWorkspaceProps) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
@@ -92,7 +86,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
           when={props.note}
           fallback={
             <Pane label={props.ctx.notebook.name}>
-              <Empty icon="file-text" text={props.emptyText} />
+              <Empty illustration={<Illustration name="preview" />} text={props.emptyText} />
             </Pane>
           }
         >
@@ -117,8 +111,11 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                       data-comments=""
                       data-detail-open={detailsOpen() ? "" : undefined}
                     >
-                      {/* The editor removes the server's preview when it mounts, keeping the reader's scroll position. In
-                        Write it draws the whole pill; until then, and in Read, the workspace draws it. */}
+                      <NotePagePill
+                        {...page(view())}
+                        favorite={sidebar.favorites.isFavorite({ id: note() })}
+                        toggleFavorite={() => void sidebar.favorites.toggleFavorite({ id: note() })}
+                      />
                       <Show when={!isServer && Editor()}>
                         {(Loaded) => {
                           const Loaded_ = Loaded();
@@ -126,7 +123,6 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                             <Loaded_
                               {...view().editor}
                               lookHead={lookHead}
-                              pagePill={() => <NotePagePill {...page(view())} look={look.look} />}
                               pageSheet={(comments, writing) => (
                                 <NotePageSheet {...page(view())} look={look.look} comments={comments} writing={writing} />
                               )}

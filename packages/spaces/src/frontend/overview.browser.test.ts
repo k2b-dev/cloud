@@ -88,7 +88,7 @@ describe("the Spaces home on v2", () => {
         const found = await tab.evaluate(() => {
           const done = document.querySelector<HTMLElement>('[data-k2-part="Done"]')!;
           const room = done.parentElement!.getBoundingClientRect();
-          const sign = done.querySelector(".k2-sign")!.getBoundingClientRect();
+          const sign = done.querySelector('.k2-ill[data-name="done"]')!.getBoundingClientRect();
           const split = done.closest<HTMLElement>(".xp-split")!;
           const stacked = getComputedStyle(split).flexDirection === "column";
           const under = [...split.children].filter((part) => part !== done.parentElement && part.getBoundingClientRect().height > 0);
@@ -390,6 +390,7 @@ for (const view of [wide, phone]) {
       const before = await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
       await tab.getByRole("link", { name: /^Today/ }).click();
       await tab.locator('.xp-lpane .xp-it .xp-tm > [data-k2-part="Loading.Text"]').first().waitFor();
+      expect(await tab.locator("html[data-nav-pending]").count()).toBe(1);
       const during = await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
       expect(during.length).toBe(before.length);
       if (view === wide) expect(during).toEqual(before);
@@ -414,6 +415,7 @@ for (const view of [wide, phone]) {
       }
       finish(Response.json(work("today")));
       await tab.getByText("Stand-up at ramp 1 (today)").waitFor();
+      expect(await tab.locator("html[data-nav-pending]").count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       finish(Response.json(work("today")));
@@ -468,10 +470,9 @@ for (const view of [wide, phone]) {
   }, 60_000);
 }
 
-// The rows of the work reach the pane's edges; a failed read in their place keeps the text edge of a row. Nothing to do
-// is `Done` in the middle of the free list instead (its own test above).
+// A failed first read occupies the same free space. A failed refresh over real rows keeps those rows and a notice.
 for (const view of [wide, phone])
-  test(`${view.name}: after nothing to do, a failed read of the work starts on the rows' text edge`, async () => {
+  test(`${view.name}: a failed read after nothing to do centres the illustration and its inline retry`, async () => {
     let phase: "empty" | "failed" = "empty";
     const { context, tab, errors } = await screen.open(view, "/app/spaces", {
       pages: ["/app/spaces"],
@@ -479,26 +480,13 @@ for (const view of [wide, phone])
       api: (url) => {
         if (url.pathname === "/api/spaces/overview/activity") return { data: [], nextCursor: null };
         if (url.pathname !== "/api/spaces/overview/work") return undefined;
-        return phase === "failed"
-          ? Response.json({ message: "Read refused" }, { status: 500 })
-          : { ...overviewWorkFor("mine"), items: [], nextOffset: null };
+        if (phase === "failed") return Response.json({ message: "Read refused" }, { status: 500 });
+        const selected = url.searchParams.get("view") === "upcoming" ? "upcoming" : "mine";
+        return { ...overviewWorkFor(selected), counts: { mine: 0, today: 0, upcoming: 0 }, items: [], nextOffset: null };
       },
     });
     try {
       const pane = tab.locator(".xp-lpane");
-      const row = await pane
-        .locator(".xp-gh")
-        .first()
-        .evaluate((head) => Number.parseFloat(getComputedStyle(head).paddingLeft));
-      const left = async (part: string) => {
-        await pane.locator(`[data-k2-part=${part}]`).waitFor();
-        await settled(tab);
-        return pane.evaluate(
-          (element, part) =>
-            element.querySelector(`[data-k2-part=${part}] > .k2-sign`)!.getBoundingClientRect().left - element.getBoundingClientRect().left,
-          part,
-        );
-      };
       const change = () =>
         tab.evaluate(() => {
           window.dispatchEvent(
@@ -514,7 +502,29 @@ for (const view of [wide, phone])
         .getByRole("link", { name: /^Upcoming/ })
         .first()
         .click();
-      expect(Math.abs((await left("Failed")) - row)).toBeLessThanOrEqual(1);
+      const failed = pane.locator('[data-k2-part="Failed"]');
+      await failed.locator('svg[data-name="error"]').waitFor();
+      await settled(tab);
+      const offsets = await failed.evaluate((state) => {
+        const room = state.parentElement!.getBoundingClientRect();
+        const picture = state.querySelector("svg")!.getBoundingClientRect();
+        const text = state.querySelector(".k2-state-text")!.getBoundingClientRect();
+        // On the phone the bottom inset also clears the floating New task.
+        const style = getComputedStyle(state);
+        const middle = (room.top + parseFloat(style.paddingTop) + room.bottom - parseFloat(style.paddingBottom)) / 2;
+        return {
+          x: picture.left + picture.width / 2 - (room.left + room.width / 2),
+          y: (picture.top + text.bottom) / 2 - middle,
+          overflow: state.scrollWidth - state.clientWidth,
+        };
+      });
+      expect(Math.abs(offsets.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(offsets.y)).toBeLessThanOrEqual(1);
+      expect(offsets.overflow).toBe(0);
+      phase = "empty";
+      await failed.locator(".k2-state-text button").click();
+      await pane.locator("[data-k2-part=Done]").waitFor();
+      expect(new URL(tab.url()).searchParams.get("view")).toBe("upcoming");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -666,6 +676,15 @@ test("a quiet refresh keeps the focused row mounted and a failed refresh says so
         }),
     );
   try {
+    const pending = await tab.evaluateHandle(() => {
+      const changes: MutationRecord[] = [];
+      const observer = new MutationObserver((records) => changes.push(...records));
+      observer.observe(document.documentElement, { attributeFilter: ["data-nav-pending"] });
+      return () => {
+        observer.disconnect();
+        return changes.length;
+      };
+    });
     const tick = tab.locator(".xp-tick:not([disabled])").first();
     await tick.focus();
     await tick.evaluate((element) => {
@@ -678,6 +697,7 @@ test("a quiet refresh keeps the focused row mounted and a failed refresh says so
     refuse = true;
     await refresh();
     await tab.getByText("Could not load work", { exact: true }).waitFor();
+    expect(await pending.evaluate((stop) => stop())).toBe(0);
     expect(await tab.locator(".xp-lpane .xp-t").count()).toBe(overviewWorkFor("mine").items.length);
     expect(errors).toEqual([]);
   } finally {

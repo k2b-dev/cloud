@@ -140,6 +140,7 @@ test("PanelLayout embeds exactly the validated first URL context, escaping scrip
     pageId: "11111111-1111-4111-8111-111111111111",
     app: "mail",
     scope: { type: "mail.mailbox", id: "</script>" },
+    open: [{ type: "mail.message", id: "</script>" }],
   };
   const path = withPanelContext("/app/fixture/panel?base=1", context);
   const response = await server.request(path);

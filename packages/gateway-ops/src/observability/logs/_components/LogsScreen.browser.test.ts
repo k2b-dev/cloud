@@ -540,6 +540,11 @@ describe("the log list on v2", () => {
   test("a filter change starts at page 1, and Back restores page 2 with its rows", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?page=2&live=off");
     try {
+      // A prior visit to this list is already in history. Editing this visit must leave it untouched.
+      const visits = await tab.evaluate(() => {
+        history.pushState(history.state, "", location.href);
+        return history.length;
+      });
       await tab.getByRole("button", { name: "Filter", exact: true }).click();
       await tab.getByRole("menuitem", { name: "Level" }).click();
       await tab.getByRole("option", { name: "Error" }).click();
@@ -549,6 +554,7 @@ describe("the log list on v2", () => {
       expect(new URL(tab.url()).searchParams.has("page")).toBe(false);
       expect(new URLSearchParams(calls.at(-1)).has("page")).toBe(false);
 
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.waitForFunction(() => !location.search.includes("level="));
       await tab.waitForFunction(() => window.document.body.innerText.includes("26 of 126 entries"));
@@ -625,6 +631,11 @@ describe("the log list on v2", () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?time=last-15m");
     try {
       expect(await tab.getByRole("group", { name: "Filters" }).innerText()).toContain("Time range last 15 minutes");
+      // A prior visit to this list is already in history. Editing this visit must leave it untouched.
+      const visits = await tab.evaluate(() => {
+        history.pushState(history.state, "", location.href);
+        return history.length;
+      });
       await tab.getByRole("button", { name: "Filter", exact: true }).click();
       await tab.getByRole("menuitem", { name: "Level" }).click();
       await tab.getByRole("option", { name: "Error" }).click();
@@ -643,6 +654,7 @@ describe("the log list on v2", () => {
       expect(await tab.getByText("6 of 6 entries").isVisible()).toBe(true);
 
       // back returns to the list before the filter
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.waitForFunction(() => !location.search.includes("level="));
       expect(errors).toEqual([]);
@@ -661,8 +673,16 @@ describe("the log list on v2", () => {
       const empty = await open(desktop, "/admin/observability/logs?time=last-15m&q=nothing-here");
       try {
         expect(await empty.tab.getByText("No entries match these filters.").isVisible()).toBe(true);
-        await empty.tab.getByRole("link", { name: "Reset filters" }).click();
-        await empty.tab.waitForURL((url) => !url.search.includes("q="));
+        const length = await empty.tab.evaluate(() => history.length);
+        const documents: string[] = [];
+        empty.tab.on("request", (request) => {
+          if (request.isNavigationRequest()) documents.push(request.url());
+        });
+        expect(await empty.tab.locator('.k2-state .k2-ill[data-name="filter"]').count()).toBe(1);
+        await empty.tab.getByRole("link", { name: "Reset filters" }).press("Enter");
+        await empty.tab.waitForURL((url) => !url.searchParams.has("q"));
+        expect(await empty.tab.evaluate(() => history.length)).toBe(length);
+        expect(documents).toEqual([]);
       } finally {
         await empty.context.close();
       }

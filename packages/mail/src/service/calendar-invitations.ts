@@ -26,7 +26,7 @@ import { humanDraftEditor, requireDraftContentWrite } from "./draft-adoption";
 import { enqueueDraftProjection } from "./draft-provider-projection";
 import * as draftUploads from "./draft-uploads";
 import * as drafts from "./drafts";
-import { storeReadableBlob } from "./message-blobs";
+import { readStoredBlobPrefix, storeReadableBlob } from "./message-blobs";
 import * as messages from "./messages";
 import { publicIds, requirePublicId } from "./public-resources";
 import * as senderIdentities from "./sender-identities";
@@ -195,16 +195,9 @@ const loadCalendarAttachment = async (params: {
   if (attachment.sizeBytes > MAX_CALENDAR_BYTES) return fail(err.badInput("Calendar attachment is too large"));
   const opened = await messages.openAttachment({ ...params, attachmentId: attachment.id });
   if (!opened.ok) return opened;
-  const chunks = await sql<{ position: number; bytes: Uint8Array }[]>`
-    SELECT position, bytes
-    FROM mail.message_part_chunks
-    WHERE blob_id = ${opened.data.blobId}::uuid
-    ORDER BY position
-  `;
-  if (chunks.length !== opened.data.chunkCount || chunks.some((chunk, index) => chunk.position !== index)) {
-    return fail(err.internal("Calendar attachment is incomplete"));
-  }
-  const bytes = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk.bytes)));
+  if (opened.data.total > MAX_CALENDAR_BYTES) return fail(err.badInput("Calendar attachment is too large"));
+  const { bytes, truncated } = await readStoredBlobPrefix(opened.data.blobId, MAX_CALENDAR_BYTES, params.context.signal);
+  if (truncated) return fail(err.badInput("Calendar attachment is too large"));
   if (bytes.byteLength !== opened.data.total) return fail(err.internal("Calendar attachment length is invalid"));
   const [conversation] = await sql<{ id: string; subject: string }[]>`
     SELECT conversation.id, conversation.subject

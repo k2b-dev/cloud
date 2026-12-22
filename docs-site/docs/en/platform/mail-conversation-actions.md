@@ -5,13 +5,13 @@ section: Platform services
 order: 1615
 description: Write protected summaries, set work status, claim unassigned conversations, and change one message through Mail capabilities.
 tags: [mail, capabilities, cli, collaboration]
-updated: 2026-11-07
+updated: 2026-12-18
 ---
 
 # Mail conversation actions
 
 Use these Actions through the capability API, Assistant, or `cld` with current
-Mail write access. Discover mailbox, conversation, message, and folder IDs from
+Mail permissions. Discover mailbox, conversation, message, and folder IDs from
 Mail readers. These Actions declare `policy: { silent: "shared" }`; platform
 policy and current Mail permissions still apply. Assignment and reference
 allocation require mailbox-wide write access. Status, summaries, and message
@@ -21,12 +21,26 @@ Pass the mailbox as the capability call’s `target: { type: "mail.mailbox", id 
 The Action input contains the conversation and other fields below; it does not
 repeat `mailboxId`. The CLI resolves `--mailbox` into that target.
 
-## Save a prepared summary
+## Add an internal note or save a summary
 
-`mail.conversation.summary.write` saves text you have already prepared. It does
-not call an AI model. Supply `conversationId`, `summary` (1–50,000
-characters after trimming), `expectedRevision`, and `expectedSummaryRevision`.
-Read both revisions from `mail.conversation.read` before preparing the text.
+Use `mail.conversation.note.create` with a mailbox target. In mailbox Code,
+call `owner.conversation.note.create`. Supply `conversationId`, `text` (1–50,000
+characters after trimming) and an idempotency key. A reader can add an
+internal note to a visible conversation and optionally include a
+`referencedMessageId`. This returns the comment ID and revision.
+
+To save the note as the current summary, set `summary: true`, omit the
+message reference and supply both revisions. This requires Edit access.
+Read `collaboration.revision` and `summaryRevision` from `mail.conversation.read`
+**before** preparing the text and pass them as `expectedRevision` and
+`expectedSummaryRevision`. Ordinary notes take neither revision.
+
+Mail stores the supplied text. For generated text, call `core.ai.generate`
+in Code first. The HTTP capability endpoint is
+`POST /api/capabilities/v1/actions/mail/conversation.note.create`.
+Set the `Idempotency-Key` header and pass the mailbox target and note input
+in the request body. This is the only creation Action for both kinds of note.
+
 A changed conversation or summary returns `CONFLICT` without writing.
 
 A summary that a person wrote, edited, accepted, or cleared stays protected,
@@ -38,7 +52,8 @@ caller's activity identity. An unchanged automated summary does not advance
 its revisions. Unloaded or failed message bodies do not count as covered; Mail
 keeps them visible as messages not covered by this summary.
 
-Each changed text creates an internal entry. The current text remains available
+The [upgrade](/en/docs/operations/mail-collaboration-actions) keeps existing
+summaries. Each changed text creates an internal entry. The current text remains available
 through the summary API and CLI. Previous texts stay in the conversation timeline.
 Clearing a summary removes its current text and leaves older entries in place.
 Merging conversations keeps the destination summary current and moves the source
@@ -50,7 +65,7 @@ request. After a conflict, reread the conversation and prepare a new request.
 Cloud's capability replay window does not replace Mail's revision fences.
 
 ```bash
-cld mail conversation summary write Convo1 --mailbox Mail01 \
+cld mail comments add --summary Convo1 --mailbox Mail01 \
   --revision 7 --summary-revision 3 --body-file summary.md \
   --idempotency-key summary-request-42
 ```

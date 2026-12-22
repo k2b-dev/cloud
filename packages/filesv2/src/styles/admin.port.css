@@ -108,14 +108,38 @@
   color: var(--k2-n500);
 }
 
-/* a change that still runs or ended unclear: its state before the word of what happened */
-.fa-what {
-  display: inline-flex;
+.fa-events {
+  container: fa-events / inline-size;
+  min-width: 0;
+  flex: none;
+}
+.fa-events .fa-event-day {
+  display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-height: 36px;
+  font: var(--k2-t-row);
+  font-weight: 600;
+  padding-inline: var(--k2-edge);
+}
+.fa-events .fa-pending-event {
+  display: grid;
+  align-content: center;
+  height: 58px;
+  overflow: hidden;
+}
+@container fa-events (max-width: 540px) {
+  .fa-events .fa-pending-event {
+    height: 84px;
+  }
+}
+/* A timeline row with a delete button keeps its two lines at both widths. */
+.fa-versions .fa-pending-event {
+  height: 64px;
 }
 /* a note under a list, such as the limit of a search */
 .fa-lnote {
+  flex: none;
   padding: 0 var(--k2-edge) 12px;
 }
 
@@ -337,30 +361,6 @@
 .fa-t tbody tr:last-child td {
   border-bottom: 0;
 }
-/* Pending reads keep only the port's measured columns and row counts; discarded values leave the DOM. */
-.fa-t[data-loading] tbody tr:not([data-day]) td,
-.fa-t tbody tr[data-loading] td {
-  position: relative;
-  color: transparent;
-}
-.fa-t[data-loading] tbody tr:not([data-day]) td > *,
-.fa-t tbody tr[data-loading] td > * {
-  visibility: hidden;
-}
-.fa-t[data-loading] tbody tr:not([data-day]) td::after,
-.fa-t tbody tr[data-loading] td::after {
-  content: "";
-  position: absolute;
-  inset-inline: 12px;
-  top: calc(50% - 5px);
-  height: 10px;
-  border-radius: 2px;
-  background: var(--k2-n100);
-}
-.fa-t[data-loading] tbody tr:not([data-day]) td:first-child::after,
-.fa-t tbody tr[data-loading] td:first-child::after {
-  left: var(--k2-edge);
-}
 .fa-t th:first-child,
 .fa-t td:first-child {
   padding-left: var(--k2-edge);
@@ -412,41 +412,7 @@
   color: var(--k2-n600);
   font-weight: 400;
 }
-.fa-t tr[data-day] td {
-  height: 36px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--k2-n800);
-  border-bottom: 1px solid var(--k2-line);
-  padding-top: 10px;
-}
-.fa-t tr[data-day] td span:not(.fa-day-label) {
-  font-weight: 400;
-  color: var(--k2-n500);
-  margin-left: 6px;
-}
-.fa-t[data-loading] tr[data-day] td > span {
-  display: inline-block;
-  width: 80px;
-  height: 20px;
-  vertical-align: middle;
-  position: relative;
-  visibility: hidden;
-}
-.fa-t[data-loading] tr[data-day] td > .fa-day-label {
-  width: 32px;
-}
-.fa-t[data-loading] tr[data-day] td > span::after {
-  content: "";
-  position: absolute;
-  visibility: visible;
-  inset-inline: 0;
-  top: calc(50% - 5px);
-  height: 10px;
-  border-radius: 2px;
-  background: var(--k2-n100);
-}
-.fa-t tbody tr:not([data-day], [data-sel]):hover td {
+.fa-t tbody tr:not([data-sel]):hover td {
   background: var(--k2-n50);
 }
 .fa-t tr[data-open] {
@@ -517,8 +483,7 @@ button.fa-open.fa-ttl {
 }
 
 /* phone rows: two lines, the table goes */
-.fa-prow,
-.fa-pday {
+.fa-prow {
   display: none;
 }
 
@@ -868,51 +833,6 @@ button.fa-open.fa-ttl {
   margin-top: 4px;
 }
 
-/* inside a dialog: the versions table. The dialog's primitives stand on its edge; the table's lines run from edge to
-   edge, its text and the trash sign stand on the same edge (the sign's 8 px inset in its 32 px button included). */
-.fa.fa-dlg {
-  height: auto;
-  overflow: visible;
-  color: var(--k2-n800);
-}
-.fa-dlg .fa-t :is(td, th):last-child {
-  padding-right: calc(var(--k2-edge) - (var(--k2-h-control) - 16px) / 2);
-}
-.fa-dlg .fa-t[data-loading] tbody tr td[data-end]::before {
-  content: "";
-  display: block;
-  width: var(--k2-h-control);
-  height: var(--k2-h-control);
-  margin-left: auto;
-}
-.fa-dlg .fa-t[data-loading] tbody tr td[data-end]::after {
-  left: auto;
-  right: var(--k2-edge);
-  top: calc(50% - 8px);
-  width: 16px;
-  height: 16px;
-}
-/* on the phone each version takes two lines in a 52 px row, as phone rows do: the date over its pin, the comment over
-   its author; so the four columns keep their alignment and the comment its room. A pending row has the same height. */
-@container fa (max-width: 640px) {
-  .fa-dlg .fa-t td {
-    height: 52px;
-  }
-  .fa-dlg .fa-t .fa-tag {
-    display: flex;
-    width: fit-content;
-    margin-top: 2px;
-  }
-  .fa-dlg .fa-t .fa-cell {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-  }
-  .fa-dlg .fa-t .fa-cell > .fa-small {
-    line-height: 16px;
-  }
-}
-
 /* ── narrower: the list keeps its room beside an open detail ── */
 @container fa (max-width: 1100px) {
   .fa-split {
@@ -1013,52 +933,6 @@ button.fa-open.fa-ttl {
   .fa-prow:last-child {
     border-bottom: 0;
   }
-  .fa-actor {
-    display: inline-flex;
-    flex: none;
-  }
-  .fa-prow[data-loading] .fa-actor:empty {
-    width: 22px;
-    height: 22px;
-  }
-  .fa-prow[data-loading] .fa-actor[data-person]:empty {
-    width: 24px;
-    height: 24px;
-  }
-  .fa-prow[data-loading] .fa-time[data-blank] {
-    width: 69px;
-    height: 20px;
-    flex: none;
-  }
-  .fa-prow[data-loading] :is(.fa-l1, .fa-l2) {
-    height: 20px;
-  }
-  .fa-prow[data-loading] :is(.fa-actor, .fa-l1, .fa-l2, .fa-time) {
-    position: relative;
-    visibility: hidden;
-  }
-  .fa-prow[data-loading] :is(.fa-actor, .fa-l1, .fa-l2, .fa-time)::after {
-    content: "";
-    position: absolute;
-    border-radius: 2px;
-    background: var(--k2-n100);
-    visibility: visible;
-    inset-inline: 0;
-    top: calc(50% - 5px);
-    height: 10px;
-  }
-  .fa-prow[data-loading] .fa-actor::after {
-    inset: 0;
-    height: auto;
-    border-radius: 6px;
-  }
-  .fa-prow[data-loading] .fa-time::after {
-    left: auto;
-    width: 48px;
-  }
-  .fa-prow[data-loading] .fa-actor[data-person]::after {
-    border-radius: 50%;
-  }
   .fa-l1 {
     font-weight: 500;
     color: var(--k2-n950);
@@ -1077,18 +951,6 @@ button.fa-open.fa-ttl {
   .fa-prow[data-dim] .fa-l1 {
     color: var(--k2-n600);
     font-weight: 400;
-  }
-  .fa-pday {
-    padding: 14px 16px 6px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--k2-n800);
-    border-bottom: 1px solid var(--k2-line);
-  }
-  .fa-pday span {
-    font-weight: 400;
-    color: var(--k2-n500);
-    margin-left: 6px;
   }
   .fa-rhead,
   .fa-dsec {

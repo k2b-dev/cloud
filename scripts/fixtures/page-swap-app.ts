@@ -52,6 +52,8 @@ export type PageSwapAppOptions = {
   routes: Hono<PageSwapEnvironment>;
   /** A path inside the application's scope that the harness answers with 503 for swaps. */
   failurePath: string;
+  /** Keep live subscriptions open against a quiet test source instead of retrying an HTTP 404. */
+  livePath?: string;
 };
 
 export type PageSwapApp = {
@@ -141,8 +143,15 @@ export async function startPageSwapApp(options: PageSwapAppOptions): Promise<Pag
     served = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      async fetch(request) {
+      websocket: {
+        message(socket, raw) {
+          const message = JSON.parse(String(raw));
+          if (message.t === "sub") socket.send(JSON.stringify({ t: "ready", id: message.id, cursor: message.after ?? "0" }));
+        },
+      },
+      async fetch(request, listener) {
         const url = new URL(request.url);
+        if (url.pathname === options.livePath && listener.upgrade(request, { data: null })) return;
         if (url.pathname === "/api/me/page-swap-fallbacks") {
           const report = { ...(await request.json()), referer: request.headers.get("referer") };
           fallbacks.push(report);
@@ -292,7 +301,7 @@ const footprintScript = () => {
   });
 };
 /** Every island of the column mounted, read from the framework's island registry (test-only knowledge). */
-const columnMounted = (page: Page) =>
+export const columnMounted = (page: Page) =>
   page.waitForFunction(() => {
     const registry = (globalThis as Record<symbol, { mounted?: WeakMap<Element, unknown> } | undefined>)[Symbol.for("@k2b/ssr/islands")];
     const wrappers = document.querySelectorAll("[data-nav-root] solid-island, [data-nav-root] solid-client");
@@ -351,6 +360,8 @@ export type PageSwapContract = {
   /** Two pages of the app that link to each other. */
   first: string;
   second: string;
+  /** A desktop sidebar link moves into the Cloud title menu on a phone. */
+  phoneMenu?: boolean;
   /** Selectors of the in-column links: on `first` to `second`, and on `second` to `first`. */
   toSecond: string;
   toFirst: string;
@@ -459,7 +470,10 @@ export function pageSwapContract(name: string, app: () => PageSwapApp, contract:
     test(`${name}: ${width}px: a page swapped in lays out as its reload`, async () => {
       const tab = await open(contract.first, width);
       try {
-        await click(tab.page, contract.toSecond);
+        if (width === 390 && contract.phoneMenu) {
+          await click(tab.page, "button[data-k2-host-navigation-button]");
+          await click(tab.page, `dialog a[href="${contract.second}"]`);
+        } else await click(tab.page, contract.toSecond);
         await at(tab.page, contract.second);
         const swapped = await geometry(tab.page, contract.regions ?? []);
         const fresh = await open(contract.second, width);

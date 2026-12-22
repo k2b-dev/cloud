@@ -128,7 +128,7 @@ export const getMailboxOperationalHealth = async (
       `;
       const syncRuns = await tx<{ state: string; count: number }[]>`
         SELECT run.state, COUNT(*)::int AS count
-        FROM mail.sync_runs run
+        FROM mail.sync_activity run
         JOIN mail.remote_resources resource ON resource.id = run.remote_resource_id
         WHERE resource.mailbox_id = ${mailboxId}::uuid
           AND (
@@ -313,7 +313,7 @@ export const listMailboxSyncRuns = async (params: {
         run.finished_at,
         to_char(run.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_started_at,
         run.stats ->> 'folderId' AS folder_id
-      FROM mail.sync_runs run
+      FROM mail.sync_activity run
       -- One remote resource per mailbox; comparing its id lets the newest-first index order the page.
       WHERE run.remote_resource_id = (SELECT id FROM mail.remote_resources WHERE mailbox_id = ${params.mailboxId}::uuid)
         ${stateFilter}

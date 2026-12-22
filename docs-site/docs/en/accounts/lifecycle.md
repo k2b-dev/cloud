@@ -55,7 +55,14 @@ Global cleanup scheduling uses **General** settings.
 Open **Administration → Sign-in & security → Account operations**.
 Its links open account lifecycle logs, FreeIPA sync logs and scheduled jobs
 with the relevant filters already selected. Adjust the time window when
-looking for an older run. Use individual account history for record-specific changes.
+looking for an older run.
+
+In **Accounts**, administrators can follow recent changes from the overview
+to a person or group. Open **Activity** for the full audit log, grouped by
+day. A denied or failed action shows its reason when one was recorded.
+The history on a group only shows successful changes to that group. Group
+managers without audit access do not see it. If the log cannot be read,
+use **Retry** to load the history again without changing the account or group.
 
 ## Repair expiry dates
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { defineTool, nessi, type ProviderRequest, type StoreEntry, toolToSpec } from "@k2b/nessi";
+import { defineTool, memoryStore, nessi, type ProviderRequest, type StoreEntry, toolToSpec } from "@k2b/nessi";
 import type { Provider } from "@k2b/nessi/ai";
 import { ok } from "@k2b/stdlib";
 import { z } from "zod";
@@ -25,14 +25,20 @@ import {
   searchAiTools,
 } from "./capabilities";
 import * as credentials from "./credentials";
+import type { AiBoundView } from "./current-view";
 import { createConfiguredDefaultCloudAiTools } from "./default-tools";
 import { aiModelAccess } from "./model-access";
-import { aiAssignmentFixture, aiSettingsFixture } from "./model-fixture";
+import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
 import { userResourceContext } from "./projects.test-fixture";
+import { createAiProvider } from "./provider";
+import * as connections from "./provider-connections";
+import { inferenceProvider } from "./quota-provider";
 import * as settings from "./settings";
 import { createCloudAiLoadSkillTool } from "./skill-tool";
 import { aiSkills } from "./skills";
+import { composeAiSystemPrompt } from "./system-prompt";
 import { prepareAiTools } from "./tools";
+import { applyAiTurnPolicy } from "./turn-policy";
 import type { AiModelProfile } from "./types";
 
 const createAiToolResolver = (input: Parameters<typeof buildAiToolResolver>[0]) => {
@@ -196,6 +202,243 @@ const actor = {
     ipa: null,
   },
 };
+
+const mailWithReader = (): CapabilityRegistryEntry => {
+  const compiled = compileCapabilities(
+    "mail",
+    defineCapabilities({
+      protocolVersion: 2,
+      types: { conversation: { title: "Conversation", description: "A conversation.", reader: "conversation.read" } },
+      queries: {
+        "conversation.read": {
+          title: "Read conversation",
+          description: "Read a conversation.",
+          input: z.object({ id: z.string().describe("Conversation id.") }).strict(),
+          data: z.object({ id: z.string() }).strict(),
+          openWorld: false,
+          run: async ({ id }) => ok({ data: { id } }),
+        },
+      },
+    }),
+  );
+  return { ...capabilityApp("mail", "Mail"), manifest: compiled.manifest };
+};
+
+test("Mail requests keep the shared prompt prefix and expose only the current tool schemas", async () => {
+  const shape = z.object({
+    messages: z.array(z.object({ role: z.string(), content: z.unknown() })),
+    tools: z.array(z.object({ function: z.object({ name: z.string() }).passthrough() }).passthrough()),
+  });
+  const requests: string[] = [];
+  const observed: (number | undefined)[] = [];
+  const responses = [undefined, 0, 500, 700, 780, 0, 250, 400, 500, 550] as const;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (request) => {
+      const cached = responses[requests.length];
+      requests.push(await request.text());
+      const event = {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: {
+          prompt_tokens: 1200,
+          completion_tokens: 3,
+          ...(cached === undefined ? {} : { prompt_tokens_details: { cached_tokens: cached } }),
+        },
+      };
+      return new Response('data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: ' + JSON.stringify(event) + "\n\ndata: [DONE]\n\n", {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    },
+  });
+  const status = spyOn(connections, "recordAiProviderStatus").mockResolvedValue(undefined);
+  try {
+    const profile = aiModelFixture({ provider: "openai-compatible", baseURL: "http://127.0.0.1:" + server.port + "/v1" });
+    const provider = inferenceProvider(
+      createAiProvider(profile, "fixture"),
+      profile,
+      { kind: "chat", task: "chat" },
+      {
+        begin: async () => ({ id: "12345678-0000-4000-8000-000000000001", maxOutputTokens: undefined }),
+        finish: async (_id, usage) => {
+          observed.push(usage?.cacheRead);
+        },
+        heartbeat: async () => {},
+      },
+    );
+    let apps = [capabilityApp("mail", "Mail", { title: "List conversations", description: "Search email conversations." })];
+    const store = createRunToolStore([]);
+    const conversationId = "chat";
+    let hint = "";
+    const resolver = (currentView?: AiBoundView) =>
+      createAiToolResolver({
+        conversationId,
+        actor,
+        authority: { actor, accessSubject: aiChatAccessSubject(actor)!, credentialKind: "session", scopes: [] },
+        currentView,
+        staticTools: [],
+        store,
+        listRegistry: async () => apps,
+        onPrepared: (snapshot) => {
+          hint = snapshot.discoveryHint;
+        },
+        execute: async () => ({ data: [] }),
+      });
+    const history = memoryStore();
+    const resolve = resolver();
+    const turn = async (minute: number, options: { view?: AiBoundView; instructions?: string; hint?: string } = {}) => {
+      const policy = applyAiTurnPolicy({
+        provider,
+        tools: options.view ? resolver(options.view) : resolve,
+        discoveryHint: () => hint,
+        issuedToolRounds: 0,
+        completedToolRounds: 0,
+        deadline: null,
+        runBudgetMs: null,
+      });
+      const systemPrompt = composeAiSystemPrompt({
+        globalInstructions: options.instructions ?? "Use plain language.",
+        user: actor.user,
+        chatId: conversationId,
+        timeZone: "UTC",
+        locale: "en",
+        now: new Date(Date.UTC(2026, 6, 8, 10, minute)),
+        toolDiscoveryEnabled: true,
+        appToolsEnabled: true,
+        toolHints: [
+          { name: "calculate", hint: options.hint ?? "Calculate." },
+          { name: "present", hint: "Deliver files." },
+        ],
+      });
+      const run = nessi({ provider: policy.provider, store: history, tools: policy.tools, systemPrompt, input: "Read my email." });
+      for await (const event of run) if (event.type === "loop_end") expect(event.reason).toBe("stop");
+      const last = shape.parse(JSON.parse(requests.at(-1)!));
+      const prompt = last.messages.find((m) => m.role === "system")?.content;
+      if (typeof prompt !== "string") throw new Error("Missing serialized system prompt");
+      return { prompt, tools: last.tools };
+    };
+    const first = await turn(30);
+    const second = await turn(31);
+    expect(second.tools).toEqual(first.tools);
+    expect(first.prompt.replace("10:30", "10:31")).toBe(second.prompt);
+    expect(first.prompt.indexOf("10:30")).toBeGreaterThan(first.prompt.length * 0.95);
+    expect(first.prompt).toContain("Live capability apps: mail (Mail)");
+    const loader = (await resolve()).find((t) => t.def.name === "load_tools");
+    if (loader?.kind !== "server") throw new Error("No loader");
+    const result = await loader.execute(
+      { names: ["mail.list", "mail.missing"] },
+      {
+        signal: new AbortController().signal,
+        requestApproval: async () => true,
+        requestClientTool: async <T>() => undefined as T,
+      },
+    );
+    expect(result).toMatchObject({
+      loaded: [{ name: "mail.list", call: "mail__query__list" }],
+      unavailable: [{ name: "mail.missing", reason: "unknown" }],
+    });
+    const loaded = await turn(32);
+    expect(loaded.tools.slice(0, first.tools.length)).toEqual(first.tools);
+    expect(loaded.tools.at(-1)?.function.name).toBe("mail__query__list");
+    const warm = await turn(33);
+    expect(warm.tools).toEqual(loaded.tools);
+    expect(warm.prompt).toBe(loaded.prompt.replace("10:32", "10:33"));
+    apps = [capabilityApp("mail", "Mail", { title: "List conversations", description: "Search the current mailbox." })];
+    const changed = await turn(34);
+    expect(changed.tools.slice(0, -1)).toEqual(warm.tools.slice(0, -1));
+    expect(JSON.stringify(changed.tools.at(-1))).toContain("Search the current mailbox.");
+    expect(changed.prompt).toBe(warm.prompt.replace("10:33", "10:34"));
+    apps = [];
+    const revoked = await turn(35);
+    expect(revoked.tools).toEqual(first.tools);
+    expect(revoked.prompt).toContain("Previously loaded tools that are not available now: mail.list");
+    apps = [mailWithReader()];
+    const view = (id: string): AiBoundView => ({
+      userId: actor.user.id,
+      consentRevision: 1,
+      view: { app: "mail", open: [{ type: "mail.conversation", id }] },
+    });
+    const a = await turn(36, { view: view("ThreadA") });
+    const b = await turn(37, { view: view("ThreadB") });
+    expect(a.tools.map((tool) => tool.function.name)).toContain("current_view");
+    expect(b.tools).toEqual(a.tools);
+    expect(b.prompt).toBe(a.prompt.replace("10:36", "10:37"));
+    const organization = await turn(38, { view: view("ThreadB"), instructions: "Office time {{ time }}" });
+    expect(organization.tools).toEqual(b.tools);
+    expect(organization.prompt).toContain("Office time 10:38");
+    expect(organization.prompt.split("# Organization instructions")[0]).toBe(b.prompt.split("# Organization instructions")[0]);
+    const guided = await turn(39, { view: view("ThreadB"), hint: "Use exact arithmetic." });
+    expect(guided.tools).toEqual(b.tools);
+    expect(guided.prompt).toContain("Use exact arithmetic.");
+    expect(guided.prompt).toBe(b.prompt.replace("10:37", "10:39").replace("Calculate.", "Use exact arithmetic."));
+    // The provider must ask current_view before a private ref enters the conversation.
+    expect(requests.join("\n")).not.toMatch(/ThreadA|ThreadB/);
+    expect(observed).toEqual([...responses]);
+  } finally {
+    status.mockRestore();
+    server.stop(true);
+  }
+});
+
+test("a panel turn offers only its bound references while consent and readers are current", async () => {
+  const { panelContextConsent } = await import("../services/panel-context-consent");
+  const { bindAiCurrentView, AiCurrentViewSchema } = await import("./current-view");
+  const { AiSubmitConversationDraftInputSchema } = await import("./http");
+  const ref = { type: "mail.conversation", id: "Thread1" };
+  const snapshot = { app: "mail", open: [ref] };
+  expect(AiSubmitConversationDraftInputSchema.safeParse({ currentView: snapshot, draftRevision: 1 }).success).toBe(true);
+  for (const forged of [
+    { ...snapshot, app: "other" },
+    { ...snapshot, title: "secret" },
+    { ...snapshot, scope: { type: "chat.channel", id: "abc" } },
+    { ...snapshot, open: [{ ...ref, title: "secret" }] },
+    { ...snapshot, open: [] },
+  ])
+    expect(AiCurrentViewSchema.safeParse(forged).success).toBe(false);
+  const mail = mailWithReader();
+  const consent = spyOn(panelContextConsent, "get").mockResolvedValue(null);
+  expect(await bindAiCurrentView(actor.user.id, snapshot)).toBeNull();
+  consent.mockResolvedValue({ allowed: true, revision: 1 });
+  const bound = await bindAiCurrentView(actor.user.id, snapshot);
+  if (!bound) throw new Error("Missing binding");
+  const execute = mock(async () => ({ data: { id: ref.id } }));
+  const resolve = (options: { view?: typeof bound; allowedTools?: string[]; apps?: CapabilityRegistryEntry[] } = {}) =>
+    createAiToolResolver({
+      conversationId: "conversation-1",
+      actor,
+      authority: { actor, accessSubject: aiChatAccessSubject(actor)!, credentialKind: "session", scopes: [] },
+      staticTools: [],
+      store: createRunToolStore([]),
+      listRegistry: async () => options.apps ?? [mail],
+      currentView: options.view,
+      allowedTools: options.allowedTools,
+      execute,
+    })();
+  for (const tools of [
+    await resolve(),
+    await resolve({ view: bound, apps: [] }),
+    await resolve({ view: { ...bound, userId: "someone-else" } }),
+    await resolve({ view: bound, allowedTools: ["current_view", "read_cloud_resource"] }),
+    await resolve({ view: bound, allowedTools: ["read_cloud_resource", "mail.conversation.read"] }),
+  ])
+    expect(tools.some((tool) => tool.def.name === "current_view")).toBe(false);
+  const tools = await resolve({ view: bound });
+  const tool = tools.find((tool) => tool.def.name === "current_view");
+  if (tool?.kind !== "server") throw new Error("Missing current_view");
+  const run = () =>
+    tool.execute(
+      {},
+      { signal: AbortSignal.timeout(2000), requestApproval: async () => false, requestClientTool: async <T>() => undefined as T },
+    );
+  expect(await run()).toEqual(snapshot);
+  expect(execute).not.toHaveBeenCalled();
+  expect(JSON.stringify(toolToSpec(tool))).not.toContain(ref.id);
+  consent.mockResolvedValue({ allowed: false, revision: 2 });
+  expect(await run()).toBeNull();
+  consent.mockResolvedValue({ allowed: true, revision: 3 });
+  expect(await run()).toBeNull();
+  expect(consent).toHaveBeenLastCalledWith(actor.user.id, "assistant");
+});
 
 describe("AI capability catalog", () => {
   test.each([false, true])("resolves a ref (enriched: %s) to its canonical reader with only id", async (enriched) => {
@@ -375,7 +618,7 @@ describe("AI capability catalog", () => {
         loadTools: async ({ names }) => ({ loaded: names, alreadyLoaded: [], evicted: [] }),
       },
     });
-    const description = tools.find((tool) => tool.def.name === "search_tools")?.def.description ?? "";
+    const description = tools.find((tool) => tool.def.name === "search_tools")?.def.promptHint ?? "";
 
     expect(description).toContain("Live capability apps:");
     expect(description).toContain("more");
@@ -467,6 +710,34 @@ describe("AI capability catalog", () => {
     const names = (await resolver()).map((tool) => tool.def.name);
     expect(names).toContain("web_search");
     expect(names).toContain("web_extract");
+  });
+
+  test("Mail discovery shares twenty results fairly between distinct searches, preserving app fallback", async () => {
+    const mail = capabilityApp("mail", "Mail", { title: "List conversations", description: "List email threads" });
+    const contacts = capabilityApp("contacts", "Contacts");
+    const catalog = buildAiToolCatalog([], buildAiCapabilityCatalog([contacts, mail]));
+    const source = catalog.find((entry) => entry.name === "mail.list")!;
+    const many = Array.from({ length: 25 }, (_, i) => ({ ...source, name: "mail.conversation." + i }));
+    const full = [...many, ...catalog, { ...source, name: "mail.draft.create", title: "Draft", description: "Compose a draft" }];
+    const query = ["conversation", "draft", "contacts", "DRAFT", "missing"];
+    const { tools } = searchAiTools(full, { query, appId: "mail" });
+    expect(tools).toHaveLength(20);
+    expect(new Set(tools.map((tool) => tool.name)).size).toBe(20);
+    expect(tools.slice(0, 3).map((tool) => tool.name)).toEqual(["mail.conversation.0", "mail.draft.create", "contacts.create"]);
+    const meta = createAiToolMetaTools({
+      apps: [mail, contacts],
+      catalog: full,
+      eagerNames: new Set(),
+      conversationId: "test",
+      store: createRunToolStore([]),
+    });
+    const search = meta.find((tool) => tool.def.name === "search_tools");
+    if (!search) throw new Error("Missing search");
+    const schema = search.def.inputSchema;
+    for (const invalid of [[], [""], ["ok", " "], Array(11).fill("mail"), ["x".repeat(201)]])
+      expect(schema.safeParse({ query: invalid }).success).toBe(false);
+    expect(schema.safeParse({ query: Array(10).fill("mail") }).success).toBe(true);
+    expect(schema.safeParse({ query: "draft" }).success).toBe(true);
   });
 
   test("ranks natural-language task terms without requiring one contiguous phrase", () => {
@@ -1311,7 +1582,11 @@ describe("AI capability catalog", () => {
     const spaces = capabilityApp("spaces", "Spaces");
     let registry = [contacts];
     let loaded = ["contacts.list"];
+    let discoveryHint = "";
     const resolver = createAiToolResolver({
+      onPrepared: (snapshot) => {
+        discoveryHint = snapshot.discoveryHint;
+      },
       conversationId: "conversation-1",
       actor,
       staticTools: [],
@@ -1328,16 +1603,15 @@ describe("AI capability catalog", () => {
 
     const first = await resolver();
     expect(first.map((tool) => tool.def.name)).toEqual(["search_tools", "load_tools", "list_apps", "contacts__query__list"]);
-    expect(first.find((tool) => tool.def.name === "search_tools")?.def.description).not.toContain(
-      "Previously loaded tools that are not available now",
-    );
+    expect(discoveryHint).not.toContain("Previously loaded tools that are not available now");
 
     loaded.push("spaces.create");
     registry = [spaces];
     expect(first.map((tool) => tool.def.name)).toContain("contacts__query__list");
     const second = await resolver();
     expect(second.map((tool) => tool.def.name)).toEqual(["search_tools", "load_tools", "list_apps", "spaces__action__create"]);
-    const searchDescription = second.find((tool) => tool.def.name === "search_tools")?.def.description;
+    const searchDescription = discoveryHint;
+    expect(second.slice(0, 3).map((tool) => tool.def.description)).toEqual(first.slice(0, 3).map((tool) => tool.def.description));
     expect(searchDescription).toContain("Previously loaded tools that are not available now: contacts.list");
     expect(searchDescription).toContain("Do not search for them again in this turn");
     expect(searchDescription).not.toContain("temporarily");
@@ -1554,7 +1828,11 @@ describe("AI capability catalog", () => {
 
   test("keeps static tools available when the Capability registry fails", async () => {
     const failures: unknown[] = [];
+    let discoveryHint = "";
     const resolver = createAiToolResolver({
+      onPrepared: (snapshot) => {
+        discoveryHint = snapshot.discoveryHint;
+      },
       conversationId: "conversation-1",
       actor,
       staticTools: [],
@@ -1571,9 +1849,7 @@ describe("AI capability catalog", () => {
 
     const unavailable = await resolver();
     expect(unavailable.map((tool) => tool.def.name)).toEqual(["search_tools", "load_tools", "list_apps"]);
-    expect(unavailable.find((tool) => tool.def.name === "search_tools")?.def.description).toContain(
-      "No Cloud app publishes operations right now. Do not search for app operations again in this turn",
-    );
+    expect(discoveryHint).toContain("No Cloud app publishes operations right now. Do not search for app operations again in this turn");
     expect(failures).toHaveLength(1);
     const load = unavailable.find((tool) => tool.def.name === "load_tools");
     if (!load || load.kind !== "server") throw new Error("load_tools missing");
@@ -1618,7 +1894,11 @@ describe("AI capability catalog", () => {
   });
 
   test("says which tools exist but are not offered in this turn", async () => {
+    let discoveryHint = "";
     const resolver = createAiToolResolver({
+      onPrepared: (snapshot) => {
+        discoveryHint = snapshot.discoveryHint;
+      },
       conversationId: "conversation-1",
       actor,
       staticTools: [],
@@ -1630,9 +1910,7 @@ describe("AI capability catalog", () => {
     });
 
     const tools = await resolver();
-    expect(tools.find((tool) => tool.def.name === "search_tools")?.def.description).toContain(
-      "App operations are not offered in this turn.",
-    );
+    expect(discoveryHint).toContain("App operations are not offered in this turn.");
     const load = tools.find((tool) => tool.def.name === "load_tools");
     if (!load || load.kind !== "server") throw new Error("load_tools missing");
     expect(
@@ -1684,7 +1962,11 @@ describe("AI capability catalog", () => {
     const requests: ProviderRequest[] = [];
     let loaded: string[] = [];
     let executed = "";
+    let discoveryHint = "";
     const resolver = createAiToolResolver({
+      onPrepared: (snapshot) => {
+        discoveryHint = snapshot.discoveryHint;
+      },
       conversationId: "conversation-1",
       actor,
       staticTools: [],
@@ -1743,9 +2025,8 @@ describe("AI capability catalog", () => {
       // drain
     }
     expect((requests[0]?.tools ?? []).map((tool) => tool.name)).toEqual(["search_tools", "load_tools", "list_apps"]);
-    expect(requests[0]?.tools?.find((tool) => tool.name === "search_tools")?.description).toContain(
-      "Live capability apps: contacts (Contacts)",
-    );
+    expect(requests[0]?.tools?.find((tool) => tool.name === "search_tools")?.description).not.toContain("Live capability apps");
+    expect(discoveryHint).toContain("Live capability apps: contacts (Contacts)");
     expect((requests[2]?.tools ?? []).map((tool) => tool.name)).not.toContain("contacts__query__list");
     expect((requests[3]?.tools ?? []).map((tool) => tool.name)).toContain("contacts__query__list");
     expect(JSON.stringify(requests[0]?.tools)).not.toContain("schemaHash");
@@ -1848,7 +2129,11 @@ test("app access removes Assistant schemas, app names and loaded tools from disc
 });
 
 test("explains when an interactive scope offers only built-in tools", async () => {
+  let discoveryHint = "";
   const tools = await createAiToolResolver({
+    onPrepared: (snapshot) => {
+      discoveryHint = snapshot.discoveryHint;
+    },
     conversationId: "interactive",
     actor,
     staticTools: [],
@@ -1856,7 +2141,8 @@ test("explains when an interactive scope offers only built-in tools", async () =
     store: createRunToolStore([]),
     listRegistry: async () => [capabilityApp("spaces")],
   })();
-  const description = tools.find((tool) => tool.def.name === "search_tools")!.def.description;
+  expect(tools.map((tool) => tool.def.name)).toContain("search_tools");
+  const description = discoveryHint;
   expect(description).toContain("This chat's tool scope allows no app operations.");
   expect(description).not.toContain("No Cloud app publishes operations right now");
 });

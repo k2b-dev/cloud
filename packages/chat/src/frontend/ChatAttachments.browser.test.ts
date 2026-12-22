@@ -52,6 +52,37 @@ const paste = (page: Page, files: { name: string; type: string; base64?: string;
   }, files);
 
 describe("Chat attachments", () => {
+  test("a pending upload holds Send while the message stays editable", async () => {
+    const chat = harness.addChat({ members: [viewer, nora], count: 2, end: new Date(chatTestNow.getTime() - 3_600_000) });
+    const { page, errors } = await load(desktop, chat);
+    const delay = Promise.withResolvers<void>();
+    try {
+      await page.route("**/attachments", async (route) => {
+        await delay.promise;
+        await route.continue();
+      });
+      await paste(page, [{ name: "notes.txt", type: "text/plain", text: "notes" }]);
+      const composer = page.locator(".k2b-chat-composer");
+      await composer.locator(".animate-spin").waitFor();
+      const field = composer.locator("textarea:not([aria-hidden])");
+      const send = composer.getByRole("button", { name: "Send message" });
+      await field.fill("Here are my notes");
+      expect(await send.isDisabled()).toBe(true);
+      await field.press("Enter");
+      expect(await field.inputValue()).toBe("Here are my notes");
+      expect(harness.posted).toEqual([]);
+      delay.resolve();
+      await composer.locator(".animate-spin").waitFor({ state: "detached" });
+      await send.click();
+      await until(() => harness.posted.length === 1);
+      expect(harness.posted[0]).toMatchObject({ body: "Here are my notes", attachments: ["A00001"] });
+      expect(errors).toEqual([]);
+    } finally {
+      delay.resolve();
+      await page.context().close();
+    }
+  }, 30_000);
+
   for (const [name, options] of [
     ["desktop", desktop],
     ["phone", phone],
@@ -71,16 +102,26 @@ describe("Chat attachments", () => {
         // The first upload failed: its chip offers "Try again", and sending waits.
         const retry = composer.getByRole("button", { name: "Try again" });
         await retry.waitFor();
+        const failure = composer.getByRole("alert").filter({ hasText: "A file could not be uploaded. Try again or remove it." });
+        await failure.waitFor();
+        // The explanation belongs to the chips. A floating notice covered Send on desktop.
+        const send = page.getByRole("button", { name: "Send message" });
+        expect(
+          await send.evaluate((button) => {
+            const box = button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          }),
+        ).toBe(true);
         await page.locator(".k2b-chat-composer textarea:not([aria-hidden])").fill("Here is the plan");
-        await page.getByRole("button", { name: "Send message" }).click();
-        await page.locator(".k2b-toast", { hasText: "A file could not be uploaded. Try again or remove it." }).waitFor();
+        expect(await send.isDisabled()).toBe(true);
+        await page.locator(".k2b-chat-composer textarea:not([aria-hidden])").press(name === "phone" ? "Control+Enter" : "Enter");
+        await failure.waitFor();
         expect(await page.locator(".k2b-chat-composer textarea:not([aria-hidden])").inputValue()).toBe("Here is the plan");
         expect(harness.posted).toEqual([]);
         await retry.click();
         await retry.waitFor({ state: "detached" });
-        // The notice can cover the send button (#1913); it leaves on its own.
-        await page.locator(".k2b-toast", { hasText: "A file could not be uploaded." }).waitFor({ state: "detached", timeout: 15_000 });
-        await page.getByRole("button", { name: "Send message" }).click();
+        await failure.waitFor({ state: "detached" });
+        await send.click();
         await until(() => harness.posted.length === 1);
         // The sent message owns its files: nothing is discarded once the chips are gone.
         await page.evaluate(() => new Promise((done) => setTimeout(done, 50)));
@@ -107,18 +148,22 @@ describe("Chat attachments", () => {
         expect(await composer.getByText("lager.png").count()).toBe(0);
         // An image opens in the Lightbox with "Save to Files" beside "Download"; the arrow key steps to the document.
         await image.click();
-        const dialog = page.locator("dialog.k2b-lightbox[open]");
+        const dialog = page.locator("dialog.k2-lightbox[open]");
         await dialog.waitFor();
         expect(await dialog.getAttribute("aria-label")).toBe("lager.png");
-        await dialog.getByRole("button", { name: /Save/ }).waitFor();
+        if (name === "phone") {
+          await dialog.getByRole("button", { name: "More actions" }).click();
+          await page.getByRole("menuitem", { name: /Save/ }).waitFor();
+          await page.keyboard.press("Escape");
+        } else await dialog.getByRole("button", { name: /Save/ }).waitFor();
         await dialog.getByRole("link", { name: "Download" }).waitFor();
         await page.keyboard.press("ArrowRight");
-        await page.waitForFunction(() => document.querySelector("dialog.k2b-lightbox")?.getAttribute("aria-label") === "Raumplan.pdf");
+        await page.waitForFunction(() => document.querySelector("dialog.k2-lightbox")?.getAttribute("aria-label") === "Raumplan.pdf");
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "detached" });
         // The document opens there too, at its own place.
         await row.getByText("Raumplan.pdf").click();
-        await page.waitForFunction(() => document.querySelector("dialog.k2b-lightbox")?.getAttribute("aria-label") === "Raumplan.pdf");
+        await page.waitForFunction(() => document.querySelector("dialog.k2-lightbox")?.getAttribute("aria-label") === "Raumplan.pdf");
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "detached" });
         expect(errors).toEqual([]);

@@ -38,7 +38,6 @@ export const documentMarkdownMessages = i18n.define({
       previewTitle: "Markdown preview",
       sourceTitle: "Markdown",
       renderedTitle: "How it reads",
-      previewDescription: "Choose one supported document to extract its readable text as plain Markdown.",
       copyMarkdown: "Copy",
       downloadMd: "Download .md",
       truncatedTitle: "Preview shortened",
@@ -52,7 +51,7 @@ export const documentMarkdownMessages = i18n.define({
       lines: ({ count }: { count: number }) => (count === 1 ? "1 line" : `${count} lines`),
       converted: ({ filename }: { filename: string }) => `${filename} converted`,
       aboutDocuments:
-        "PDF, Word, PowerPoint, spreadsheets, RTF, EPUB, or CSV · Maximum document size: 20 MB. The document is sent to this Cloud server for conversion. Neither the upload nor the Markdown result is stored.",
+        "Drop one document here (PDF, Word, PowerPoint, spreadsheets, RTF, EPUB, or CSV, up to 20 MB). The document is sent to this Cloud server for conversion. Neither the upload nor the Markdown result is stored.",
     },
     de: {
       extractionFailed: "Das Dokument konnte nicht ausgelesen werden.",
@@ -84,7 +83,6 @@ export const documentMarkdownMessages = i18n.define({
       previewTitle: "Markdown-Vorschau",
       sourceTitle: "Markdown",
       renderedTitle: "So liest es sich",
-      previewDescription: "Wähle ein unterstütztes Dokument aus. Der lesbare Text wird als reines Markdown extrahiert.",
       copyMarkdown: "Kopieren",
       downloadMd: ".md laden",
       truncatedTitle: "Vorschau gekürzt",
@@ -97,7 +95,7 @@ export const documentMarkdownMessages = i18n.define({
       lines: ({ count }) => (count === 1 ? "1 Zeile" : `${count} Zeilen`),
       converted: ({ filename }) => `${filename} umgewandelt`,
       aboutDocuments:
-        "PDF, Word, PowerPoint, Tabellen, RTF, EPUB oder CSV · Maximale Dokumentgröße: 20 MB. Das Dokument wird zur Konvertierung an diesen Cloud-Server gesendet. Das Werkzeug speichert weder den Upload noch das Markdown-Ergebnis.",
+        "Lege hier ein Dokument bis 20 MB ab (PDF, Word, PowerPoint, Tabellen, RTF, EPUB oder CSV). Dieser Cloud-Server wandelt es um und speichert weder die Datei noch das Markdown-Ergebnis.",
     },
   },
 });

@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { isAssistantChatTurn, peopleAiModels, resolveAssistantAudioModel, selectAssistantAiModel } from "./assistant-models";
+import { peopleAiModels, resolveAssistantAudioModel, selectAssistantAiModel } from "./assistant-models";
 import * as credentials from "./credentials";
 import { aiModelAccess } from "./model-access";
 import { aiModelCatalog } from "./model-catalog";
@@ -8,6 +8,7 @@ import { aiUserPrefs } from "./prefs";
 import { aiQuotas } from "./quotas";
 import * as settings from "./settings";
 import * as transcription from "./transcription";
+import { isAssistantChatTurn } from "./turn-policy";
 import type { AiModelProfile } from "./types";
 
 const subject = { type: "user" as const, userId: "user" };

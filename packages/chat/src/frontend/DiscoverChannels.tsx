@@ -5,8 +5,9 @@ import { createStore, reconcile } from "solid-js/store";
 import type { z } from "zod";
 import { chatMessages } from "../messages";
 import type { ConversationPageSchema } from "../service/contracts";
-import { ChatAvatar, channelLine } from "./ChatList";
+import { ChatAvatar } from "./ChatList";
 import { createChannelApi } from "./channel-api";
+import { channelLine } from "./chat-format";
 
 type Page = z.infer<typeof ConversationPageSchema>;
 

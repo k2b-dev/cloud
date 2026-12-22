@@ -50,10 +50,28 @@ describe("Grids v2 › bases on the server", () => {
     expect(html).toContain("Jonas · vor 12 Min.");
     expect(html).toContain("Code von Werkstatt");
     expect(html).toContain("Zuletzt geändert");
-    expect(html).toMatch(/Anna<\/b> hat <a[^>]*>A-0423 Kinderrad, Klingel<\/a> angelegt/);
-    // a deleted record is named, not linked
-    expect(html).toContain("Datensatz 77 gelöscht");
+    expect(html).toContain(`href="/app/grids/${WERKSTATT_BASE.id}/auftraege/423"`);
+    expect(html).toContain("<strong>A-0423 Kinderrad, Klingel</strong> angelegt");
+    const activity = html.slice(html.indexOf('class="bh-feed"')).replace(/<[^>]*>/g, " ");
+    expect(activity).toMatch(/Klingel\s+angelegt\s+Anna\s+·\s+.+?\s+·\s+Aufträge/);
+    expect(activity).toMatch(/RE-2026-0182\s+geändert\s+Automatisch\s+·\s+.+?\s+·\s+Rechnungen/);
+    // A deleted record keeps its name and actor without linking to a missing page.
+    expect(activity).toMatch(/Datensatz 77\s+gelöscht\s+Sami/);
+    expect(html).not.toContain(`href="/app/grids/${WERKSTATT_BASE.id}/ersatzteile/77"`);
     expect(html).not.toContain('data-k2-part="Loading"');
+  });
+
+  test("a feed about one table names it once above all changes, in both languages", () => {
+    const base = { ...WERKSTATT_BASE, activity: WERKSTATT_BASE.activity.slice(0, 2) };
+    for (const locale of ["de", "en"]) {
+      const html = render(() => createComponent(BaseHome, { base, ...home }), locale);
+      const feed = html.slice(html.indexOf('class="bh-feed"')).replace(/<[^>]*>/g, " ");
+      expect(feed.match(/Aufträge/g)).toHaveLength(1);
+      expect(feed.indexOf("Aufträge")).toBeLessThan(feed.indexOf("A-0418"));
+      expect(feed).toMatch(locale === "de" ? /Licht hinten\s+geändert/ : /Changed\s+A-0418/);
+      expect(feed).toContain("Jonas");
+      expect(feed).toContain("Anna");
+    }
   });
 
   test("what waits names one record by its noun, and a table without one by its records, also in English", () => {

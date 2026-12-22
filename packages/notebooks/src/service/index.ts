@@ -298,6 +298,7 @@ export const notebooksService = {
   /** The pages as one list a person filters: all, favorites, a tag, a search (replaces the tag page). */
   pages: {
     list: pageList.listPages,
+    next: pageList.nextPages,
   },
   /** The key figures in the head of the attachments page. */
   figures: {
@@ -329,10 +330,11 @@ export const notebooksService = {
     listPaginated: async (config: {
       notebookId: string;
       pagination?: PageParams;
-      filter?: { query?: string };
-    }): Promise<Paginated<attachments.Attachment>> => {
+      filter?: { query?: string; type?: attachments.AttachmentFilter };
+    }): Promise<Paginated<attachments.ListedAttachment>> => {
       const { page, perPage, offset } = paginate(config.pagination);
       const result = await attachments.searchPaginated({
+        type: config.filter?.type,
         notebookId: config.notebookId,
         search: config.filter?.query,
         pagination: { limit: perPage, offset },

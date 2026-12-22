@@ -1,3 +1,4 @@
+import { replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Text } from "@k2b/ui/v2";
@@ -408,7 +409,7 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
       }
       if (disposed) return;
     }
-    location.assign(v2Paths.base(current.baseId));
+    void swapPage(v2Paths.base(current.baseId));
   };
 
   // the address keeps the open import and a changed name; closed, it no longer asks for them
@@ -423,7 +424,7 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
       if (shown && id && print) url.searchParams.set("file", print);
       else url.searchParams.delete("file");
       const next = `${url.pathname}${url.search}${url.hash}`;
-      if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, "", next);
+      if (next !== `${location.pathname}${location.search}${location.hash}`) replaceUrl(next);
     }),
   );
   // an import the address brought back that runs: follow its checks

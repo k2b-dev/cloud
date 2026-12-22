@@ -41,7 +41,7 @@ import {
   restoreDraftRecoveryCopy,
   updateDraft,
 } from "./drafts";
-import { currentMailboxLogo, deleteUnusedMailboxLogoVersions, mailboxLogoSha256 } from "./mailbox-logos";
+import { currentMailboxLogo, currentMailboxLogoMetadata, deleteUnusedMailboxLogoVersions, mailboxLogoSha256 } from "./mailbox-logos";
 import { createMailbox, updateMailbox } from "./mailboxes";
 import { updateSenderIdentity } from "./sender-identities";
 
@@ -384,7 +384,7 @@ const draftModeTests = (draftEditMode: "shared" | "lock") => {
       });
       expect(uploaded).toMatchObject({ ok: true });
       if (!uploaded.ok) throw new Error(uploaded.error.message);
-      const stored = await currentMailboxLogo(sql, mailboxId, false);
+      const stored = await currentMailboxLogo(mailboxId);
       if (!stored) throw new Error("Uploaded JPEG is missing");
       expect(stored.content).toEqual(Buffer.from(jpeg));
       for (const marker of ["Exif", "GPS", "Apple"]) expect(stored.content.includes(Buffer.from(marker))).toBe(false);
@@ -407,7 +407,7 @@ const draftModeTests = (draftEditMode: "shared" | "lock") => {
       if (!uploaded.ok) throw new Error(uploaded.error.message);
       let oldVersionId = "";
       await sql.begin(async (tx) => {
-        const locked = await currentMailboxLogo(tx, mailboxId, true);
+        const locked = await currentMailboxLogoMetadata(tx, mailboxId, true);
         if (!locked) throw new Error("Logo missing before lock");
         oldVersionId = locked.id;
         expect(await updateMailboxComposeLogo({ context: owner, mailboxId, input: { ...input, displayWidth: 300 } })).toMatchObject({

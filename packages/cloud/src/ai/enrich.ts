@@ -3,7 +3,7 @@ import { coreSettings } from "../services";
 import type { TraceContext } from "../services/logging";
 import { logger, trace } from "../services/logging";
 import { aiUserWordsForModel } from "./chat/message-utils";
-import { AiBackgroundAdmissionError, AiBackgroundCostError } from "./inference-calls";
+import { AiBackgroundCostError } from "./inference-calls";
 import { aiConversations } from "./store";
 import type { RunAiStructuredInput, RunAiStructuredResult } from "./structured";
 import { resolveAiBackgroundModel, runAiStructured } from "./structured";
@@ -251,7 +251,7 @@ export const enrichDirtyAiConversations = async (input: {
         try {
           await enrichOne(conversation, span);
         } catch (error) {
-          if (error instanceof AiBackgroundCostError || error instanceof AiBackgroundAdmissionError) {
+          if (error instanceof AiBackgroundCostError) {
             summary.skipped += 1;
             await store.recordEnrichmentRun({ conversationId: conversation.id, status: "skipped", trigger });
             break;

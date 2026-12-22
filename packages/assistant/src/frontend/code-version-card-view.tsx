@@ -1,5 +1,5 @@
 import { ApprovalFrame } from "@k2b/cloud/approvals/frame";
-import { documentNavigate } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { Button, ButtonLink, type ButtonVariant, SplitButton, useLocale } from "@k2b/ui";
 import { type JSX, Show, untrack } from "solid-js";
 import { codeVersionCardCopy } from "./code-version-card-copy";
@@ -35,7 +35,7 @@ export function CodeVersionCardView(props: {
       return (
         <SplitButton
           {...common}
-          onClick={() => action.href && documentNavigate(action.href)}
+          onClick={() => action.href && void swapPage(action.href)}
           items={[
             {
               sectionLabel: narrow ? c().morePages : undefined,

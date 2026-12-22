@@ -1,5 +1,4 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { NavigationItem } from "@k2b/ui";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
@@ -126,11 +125,7 @@ describe("notebook sidebar", () => {
             name: icon?.getAttribute("aria-label") ?? null,
           };
         });
-    // The phone menu receives the same items through the workspace navigation script.
-    const phoneItems = () => {
-      const script = dom.root.querySelector<HTMLScriptElement>("script[data-cloud-workspace-navigation]");
-      return (JSON.parse(script?.textContent ?? "{}") as { items: NavigationItem[] }).items;
-    };
+    const phoneItems = () => window.__cloudWorkspaceNavigation!.navigation.items();
     const phoneNotes = () =>
       phoneItems()
         .flatMap((item) => (item.section ? (item.children ?? []) : [item]))
@@ -427,7 +422,9 @@ describe("notebook sidebar", () => {
   test("a long level shows a page of notes and loads the next page on request", async () => {
     requests.length = 0;
     const many = Array.from({ length: 250 }, (_, index) => note(`N${String(index).padStart(5, "0")}`, `Note ${index}`));
-    levels = { "": { parentId: null, total: 250, offset: 0, items: many.map(sidebarNote) } };
+    levels = {
+      "": { parentId: null, total: 250, offset: 0, items: many.map((note, i) => ({ ...sidebarNote(note), favorite: i === 100 })) },
+    };
     const value = ctx(null, {
       sidebarTree: {
         total: 250,
@@ -448,6 +445,8 @@ describe("notebook sidebar", () => {
       expect(view.dom.document.activeElement?.getAttribute("data-k2b-nav-tree-id")).toBe("N00100");
       expect(view.dom.root.querySelector('[data-k2b-nav-tree-id="more:"]')?.textContent).toContain("50 more notes");
       expect(view.phoneNotes()).toHaveLength(200);
+      expect(view.phoneNotes()[100]?.actions?.map((action) => action.label)).toEqual(["Remove favorite"]);
+      expect(view.phoneNotes()[101]?.actions?.map((action) => action.label)).toEqual(["Add favorite"]);
       expect(
         view
           .phoneItems()

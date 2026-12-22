@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { SQL } from "bun";
 import { requireDatabaseUrl, testFor } from "../../../../scripts/fixtures/test-infra";
 
@@ -137,6 +138,7 @@ if (!scenario) {
         WHERE table_schema = 'notebooks' AND table_name = 'notebooks' AND column_name = 'scripts_enabled'
       `;
       expect(columns).toEqual([]);
+      expect(await settleBackgroundIndexBuilds()).toBeTrue();
     } finally {
       await sql.close({ timeout: 5 });
     }

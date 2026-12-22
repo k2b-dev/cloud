@@ -5,7 +5,7 @@ section: Operations
 order: 1162
 description: Check Mail sync history growth, background cleanup and disk reuse.
 tags: [mail, operations, database]
-updated: 2026-11-19
+updated: 2026-12-20
 ---
 
 # Mail background database work
@@ -13,18 +13,22 @@ updated: 2026-11-19
 Mail keeps successful sync batches that imported messages, queued draft work,
 changed flags, removed placements or reset UID validity for **three days**.
 This covers a weekend and the following incident-response day. Failed,
-cancelled and stale-fence runs remain for **30 days**. Running rows are
-preserved. An empty successful batch is also retained when it clears a binding,
-connection or resource error, or follows the folder's latest failed run. Other
-empty successes leave no history row. A recovery can expire before its failure;
-use current mailbox health alongside history when diagnosing older failures.
+cancelled and stale-fence runs remain for **30 days**. Mail records a scan
+start and the first successful recovery even when the provider has no new
+mail. An IMAP folder or JMAP account remembers whether it needs recovery.
+After an upgrade its first full commit checks older history once. A success
+can then expire before the failure without reopening that incident.
 
 A waiting `sync` command uses one current checkpoint per folder, independent
-of history retention. Health views use the resource's last-sync time; operator
-counts and `cld mail sync runs` show recorded work and failures, rather than
-every poll. A full batch briefly records its running fence; an empty successful
-commit removes that row atomically with the folder checkpoint unless it records
-error recovery.
+of history retention. Health views use the resource's last-sync time.
+The current reservation lives on `mail.remote_resources` with the fence
+and generation. The `mail.sync_activity` view combines it with earlier
+history for the operator counts and `cld mail sync runs`. A newer claim
+archives its predecessor as stale. Deleting a mailbox cancels its claim.
+A quiet commit releases the reservation in the checkpoint transaction
+without inserting, updating or deleting any history row. Recorded work
+keeps timing, result, folder and counts. Only the current folder or account
+holds a full cursor. Existing history expires on its normal schedule.
 
 ## Quiet checks and write rates
 
@@ -131,6 +135,25 @@ the new ceiling is 144 million/day per sync state, with the time budget normally
 binding first.
 
 ## Reuse or reclaim disk space
+
+Run `cld --profile "$PROFILE" --json mail admin storage objects` to compare
+`syncHistoryBytes`, `syncIndexBytes`, `syncActive` and `syncOverdue` with
+the [file inventory](/en/docs/operations/mail-object-storage). For an index
+breakdown, run this read-only query on the Mail database.
+
+```sql
+SELECT indexrelid::regclass AS name, pg_relation_size(indexrelid) AS bytes,
+       idx_scan AS scans_since_reset
+FROM pg_stat_user_indexes
+WHERE relid = 'mail.sync_runs'::regclass
+ORDER BY bytes DESC;
+```
+
+On an older installation, check for `sync_runs_terminal_retention_idx`
+alongside the current indexes. A low scan count can reflect a statistics
+reset. Verify the definitions and query plans before retiring any index.
+For an inflated index, consider `REINDEX INDEX CONCURRENTLY` with space for
+another copy. Rebuilding an index cannot shrink the table itself.
 
 Deletes make rows dead; the relation file can remain large. Autovacuum, or a
 separately scheduled ordinary `VACUUM (ANALYZE) mail.sync_runs`, makes that

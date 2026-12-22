@@ -1,8 +1,8 @@
-import type { RealtimeTranscriptionProvider, RealtimeWebSocketFactory, Usage } from "@k2b/nessi/ai";
+import { type RealtimeTranscriptionRequest, type RealtimeWebSocketFactory, RequestBlockedError, type Usage } from "@k2b/nessi/ai";
 import { z } from "zod";
-import { beginAiCall, finishAiCall } from "./inference-calls";
 import { type createLiveDictationLimits, liveDictationLimits } from "./live-dictation-limits";
 import { createAiLiveTranscriptionProvider, liveDictationCredential } from "./live-dictation-model";
+import { type AiCallLifecycle, inferenceHooks } from "./quota-provider";
 import { safelyRecordStructuredRun } from "./structured-runs";
 import type { AiModelProfile } from "./types";
 
@@ -69,50 +69,7 @@ class AudioFrames implements AsyncIterable<Uint8Array> {
   }
 }
 
-export type LiveDictationAccounting = {
-  begin(profile: AiModelProfile, userId: string, app: string): Promise<string>;
-  finish(input: {
-    id: string;
-    profile: AiModelProfile;
-    userId: string;
-    app: string;
-    durationMs: number;
-    audioMs: number;
-    usage?: Usage;
-    status: "ok" | "failed" | "aborted";
-    code?: LiveDictationCode;
-  }): Promise<void>;
-};
-const accounting: LiveDictationAccounting = {
-  async begin(profile, userId, app) {
-    return (
-      await beginAiCall({ ...profile, pricing: undefined }, { kind: "live-transcription", task: "live-dictation", userId, appId: app }, 0)
-    ).id;
-  },
-  async finish(input) {
-    try {
-      await finishAiCall(input.id, input.usage, input.status === "aborted" ? "ok" : input.status, {
-        audioMs: input.audioMs,
-        cancelled: input.status === "aborted",
-      });
-    } finally {
-      await safelyRecordStructuredRun({
-        task: "live-dictation",
-        appId: input.app,
-        attribution: { userId: input.userId },
-        modelId: input.profile.id,
-        providerModel: input.profile.model,
-        mode: "live-transcription",
-        durationMs: input.durationMs,
-        audioMs: input.audioMs,
-        usage: input.usage,
-        status: input.status === "failed" ? "failed" : "ok",
-        errorCode: input.status === "failed" ? input.code : undefined,
-        attempts: 1,
-      });
-    }
-  },
-};
+export type LiveDictationAccounting = AiCallLifecycle & { record: typeof safelyRecordStructuredRun };
 
 export type LiveDictationOptions = {
   userId: string;
@@ -134,7 +91,6 @@ export type LiveDictationOptions = {
 export const createLiveDictationSession = (options: LiveDictationOptions) => {
   const clock = options.clock ?? realClock;
   const limits = options.limits ?? liveDictationLimits;
-  const ledger = options.accounting ?? accounting;
   const token = crypto.randomUUID();
   const controller = new AbortController();
   const audio = new AudioFrames();
@@ -142,8 +98,9 @@ export const createLiveDictationSession = (options: LiveDictationOptions) => {
   let phase: "waiting" | "connecting" | "live" | "finishing" | "ended" = "waiting";
   let reserved = false;
   let app = "";
-  let callId: string | undefined;
-  let accountingFinished = false;
+  let attempted = false;
+  let outcome: "ok" | "failed" | "aborted" | undefined;
+  let failure: LiveDictationCode | undefined;
   let startedAt: number | undefined;
   let lastChargedAt: number | undefined;
   let text = "";
@@ -195,24 +152,11 @@ export const createLiveDictationSession = (options: LiveDictationOptions) => {
     chargeTail = chargeTail.then(() => limits.charge(options.userId, token, from, now, options.timeZone));
     return chargeTail;
   };
-  const finishAccounting = async (status: "ok" | "failed" | "aborted", code?: LiveDictationCode) => {
-    if (!callId || accountingFinished) return;
-    accountingFinished = true;
-    await ledger.finish({
-      id: callId,
-      profile: options.profile,
-      userId: options.userId,
-      app,
-      durationMs: startedAt === undefined ? 0 : clock.now() - startedAt,
-      audioMs: Math.round(audioBytes / 32),
-      usage,
-      status,
-      code,
-    });
-  };
   const end = (status: "ok" | "failed" | "aborted", code?: LiveDictationCode) => {
     if (phase === "ended") return;
     phase = "ended";
+    outcome = status;
+    failure = code;
     controller.abort();
     audio.end(true);
     for (const cancel of timers) cancel();
@@ -221,13 +165,9 @@ export const createLiveDictationSession = (options: LiveDictationOptions) => {
       try {
         if (reserved) await charge();
       } finally {
-        try {
-          if (reserved) {
-            reserved = false;
-            await limits.release(options.userId, token);
-          }
-        } finally {
-          await finishAccounting(status, code);
+        if (reserved) {
+          reserved = false;
+          await limits.release(options.userId, token);
         }
       }
     })().catch(() => {
@@ -332,14 +272,10 @@ export const createLiveDictationSession = (options: LiveDictationOptions) => {
       }
       leaseDeadline = schedule(15_000, () => fail("connection_lost", true));
       schedule(5_000, () => tick());
-      callId = await ledger.begin(options.profile, options.userId, app);
-      if (controller.signal.aborted) {
-        await finishAccounting("aborted");
-        return;
-      }
       const key = await liveDictationCredential(options.profile);
       if (controller.signal.aborted) return;
       const webSocket: RealtimeWebSocketFactory = (url, headers) => {
+        connectDeadline = schedule(5_000, () => fail("provider_failed", true));
         const socket =
           options.webSocket?.(url, headers) ??
           new (WebSocket as typeof WebSocket & { new (url: string, options: { headers: Record<string, string> }): WebSocket })(url, {
@@ -368,8 +304,21 @@ export const createLiveDictationSession = (options: LiveDictationOptions) => {
           },
         };
       };
-      const provider: RealtimeTranscriptionProvider = createAiLiveTranscriptionProvider(options.profile, key ?? undefined, webSocket);
-      connectDeadline = schedule(5_000, () => fail("provider_failed", true));
+      const hooks = inferenceHooks<RealtimeTranscriptionRequest>(
+        options.profile,
+        {
+          kind: "live-transcription",
+          task: "live-dictation",
+          userId: options.userId,
+          appId: app,
+          onUsage(value) {
+            attempted = true;
+            usage = value;
+          },
+        },
+        options.accounting,
+      );
+      const provider = createAiLiveTranscriptionProvider(options.profile, key ?? undefined, webSocket, hooks);
       for await (const event of provider.stream({ audio, signal: controller.signal })) {
         if (phase === "ended") break;
         if (event.type === "delta") {
@@ -378,13 +327,31 @@ export const createLiveDictationSession = (options: LiveDictationOptions) => {
         } else {
           if (phase !== "finishing") stop();
           if (event.text.startsWith(text)) text = event.text;
-          usage = event.usage;
           stopDeadline?.();
           done();
         }
       }
-    } catch {
-      if (!controller.signal.aborted) fail("provider_failed", true);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (error instanceof RequestBlockedError) fail("no_access");
+        else fail("provider_failed", true);
+      }
+    } finally {
+      if (attempted)
+        await (options.accounting?.record ?? safelyRecordStructuredRun)({
+          task: "live-dictation",
+          appId: app,
+          attribution: { userId: options.userId },
+          modelId: options.profile.id,
+          providerModel: options.profile.model,
+          mode: "live-transcription",
+          durationMs: startedAt === undefined ? 0 : clock.now() - startedAt,
+          audioMs: usage?.audioSeconds === undefined ? undefined : usage.audioSeconds * 1000,
+          usage,
+          status: outcome === "failed" ? "failed" : "ok",
+          errorCode: failure,
+          attempts: 1,
+        });
     }
   };
   const startDeadline = schedule(5_000, () => fail("connection_lost", true));

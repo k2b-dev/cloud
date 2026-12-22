@@ -35,7 +35,7 @@ const CodeSchema = z.object({
     })
     .optional(),
   /** Today's AI reference cost against the Code's daily allowance; null spent when Core cannot measure it. */
-  ai: z.object({ spentUsd: z.number().nullable(), limitUsd: z.number() }).optional(),
+  ai: z.object({ unit: z.string(), spent: z.number().nullable(), limit: z.number() }).optional(),
   /** A2: the credentialless account handle; A3b uses this in the refusal notice. */
   serviceAccountHandle: z.string().nullable().optional(),
   state: z.enum(["draft", "active", "paused", "deleting"]),
@@ -429,6 +429,28 @@ export type CodePageVersion = {
   /** The author's one line on what it changes; null: none recorded or unknown. */
   summary?: string | null;
 };
+
+/** The first page resolves names on the server. Later pages have only the receipt. */
+export const versionView = (
+  receipt: Pick<z.infer<typeof VersionListSchema>["items"][number], "version"> &
+    Partial<Pick<z.infer<typeof VersionListSchema>["items"][number], "status" | "decision" | "active" | "summary">>,
+  activeVersionId: string | null,
+  people?: ReadonlyMap<string, CodePagePerson>,
+): CodePageVersion => ({
+  id: receipt.version.id,
+  number: receipt.version.number,
+  status: receipt.status ?? null,
+  createdBy: receipt.version.createdBy ? (people?.get(receipt.version.createdBy) ?? null) : null,
+  createdAt: receipt.version.createdAt,
+  decisionLabel: receipt.decision?.label ?? null,
+  decidedBy: receipt.decision?.decidedBy ? (people?.get(receipt.decision.decidedBy) ?? null) : null,
+  decisionComment: receipt.decision?.comment ?? null,
+  decidedAt: receipt.decision?.decidedAt ?? null,
+  active: receipt.version.id === activeVersionId,
+  ran: receipt.active ?? null,
+  summary: receipt.summary ?? null,
+});
+
 export type CodePageDiff = {
   version: CodePageVersion;
   /** The previous version's number; null for a first version, "unknown" when it could not be read. */

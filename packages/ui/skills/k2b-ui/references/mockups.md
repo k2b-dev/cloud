@@ -309,10 +309,10 @@ change you think is better goes back into the mockup and through review.
 - **Frame from primitives:** `Workspace`, `Nav`, `Pane`, the head `Bar` or
   `Tabs`, `Pane status`. One rule wins over a mockup: a head that only says
   where you are (a path, a search) is left out; the active sidebar entry
-  shows the place. Where the main actions stand is one rule
-  ([rules](rules.md#the-main-actions)): creating is the `Nav primary`, the open record's
-  action the filled button in its head, and `Workspace primary` floats on the
-  phone.
+  shows the place. Follow the [rules for main actions](rules.md#the-main-actions).
+  Use `Nav primary` to create an entry. Put the open record's main action
+  in its header as a tinted primary button. On the phone, pass the current
+  action to `Workspace primary` so it floats above the content.
 - **The body is a `Canvas`** with the mockup's markup as JSX, in
   `<screen>.port.tsx` (or the screen's file), and its CSS in
   `<screen>.port.css`. The CSS starts with a comment that names the mockup

@@ -13,14 +13,14 @@ const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const entry = resolve(import.meta.dir, "hover-card.fixture.ts");
 const fixture = `
 import { createComponent, render } from "solid-js/web";
-import { HoverCard, ProgressPath } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { DescriptionList, HoverCard } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 
-const steps = [
-  { label: "Received", detail: "Nov 7", done: true },
-  { label: "Brought to returns", detail: "Nov 9", done: true },
-  { label: "Booked in", detail: "Nov 9", done: true },
-  { label: "Owner told", detail: "not yet", icon: "ti ti-mail" },
-  { label: "Back or gone", detail: "not yet", icon: "ti ti-circle-check" },
+const dates = [
+  { term: "Received", description: "Nov 7" },
+  { term: "Brought to returns", description: "Nov 9" },
+  { term: "Booked in", description: "Nov 9" },
+  { term: "Owner told", description: "Not yet" },
+  { term: "Returned", description: "Not yet" },
 ];
 const glyph = (text) => {
   const span = document.createElement("span");
@@ -35,7 +35,7 @@ const trigger = (id) =>
     title: "B7A02 Pewter jug",
     width: "32rem",
     get content() {
-      return createComponent(ProgressPath, { steps, label: "Path" });
+      return createComponent(DescriptionList, { items: dates, layout: "compact", size: "sm" });
     },
     hint: "Dispose: the owner agreed.",
     get children() {
@@ -235,7 +235,7 @@ describe("HoverCard", () => {
     }
   });
 
-  test("on a phone a tap opens a bottom sheet with the steps one below the other, and a tap outside closes it", async () => {
+  test("on a phone a tap opens a bottom sheet with one date per row, and a tap outside closes it", async () => {
     const page = await load(phone);
     try {
       const before = await layout(page);
@@ -245,13 +245,12 @@ describe("HoverCard", () => {
       const sheet = (await box(page, cardOf("top-left")))!;
       expect([sheet.left, sheet.width, sheet.bottom]).toEqual([0, 390, 844]);
       // settled: the sheet does not animate its geometry; this reads the layout right after the tap.
-      const steps = await page.evaluate(
-        (selector) =>
-          [...document.querySelectorAll(`${selector} .k2b-progress-path__step`)].map((step) => step.getBoundingClientRect().top),
+      const dates = await page.evaluate(
+        (selector) => [...document.querySelectorAll(`${selector} dl dd`)].map((date) => date.getBoundingClientRect().top),
         cardOf("top-left"),
       );
-      expect(steps).toHaveLength(5);
-      for (let index = 1; index < steps.length; index++) expect(steps[index]!).toBeGreaterThan(steps[index - 1]!);
+      expect(dates).toHaveLength(5);
+      for (let index = 1; index < dates.length; index++) expect(dates[index]!).toBeGreaterThan(dates[index - 1]!);
       expect(await layout(page)).toEqual(before);
 
       // A second tap on the trigger closes it, a tap opens it again, and a tap outside closes it.

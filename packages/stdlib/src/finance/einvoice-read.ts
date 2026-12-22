@@ -14,11 +14,8 @@ export type InvoiceXmlNode = {
   column: number;
 };
 type Node = InvoiceXmlNode;
-const incomingProfiles = new Set([
-  invoiceProfile,
-  `${invoiceProfile}#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0`,
-  `${invoiceProfile}#compliant#urn:xoev-de:kosit:standard:xrechnung_2.3`,
-]);
+export const xRechnung30 = `${invoiceProfile}#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0`;
+const incomingProfiles = new Set([invoiceProfile, xRechnung30, `${invoiceProfile}#compliant#urn:xoev-de:kosit:standard:xrechnung_2.3`]);
 export class InvoiceReadError extends Error {
   constructor(readonly issue: FinanceIssue) {
     super(issue.message);
@@ -34,7 +31,7 @@ const fail = (message: string, node?: Node, code: FinanceIssue["code"] = "invali
 };
 
 /** No entity or DTD resolution; bounded namespace-aware parsing before schema/PDF consumers. */
-export function readInvoiceTree(xml: string, options: InvoiceParseOptions = {}, incoming = false): Node {
+export function readInvoiceDocument(xml: string, options: InvoiceParseOptions = {}): Node {
   const limits = { maxCharacters: 10 * 1024 * 1024, maxElements: 100_000, maxDepth: 64, ...options };
   for (const [name, value] of Object.entries(limits))
     if (!Number.isSafeInteger(value) || value < 1)
@@ -83,7 +80,15 @@ export function readInvoiceTree(xml: string, options: InvoiceParseOptions = {}, 
     stack.pop();
   });
   parser.write(xml).close();
-  const document = root ?? fail("Expected XML document.");
+  return root ?? fail("Expected XML document.");
+}
+
+// ZUGFeRD validation and the strict reader only admit CII, even for an incoming CIUS.
+export function readInvoiceTree(xml: string, options?: InvoiceParseOptions, incoming = false): Node {
+  return requireCii(readInvoiceDocument(xml, options), incoming);
+}
+
+export function requireCii(document: Node, incoming: boolean): Node {
   if (document.name !== "CrossIndustryInvoice" || document.namespace !== ns.rsm)
     fail("Only CII CrossIndustryInvoice is supported.", document, "unsupported_format");
   const context = document.children.filter((node) => node.namespace === ns.rsm && node.name === "ExchangedDocumentContext");
@@ -149,6 +154,16 @@ class Reader {
     const text = this.text(node);
     if (!/^\d{8}$/.test(text)) fail("Expected YYYYMMDD date.", node);
     return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6)}`;
+  }
+  period(settlement: Node) {
+    const node = this.optional(settlement, "BillingSpecifiedPeriod");
+    if (!node) return {};
+    return {
+      period: {
+        ...(this.optional(node, "StartDateTime") ? { startDate: this.date(node, "StartDateTime") } : {}),
+        ...(this.optional(node, "EndDateTime") ? { endDate: this.date(node, "EndDateTime") } : {}),
+      },
+    };
   }
   party(parent: Node, name: string) {
     const node = this.one(parent, name);
@@ -227,7 +242,6 @@ export function parseInvoiceXml(xml: string, options?: InvoiceParseOptions): Fin
     const means = r.optional(settlement, "SpecifiedTradeSettlementPaymentMeans");
     const account = means ? r.optional(means, "PayeePartyCreditorFinancialAccount") : undefined;
     const event = r.optional(delivery, "ActualDeliverySupplyChainEvent");
-    const period = r.optional(settlement, "BillingSpecifiedPeriod");
     const sum = r.one(settlement, "SpecifiedTradeSettlementHeaderMonetarySummation");
     for (const name of ["ChargeTotalAmount", "AllowanceTotalAmount", "TotalPrepaidAmount"]) {
       const value = r.optionalValue(sum, name);
@@ -247,14 +261,7 @@ export function parseInvoiceXml(xml: string, options?: InvoiceParseOptions): Fin
       number: r.value(document, "ID"),
       invoiceDate: r.date(document, "IssueDateTime"),
       ...(event ? { serviceDate: r.date(event, "OccurrenceDateTime") } : {}),
-      ...(period
-        ? {
-            period: {
-              ...(r.optional(period, "StartDateTime") ? { startDate: r.date(period, "StartDateTime") } : {}),
-              ...(r.optional(period, "EndDateTime") ? { endDate: r.date(period, "EndDateTime") } : {}),
-            },
-          }
-        : {}),
+      ...r.period(settlement),
       dueDate: r.date(r.one(settlement, "SpecifiedTradePaymentTerms"), "DueDateDateTime"),
       currency: r.value(settlement, "InvoiceCurrencyCode"),
       buyerReference: r.value(agreement, "BuyerReference"),
@@ -293,6 +300,7 @@ export function parseInvoiceXml(xml: string, options?: InvoiceParseOptions): Fin
           unitCode: r.attr(quantity, "unitCode"),
           unitPrice: r.value(price, "ChargeAmount"),
           ...r.tax(r.one(settle, "ApplicableTradeTax")),
+          ...r.period(settle),
           netAmount: r.value(r.one(settle, "SpecifiedTradeSettlementLineMonetarySummation"), "LineTotalAmount"),
         };
       }),

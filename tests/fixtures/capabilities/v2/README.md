@@ -25,3 +25,9 @@ compatibility path. Its fixture was replaced by the manifest of the new Grids
 capabilities and `base.search`), without the preview's `v2` prefix, which the
 same cutover removes. From then on the usual
 rule holds again.
+
+The approved Mail cutover replaces only the `conversation.comment.create`
+Action with `conversation.note.create` and recomputes the manifest hash.
+The separate summary writer was never in this baseline. Both creation paths
+are gone from HTTP capabilities and Code. Previous grants do not confer
+access to the new Action. Other frozen operations are unchanged.

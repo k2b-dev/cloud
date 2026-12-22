@@ -279,17 +279,19 @@
   stroke: var(--k2b-chart-inspection-color) !important;
   vector-effect: non-scaling-stroke;
 }
-:is(.k2b-ui, .k2-ui) .k2b-chart:not([data-chart-kind="bar"], [data-chart-kind="histogram"], [data-chart-kind="boxplot"]) [data-inspected]:not([data-chart-role="value"]) > :is(rect, path) {
-  stroke-width: 1.5px;
-}
-/* Points keep a 2 px ring: a tiny point is hit through its stroke, so a thinner ring would let the drawing take the pointer. */
-:is(.k2b-ui, .k2-ui) .k2b-chart:not([data-chart-kind="bar"], [data-chart-kind="histogram"], [data-chart-kind="boxplot"]) [data-inspected]:not([data-chart-role="value"]) > circle {
+:is(.k2b-ui, .k2-ui) .k2b-chart:not([data-chart-kind="bar"], [data-chart-kind="histogram"], [data-chart-kind="boxplot"]) [data-inspected]:not([data-chart-role="value"]) > :is(rect, path, circle) {
   stroke-width: 2px;
+}
+/* The heat value changes the fill only. The border stays fully opaque. */
+:is(.k2b-ui, .k2-ui) .k2b-chart [data-inspected] > .stdlib-chart-heatmap-cell {
+  opacity: 1;
+  fill-opacity: var(--k2b-chart-inspection-opacity, 1);
+  shape-rendering: crispEdges;
 }
 /* Keyboard inspection outlines category marks; pointer hover keeps their resting paint. */
 :is(.k2b-ui, .k2-ui) .k2b-chart:focus-visible:is([data-chart-kind="bar"], [data-chart-kind="hbar"], [data-chart-kind="histogram"], [data-chart-kind="boxplot"]) [data-inspected] > :is(rect, path, circle):not(.k2b-chart-category-band) {
   stroke: var(--k2b-chart-inspection-color) !important;
-  stroke-width: 1.5px;
+  stroke-width: 2px;
   vector-effect: non-scaling-stroke;
 }
 /* The band sits behind the marks without positioning the drawing, which would change what lies on top. */
@@ -458,7 +460,7 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-/* The tooltip is a v2 overlay: the surface, hairline, radius and one shadow of a v2 popover, words in the meta role.
+/* Chart hints keep the v2 surface, radius and meta type. A coloured edge leaves the data underneath clear.
  * Its place is that of every v1 hint (fixed, placed by the script), written here as well, so it holds without the v1
  * sheet. */
 :is(.k2b-ui, .k2-ui) [popover].k2b-tooltip.k2b-chart__tooltip:is(.k2-ui *) {
@@ -469,9 +471,7 @@
   font: var(--k2-t-meta);
   color: var(--k2-text);
   background: var(--k2-surface);
-  border: var(--k2-hairline);
   border-radius: var(--k2-r-overlay);
-  box-shadow: var(--k2-float);
 }
 
 :is(.k2b-ui, .k2-ui) .k2b-chart .stdlib-chart a {
@@ -547,8 +547,7 @@
 :is(.k2b-ui, .k2-ui) .k2b-chart__tooltip-row > span { flex: 1; opacity: .75; }
 :is(.k2b-ui, .k2-ui) .k2b-chart__tooltip-row > b { margin-left: .75rem; font-variant-numeric: tabular-nums; font-weight: 500; }
 
-:is(.k2b-ui, .k2-ui) .k2b-chart[data-chart-kind="treemap"] [data-inspected]:not([data-chart-role="value"]) > rect,
-:is(.k2b-ui, .k2-ui) .k2b-chart[data-chart-kind="treemap"] [data-selected] > rect { stroke-width:1.5px; }
+:is(.k2b-ui, .k2-ui) .k2b-chart[data-chart-kind="treemap"] [data-selected] > rect { stroke-width: 2px; }
 :is(.k2b-ui, .k2-ui) .k2b-chart[data-chart-kind="pareto"] :is([data-inspected],[data-selected]) > :is(.k2b-chart-pareto-current,.k2b-chart-category-band) { stroke: none !important; }
 :is(.k2b-ui, .k2-ui) .k2b-chart[data-chart-kind="pareto"] :is([data-inspected],[data-selected]) > .k2b-chart-category-band { fill:color-mix(in srgb,var(--stdlib-chart-c1,#3b82f6) 7%,transparent); }
 
@@ -624,7 +623,6 @@
   transform-origin: 0 0;
   scale: var(--k2b-calendar-inverse);
 }
-:is(.k2b-ui, .k2-ui) .k2b-chart[data-chart-kind="heatmap"]:has(svg[data-calendar]) [data-inspected]:not([data-selected]):not([data-chart-role="value"]) > rect { stroke-width: 1.5px; }
 :is(.k2b-ui, .k2-ui) .k2b-chart[data-chart-kind="heatmap"]:has(svg[data-calendar]) [data-selected] > rect { stroke-width: 2.5px !important; }
 @media print {
   :is(.k2b-ui, .k2-ui) svg[data-calendar] { --k2b-calendar-overflow: 0px !important; --k2b-calendar-scroll: 0px !important; }
@@ -656,14 +654,15 @@
 }
 
 :is(.k2b-ui, .k2-ui) .k2b-chart [data-selected] > .k2b-chart-previous > rect { stroke: var(--k2b-chart-selection-color) !important; stroke-width: 2.5px !important; }
-:is(.k2b-ui, .k2-ui) .k2b-chart:focus-visible [data-inspected]:not([data-selected]) > .k2b-chart-previous > rect { stroke: var(--k2b-chart-inspection-color) !important; stroke-width: 1.5px; }
+:is(.k2b-ui, .k2-ui) .k2b-chart:focus-visible [data-inspected]:not([data-selected]) > .k2b-chart-previous > rect { stroke: var(--k2b-chart-inspection-color) !important; stroke-width: 2px; }
 
 :is(.k2b-ui, .k2-ui) [popover].k2b-tooltip.k2b-chart__tooltip {
   white-space: normal;
   pointer-events: none;
+  box-shadow: none;
   background: var(--k2b-surface-elevated);
   color: var(--k2b-text);
-  border: 1px solid var(--k2b-border);
+  border: 1px solid var(--k2b-chart-inspection-color, var(--k2b-focus-ring));
   border-radius: .5rem;
   padding: .625rem .75rem;
   max-width: min(24rem, calc(100vw - 1rem));

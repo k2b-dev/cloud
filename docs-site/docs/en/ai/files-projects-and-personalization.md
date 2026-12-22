@@ -657,6 +657,14 @@ pattern that is already waiting for background model capacity can still reach
 the model after you archive or delete the chat or turn learning off; Cloud
 discards that result and saves nothing from it.
 
+Automatic learning requires an assigned decision model. It first reviews
+the person's own words and whether the chat belongs to a Project. This also
+applies to recurring workflow examples. A negative decision marks the
+candidate as reviewed without creating a learning run. A positive decision
+starts a review with Balanced if the person still allows learning and the
+budget covers the review. Missing or unavailable decision models leave
+candidates pending. Both stages count toward the monthly budget.
+
 Learning does not replay a conversation after later Assistant or tool updates.
 The bounded input contains the new user-authored text, sanitized receipts for
 successful Cloud capability calls, the final Assistant Markdown as context
@@ -705,12 +713,13 @@ to 100,000 tokens per user per month. Turn inputs and outputs, batch size,
 workflow examples, retries, and backoff are independently bounded.
 
 When learning is enabled, **Assistant settings > Personalization > Learning
-activity** shows only the current user's paginated runs. The table includes run
-type, evidence chat, outcome, tokens, duration, and counts for added, updated,
-merged, or retired entries. Run details show the exact changed content, previous
-value, and typed Cloud resource where applicable. Failed and no-change runs
-remain visible; deleted source chats keep their title snapshot but no longer
-link to the chat.
+activity** shows only the current user's runs, newest first. Each entry
+shows the source chat, time, type, outcome, and a summary of changes. Open
+the chat from its title or expand a run in place to inspect token usage,
+duration, and the changes. Each change includes the previous value and Cloud
+resource when available. Failed runs and runs without changes stay visible.
+A deleted chat keeps its title without a link. If a page fails to load,
+**Retry** requests that same page.
 
 `GET /api/ai/memory-learning-runs` returns the same runs, newest first, in
 pages of `perPage` (20 by default, at most 50), with `total` and `nextCursor`.

@@ -1,4 +1,5 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
+import { Link } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Avatar, Bar, Button, DateInput, Field, Menu, Popover, type ShowToast } from "@k2b/ui/v2";
@@ -281,19 +282,15 @@ export default function ItemRow(props: ItemRowProps) {
         </label>
       </Show>
       <div class="sl-tm">
-        <a
+        <Link
           class="sl-t"
           id={titleId}
           href={itemUrl()}
           aria-current={props.isSelected ? "true" : undefined}
-          onClick={(event) => {
-            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            requestSpacesRouteNavigation(itemUrl(), { scroll: "preserve" });
-          }}
+          onNavigate={({ href }) => requestSpacesRouteNavigation(href, { scroll: "preserve" })}
         >
           {props.item.title}
-        </a>
+        </Link>
         <span class="sl-meta">
           <Show when={when()}>
             <span class="sl-show-p">{`${isLate() ? t.daysLate({ count: daysLate() }) : when()}${details() ? " · " : ""}`}</span>

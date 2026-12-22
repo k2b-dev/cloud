@@ -1,4 +1,5 @@
-import { IconButton, Lightbox, type LightboxItem, toast, useLocale } from "@k2b/ui";
+import { IconButton, lightboxRenderers, toast, useLocale } from "@k2b/ui";
+import { Lightbox, type LightboxItem } from "@k2b/ui/v2";
 import { createContext, createMemo, createSignal, type JSX, onCleanup, Show, useContext } from "solid-js";
 import { type BlockCopy, writeBlockCopy } from "./block-copy";
 import { blockWords } from "./messages";
@@ -139,6 +140,7 @@ export function AnswerBlocks(props: { children: JSX.Element }) {
       {props.children}
       <Show when={shown()}>
         <Lightbox
+          renderers={lightboxRenderers}
           items={items()}
           index={index()}
           onIndexChange={(next) => {

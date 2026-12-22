@@ -214,7 +214,7 @@ for (const [status, outcome] of [
 ] as const)
   test.skipIf(isServer)(`Replace: ${outcome} ends ${outcome === "conflict" ? "in the dialog" : "as the page's state"}`, async () => {
     const { client, nav } = modules!;
-    const navigate = spyOn(nav, "documentNavigate").mockImplementation(() => {});
+    const navigate = spyOn(nav, "swapPage").mockResolvedValue();
     const invoke = spyOn(client, "invokeCapabilityWithDataSchema").mockResolvedValue({
       ok: false,
       error: { code: "FIXTURE", message: "Fixture refusal", status },
@@ -278,7 +278,7 @@ test.skipIf(isServer)("Delete asks first in a v2 confirm and deletes against the
 
 test.skipIf(isServer)("Change URL shows the old and the new binding, writes it with the value and submits a version", async () => {
   const { client, nav } = modules!;
-  const navigate = spyOn(nav, "documentNavigate").mockImplementation(() => {});
+  const navigate = spyOn(nav, "swapPage").mockResolvedValue();
   const invoke = spyOn(client, "invokeCapabilityWithDataSchema").mockResolvedValue({ ok: true, data: { data: {} } });
   // the destination check answers first, then the submission of the next version
   // the destination check answers first, then the submission of the next version; fresh answers again for a repeat
@@ -334,7 +334,7 @@ test.skipIf(isServer)("Change URL shows the old and the new binding, writes it w
 
 test.skipIf(isServer)("an unsubmitted binding offers to submit the next version from a v2 notice", async () => {
   const { nav } = modules!;
-  const navigate = spyOn(nav, "documentNavigate").mockImplementation(() => {});
+  const navigate = spyOn(nav, "swapPage").mockResolvedValue();
   const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ submission: { version: { number: 6 } } }));
   const page = mount("secrets-unsubmitted");
   try {

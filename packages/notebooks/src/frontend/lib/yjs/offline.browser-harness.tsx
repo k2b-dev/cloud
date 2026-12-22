@@ -37,7 +37,7 @@ render(
         canWrite
         initialContent={"Saved\n"}
         initialPanelOpen={false}
-        initialRichMode="source"
+        initialRichMode={new URLSearchParams(location.search).has("rich") ? "rich" : "source"}
         initialHref={location.pathname + location.search}
         initialDetail={{
           noteAuthors: { createdBy: null, lastEditedBy: null },

@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type AuthContext, getDateConfig, ok, resolveDisplayNames } from "@k2b/cloud/server";
+import { type AuthContext, getDateConfig, ok } from "@k2b/cloud/server";
 import { get as getSetting } from "@k2b/cloud/services";
 import type { ServiceError } from "@k2b/stdlib";
 import type { Context } from "hono";
@@ -13,11 +13,9 @@ import { readBaseAttention } from "../../service/base-attention";
 import { baseNav } from "../../service/base-nav";
 import { readBasePolicy } from "../../service/base-policy";
 import { projectSources, resolveBasePublicId, resolvePublicId } from "../../service/public-resources";
-import { savedQueries } from "../../service/saved-queries";
 import { baseSqlLimits } from "../../service/sql-service";
-import type { QueryAuthor } from "../screens/SavedQueries";
 import { readWorkspacePathState } from "../workspace/routes";
-import { QUERIES_PER_PAGE, SOURCES_PAGE } from "../workspace/source-page";
+import { SOURCES_PAGE } from "../workspace/source-page";
 import type { PulseWorkspaceProps } from "../workspace/types";
 
 const publicOrigin = (rawAppUrl: string | null | undefined, requestOrigin: string): string => {
@@ -138,23 +136,10 @@ async function loadWorkspace<T extends AuthContext>(c: Context<T>): Promise<Page
       route.sql = rule.data.sql;
       route.params = rule.data.params;
     }
-    // the console and, beside it, one page of the saved queries with who changed them
-    const [limits, query, saved] = await Promise.all([
-      baseSqlLimits(identity),
-      route.queryId ? savedQueries.get({ ...identity, queryId: route.queryId }) : Promise.resolve(null),
-      savedQueries.list({ ...identity, limit: QUERIES_PER_PAGE, offset: route.queriesOffset ?? 0 }),
-    ]);
-    if (query && !query.ok) return { kind: "error", status: query.error.status };
+    const limits = await baseSqlLimits(identity);
     props.initialSql = {
       limits: limits.ok ? limits.data : null,
-      query: query?.ok ? query.data : null,
       error: limits.ok ? null : { code: limits.error.code, details: { ...limits.error } },
-    };
-    props.initialSaved = {
-      page: saved.ok ? saved.data : null,
-      offset: route.queriesOffset ?? 0,
-      authors: saved.ok ? await authorNames(saved.data.items.flatMap((entry) => [entry.updatedBy, entry.createdBy])) : {},
-      timeZone: getDateConfig(c).timeZone ?? "UTC",
     };
   }
   if (route.view === "sources" && route.sourceId) {
@@ -212,23 +197,6 @@ const loadBaseShell = async <T extends AuthContext>(c: Context<T>) => {
     user,
     identity: { actor: user.authority.actor, accessSubject: user.authority.accessSubject, scope: ok(user), baseId },
   };
-};
-
-/**
- * Who changed each saved query, by id, named as the access lists name people and agents (display names, code accounts,
- * disabled accounts); an id is a person's or an agent's, so people are tried first. Ids that are gone stay out.
- */
-const authorNames = async (ids: (string | null)[]): Promise<Record<string, QueryAuthor>> => {
-  const unique = [...new Set(ids.filter((id): id is string => id !== null))];
-  if (unique.length === 0) return {};
-  const people = await resolveDisplayNames(unique.map((id) => ({ principal: { type: "user" as const, userId: id } })));
-  const rest = unique.filter((_, index) => !people[index]?.displayName);
-  const agents = await resolveDisplayNames(rest.map((id) => ({ principal: { type: "service_account" as const, serviceAccountId: id } })));
-  const named = [
-    ...people.map((entry, index) => [unique[index], entry] as const),
-    ...agents.map((entry, index) => [rest[index], entry] as const),
-  ];
-  return Object.fromEntries(named.filter(([id, entry]) => id && entry.displayName));
 };
 
 /** A base's settings: who may change them and who administers it, plus what the open tab shows on its first picture. */

@@ -6,6 +6,7 @@ import { sql } from "../runtime/clients";
 import { aiConfigRequestScope } from "./config-reads";
 import { listAiCredentialProviderIds } from "./credentials";
 import { aiModelCatalog } from "./model-catalog";
+import { inferenceProvider } from "./quota-provider";
 import { aiQuotas } from "./quotas";
 import { readAiSettingsState } from "./settings";
 
@@ -83,6 +84,62 @@ databaseSuite()("the AI configuration in one request", () => {
     expect(reads["ai.cost_config"]).toBe(2);
   });
 
+  test("model resolution uses the installation unit for reads and writes, regardless of provider currency", async () => {
+    const id = "example-units";
+    const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile) VALUES(${id},'local','user') RETURNING id`;
+    if (!user) throw new Error("Missing test user");
+    await aiModelCatalog.createProvider({ id, type: "ollama", label: "Test", dataBoundary: "private" }, user.id);
+    await aiModelCatalog.createModels(
+      id,
+      [
+        {
+          id,
+          label: "Priced",
+          providerModel: "example",
+          contextWindow: 32768,
+          maxOutputTokens: 2048,
+          pricing: { inputPerMillion: 2, outputPerMillion: 8, cacheReadPerMillion: 1, cacheWritePerMillion: 4 },
+        },
+      ],
+      user.id,
+    );
+    const stale = (await readAiSettingsState()).profiles.find((p) => p.id === id);
+    const saved = await aiQuotas.save({ ...(await aiQuotas.config()), unit: "Credits" }, user.id);
+    const profile = (await readAiSettingsState()).profiles.find((p) => p.id === id);
+    if (!profile || !stale) throw new Error("Missing model");
+    expect(profile.priceUnit).toBe("Credits");
+    expect((await measure("GET"))["ai.cost_config"]).toBe(1);
+
+    let requests = 0;
+    const run = async (model: typeof profile) => {
+      const wrapped = inferenceProvider(
+        {
+          name: "fixture",
+          family: "openai-compatible",
+          model: id,
+          capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: true },
+          async *stream() {
+            requests++;
+            yield {
+              type: "usage",
+              usage: { input: 100, output: 10, total: 110, cacheRead: 30, cacheWrite: 20, reportedCost: { amount: 1.75, currency: "USD" } },
+            };
+          },
+        },
+        model,
+        { kind: "background", task: id },
+      );
+      for await (const _event of wrapped.stream({ messages: [] })) {
+      }
+    };
+    await expect(run(stale)).rejects.toMatchObject({ name: "RequestBlockedError" });
+    await run(profile);
+    expect(requests).toBe(1);
+    const [row] = await sql`SELECT pricing->>'currency' AS unit,cost::float8,reported_cost::float8,reported_currency
+      FROM ai.inference_calls WHERE task=${id}`;
+    expect(row).toEqual({ unit: "Credits", cost: 0.00029, reported_cost: 1.75, reported_currency: "USD" });
+    await expect(aiQuotas.save({ ...saved, unit: "EUR" }, user.id)).rejects.toMatchObject({ code: "quota_conflict" });
+  });
   test("the request's answer is frozen, so no caller changes what the next one gets", async () => {
     let frozen: boolean[] = [];
     const check = new Hono().use("*", aiConfigRequestScope).get("/", async (c) => {

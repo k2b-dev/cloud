@@ -1,10 +1,12 @@
-import { SIDEBAR_FIRST_ROWS, type SidebarLevel, type SidebarList, type SidebarNote, type SidebarTreeState } from "../lib/sidebar-tree";
+import type { SidebarLevel, SidebarList, SidebarNote, SidebarTreeState } from "../lib/sidebar-tree";
 import { resolveIdsToShortIds } from "./notes";
 import {
   countNotes,
+  firstRootWindow,
   levelWindow,
   listFiltered,
   readLevel,
+  readLevelWindows,
   readSmallTree,
   revealNote,
   SMALL_TREE_NOTES,
@@ -55,20 +57,14 @@ export const loadSidebarTree = async (params: Scope & { selectedNoteId: string |
       ? await readSmallTree(params)
       : params.selectedNoteId
         ? await revealNote({ ...params, noteId: params.selectedNoteId })
-        : { levels: [levelWindow(null, await readLevel({ ...params, parentId: null }), { limit: SIDEBAR_FIRST_ROWS })], expandedIds: [] };
+        : { levels: [await firstRootWindow(params)], expandedIds: [] };
   const { levels, shortIds } = await projectLevels(loaded.levels);
   return { total, levels, expandedIds: loaded.expandedIds.map((id) => shortIds.get(id)).filter((id): id is string => !!id) };
 };
 
 /** The windows a sidebar has open, read again after a change. */
-export const loadSidebarLevels = async (
-  params: Scope & { levels: Array<{ parentId: string | null; offset: number; limit: number }> },
-): Promise<SidebarLevel[]> => {
-  const windows = await Promise.all(
-    params.levels.map(async (level) => levelWindow(level.parentId, await readLevel({ ...params, parentId: level.parentId }), level)),
-  );
-  return (await projectLevels(windows)).levels;
-};
+export const loadSidebarLevels = async (params: Parameters<typeof readLevelWindows>[0]): Promise<SidebarLevel[]> =>
+  (await projectLevels(await readLevelWindows(params))).levels;
 
 /** The levels that show one note, for a note opened from elsewhere while the sidebar stays mounted. */
 export const revealSidebarNote = async (params: Scope & { noteId: string }): Promise<{ levels: SidebarLevel[]; expandedIds: string[] }> => {
@@ -91,8 +87,7 @@ export const loadSidebarList = async (params: {
 };
 
 /** The first note of the top level in this order, where a notebook opens without a remembered or home note. */
-export const firstSidebarNote = async (params: Scope): Promise<string | null> =>
-  (await readLevel({ ...params, parentId: null }))[0]?.shortId ?? null;
+export const firstSidebarNote = async (params: Scope): Promise<string | null> => (await firstRootWindow(params)).items[0]?.shortId ?? null;
 
 /**
  * What Book's navigation shows on arrival: the way to the open page in the reading order, and the open page's own

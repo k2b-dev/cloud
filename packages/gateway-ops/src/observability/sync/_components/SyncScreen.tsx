@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -117,8 +118,9 @@ export default function SyncScreen(props: SyncScreenProps) {
   const o = () => syncOpsMessages.resolve([locale()]).t;
   const toast = useToast();
   const query = createMemo(() => syncQuery(locale(), props.facets, { app: props.state.filters.app }));
-  const change = (next: SyncListState) => location.replace(listHref(PATH, query().serialize(next)));
-  const search = (text: string) => location.assign(listHref(PATH, query().serialize({ ...props.state, search: text.trim() || undefined })));
+  const change = (next: SyncListState) => void swapPage(listHref(PATH, query().serialize(next)), { replace: true });
+  const search = (text: string) =>
+    void swapPage(listHref(PATH, query().serialize({ ...props.state, search: text.trim() || undefined })), { replace: true });
   // A dead letter that was requeued or deleted leaves the list at once; the next snapshot no longer has it.
   const [gone, setGone] = createSignal<ReadonlySet<string>>(new Set());
   const deadLetters = () => props.deadLetters.filter((row) => !gone().has(row.key));
@@ -132,7 +134,7 @@ export default function SyncScreen(props: SyncScreenProps) {
       toast(deed === "delete" ? t().syncDeadLetterDeleted : topic ? t().syncReplayed : t().syncRequeued, { status: "ok" });
       setGone(new Set([...gone(), keyOf(target)]));
       // the open entry is gone too: back to the list
-      if (props.entry?.view && keyOf(props.entry.view.target) === keyOf(target)) location.assign(props.entry.closeHref);
+      if (props.entry?.view && keyOf(props.entry.view.target) === keyOf(target)) void swapPage(props.entry.closeHref);
     } catch (error) {
       toast(error instanceof Error ? error.message : t().syncDeleteFailed, { status: "bad" });
     }
@@ -156,6 +158,8 @@ export default function SyncScreen(props: SyncScreenProps) {
           status={
             <>
               <FilterBar
+                history="manual"
+                statements="below"
                 search={<ListSearch label={o().resource} href={listHref(PATH, query().serialize(props.state))} onSearch={search} />}
                 query={query()}
                 state={props.state}
@@ -196,7 +200,11 @@ export default function SyncScreen(props: SyncScreenProps) {
             title={t().syncDeadLetters}
             count={deadLetters().length}
             summary={props.store ? `${props.store.label} · ${o().oldest}` : o().overviewLimit}
-            actions={props.store ? [{ label: o().clear, href: props.store.clearHref }] : undefined}
+            actions={
+              props.store
+                ? [{ label: o().clear, href: props.store.clearHref, onNavigate: ({ href }) => swapPage(href, { replace: true }) }]
+                : undefined
+            }
           >
             <Show when={props.store?.error}>
               {(error) => (

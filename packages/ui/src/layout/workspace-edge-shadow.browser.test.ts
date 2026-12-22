@@ -7,9 +7,8 @@ import { launchBrowser, settled } from "../../test/browser";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import { clientFixture, type FixtureOptions, workspaceCss, workspaceFrames } from "../../test/workspace-host-fixture";
 
-// A column edge has one shadow. Hover, keyboard focus, and a drag on its
-// resize handle only darken it: the painted box keeps its top, height, and
-// boundary side in every state, so no second strip appears beside it.
+// The Detail line and the other columns' shadows keep their top, height and
+// side through hover, keyboard focus and drag. No second strip appears.
 const directory = mkdtempSync(resolve(tmpdir(), "k2b-workspace-edge-shadow-"));
 registerSsrTestPlugin({ dev: true, rootDir: directory });
 
@@ -38,7 +37,7 @@ const load = async (options: FixtureOptions) => {
     }, options);
     await page.addScriptTag({ content: script });
     await workspaceFrames(page);
-    // Only the columns' paint stays, so pixels show the edge shadows alone;
+    // Only the columns' paint stays, so pixels show the edges alone;
     // the handles stay hoverable and focusable, and their grip is hidden.
     await page.addStyleTag({
       content: `.k2b-app-workspace * { visibility: hidden }
@@ -54,7 +53,7 @@ const load = async (options: FixtureOptions) => {
   }
 };
 
-type Edge = { index: number; name: string; boundary: number; handle: { x: number; y: number } };
+type Edge = { index: number; kind: string; name: string; boundary: number; handle: { x: number; y: number } };
 
 /** Each column handle and the boundary it resizes: the left edge of the column after it. */
 const edges = (page: Page) =>
@@ -73,12 +72,13 @@ const edges = (page: Page) =>
         const box = handle.getBoundingClientRect();
         return {
           index,
+          kind,
           name: `${kind} ${handle.getAttribute("aria-controls")}`,
           boundary: Math.round(after.getBoundingClientRect().left),
           handle: { x: box.left + box.width / 2, y: box.top + box.height / 2 },
         };
       }),
-  ) as Promise<Edge[]>;
+  );
 
 const reach = 40;
 
@@ -117,7 +117,7 @@ const darkened = (edge: Edge, before: number[], after: number[]) => {
       ? { left: Math.min(box.left, x), right: Math.max(box.right, x), top: Math.min(box.top, y), bottom: Math.max(box.bottom, y) }
       : { left: x, right: x, top: y, bottom: y };
   }
-  if (!box) throw new Error(`${edge.name}: no shadow painted`);
+  if (!box) throw new Error(`${edge.name}: no edge painted`);
   return { ...box, height: box.bottom - box.top + 1 };
 };
 
@@ -159,12 +159,12 @@ for (const [label, options] of [
   ["sidebar, list pane, and Detail", {}],
   ["sidebar and levels", { scenario: "levels" }],
 ] as [string, FixtureOptions][])
-  test(`${label}: every edge keeps one shadow box through hover, focus, and drag`, async () => {
+  test(`${label}: every edge keeps its geometry through hover, focus, and drag`, async () => {
     const page = await load(options);
     try {
       await away(page);
       const shown = await edges(page);
-      expect(shown.map((edge) => edge.name.split(" ")[0])).toEqual(
+      expect(shown.map((edge) => edge.kind)).toEqual(
         label.includes("Detail") ? ["sidebar", "pane", "detail"] : ["sidebar", "pane", "pane"],
       );
       // Every edge and state in one report, so one run names every mismatch.
@@ -181,8 +181,8 @@ for (const [label, options] of [
         await settled(page);
         const restPixels = await band(page, edge);
         const rest = darkened(edge, plain, restPixels);
-        // At rest the shade lies on the column before the boundary and ends at it.
-        found.push({ edge: edge.name, state: "rest", end: rest.right - edge.boundary, within: rest.left >= edge.boundary - 24 });
+        const width = edge.kind === "detail" ? 1 : 24;
+        found.push({ edge: edge.name, state: "rest", end: rest.right - edge.boundary, within: rest.left >= edge.boundary - width });
         wanted.push({ edge: edge.name, state: "rest", end: -1, within: true });
         for (const state of states) {
           await state.enter(page, edge);
@@ -196,7 +196,7 @@ for (const [label, options] of [
             top: Math.abs(added.top - rest.top) <= 0.5 ? 0 : added.top - rest.top,
             height: Math.abs(added.height - rest.height) <= 0.5 ? 0 : added.height - rest.height,
             end: added.right - rest.right,
-            within: added.left >= edge.boundary - 24,
+            within: added.left >= edge.boundary - width,
           });
           wanted.push({ edge: edge.name, state: state.name, top: 0, height: 0, end: 0, within: true });
         }

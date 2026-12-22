@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { readFloatingBars } from "@k2b/ui/v2/testing";
 import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
-import { browserName, hoverInPlace, launchBrowser, settled } from "../../../../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../../../ui/test/browser";
 
 const indentLabel = "Indent";
 const outdentLabel = "Outdent";
@@ -173,19 +173,10 @@ for (const width of [1440, 1024])
       });
       expect(geometry.sidebarBeside).toBe(true);
       expect(geometry.lastAbovePill).toBe(true);
-      if (width === 1440) {
-        expect(Math.abs(geometry.centred)).toBeLessThanOrEqual(1);
-        expect(geometry.bottomInset).toBe(20);
-        expect(geometry.height).toBe(44);
-        expect(geometry.shadow).not.toBe("none");
-      } else {
-        expect(geometry.startInset).toBe(0);
-        expect(geometry.centred).toBe(0);
-        expect(geometry.bottomInset).toBe(0);
-        expect(geometry.height).toBe(48);
-        // a line above it, drawn as an inset shadow, and no drop shadow
-        expect(geometry.shadow).toMatch(/ 0px 1px 0px 0px inset$/);
-      }
+      expect(Math.abs(geometry.centred)).toBeLessThanOrEqual(1);
+      expect(geometry.bottomInset).toBe(20);
+      expect(geometry.height).toBe(44);
+      expect(geometry.shadow).not.toBe("none");
     } finally {
       await page.context().close();
     }
@@ -291,12 +282,20 @@ for (const [app, theme] of [
       await load(page, fullNote);
       await expectFloating(page, app, theme);
       // a hovered and a pressed control keep their words readable on their own ground
-      await page.locator(".nb-det").hover();
+      await page.locator(".nb-det:not(.nb-favorite)").hover();
       await settled(page);
-      expect({ app, theme, hover: (await onOwnGround(page, ".nb-det", ".nb-det-word")) >= 4.5 }).toEqual({ app, theme, hover: true });
-      await page.locator(".nb-det").evaluate((element) => element.setAttribute("aria-pressed", "true"));
+      expect({ app, theme, hover: (await onOwnGround(page, ".nb-det:not(.nb-favorite)", ".nb-det-word")) >= 4.5 }).toEqual({
+        app,
+        theme,
+        hover: true,
+      });
+      await page.locator(".nb-det:not(.nb-favorite)").evaluate((element) => element.setAttribute("aria-pressed", "true"));
       await settled(page);
-      expect({ app, theme, pressed: (await onOwnGround(page, ".nb-det", ".nb-det-word")) >= 4.5 }).toEqual({ app, theme, pressed: true });
+      expect({ app, theme, pressed: (await onOwnGround(page, ".nb-det:not(.nb-favorite)", ".nb-det-word")) >= 4.5 }).toEqual({
+        app,
+        theme,
+        pressed: true,
+      });
       await page.mouse.move(0, 0);
       await page.evaluate(async () => {
         window.toolbarHarness.endSync("RESYNC_REQUIRED", true, true);
@@ -315,7 +314,7 @@ for (const [app, theme] of [
   ["#0f766e", "light"],
   ["#eab308", "dark"],
 ] as const)
-  test(`at 900 px in ${app} ${theme} the docked pill is the page's surface with a line above, every control readable`, async () => {
+  test(`at 900 px in ${app} ${theme} the floating pill uses the page surface, every control readable`, async () => {
     const page = await open({ viewport: { width: 900, height: 800 } }, { shell: true, page: true });
     try {
       await page.evaluate(
@@ -335,7 +334,7 @@ for (const [app, theme] of [
         probe.remove();
         return value;
       });
-      expect({ ground: pill!.look[0], line: /inset$/.test(pill!.look[2]) }).toEqual({ ground: surface, line: true });
+      expect({ ground: pill!.look[0], shadow: pill!.look[2] !== "none" }).toEqual({ ground: surface, shadow: true });
       expect({ words: pill!.words >= 4.5, marks: pill!.marks >= 3 }).toEqual({ words: true, marks: true });
     } finally {
       await page.context().close();
@@ -354,7 +353,7 @@ for (const [name, device] of Object.entries(devices))
       const tool = await page.evaluate(() => {
         const pill = document.querySelector<HTMLElement>(".nb-pill")!.getBoundingClientRect();
         return Array.from(document.querySelectorAll<HTMLElement>(".nb-pill .k2b-button"))
-          .filter((control) => control.getClientRects().length > 0)
+          .filter((control) => control.getClientRects().length > 0 && getComputedStyle(control).visibility !== "hidden")
           .map((control) => control.getBoundingClientRect())
           .filter((control) => control.right <= pill.right && control.left >= pill.left)
           .map((control) => ({ height: pill.height, above: control.top - pill.top, below: pill.bottom - control.bottom }));
@@ -369,7 +368,12 @@ for (const [name, device] of Object.entries(devices))
           Array.from(document.querySelectorAll<HTMLElement>(".k2b-toolbar[data-variant=floating]")).map((pill) => {
             const box = pill.getBoundingClientRect();
             const controls = Array.from(pill.querySelectorAll<HTMLElement>(".k2b-button"))
-              .filter((control) => control.getClientRects().length > 0 && !control.closest('[data-overflow="hidden"]'))
+              .filter(
+                (control) =>
+                  control.getClientRects().length > 0 &&
+                  getComputedStyle(control).visibility !== "hidden" &&
+                  !control.closest('[data-overflow="hidden"]'),
+              )
               .map((control) => control.getBoundingClientRect());
             const first = controls[0]!;
             const last = controls.at(-1)!;
@@ -543,7 +547,7 @@ describe("editor toolbar above the phone keyboard", () => {
           document.body.dataset.liftMutations = String(Number(document.body.dataset.liftMutations) + mutations.length);
         }).observe(document.querySelector(".nb-pill")!, { attributes: true, attributeFilter: ["style"] });
       });
-      await page.getByRole("button", { name: "Text style: Normal", exact: true }).tap();
+      await page.getByRole("button", { name: "Text style: Text", exact: true }).tap();
       const item = page.getByRole("menuitemradio", { name: /^Heading 2/ });
       expect(await item.isVisible()).toBe(true);
       expect((await read(page)).activeInEditor).toBe(true);
@@ -560,7 +564,7 @@ describe("editor toolbar above the phone keyboard", () => {
     }
   }, 30_000);
 
-  test("a tap opens More with focus in the note, and picking Info keeps the toolbar lifted", async () => {
+  test("a tap opens Insert with focus in the note, and picking Info keeps the toolbar lifted", async () => {
     const page = await open(devices.phone!, { keyboard: true });
     try {
       await load(page, "First line\nLast line");
@@ -573,7 +577,7 @@ describe("editor toolbar above the phone keyboard", () => {
           document.body.dataset.liftMutations = String(Number(document.body.dataset.liftMutations) + mutations.length);
         }).observe(document.querySelector(".nb-pill")!, { attributes: true, attributeFilter: ["style"] });
       });
-      await page.getByRole("button", { name: "More", exact: true }).tap();
+      await page.getByRole("button", { name: "Insert", exact: true }).tap();
       const item = page.getByRole("menuitem", { name: /^Info/ });
       expect(await item.isVisible()).toBe(true);
       expect((await read(page)).activeInEditor).toBe(true);
@@ -654,10 +658,10 @@ describe("editor toolbar above the phone keyboard", () => {
       await caret(page, "Charger");
       await page.evaluate(() => window.keyboard.show(0, 844 - 336));
       await expectLifted(page);
-      await page.getByRole("button", { name: indentLabel, exact: true }).tap();
+      await textAction(page, indentLabel);
       await expectEditor(page, nested, "Charger");
       await expectLifted(page);
-      await page.locator('.notebooks-editor-toolbar__history button[aria-label="Undo"]').tap();
+      await textAction(page, "Undo");
       await expectEditor(page, original, "Charger");
       await expectLifted(page);
     } finally {
@@ -712,74 +716,34 @@ test("a fine-pointer desktop keeps the focused toolbar in flow when the visual v
   }
 }, 30_000);
 
-// Touch screens have no Tab key, so Indent and Outdent stand in the pill there; a desktop finds them in "⋮" (below).
-describe.each(Object.entries(devices).filter(([name]) => name === "phone"))("editor toolbar list indentation (%s)", (name, device) => {
-  const press = (page: Page, label: string, disabled = false) => {
-    // aria-disabled is advisory in the DOM, but Playwright blocks it. Force sends real pointer events to test the guard.
-    const selector = `button[aria-label="${label}"]`;
-    return name === "phone" ? page.tap(selector, { force: disabled }) : page.click(selector, { force: disabled });
-  };
+const textAction = async (page: Page, label: string) => {
+  await page.getByRole("button", { name: "Text style: Text", exact: true }).click();
+  await page.getByRole("menuitem", { name: new RegExp("^" + label) }).click();
+};
+test("phone indentation preserves focus and availability follows the selected line", async () => {
+  const page = await open(devices.phone!);
+  try {
+    await load(page, original);
+    await caret(page, "Charger");
+    const before = await layout(page);
+    await textAction(page, indentLabel);
+    await expectEditor(page, nested, "Charger");
+    await textAction(page, outdentLabel);
+    await expectEditor(page, original, "Charger");
+    await caret(page, "Pack", 2);
+    expect(await layout(page)).toEqual(before);
+    await page.getByRole("button", { name: "Text style: Text", exact: true }).tap();
+    const item = page.getByRole("menuitem", { name: /^Indent/ });
+    expect(await item.isDisabled()).toBe(true);
+    await item.tap({ force: true });
+    expect((await read(page)).doc).toBe(original);
+    expect((await read(page)).hasFocus).toBe(true);
+  } finally {
+    await page.context().close();
+  }
+}, 30000);
 
-  test("Indent nests and renumbers; Outdent restores text, with focus and the caret preserved after each press", async () => {
-    const page = await open(device);
-    try {
-      await load(page, original);
-      await caret(page, "Charger");
-      await expectEditor(page, original, "Charger");
-      expect(await page.getByRole("button", { name: indentLabel, exact: true }).getAttribute("aria-disabled")).toBeNull();
-
-      await press(page, indentLabel);
-      await expectEditor(page, nested, "Charger");
-      expect(await page.getByRole("button", { name: outdentLabel, exact: true }).getAttribute("aria-disabled")).toBeNull();
-
-      await press(page, outdentLabel);
-      await expectEditor(page, original, "Charger");
-    } finally {
-      await page.context().close();
-    }
-  }, 30_000);
-
-  test("caret availability never shifts the toolbar; disabled presses leave the paragraph and editor focus intact", async () => {
-    const page = await open(device);
-    try {
-      const doc = `Paragraph\n\n${original}`;
-      await load(page, doc);
-      await caret(page, "Paragraph");
-      let paragraph = await layout(page);
-      for (const label of [indentLabel, outdentLabel]) {
-        expect(await page.getByRole("button", { name: label, exact: true }).count()).toBe(1);
-        const button = page.getByRole("button", { name: label, exact: true });
-        expect(await button.getAttribute("aria-disabled")).toBe("true");
-        // The shared @k2b/ui disabled look, with no hover tint, while the button stays focusable.
-        if (name === "desktop") await hoverInPlace(button);
-        expect(await button.evaluate((element) => [getComputedStyle(element).opacity, getComputedStyle(element).backgroundColor])).toEqual([
-          "0.4",
-          "rgba(0, 0, 0, 0)",
-        ]);
-        await press(page, label, true);
-        await expectEditor(page, doc, "Paragraph");
-      }
-
-      paragraph = await layout(page);
-      await caret(page, "Charger");
-      expect(await page.getByRole("button", { name: indentLabel, exact: true }).getAttribute("aria-disabled")).toBeNull();
-      expect(await layout(page)).toEqual(paragraph);
-
-      await caret(page, "Pack", 2);
-      expect(await page.getByRole("button", { name: indentLabel, exact: true }).getAttribute("aria-disabled")).toBe("true");
-      expect(await layout(page)).toEqual(paragraph);
-
-      await load(page, nested);
-      await caret(page, "Charger");
-      expect(await page.getByRole("button", { name: outdentLabel, exact: true }).getAttribute("aria-disabled")).toBeNull();
-      expect(await layout(page)).toEqual(paragraph);
-    } finally {
-      await page.context().close();
-    }
-  }, 30_000);
-});
-
-test("a desktop finds Numbered list, Outdent and Indent in ⋮ with their shortcuts, and they keep focus and the caret", async () => {
+test("a desktop finds Numbered list in Insert and indentation in Text, keeping focus and the caret", async () => {
   const page = await open(devices.desktop!);
   try {
     await load(page, original);
@@ -789,43 +753,52 @@ test("a desktop finds Numbered list, Outdent and Indent in ⋮ with their shortc
       [indentLabel, nested],
       [outdentLabel, original],
     ] as const) {
-      await page.getByRole("button", { name: "More", exact: true }).click();
+      await page.getByRole("button", { name: "Text style: Text", exact: true }).click();
       const item = page.getByRole("menuitem", { name: new RegExp(`^${label}`) });
       expect(await item.textContent()).toContain(label === indentLabel ? "]" : "[");
       await item.click();
       await expectEditor(page, doc, "Charger");
     }
-    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Insert", exact: true }).click();
     await page.getByRole("menuitem", { name: /^Numbered list/ }).waitFor({ state: "visible" });
   } finally {
     await page.context().close();
   }
 }, 30_000);
 
-test("phone at 390px scrolls the toolbar without overflowing the page", async () => {
-  const page = await open({ ...phone, viewport: { width: 390, height: 844 } });
-  try {
-    await load(page, original);
-    await caret(page, "Charger");
-    const bounds = await page.locator(".notebooks-editor-toolbar__tools").evaluate((toolbar) => ({
-      pageWidth: document.documentElement.scrollWidth,
-      viewport: innerWidth,
-      scrollWidth: toolbar.scrollWidth,
-      clientWidth: toolbar.clientWidth,
-    }));
-    expect(bounds.pageWidth).toBeLessThanOrEqual(bounds.viewport);
-    expect(bounds.scrollWidth).toBeGreaterThan(bounds.clientWidth);
-    for (const label of [outdentLabel, indentLabel]) {
-      const button = page.getByRole("button", { name: label, exact: true });
-      await button.scrollIntoViewIfNeeded();
-      const box = await button.boundingBox();
-      expect(box!.x).toBeGreaterThanOrEqual(0);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+for (const width of [320, 390])
+  test(`at ${width}px the entire toolbar fits, with single-line shortcuts in both menus`, async () => {
+    const page = await open({ ...phone, viewport: { width, height: 844 } }, { locale: "de" });
+    try {
+      await load(page, original);
+      await caret(page, "Charger");
+      const tools = page.locator(".notebooks-editor-toolbar__tools");
+      expect(await tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      for (const label of ["Textstil: Text", "Einfügen"]) {
+        const trigger = page.getByRole("button", { name: label, exact: true });
+        const box = await trigger.boundingBox();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+        await trigger.tap();
+        await page.getByRole("menuitem").first().waitFor();
+        const clipped = await page
+          .locator(".k2-menu:visible .k2-mi-label")
+          .evaluateAll((items) =>
+            items
+              .filter(
+                (item) =>
+                  item.scrollWidth > item.clientWidth + 1 ||
+                  item.getBoundingClientRect().height > parseFloat(getComputedStyle(item).lineHeight) * 1.5,
+              )
+              .map((item) => item.textContent),
+          );
+        expect(clipped).toEqual([]);
+        await page.keyboard.press("Escape");
+      }
+    } finally {
+      await page.context().close();
     }
-  } finally {
-    await page.context().close();
-  }
-});
+  }, 30000);
 
 test("on a Mac the style menu offers no Heading 3 shortcut, because macOS takes ⇧⌘3 for screenshots", async () => {
   const context = await browser.newContext(devices.desktop);
@@ -835,7 +808,7 @@ test("on a Mac the style menu offers no Heading 3 shortcut, because macOS takes 
     await page.goto(server.url.href);
     await page.waitForFunction(() => "toolbarHarness" in window);
     await load(page, "word here");
-    await page.getByRole("button", { name: "Text style: Normal", exact: true }).click();
+    await page.getByRole("button", { name: "Text style: Text", exact: true }).click();
     expect(await page.getByRole("menuitemradio", { name: /^Heading 2/ }).textContent()).toContain("⇧⌘2");
     expect(await page.getByRole("menuitemradio", { name: /^Heading 3/ }).textContent()).not.toContain("⌘");
   } finally {
@@ -861,8 +834,8 @@ describe.each(Object.entries(devices))("editor toolbar list kinds (%s)", (name, 
         ["Checklist", "- [ ] Pack\n  - [ ] Charger"],
       ] as const) {
         // A desktop finds the numbered list in "⋮"; touch screens show it in the pill.
-        if (name === "desktop" && label === "Numbered list") {
-          await page.getByRole("button", { name: "More", exact: true }).click();
+        if (label === "Numbered list") {
+          await page.getByRole("button", { name: "Insert", exact: true }).click();
           await page.getByRole("menuitem", { name: /^Numbered list/ }).click();
         } else {
           const item = page.getByRole("button", { name: label, exact: true });
@@ -884,16 +857,16 @@ describe.each(Object.entries(devices))("editor toolbar inline formatting and ins
   // document, so a window listener sees the final result, also for the mousedown that follows a tap.
   const pressKeepingFocus = async (page: Page, label: string) => {
     const button = page.getByRole("button", { name: label, exact: true });
-    await page.evaluate(() => {
+    await page.evaluate((label) => {
       delete document.body.dataset.pointerPrevented;
       window.addEventListener(
-        "mousedown",
+        label === "Insert" ? "pointerdown" : "mousedown",
         (event) => {
           document.body.dataset.pointerPrevented = String(event.defaultPrevented);
         },
         { once: true },
       );
-    });
+    }, label);
     if (name === "phone") {
       await button.tap();
     } else {
@@ -922,12 +895,40 @@ describe.each(Object.entries(devices))("editor toolbar inline formatting and ins
     }
   }, 30_000);
 
-  test("More keeps focus on pointer down and inserts an Info callout at the caret line", async () => {
+  test("Web link keeps the selection on cancel and resumes typing after the link", async () => {
+    const page = await open(device);
+    try {
+      await load(page, "word");
+      await select(page, "word");
+      const dialog = page.getByRole("dialog");
+      const pick = async () => {
+        await pressKeepingFocus(page, "Insert");
+        const item = page.getByRole("menuitem", { name: /^Web link/ });
+        await (name === "phone" ? item.tap() : item.click());
+        await dialog.waitFor();
+      };
+      await pick();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      expect(await read(page)).toMatchObject({ doc: "word", anchor: 0, head: 4, activeInEditor: true });
+      await pick();
+      await dialog.getByRole("textbox").fill("https://example.org/a(b)");
+      await page.keyboard.press("Enter");
+      await dialog.waitFor({ state: "detached" });
+      expect((await read(page)).activeInEditor).toBe(true);
+      await page.keyboard.type("next");
+      expect((await read(page)).doc).toBe("[word](https://example.org/a%28b%29) next");
+    } finally {
+      await page.context().close();
+    }
+  }, 30000);
+
+  test("Insert keeps focus on pointer down and inserts an Info callout at the caret line", async () => {
     const page = await open(device);
     try {
       await load(page, "First line\nLast line");
       await caret(page, "First", 2);
-      await pressKeepingFocus(page, "More");
+      await pressKeepingFocus(page, "Insert");
       const item = page.getByRole("menuitem", { name: /^Info/ });
       expect(await item.isVisible()).toBe(true);
       await (name === "phone" ? item.tap() : item.click());
@@ -952,7 +953,7 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
       await load(page, "word here");
       // A phone shows the pill while the note has focus.
       if (name === "phone") await caret(page, "word");
-      const trigger = page.getByRole("button", { name: "Text style: Normal", exact: true });
+      const trigger = page.getByRole("button", { name: "Text style: Text", exact: true });
       const first = page.getByRole("menuitemradio").first();
       await trigger.focus();
       await page.keyboard.press("Enter");
@@ -1020,7 +1021,11 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
       const visible = await items.evaluate((toolbar) =>
         Array.from(toolbar.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]"))
           .filter(
-            (control) => !control.closest("[popover], .k2-menu") && !control.matches(":disabled") && control.getClientRects().length > 0,
+            (control) =>
+              !control.closest("[popover], .k2-menu") &&
+              !control.matches(":disabled") &&
+              control.getClientRects().length > 0 &&
+              getComputedStyle(control).visibility !== "hidden",
           )
           .map((control, index) => {
             control.dataset.place = String(index);
@@ -1054,7 +1059,7 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
     try {
       await load(page, "word here");
       await select(page, "word");
-      const trigger = page.getByRole("button", { name: "Text style: Normal", exact: true });
+      const trigger = page.getByRole("button", { name: "Text style: Text", exact: true });
       await (name === "phone" ? trigger.tap() : trigger.click());
       const item = page.getByRole("menuitemradio", { name: /^Heading 2/ });
       await (name === "phone" ? item.tap() : item.click());
@@ -1067,24 +1072,18 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
     }
   }, 30_000);
 
-  test("Undo and Redo are visible only for touch, and restore the action", async () => {
+  test("Undo and Redo in Text restore the action and focus", async () => {
     const page = await open(device);
     try {
-      const undo = page.locator('.notebooks-editor-toolbar__history button[aria-label="Undo"]');
-      const redo = page.locator('.notebooks-editor-toolbar__history button[aria-label="Redo"]');
       await load(page, "word");
       await select(page, "word");
-      expect(await undo.isVisible()).toBe(name === "phone");
-      expect(await redo.isVisible()).toBe(name === "phone");
-      if (name === "phone") {
-        await page.getByRole("button", { name: "Bold", exact: true }).tap();
-        expect((await read(page)).doc).toBe("**word**");
-        await undo.tap();
-        expect((await read(page)).doc).toBe("word");
-        await redo.tap();
-        expect((await read(page)).doc).toBe("**word**");
-        expect((await read(page)).activeInEditor).toBe(true);
-      }
+      await page.getByRole("button", { name: "Bold", exact: true }).click();
+      expect((await read(page)).doc).toBe("**word**");
+      await textAction(page, "Undo");
+      expect((await read(page)).doc).toBe("word");
+      await textAction(page, "Redo");
+      expect((await read(page)).doc).toBe("**word**");
+      expect((await read(page)).activeInEditor).toBe(true);
     } finally {
       await page.context().close();
     }
@@ -1213,7 +1212,7 @@ test("every control icon in the editor toolbar has the same size", async () => {
         icons.filter((icon) => icon.getClientRects().length > 0).map((icon) => `${icon.className}: ${getComputedStyle(icon).fontSize}`),
     );
     expect(sizes.length).toBeGreaterThan(8);
-    expect(sizes).toContain("ti ti-message-circle k2-icon: 16px");
+    expect(sizes).toContain("ti ti-plus k2-icon: 16px");
     expect(sizes.filter((size) => !size.endsWith(": 16px"))).toEqual([]);
   } finally {
     await page.context().close();

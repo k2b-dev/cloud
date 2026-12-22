@@ -8,6 +8,7 @@ import { assertPhaseCoverage, verificationPhases } from "./verification-phases";
 test("every Grids test file runs in exactly one certification phase", async () => {
   const phases = await verificationPhases(resolve(import.meta.dir, "../../.."));
   const phase = (name: string) => phases.find((candidate) => candidate.name === name)!;
+  expect(phase("browser-navigation").files).toEqual([resolve(import.meta.dir, "../src/frontend/v2/page-swap.browser.test.ts")]);
   expect(phase("transfers").files).toEqual([resolve(import.meta.dir, "../src/v2/transfers.integration.test.ts")]);
   expect(phase("transfers").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
   expect(phase("files").files).toContain(resolve(import.meta.dir, "../src/v2/file-capabilities.integration.test.ts"));

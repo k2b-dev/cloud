@@ -150,6 +150,31 @@ describe("notebook page presentation authorization", () => {
     expect(calls.comments).not.toHaveBeenCalled();
     expect(calls.memberPermission).not.toHaveBeenCalled();
   });
+  for (const [mode, book] of [
+    ["book", true],
+    ["graph&from=book", true],
+    ["write", false],
+    ["graph&from=write", false],
+  ] as const) {
+    test(`${mode} only loads the navigation that the reader sees`, async () => {
+      fixtures("write");
+      const data = await load(`${mode}&view=favorites`);
+      const sidebar = notebooksService.note.sidebar;
+      expect(sidebar.book).toHaveBeenCalledTimes(book ? 1 : 0);
+      for (const request of [
+        sidebar.tree,
+        sidebar.list,
+        notebooksService.attachment.count,
+        notebooksService.pageTemplate.list,
+        notebooksService.note.favorites.listIds,
+      ])
+        expect(request).toHaveBeenCalledTimes(book ? 0 : 1);
+      expect(data.ctx.tags).toEqual([{ tag: "team", count: 1 }]);
+      const navigation = book ? data.bookNavigation : data.ctx.sidebarTree;
+      expect(navigation.levels[0]?.items[0]?.id).toBe(note.shortId);
+    });
+  }
+
   test("the initial context reads the personal full-width cookie", async () => {
     fixtures("write");
     for (const preferences of [{}, { fullWidth: true }]) {

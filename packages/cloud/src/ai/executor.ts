@@ -23,7 +23,7 @@ import {
   aiTurnAllowsRememberedApprovals,
   hasRememberedAiToolApproval,
 } from "./approvals";
-import { aiChatAccessSubject, isAssistantChatTurn, resolveAssistantAudioModel } from "./assistant-models";
+import { aiChatAccessSubject, resolveAssistantAudioModel } from "./assistant-models";
 import { CODE_RUNTIME_TOOL_NAMES } from "./browser-code-contracts";
 import {
   type AiCapabilityCatalogEntry,
@@ -52,7 +52,7 @@ import {
   isAutomaticAiChatTurn,
 } from "./code-authoring-turn";
 import { aiCodeReviewToolAllowed } from "./code-review-turn";
-import { createCloudCompactFn } from "./compaction";
+import { createCloudCompaction } from "./compaction";
 import { CLOUD_AI_CODE_AUTHORING_TOOL_NAMES, createAiTurnCodeAndClientTools, createConfiguredDefaultCloudAiTools } from "./default-tools";
 import { editedDraftArguments } from "./draft-edit";
 import { aiFileStore } from "./files-store";
@@ -66,7 +66,7 @@ import { createCloudAiMemoryTool } from "./memory-tool";
 import { recordAiMemoryWorkflowEvidence } from "./memory-workflow-evidence";
 import { readQueuedTurnInterruption, reconcileQueuedInterruptions } from "./message-queue";
 import { aiModelAccess } from "./model-access";
-import { createAiNextMessageRuntime, isVisibleAiNextMessageOp } from "./next-message";
+import { aiNextMessageEnabled, suggestNextMessage } from "./next-message";
 import { withPlaceAssistantContext } from "./place-prompt";
 import { loadPlaceAssistantRound } from "./place-round";
 import { rejectUnavailablePlaceCalls, resolveAiPlaceTools } from "./place-tools";
@@ -91,7 +91,7 @@ import {
 } from "./protocol";
 import { retryTransientProviderErrors } from "./provider-retry";
 import { publicAiToolBlock, publicAiToolInput, publicAiToolResult } from "./public-tool-input";
-import { assistantQuotaProvider, inferenceProvider } from "./quota-provider";
+import { assistantQuotaProvider, blockedAiCall, inferenceProvider } from "./quota-provider";
 import { aiQuotas } from "./quotas";
 import { collectConversationResourceObservations } from "./resource-refs";
 import { capabilityResultView } from "./result-view";
@@ -133,7 +133,7 @@ import {
 import { type AiTurnGuidance, loadAiTurnGuidance } from "./turn-guidance";
 import { installAiTurnInferenceAllocation } from "./turn-inference-budget";
 import { AiTurnInterruption, interruptedToolResult, isQueueInterruptedResult } from "./turn-interruption";
-import { type AiTurnPolicyToolCall, applyAiTurnPolicy } from "./turn-policy";
+import { type AiTurnPolicyToolCall, applyAiTurnPolicy, isAssistantChatTurn } from "./turn-policy";
 import { createTurnTimingRecorder, withDurableTurnTiming } from "./turn-timing";
 import type {
   AiApprovalTarget,
@@ -647,7 +647,7 @@ const createEventMapper = (
   };
 
   const compaction = (
-    status: "running" | "completed" | "failed",
+    status: "running" | "completed" | "skipped" | "failed",
     result?: Extract<AiTurnBlock, { kind: "compaction" }>["result"],
   ): BlockOp => ({
     type: "block_set",
@@ -780,7 +780,7 @@ const createEventMapper = (
       case "compaction_start":
         return [compaction("running")];
       case "compaction_end":
-        return [compaction("completed")];
+        return [compaction(event.applied ? "completed" : "failed")];
       default:
         return [];
     }
@@ -802,7 +802,7 @@ const createEventMapper = (
       : [];
 
   return {
-    translate: (event: OutboundEvent) => translate(event).filter(isVisibleAiNextMessageOp),
+    translate: (event: OutboundEvent) => translate(event),
     /**
      * Takes back the steps a failed model call was writing, as its retry leaves no trace. A preview of theirs that the
      * loop still delivers afterwards shows nothing; their final calls show as usual.
@@ -1211,7 +1211,6 @@ export class AiTurnExecutor {
           read: (path: string) => aiSkills.readTurnFile(turnId, path, skillSubject, toolAuthority),
         }
       : undefined;
-    const nextMessage = createAiNextMessageRuntime(config, prefs, conversationId, turnId);
     const runtimeTools = [
       ...material.tools,
       ...(memoryActive ? [createCloudAiMemoryTool(query)] : []),
@@ -1223,7 +1222,6 @@ export class AiTurnExecutor {
             createCloudAiReadProjectKnowledgeTool(resolvedProjectId, projectSubject),
           ]
         : []),
-      ...nextMessage.tools,
       ...createAiWakeupTools(config, chatId, turnId, allowedTools),
     ];
     const toolsSupported = resolved.profile.capabilities.includes("tools");
@@ -1445,12 +1443,21 @@ export class AiTurnExecutor {
       config.choiceCall,
       loopMessages.some((stored) => stored.message.role === "tool_result" && stored.message.callId === config.choiceCall?.callId),
     );
+    let discoveryHint = "";
     const tools = toolActor
       ? createAiToolResolver({
           conversationId,
           actor: toolAuthority?.actor ?? toolActor,
           authority: toolAuthority,
           staticTools: activeTools,
+          ...(capabilityAuthority &&
+          config.assistantChat &&
+          config.signedInSession &&
+          !config.sourceRestricted &&
+          !config.client &&
+          config.currentView
+            ? { currentView: config.currentView }
+            : {}),
           ...(activeTools.some((tool) => tool.def.name === "load_skill") ? { skillNames: availableSkills.map((skill) => skill.name) } : {}),
           allowedTools,
           unofferedTools,
@@ -1619,7 +1626,8 @@ export class AiTurnExecutor {
                 },
               }
             : {}),
-          onPrepared: ({ prepared: snapshot, presentations, rememberableApprovals }) => {
+          onPrepared: ({ prepared: snapshot, presentations, rememberableApprovals, discoveryHint: hint }) => {
+            discoveryHint = hint;
             prepared.canonicalNames.clear();
             prepared.approvalPolicies.clear();
             prepared.frontendModes.clear();
@@ -1795,6 +1803,7 @@ export class AiTurnExecutor {
         prepared.canonicalNames,
       ),
       tools,
+      discoveryHint: () => discoveryHint,
       maxToolRounds: resolved.profile.maxToolRounds,
       issuedToolRounds: priorToolRounds.issued,
       completedToolRounds: priorToolRounds.completed,
@@ -1812,13 +1821,35 @@ export class AiTurnExecutor {
           ? log.warn("AI turn got a loop hint", { conversationId, turnId, hints: decision.hints })
           : log.info("AI turn answers without further tools", { conversationId, turnId, reason: decision.reason }),
     });
+    const outputTokens = resolved.profile.maxOutputTokens ?? (config.codeOrigin ? resolved.profile.outputTokenLimit : undefined);
+    const compaction = createCloudCompaction({
+      modelId: resolved.profile.id,
+      providerType: resolved.profile.provider,
+      // Retains background accounting; shares this turn’s call/input allowance.
+      provider: authoringBudget.wrap(
+        rememberProviderErrors(
+          inferenceProvider(resolved.provider, resolved.profile, {
+            subject: quotaSubject,
+            turnId,
+            conversationId,
+            modelRef: resolved.model,
+            kind: "background",
+            task: "chat-compaction",
+          }),
+          remember,
+        ),
+        "compaction",
+      ),
+      additionalInstructions: settings.compactionInstructions,
+      maxOutputTokens: outputTokens,
+    });
     const loop = nessi({
       agentId: "cloud",
       loopId: turnId,
       ...(isFresh ? { input: turnInput } : {}),
       provider:
         chat?.place && defaultToolSource
-          ? withPlaceAssistantContext(nextMessage.wrap(turnPolicy.provider), (signal) =>
+          ? withPlaceAssistantContext(turnPolicy.provider, (signal) =>
               loadPlaceAssistantRound({
                 conversationId,
                 persistedActor: material.actor,
@@ -1827,7 +1858,7 @@ export class AiTurnExecutor {
                 signal,
               }),
             )
-          : nextMessage.wrap(turnPolicy.provider),
+          : turnPolicy.provider,
       systemPrompt,
       store,
       steering: createChatSteering({
@@ -1841,7 +1872,7 @@ export class AiTurnExecutor {
             leaseOwner: this.config.leaseOwner,
           });
         },
-        noteSteering: nextMessage.redirect(turnPolicy.noteSteering),
+        noteSteering: turnPolicy.noteSteering,
       }),
       tools: async () => {
         try {
@@ -1865,41 +1896,17 @@ export class AiTurnExecutor {
       },
       ...(turnPolicy.maxTurns === undefined ? {} : { maxTurns: turnPolicy.maxTurns }),
       temperature: resolved.profile.temperature,
-      maxOutputTokens: resolved.profile.maxOutputTokens ?? (config.codeOrigin ? resolved.profile.outputTokenLimit : undefined),
+      maxOutputTokens: outputTokens,
       reasoningEffort: resolved.profile.reasoningEffort,
       coalesce: { ms: AI_COALESCE_MS, maxChars: AI_COALESCE_MAX_CHARS },
       // Steps of tools that declare `streamArgs` show those arguments while the model writes them.
       toolArgsPreview: true,
-      compact: authoringBudget.compact(
-        createCloudCompactFn({
-          conversationId,
-          turnId,
-          modelId: resolved.profile.id,
-          providerType: resolved.profile.provider,
-          // Retains background accounting; shares this turn’s call/input allowance.
-          provider: authoringBudget.wrap(
-            rememberProviderErrors(
-              inferenceProvider(resolved.provider, resolved.profile, {
-                subject: quotaSubject,
-                turnId,
-                conversationId,
-                modelRef: resolved.model,
-                kind: "background",
-                task: "chat-compaction",
-              }),
-              remember,
-            ),
-            "compaction",
-          ),
-          additionalInstructions: settings.compactionInstructions,
-          maxOutputTokens: resolved.profile.maxOutputTokens ?? (config.codeOrigin ? resolved.profile.outputTokenLimit : undefined),
-          signal: abortController.signal,
-        }),
-      ),
-      maxToolResultChars: resolveAiToolResultMaxChars({
-        contextWindow: resolved.provider.contextWindow,
-        configuredMaxChars: settings.maxToolResultChars,
-      }),
+      context: {
+        compaction: compaction.resolve,
+        compactionThreshold: authoringBudget.compactionThreshold(resolved.provider.contextWindow, outputTokens),
+        keepRecentRatio: 0.2,
+        maxToolResultChars: dynamicToolRuntimeContext.maxToolResultChars,
+      },
       signal: abortController.signal,
     });
 
@@ -1917,6 +1924,7 @@ export class AiTurnExecutor {
       if (beforeLoop?.cancellationReason === "queue_interrupt") interruption.request();
       return this.driveChatLoop({
         loop,
+        recordCompaction: compaction.record,
         pipeline,
         locale: promptLocale,
         initialRoundFailed: lastToolRoundFailed(turnMessages, turnBlocks),
@@ -1975,7 +1983,6 @@ export class AiTurnExecutor {
       outcome.status = "aborted";
       outcome.failure = null;
     }
-    await nextMessage.save(outcome.status, abortController.signal);
     const finalized = await this.finalize(conversationId, turnId, pipeline, outcome.status, outcome.failure, "chat", promptLocale);
     if (finalized === "pending_steering" && outcome.status === "completed" && !signal.aborted) {
       await this.runChat(conversationId, turnId, claim, config, pipeline, signal, true);
@@ -1993,9 +2000,30 @@ export class AiTurnExecutor {
       toolMs: outcome.timing?.toolExecutionMs,
       wireSeq: pipeline.seq,
     });
+    if (
+      finalized === "completed" &&
+      outcome.status === "completed" &&
+      config.actor?.kind === "user" &&
+      quotaSubject &&
+      aiNextMessageEnabled(config, prefs) &&
+      !abortController.signal.aborted &&
+      !signal.aborted
+    ) {
+      // The visible turn and its clock are finished. A hint may occupy at most one more worker heartbeat.
+      await suggestNextMessage({
+        conversationId,
+        turnId,
+        userId: config.actor.user.id,
+        subject: quotaSubject,
+        policy: material.modelPolicy,
+        boundary: resolved.profile.dataBoundary,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(this.config.heartbeatMs)]),
+      });
+    }
   }
 
   private async driveChatLoop(input: {
+    recordCompaction?: ReturnType<typeof createCloudCompaction>["record"];
     locale?: string;
     loop: NessiLoop;
     pipeline: StreamPipeline;
@@ -2057,6 +2085,7 @@ export class AiTurnExecutor {
 
     try {
       for await (const event of loop) {
+        if (event.type === "compaction_end") await input.recordCompaction?.(input.conversationId, input.turnId, event);
         if (event.type === "turn_start" && event.resumed) resumed = true;
         if (event.type === "tool_execution_start" && input.unavailablePlaceToolNames?.has(event.name))
           input.rejectedToolCallIds.add(event.callId);
@@ -2180,6 +2209,13 @@ export class AiTurnExecutor {
           }
           const timing = aggregate.timing;
           if (event.reason === "aborted") return { kind: "finished", status: "aborted", failure: null, timing };
+          if (event.reason === "blocked")
+            return {
+              kind: "finished",
+              status: "failed",
+              timing,
+              failure: aiTurnFailureFromThrown(blockedAiCall(event.meta), "AI request blocked"),
+            };
           if (stoppedAfterFailure)
             return {
               kind: "finished",
@@ -2656,6 +2692,12 @@ export class AiTurnExecutor {
       leaseOwner: this.config.leaseOwner,
     });
     const reason: { current: AiTurnFailureReason | null } = { current: null };
+    const compaction = createCloudCompaction({
+      modelId: resolved.profile.id,
+      providerType: resolved.profile.provider,
+      additionalInstructions: settings.compactionInstructions,
+      maxOutputTokens: resolved.profile.maxOutputTokens,
+    });
     const loop = compact({
       agentId: "cloud",
       loopId: turnId,
@@ -2673,21 +2715,16 @@ export class AiTurnExecutor {
           reason.current = remembered;
         },
       ),
-      force: true,
       signal: abortController.signal,
-      compact: createCloudCompactFn({
-        conversationId,
-        turnId,
-        modelId: resolved.profile.id,
-        providerType: resolved.profile.provider,
-        additionalInstructions: settings.compactionInstructions,
-        maxOutputTokens: resolved.profile.maxOutputTokens,
-        signal: abortController.signal,
-        // Manual /compact means "make the context small": summarize everything
-        // except the latest loop, so the marker lands right above the newest
-        // messages instead of far up the chat.
-        keepRecentLoops: 1,
-      }),
+      context: {
+        compaction: compaction.resolve,
+        // A manual request keeps the protected exchange even when it exceeds this target.
+        keepRecentRatio: 0,
+        maxToolResultChars: resolveAiToolResultMaxChars({
+          contextWindow: resolved.provider.contextWindow,
+          configuredMaxChars: settings.maxToolResultChars,
+        }),
+      },
     });
 
     const stopHeartbeat = this.startHeartbeat(conversationId, turnId, abortController);
@@ -2697,12 +2734,13 @@ export class AiTurnExecutor {
     try {
       for await (const event of loop as AsyncIterable<CompactEvent>) {
         if (event.type === "compaction_start") await pipeline.applyCompaction("running");
-        else if (event.type === "compaction_end") await pipeline.applyCompaction("completed");
+        else if (event.type === "compaction_end") await compaction.record(conversationId, turnId, event);
         else if (event.type === "issue") issueMessage = aiIssueDiagnostic(event.issue).message;
         else if (event.type === "loop_end") {
           status = event.reason === "stop" ? "completed" : event.reason === "aborted" ? "aborted" : "failed";
-          await pipeline.applyCompaction(status === "failed" ? "failed" : "completed", event.result);
-          if (status === "failed")
+          await pipeline.applyCompaction(event.result.applied ? "completed" : status === "failed" ? "failed" : "skipped", event.result);
+          if (event.reason === "blocked") failure = aiTurnFailureFromThrown(blockedAiCall(event.meta), "AI compaction blocked");
+          else if (status === "failed")
             failure = {
               ...(reason.current ?? { error: { code: "failed" } }),
               detail: issueMessage ?? `AI compaction ended: ${event.reason}`,
@@ -2931,7 +2969,7 @@ class StreamPipeline {
   }
 
   async applyCompaction(
-    status: "running" | "completed" | "failed",
+    status: "running" | "completed" | "skipped" | "failed",
     result?: Extract<AiTurnBlock, { kind: "compaction" }>["result"],
   ): Promise<void> {
     await this.emitOp(this.mapper.compaction(status, result));

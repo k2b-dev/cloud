@@ -14,8 +14,7 @@ import { useSpacesRouteQuery } from "./route-query";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
 type Props = {
-  /** The Space's head: the pane's toolbar joins it as one block. */
-  head: JSX.Element;
+  head: (count: () => number | undefined) => JSX.Element;
   space: SpaceDetail;
   filter: FilterState;
   baseUrl: string;
@@ -86,12 +85,12 @@ export default function BoardPane(props: Props) {
 
   return (
     <Pane
-      head={props.head}
+      head={props.head(() => (view.busy() || view.error() ? undefined : open()))}
       label={t.kanban}
-      // The one row under the head (rule 9): the filters, then the count at its end; the board's order is its columns.
-      // k2b-ui gap: the bar has no loading mark yet; while a change loads, the columns stay until the new ones arrive.
       status={
         <FilterBar
+          statements="below"
+          history="manual"
           search={<WorkspaceSearch source={view.source()} open={view.open} />}
           resultsState={view.error() ? "error" : view.busy() ? "loading" : undefined}
           query={query()}
@@ -100,7 +99,7 @@ export default function BoardPane(props: Props) {
           base={base()}
           icons={{ assignedTo: "user", priority: "flag", deadline: "calendar-due", tags: "tag", activity: "activity" }}
           results={view.failedElsewhere() ? undefined : t.openCount({ count: number(open()) })}
-          end={<ListOrder query={query()} state={state()} onChange={change} />}
+          end={<ListOrder history="manual" query={query()} state={state()} onChange={change} />}
         />
       }
     >

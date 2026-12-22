@@ -45,8 +45,8 @@ export type WorkSpace = { name: string; color?: string };
 /** A page of My work as the web page holds it: its rows, and each Space once. */
 export type WorkPage = Omit<OverviewWork, "items"> & { rows: WorkRow[]; spaces: Record<string, WorkSpace> };
 
-const avatarOf = (person: { id: string; avatarHash: string | null }) =>
-  person.avatarHash
+export const avatarOf = (person: { id: string | null; avatarHash: string | null }) =>
+  person.id && person.avatarHash
     ? `/api/accounts/users/${encodeURIComponent(person.id)}/avatar?rev=${encodeURIComponent(person.avatarHash)}`
     : undefined;
 

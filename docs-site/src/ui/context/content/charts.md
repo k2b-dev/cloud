@@ -486,13 +486,16 @@ interactive region names, zoom controls, and reset controls. Pass labels from
 the host when the application is localized; the component never reads the
 browser locale during SSR.
 
-Every non-empty chart supports inspection across all 14 kinds, without a prop.
-Hover stays calm: no other mark dims. Bar, histogram and box-plot charts lay a
+Every non-empty chart supports inspection without a prop. Other marks keep
+their original colors. Bar, histogram and box-plot charts lay a
 light band behind the whole column (or row) of the inspected category, and the
 pointer anywhere in that column keeps it, so moving within one column changes
 nothing. A column's tooltip waits at the top of the plot. Single marks such as
-pie slices and heatmap cells get a 1.5 px outline; points keep their 2 px ring.
-Hover or tap a datum to show its values; click or tap pins the tooltip and calls the optional
+pie slices, points and heatmap cells get a 2 px outline. Only the cell fill
+varies with the value. The tooltip has a matching 1 px border and no shadow.
+The SVG title names the mark when scripts are unavailable. During inspection
+its text becomes the accessible label, so the browser shows only one tooltip.
+Hover or tap a datum to show its values. A click or tap pins the tooltip and calls the optional
 `onSelect` callback. Hover and focus never emit selection events. Escape,
 focus leaving the chart, an outside tap, scrolling, resizing, and a data update
 clear the inspection. In `Chart` and the explorer, a tooltip opened from the
@@ -1007,10 +1010,15 @@ data loads, is empty, fails or goes stale. Pass the host's latest read as
 | What the host has | What the explorer shows |
 | --- | --- |
 | `request.status: "loading"`, no rows | Subtitle **Loading …**, bars of a skeleton in the viewport. |
-| `request.status: "idle"`, no rows | The `empty` sentence with a quiet icon, without a box. |
-| `request.status: "error"`, no rows | **The data could not be loaded.** with `request.reason` or **Range and view stay as they are.**, and **Try again** when `onRetry` is set. No box. |
+| `request.status: "idle"`, no rows | A small filter illustration above the `empty` sentence. |
+| `request.status: "error"`, no rows | A retry illustration and **The data could not be loaded.** The next line gives `request.reason` or **Range and view stay as they are.** Pass `onRetry` to append **Try again** as an inline action. |
 | `request.status: "error"`, rows | The rows stay. Only the subtitle line turns into **As of {asOf} · Refresh failed · Try again**. |
 | `request.status: "loading"`, rows | The rows stay; while `request.requestedRange` differs from `range` the subtitle says **Loading {requestedRange} …**. |
+
+The explorer, Balance Flow and dashboard panels share the illustration, type
+and inline action of a placeholder. The drawing occupies up to 96 × 72 px
+and makes room for longer messages. A compact dashboard panel keeps its
+single line. An explicit `emptyIcon` overrides the empty illustration.
 
 With `request` the subtitle (`description`) is one reserved line that never
 wraps, the view controls keep their place while there is nothing to view, and

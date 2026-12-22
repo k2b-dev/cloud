@@ -27,7 +27,7 @@ import { text } from "@k2b/stdlib";
 import { z } from "zod";
 import type { CalendarInvitationImportResult, CalendarInvitationPreview, SpacesMailDestinationContext } from "./app-integration-contracts";
 import type { MailAutomationExportPage } from "./automation-export-contracts";
-import { ConversationSummaryWriteDataSchema } from "./capability-contracts";
+import { ConversationNoteCreateDataSchema } from "./capability-contracts";
 import { composeFormattingMessages, describeComposeFormattingWarning, describeIgnoredMailboxCss } from "./compose-formatting-messages";
 import { defaultReplyQuoteSource } from "./compose-quotation";
 import {
@@ -134,6 +134,7 @@ import type { ConversationReminder } from "./service/reminders";
 import type { RemoteContentRule } from "./service/remote-content";
 import type { SavedConversationView } from "./service/saved-views";
 import type { MessageSearchHit, MessageSearchPage } from "./service/search";
+import type { MailObjectReport } from "./service/storage-admin";
 
 type MailboxWithPermission = Mailbox & { permission: PermissionLevel };
 type ProviderConnectionResult = {
@@ -965,6 +966,28 @@ const uploadDraftAttachment = async (params: {
     `${uploadBase}/${upload.id}/finalize`,
     jsonRequest("POST", { expectedRevision: params.expectedRevision }),
   );
+};
+
+const objectStoragePath = "/admin/storage/objects";
+const showObjects = (ctx: CloudCliContext, report: MailObjectReport) => {
+  if (printStructured(ctx, report)) return;
+  ctx.print(
+    `Target ${report.bucket}, active ${report.activeBucket ?? "PostgreSQL"}. Object limit ${text.pprintBytes(report.maxBytes)} of ${text.pprintBytes(report.requiredBytes)} required. Retention ${report.retentionDays} days.`,
+  );
+  ctx.print(
+    `${report.totalFiles} files, ${report.databaseOnly} on PostgreSQL, ${report.both} verified copies, ${report.objectsOnly} on S3. Legacy uploads ${report.pendingUploads}, logos ${report.pendingLogos}.`,
+  );
+  ctx.print(
+    `S3 payload ${text.pprintBytes(report.objectBytes)}, PostgreSQL payload ${text.pprintBytes(report.databasePayloadBytes)}, PostgreSQL blocks including indexes ${text.pprintBytes(report.databaseBlocksBytes)}.`,
+  );
+  ctx.print(
+    `Copy errors ${report.copyErrors}, including ${report.integrityErrors} integrity errors. Cleanup pending ${report.cleanupPending}, failed ${report.cleanupFailed}.`,
+  );
+  ctx.print(
+    `Sync history ${text.pprintBytes(report.syncHistoryBytes)}, including indexes ${text.pprintBytes(report.syncIndexBytes)}. Active ${report.syncActive}, overdue ${report.syncOverdue}.`,
+  );
+  if (report.run)
+    ctx.print(`${report.run.operation} ${report.run.state}, ${report.run.remaining} remaining. Started ${report.run.startedAt}.`);
 };
 
 const providerConnectionFlags = {
@@ -1823,13 +1846,6 @@ const everydayCommands = (t: Translate) => {
       }),
     }),
   };
-  const bodyFlag = flag.input({
-    required: true,
-    fileName: "body-file",
-    stdinName: "body-stdin",
-    description: t({ en: "Plaintext or Markdown body", de: "Text oder Markdown" }),
-  });
-
   return [
     command("ls", {
       summary: t({
@@ -2041,87 +2057,6 @@ const everydayCommands = (t: Translate) => {
             ["complete", "body"].includes(message.hydrationStatus)
               ? t({ en: "[No text body]", de: "[Kein Textinhalt]" })
               : t({ en: "[Body not loaded yet]", de: "[Text noch nicht geladen]" }),
-          );
-      },
-    }),
-    command("conversation summary write", {
-      summary: t({
-        en: "Save prepared summary text while preserving person edits",
-        de: "Vorbereiteten Zusammenfassungstext unter Schutz von Personenänderungen speichern",
-      }),
-      args: { conversation: arg.required({ description: t({ en: "Conversation ID", de: "Unterhaltungs-ID" }) }) },
-      flags: {
-        ...mailboxOption,
-        body: bodyFlag,
-        revision: flag.int({
-          required: true,
-          min: 1,
-          description: t({ en: "Expected conversation revision", de: "Erwartete Unterhaltungsrevision" }),
-        }),
-        summaryRevision: flag.int({
-          name: "summary-revision",
-          required: true,
-          min: 1,
-          description: t({ en: "Expected summary revision", de: "Erwartete Zusammenfassungsrevision" }),
-        }),
-        idempotencyKey: flag.string({
-          name: "idempotency-key",
-          required: true,
-          description: t({ en: "Stable retry key", de: "Stabiler Wiederholungsschlüssel" }),
-        }),
-      },
-      run: async ({ ctx, args, flags }) => {
-        const mailbox = await resolveMailbox(ctx, flags.mailbox, t);
-        const summary = await readCliInput(flags.body);
-        const response = await ctx.fetch("/api/capabilities/v1/actions/mail/conversation.summary.write", {
-          method: "POST",
-          headers: { "content-type": "application/json", "idempotency-key": flags.idempotencyKey! },
-          body: JSON.stringify({
-            target: { type: "mail.mailbox", id: mailbox.id },
-            input: {
-              conversationId: requireMailResourceId(args.conversation, "Conversation id"),
-              expectedRevision: flags.revision,
-              expectedSummaryRevision: flags.summaryRevision,
-              summary,
-            },
-          }),
-        });
-        const result = capabilityResultSchema(ConversationSummaryWriteDataSchema, { consumer: true }).parse(
-          await ctx.readJson<unknown>(response),
-        );
-        if (!printStructured(ctx, result.data))
-          ctx.print(result.summary ?? t({ en: "Summary processed.", de: "Zusammenfassung bearbeitet." }));
-      },
-    }),
-    command("conversation summary generate", {
-      summary: t({
-        en: "Request an AI summary using your Assistant allowance",
-        de: "Eine KI-Zusammenfassung mit dem eigenen Assistant-Kontingent anfordern",
-      }),
-      args: { conversation: arg.required({ description: t({ en: "Conversation ID", de: "Unterhaltungs-ID" }) }) },
-      flags: {
-        ...mailboxOption,
-        mode: flag.enum(["rolling", "replace"], {
-          default: "rolling",
-          description: t({ en: "Continue or rewrite the summary", de: "Die Zusammenfassung fortschreiben oder neu schreiben" }),
-        }),
-      },
-      run: async ({ ctx, args, flags }) => {
-        const mailbox = await resolveMailbox(ctx, flags.mailbox, t);
-        const conversationId = requireMailResourceId(args.conversation, "Conversation id");
-        const path = `/mailboxes/${mailbox.id}/conversations/${conversationId}/summary`;
-        const current = await readApi<ConversationContentSummary>(ctx, path);
-        const result = await readApi<ConversationContentSummary>(
-          ctx,
-          `${path}/generate`,
-          jsonRequest("POST", { mode: flags.mode ?? "rolling", expectedSummaryRevision: current.summaryRevision }),
-        );
-        if (!printStructured(ctx, result))
-          ctx.print(
-            t({
-              en: "Summary requested. Open the conversation to see its progress.",
-              de: "Zusammenfassung angefordert. Der Fortschritt steht in der Unterhaltung.",
-            }),
           );
       },
     }),
@@ -2616,7 +2551,10 @@ const everydayCommands = (t: Translate) => {
       },
     }),
     command("comments add", {
-      summary: t({ en: "Add an internal Markdown comment", de: "Einen internen Markdown-Kommentar hinzufügen" }),
+      summary: t({
+        en: "Add an internal note or save a prepared summary",
+        de: "Interne Notiz hinzufügen oder vorbereitete Zusammenfassung speichern",
+      }),
       args: { conversation: arg.required({ description: t({ en: "Conversation ID", de: "Unterhaltungs-ID" }) }) },
       flags: {
         ...mailboxOption,
@@ -2626,6 +2564,25 @@ const everydayCommands = (t: Translate) => {
           stdinName: "body-stdin",
           description: t({ en: "Comment text", de: "Kommentartext" }),
         }),
+        summary: flag.boolean({
+          description: t({
+            en: "Save as the summary with both revisions and a retry key",
+            de: "Mit beiden Revisionen und Wiederholungsschlüssel als Zusammenfassung speichern",
+          }),
+        }),
+        revision: flag.int({
+          min: 1,
+          description: t({ en: "Expected conversation revision", de: "Erwartete Unterhaltungsrevision" }),
+        }),
+        summaryRevision: flag.int({
+          name: "summary-revision",
+          min: 1,
+          description: t({ en: "Expected summary revision", de: "Erwartete Zusammenfassungsrevision" }),
+        }),
+        idempotencyKey: flag.string({
+          name: "idempotency-key",
+          description: t({ en: "Stable retry key", de: "Stabiler Wiederholungsschlüssel" }),
+        }),
         message: flag.string({
           description: t({ en: "Message the comment refers to", de: "Nachricht, auf die sich der Kommentar bezieht" }),
         }),
@@ -2634,6 +2591,42 @@ const everydayCommands = (t: Translate) => {
       run: async ({ ctx, args, flags }) => {
         const body = await readCliInput(flags.body, { label: "comment body", required: true });
         const mailbox = await resolveMailbox(ctx, flags.mailbox, t);
+        if (flags.summary) {
+          if (flags.message || !flags.revision || !flags.summaryRevision || !flags.idempotencyKey)
+            throw new Error(
+              t({
+                en: "Use --summary with --revision, --summary-revision and --idempotency-key, without --message.",
+                de: "Für --summary sind --revision, --summary-revision und --idempotency-key erforderlich. --message entfällt.",
+              }),
+            );
+          const response = await ctx.fetch("/api/capabilities/v1/actions/mail/conversation.note.create", {
+            method: "POST",
+            headers: { "content-type": "application/json", "idempotency-key": flags.idempotencyKey },
+            body: JSON.stringify({
+              target: { type: "mail.mailbox", id: mailbox.id },
+              input: {
+                conversationId: requireMailResourceId(args.conversation, "Conversation id"),
+                expectedRevision: flags.revision,
+                expectedSummaryRevision: flags.summaryRevision,
+                text: body,
+                summary: true,
+              },
+            }),
+          });
+          const result = capabilityResultSchema(ConversationNoteCreateDataSchema, { consumer: true }).parse(
+            await ctx.readJson<unknown>(response),
+          );
+          if (!printStructured(ctx, result.data))
+            ctx.print(result.summary ?? t({ en: "Summary processed.", de: "Zusammenfassung bearbeitet." }));
+          return;
+        }
+        if (flags.revision || flags.summaryRevision || flags.idempotencyKey)
+          throw new Error(
+            t({
+              en: "Only --summary takes revisions and a retry key.",
+              de: "Revisionen und Wiederholungsschlüssel gelten nur für --summary.",
+            }),
+          );
         const value = await readApi<ConversationComment>(
           ctx,
           `/mailboxes/${mailbox.id}/conversations/${requireMailResourceId(args.conversation, "Conversation id")}/comments`,
@@ -4107,6 +4100,39 @@ const specialistCommands = {
       },
     }),
     ...adminMailboxAccessCommands,
+    command("admin storage objects", {
+      summary: "Show live Mail file, transfer, cleanup and sync history totals",
+      run: async ({ ctx }) => showObjects(ctx, await readApi<MailObjectReport>(ctx, objectStoragePath)),
+    }),
+    command("admin storage check", {
+      summary: "Probe private Mail storage with a temporary multipart file, range read and deletion",
+      run: async ({ ctx }) =>
+        showObjects(ctx, await readApi<MailObjectReport>(ctx, objectStoragePath, jsonRequest("POST", { operation: "check" }))),
+    }),
+    command("admin storage activate", {
+      summary: "Start storing new Mail files in the checked bucket and block older Mail writers",
+      flags: {
+        bucket: flag.string({ required: true, description: "Configured bucket ID shown by storage check" }),
+        yes: confirmFlag("Confirm the previous Mail writers are drained and the downgrade barrier is intended"),
+      },
+      run: async ({ ctx, flags }) => {
+        if (!flags.yes) throw new Error("Drain previous writers, then pass --yes to activate Mail object storage.");
+        showObjects(
+          ctx,
+          await readApi<MailObjectReport>(
+            ctx,
+            objectStoragePath,
+            jsonRequest("POST", { operation: "activate", bucket: flags.bucket, writersDrained: true }),
+          ),
+        );
+      },
+    }),
+    command("admin storage transfer", {
+      summary: "Start, pause or resume a Mail file copy or a full checksum verification",
+      flags: { operation: flag.enum(["copy", "verify", "pause", "resume"] as const, { required: true }) },
+      run: async ({ ctx, flags }) =>
+        showObjects(ctx, await readApi<MailObjectReport>(ctx, objectStoragePath, jsonRequest("POST", { operation: flags.operation }))),
+    }),
     command("admin storage show", {
       summary: "Show the last completed Mail storage snapshot",
       run: async ({ ctx }) => {
@@ -7778,10 +7804,6 @@ const mailCommands = (locale?: string) => {
       }),
       comments: t({ en: "Discuss a conversation internally", de: "Eine Unterhaltung intern besprechen" }),
       tag: t({ en: "Tag conversations and manage mailbox tags", de: "Unterhaltungen taggen und Postfach-Tags verwalten" }),
-      "conversation summary": t({
-        en: "Request and inspect conversation summaries",
-        de: "Zusammenfassungen von Unterhaltungen anfordern und prüfen",
-      }),
       conversation: t({ en: "Inspect, merge, and split conversations", de: "Unterhaltungen prüfen, zusammenführen und teilen" }),
     },
     commands: [...everydayCommands(t), ...specialistCommands.commands, ...replyDraftCommands(t), ...composeLogoCommands(t)],

@@ -376,6 +376,7 @@ for (const mode of ["write", "book"] as const) {
               );
         return {
           headings: headings.map((element) => getComputedStyle(element).fontSize),
+          weights: headings.map((element) => getComputedStyle(element).fontWeight),
           notice: getComputedStyle(document.querySelector(".k2b-notice-card__body")!).fontSize,
           code: (mode === "book"
             ? [document.querySelector("article p code")!, document.querySelector("article pre")!]
@@ -389,7 +390,8 @@ for (const mode of ["write", "book"] as const) {
           ),
         };
       }, mode);
-      expect(sizes.headings).toEqual(["30px", "24px", "20px"]);
+      expect(sizes.headings).toEqual(["30px", "18px", "14px"]);
+      expect(sizes.weights).toEqual(["600", "600", "600"]);
       expect(sizes.notice).toBe("16px");
       // Inline code at 0.9em and code blocks at 0.85em, as in the Book.
       expect(sizes.code).toEqual(["14.4px", "13.6px"]);

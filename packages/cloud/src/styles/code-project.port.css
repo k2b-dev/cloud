@@ -278,9 +278,7 @@
   min-width: 0;
 }
 .cp-ctx {
-  width: 320px;
   flex: none;
-  border-left: 1px solid var(--k2-line);
 }
 .cp-sec {
   padding: 20px 24px;
@@ -900,7 +898,7 @@ a.cp-sbtn {
 /* ── overview (code-ueberall v4 `overview()`, `.ov`, `.sx`, `.tb`, `.inl .rr`, `.kv`, `.cmd`): sections of 20/24/22
    with the section line between them, heads of 14/20 with a quiet count and "Alle … ›" at their end, rows without
    boxes (column head 36, row 40, two-line row 9/9, last row without line), last runs one baseline in 32 px, the side
-   column 300 px (260 px on a pane narrower than 880 px, the mockup's 1180 px window less rail and sidebar). Mockup
+   column starts at 300 px and can shrink to 260 px. Mockup
    values without a token: 12.5 px for paths, "Alle … ›", hints and failure sentences; the 104 px time column (96 px on
    the phone, not the mockup's 84: a run older than yesterday writes its date, "09.11. 07:00"). ── */
 .cp-ov .cp-sec {
@@ -913,7 +911,7 @@ a.cp-sbtn {
   border-top: 0;
 }
 .cp-ov .cp-ctx {
-  width: 300px;
+  width: clamp(260px, var(--cp-sidebar), 100% - 401px);
 }
 .cp-ov .cp-ctx .cp-sec {
   padding: 20px 24px 22px;
@@ -1096,9 +1094,6 @@ a.cp-sbtn {
   font-size: 12.5px;
 }
 @container cp (max-width: 880px) {
-  .cp-ov .cp-ctx {
-    width: 260px;
-  }
   /* The head keeps title and "Alle … ›" on one line; the description's source takes a full line under it. */
   .cp-ov .cp-sec h2 {
     flex-wrap: wrap;
@@ -1132,6 +1127,9 @@ a.cp-sbtn {
   }
 }
 @container cp (max-width: 640px) {
+  .cp-ov > .cp-main + * {
+    display: none;
+  }
   .cp-ov .cp-ctx {
     width: auto;
   }
@@ -1511,49 +1509,13 @@ a.cp-rrow:hover {
 .cp-versions {
   flex: 1;
 }
-.cp-vrow {
-  display: grid;
-  grid-template-columns: 7px minmax(0, 1fr);
-  column-gap: 10px;
-  padding: 8px 16px 8px 24px;
-  border-bottom: 1px solid var(--k2-line-subtle);
-  color: var(--k2-n950);
-}
-/* the oldest version, once the list has no more to load */
-.cp-vlist [data-last] > .cp-vrow {
-  border-bottom: 0;
-}
-.cp-vrow .cp-dot {
-  margin-top: 6px;
-}
-.cp-vt,
-.cp-vrow .cp-vm {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cp-vt b,
 .cp-exs b {
   font-weight: 500;
   color: var(--k2-n950);
 }
-.cp-vrow[aria-current="true"] {
-  background: var(--cp-tint2);
-}
-.cp-vrow:hover:not([aria-current="true"]) {
-  background: var(--k2-n50);
-}
-.cp-vrow:focus-visible {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: -2px;
-}
 .cp-vst {
   font: var(--k2-t-meta);
   color: var(--k2-n500);
-}
-.cp-vst[data-tone="warn"] {
-  color: var(--k2-warn-ink);
 }
 .cp-vst[data-tone="bad"] {
   color: var(--k2-bad);
@@ -1623,12 +1585,6 @@ a.cp-rrow:hover {
 }
 /* phone: the list alone; a chosen version (`&version=`) is its own page with the shell's way back, as a run */
 @container cp (max-width: 640px) {
-  .cp-vrow {
-    padding-left: 16px;
-  }
-  .cp-vrow[aria-current="true"] {
-    background: none;
-  }
   .cp[data-step="version"] .cp-head {
     display: none;
   }

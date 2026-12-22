@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { rule } from "./file-previews";
 
-test("finds files shown large in an application's own dialog, not in the Lightbox or on the page", async () => {
+test("both modal and embedded file previews use Lightbox and editors may keep FileView", async () => {
   const root = await mkdtemp(join(tmpdir(), "cloud-file-previews-rule-"));
   try {
     const files = {
@@ -19,7 +19,12 @@ test("finds files shown large in an application's own dialog, not in the Lightbo
         "  </PanelDialog>",
         "));",
       ].join("\n"),
-      // The same viewer on the page, and the Lightbox in a module that also opens a confirmation, are fine.
+      // A read-only viewer belongs in the embedded Lightbox, even next to an editor.
+      "packages/demo/src/Preview.tsx": "<><FileView file={file} load={load} /><FileView load={() => read()} save={save} /></>",
+      "packages/demo/src/old.ts": 'export { Lightbox as default } from "@k2b/ui";',
+      "packages/demo/src/alias.tsx": 'import { Lightbox as Gallery } from "@k2b/ui";',
+      "packages/demo/src/current.ts": 'export { Lightbox as default } from "@k2b/ui/v2";',
+      "packages/demo/src/Editor.tsx": "<Lightbox embedded items={files} renderers={null} />",
       "packages/demo/src/Report.tsx": '<section><PdfViewer data={blob} title="Report" /></section>',
       "packages/demo/src/Gallery.tsx": [
         "const confirm = () => prompts.dialog((close) => <p>Delete?</p>);",
@@ -38,6 +43,10 @@ test("finds files shown large in an application's own dialog, not in the Lightbo
       "packages/demo/src/AttachmentDialog.tsx:3",
       "packages/demo/src/AttachmentDialog.tsx:4",
       "packages/demo/src/AttachmentDialog.tsx:5",
+      "packages/demo/src/Preview.tsx:1",
+      "packages/demo/src/Report.tsx:1",
+      "packages/demo/src/alias.tsx:1",
+      "packages/demo/src/old.ts:1",
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });

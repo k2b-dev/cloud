@@ -39,14 +39,31 @@ or continues a line.
 | `maxLength` | `number` | none | Applies the native textarea limit. |
 | `spellcheck` | `boolean` | `true` | Controls browser spellcheck. |
 | `noToolbar` | `boolean` | `false` | Hides the toolbar without disabling shortcuts. |
-| `showStats` | `boolean` | `true` | Shows line, word, and character counts. Suppressed entirely while `disabled`. |
-| `variant` | `"default" \| "paper" \| "embedded"` | `"default"` | Matches the editor surface to its parent. `embedded` removes the outer border, radius, and shadow for an existing workspace surface. |
+| `showStats` | `boolean` | `false` for `subtle`, otherwise `true` | Shows line, word, and character counts. Suppressed entirely while `disabled`. |
+| `variant` | `"default" \| "paper" \| "embedded" \| "subtle"` | `"default"` | Matches the editor surface to its parent. `embedded` removes the outer border, radius, and shadow for an existing workspace surface. |
 | `font` | `"mono" \| "sans"` | `"mono"` | The font of the text, its highlighting, and the placeholder. `mono` suits Markdown source, such as a document; `sans` suits a message composer whose text later shows in the interface font. |
 | `fill` | `boolean` | `false` | Fills the available parent height instead of using `lines`. |
 
 Native form and accessibility properties include `name`, `id`, `"aria-label"`,
 `"aria-describedby"`, `required`, plus the shared `label`, `description`, and
 `error` field state.
+
+## Notes in a record
+
+Use `variant="subtle"` for a note among other fields. It shows formatted text
+at its natural height, up to 10 rem. Longer notes scroll inside that space.
+The preview displays image descriptions and link text without fetching images
+or opening links. Focus the field or click a word to start writing.
+
+```tsx
+<MarkdownEditor label="Note" variant="subtle" font="sans" value={note()} onValueChange={setNote} />
+```
+
+Editing uses the full height, including the formatting bar. Set
+`--k2b-markdown-height` on a parent to change both the limit and the editing
+height. Statistics are off by default in this variant. Escape or leaving the
+editor returns to the formatted text. The parent still owns saving and
+discarding the draft.
 
 ## Save controls
 
@@ -133,6 +150,12 @@ Both layers and the placeholder read one font from the editor's root, with the s
 spacing, and tab size, so the caret and the selection stay on the highlighted text in either `font`. For the same
 reason, inline code and code blocks inside the editor use the editor's font; they stand out by their marks and
 highlighting, not by a font of their own.
+
+The toolbar stays on one line. Formatting tools scroll sideways in narrow
+fields, keeping document actions such as Save and Close in view. The bar is
+26 px tall on a desktop without touch input. Touch screens keep a 45 px
+bar with 44 px targets even with a mouse attached. An active format changes
+the colour of its icon.
 
 The toolbar covers bold, italic, inline code, links, three heading levels,
 bulleted and numbered lists, and quotes. It includes matching keyboard

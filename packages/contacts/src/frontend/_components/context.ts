@@ -1,27 +1,14 @@
+import { navigate } from "@k2b/ssr/nav";
 import { type DetailSelectPayload, detailPanel } from "@k2b/stdlib/solid";
 import type { Contact } from "../../service";
 
 export const CONTACT_DETAIL_EVENT = "contacts-detail-select";
 export const CONTACT_NOTE_COMPOSE_EVENT = "contacts:note-compose";
-export const shouldHandleContactDetailClick = detailPanel.shouldHandleClick;
 
 export type ContactDetailPayload = DetailSelectPayload<Contact> & {
   bookId: string | null;
   favorite?: boolean;
   addressId?: string | null;
-};
-
-type TransitionDoc = Document & {
-  startViewTransition?: (callback: () => void) => void;
-};
-
-const withViewTransition = (callback: () => void) => {
-  const doc = document as TransitionDoc;
-  if (doc.startViewTransition) {
-    doc.startViewTransition(callback);
-    return;
-  }
-  callback();
 };
 
 /** Reads selected contact identifiers from URL query params. */
@@ -80,7 +67,8 @@ const commitSelectedContactUrl = (
   } else {
     url.searchParams.delete("contactBook");
   }
-  if (url.toString() !== window.location.href) history[historyMode === "replace" ? "replaceState" : "pushState"]({}, "", url.toString());
+  if (url.href !== window.location.href)
+    navigate(url.href, { replace: historyMode === "replace", scroll: "manual", viewTransition: false });
 };
 
 /** Updates detail params without navigation and notifies detail/list islands. */
@@ -92,10 +80,8 @@ export const setSelectedContactInUrl = (config: {
   history?: ContactHistoryMode;
   addressId?: string | null;
 }) => {
-  withViewTransition(() => {
-    commitSelectedContactUrl(config.contactId, config.bookId, config.history ?? "push", config.addressId);
-    dispatchContactDetailSelect(config.contact ?? null, config.contactId, config.bookId, config.favorite, config.addressId);
-  });
+  commitSelectedContactUrl(config.contactId, config.bookId, config.history ?? "push", config.addressId);
+  dispatchContactDetailSelect(config.contact ?? null, config.contactId, config.bookId, config.favorite, config.addressId);
 };
 
 /** Clears selected contact params from URL and closes the detail panel. */

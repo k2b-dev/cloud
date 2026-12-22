@@ -38,21 +38,44 @@ Write a dialog with as few words as it needs:
 
 ## Settings in one window
 
-Use `SettingsDialog` for several sections of one resource. Its navigation moves
-above the content on narrow screens. Visited panels keep their inputs and scroll
-positions. Use `settings.openDetail` for a separate item editor and
-`settings.ask` for an inline question. A linked settings page can keep its own
-navigation and place `SettingsBar` last in its pane. Below an `h2` on that page,
+Use `SettingsDialog` for several sections of one resource. Its `title` and
+`meta` identify the dialog for assistive technology. On desktop, the section
+list fills the left side. The selected label heads the form on the right
+unless the tab supplies a longer `heading`.
+On a phone, a section picker takes the place of both the list and the heading.
+Give every section a distinct label that makes sense without its group.
+Put fields directly in the panel or give groups distinct `Section` titles.
+
+Render the dialog when the user opens settings and unmount it in `onClose`.
+It provides its own window. Give each tab a unique, stable `id` of up to
+64 characters. Start with an ASCII letter, then use ASCII letters, digits,
+hyphens or underscores. Use `initialTab` for the opening section. If the ID is
+missing or unknown, the first available section opens. Arrow keys move between
+categories, and Home and End go to the first and last.
+
+For a shortcut inside a panel, read `const dialog = useSettingsDialog()`
+in the component. Call `dialog?.openTab(id)` in the click handler to focus
+the target tab or the phone picker. The dialog ignores a missing category
+and keeps the current panel open during a save, confirmation or detail view.
+
+Visited panels keep their inputs and scroll positions. Discard and Save appear
+at the bottom right of the form when any section has changes. A failed save
+keeps the draft and the error visible across section changes. The close button
+and Escape ask before discarding changes. Closing returns focus to the opener.
+Use `settings.openDetail` for a separate item editor and `settings.ask` for an
+inline question.
+
+When permissions change, remove the unavailable tab from `tabs`. This
+unmounts its panel. If it was selected, the first available tab takes its
+place. Adding a tab keeps the current category selected. Register a
+category's save inside its component when the save must
+end with that category. Other sections keep their drafts.
+
+A linked settings page can keep its own navigation and place `SettingsBar` last
+in its pane. Below an `h2` on that page,
 wrap a group of fields and sections in `SettingsContent`. It keeps the same
 compact spacing and puts section titles at level three. The page still owns
 scrolling. Inside a dialog tab, the tab already provides that layout.
-
-Group related tabs under short labels. The active tab uses the app accent.
-Keep each label meaningful on its own because group headings disappear
-when the tabs move above the panel. Each panel starts with its tab label
-as an `h3`. Put fields directly in the panel or give groups distinct
-`Section` titles. They become smaller `h4` headings. The panel sets one
-shared edge for the title, fields, group labels and avatars.
 
 ```tsx
 const settings = createSettings();
@@ -68,7 +91,7 @@ settings.add({
 });
 
 return (
-  <SettingsDialog title="Project settings" icon="folder" settings={settings} onClose={close}
+  <SettingsDialog title="Project settings" meta={draft.stored().name} settings={settings} onClose={close}
     tabs={[{
       id: "general", label: "General", icon: "id",
       content: () => (
@@ -76,6 +99,9 @@ return (
           <Input value={draft.value().name} onInput={name => draft.set("name", name)} />
         </Field>
       ),
+    }, {
+      id: "access", label: "Access", icon: "shield",
+      content: () => <ProjectAccess settings={settings} project={project} />,
     }]}
   />
 );
@@ -119,23 +145,67 @@ The one dialog: 480 px in the middle of the window (560 px by itself when its fo
 
 A question opened from a native popover keeps that popover and its draft open; answering or Escape returns focus to the control inside it, and a second Escape closes the popover.
 
+### SearchDialog
+
+Use this frame for an app-wide search. Supply the field, results and a visible close button. The first text field gets focus when the dialog opens.
+
+<Props of="SearchDialog" />
+
+In this excerpt, `results` renders the matches for the current query. Keep the field mounted while loading and show a retry in the results area if the request fails.
+
+```tsx
+import { Bar, Button, Input, Pane, SearchDialog } from "@k2b/ui/v2";
+import { createSignal, type JSX } from "solid-js";
+
+export function Search(props: { results: (query: string) => JSX.Element }) {
+  const [open, setOpen] = createSignal(false);
+  const [query, setQuery] = createSignal("");
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Search</Button>
+      <SearchDialog label="Search projects" open={open()} onOpenChange={setOpen}>
+        <Pane head={
+          <Bar
+            start={<Input type="search" label="Project name" value={query()} onInput={setQuery} />}
+            end={<Button onClick={() => setOpen(false)}>Close</Button>}
+          />
+        }>
+          {props.results(query())}
+        </Pane>
+      </SearchDialog>
+    </>
+  );
+}
+```
+
+On a phone the dialog fills the screen. If a result opens a preview inside it, handle Escape in the preview and call `event.preventDefault()` to return to the results. The next Escape closes the dialog and restores focus to the opener.
+
 ### Toast
+
+On phones, a toast moves above an open menu so you can still tap its entries.
 
 Call `const toast = useToast()` in the component. To confirm a deletion, use `toast("„Regal Archiv“ gelöscht", { undo })`. The message stays for five seconds. `undo` adds "Rückgängig" and `retry` adds "Erneut versuchen". For a custom action, pass `action: { label: "Anzeigen", onClick }` or a link such as `action: { label: "Zum Ziel", href }`. The link supports opening in a new tab. Invoking the action closes the toast. If several actions are supplied, only the first of `retry`, `undo` and `action` appears. The `status` option sets the icon. Assistive technology announces `bad` immediately.
 
 While a toast with `undo` stands, Ctrl+Z (⌘Z on a Mac) presses its "Rückgängig", as a click would. With several, the newest one answers. The key does nothing while the person types in a field, in editable text, or in a dialog, where the field or the dialog keeps its own Undo, and nothing once the toast has gone. The app adds no key handler of its own.
 
-Use `title` when a result needs a second line to explain what remains, as in `toast("Ein Rest steht oben.", { title: "2 Paare zugeordnet", status: "ok" })`. The heading uses one to four words without a full stop. The detail wraps underneath in smaller, lighter text. Assistive technology reads the heading first. On narrow screens the heading may wrap beside the action.
+Use `title` when a result needs a second line to explain what remains, as in `toast("Ein Rest steht oben.", { title: "2 Paare zugeordnet", status: "ok" })`. The heading uses one to four words without a full stop. The detail wraps underneath in smaller, lighter text. Assistive technology reads the heading first. The action starts on its own line below the message, aligned with the text. The close button stays at the top right.
 
 `keep` holds a toast with `retry` or `undo` until it is closed (its close button, or Escape after F6 reaches it, or a swipe on the phone; closing runs nothing) or its button is pressed, instead of five seconds. Use it when the deed carries input the person would otherwise lose, such as a text whose dialog has closed. Without `retry` or `undo` it does nothing: a report alone never stays. A kept toast still goes with the page's Workspace, so it never stays across a page change.
 
 Toasts have a white surface in both themes. A simple report such as `toast("Kopiert", { status: "ok" })` shows just an icon and the message. Repeating the same report replaces it and starts the five seconds again. Each action keeps its own toast, even if the labels match.
 
+Without a `Workspace`, islands on the same page still share one stack.
+The newest Undo action answers the keyboard. When a component leaves,
+its messages disappear and the other components keep theirs. If two
+components show the same report, the last one to show it owns it.
+
 A toast with a title, an action or an error includes a close button. Closing leaves its action untouched. F6 focuses the stack, Escape closes the focused toast, and hovering or focusing pauses the timer. A green check indicates success, a red alert indicates failure, and a neutral information icon accompanies other reports.
 
-News that no element shows as it happens, such as a run that changed its state, is only said: `announce("Lauf 3 ist fertig.")` puts it in the live region that every `Workspace` brings; with several Workspaces the first one shown takes it. The same news twice is said twice, a burst is said as its last news and at least once a second, and said news leaves the region after five seconds. `{ assertive: true }` is for news that cannot wait, such as a run that failed.
+Use `announce("Lauf 3 ist fertig.")` to tell a screen reader about a change that no focused control reports. Reserve `{ assertive: true }` for an urgent update, such as a failed run. A toast already announces its own message.
 
-Pending news stays with its document. Removing a Workspace during a burst lets another region in that document take the news; closing the document cancels it.
+The first visible `Workspace` receives the update. A page without one prepares its own live regions. All islands in the document share these regions, even when they load the library separately. If a Workspace closes before delivery, the next visible region receives the update. Closing the document cancels pending updates.
+
+Within a burst, only the last update of each priority is announced. A continuous stream produces an update at least once a second. Two separate bursts can repeat the same text. Updates leave the region after five seconds. On pages that also use the original `@k2b/ui` entry, individual confirmations such as copying a link remain independent.
 
 <Props of="ToastOptions" />
 
@@ -167,4 +237,4 @@ A dialog with steps (a wizard) is not there either; write `// k2b-ui gap: dialog
 
 ## Next
 
-[States and notices](/en/ui/v2/states-and-notices)
+[Record and detail](/en/ui/v2/record-and-detail)

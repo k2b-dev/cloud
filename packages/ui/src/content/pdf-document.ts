@@ -1,20 +1,22 @@
 /**
  * Loads the PDF engine behind `PdfViewer`. The engine is pdf.js with a little glue, bundled once by the @k2b/ui build
- * into its own module next to the pdf.js worker. A host's bundler copies both as files and never bundles pdf.js
+ * into its own module next to the pdf.js worker and image decoders. A host's bundler copies these files without bundling pdf.js
  * itself, so no page or script carries it until a document opens.
  */
 /// <reference path="./pdf-worker.d.ts" />
-// The build points these at its prebuilt `pdf-viewer-engine.js` and the worker copy `pdf-viewer-worker.js`.
+// The build points these at its `pdf-viewer-*.js` assets. The host can rename each file independently.
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs" with { type: "file" };
+import jbig2Url from "pdfjs-dist/wasm/jbig2.wasm" with { type: "file" };
+import openjpegUrl from "pdfjs-dist/wasm/openjpeg.wasm" with { type: "file" };
 // @ts-expect-error TypeScript reads a `type: "file"` import as a module import; the engine module has no default export.
 import engineUrl from "./pdf-engine.ts" with { type: "file" };
-import { PDF_LIMITS, type PdfDocumentHandle, pdfTooLarge } from "./pdf-limits";
+import { PDF_LIMITS, type PdfAssets, type PdfDocumentHandle, pdfTooLarge } from "./pdf-limits";
 
 export type { PdfDocumentHandle, PdfPageImage, PdfPageSize } from "./pdf-limits";
 export { PDF_LIMITS, PDF_TOO_LARGE, pageImageWidth } from "./pdf-limits";
 
 type PdfEngine = {
-  openPdf: (data: ArrayBuffer, signal: AbortSignal, workerUrl: string) => Promise<PdfDocumentHandle | null>;
+  openPdf: (data: ArrayBuffer, signal: AbortSignal, assets: PdfAssets) => Promise<PdfDocumentHandle | null>;
 };
 
 const isEngine = (value: unknown): value is PdfEngine =>
@@ -32,5 +34,5 @@ export const openPdfDocument = async (data: Blob | ArrayBuffer, signal: AbortSig
   if (!isEngine(engine)) throw new Error("The PDF engine could not be loaded");
   // Closed while the engine loaded: parse nothing.
   if (signal.aborted) return null;
-  return engine.openPdf(bytes, signal, workerUrl);
+  return engine.openPdf(bytes, signal, { worker: workerUrl, openjpeg: openjpegUrl, jbig2: jbig2Url });
 };

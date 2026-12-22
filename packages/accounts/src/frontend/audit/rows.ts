@@ -10,7 +10,8 @@ export type AuditRow = {
   /** The day the event belongs to ("Heute", "Gestern", "18. Nov. 2026") and its time on that day. */
   day: string;
   time: string;
-  actor: { label: string; userId: string | null; provider: string | null };
+  at: string;
+  actor: { label: string; userId: string | null };
   action: { label: string; code: string };
   target: { label: string; kind: string; type: string | null; href: string | null };
   outcome: AuditOutcome;
@@ -61,10 +62,10 @@ export const auditRows = (
       id: String(event.id),
       day: date === today ? context.today : date === yesterday ? context.yesterday : date,
       time: clock.format(instant),
+      at: event.createdAt,
       actor: {
         label: actorLabel(event.actor),
         userId: event.actor.userId,
-        provider: event.actor.provider === "ipa" ? "FreeIPA" : event.actor.provider === "local" ? t.local : event.actor.provider,
       },
       action: { label: actionLabel(event.action, t), code: event.action },
       target: {
@@ -83,15 +84,3 @@ export const auditRows = (
     };
   });
 };
-
-/** The mark of what an event was done to, in the colour of its kind: a person, a group, an agent, an approval. */
-export const targetMark = (type: string | null): { icon: string; color?: string } =>
-  type === "user"
-    ? { icon: "user", color: "#2563eb" }
-    : type === "group"
-      ? { icon: "users-group", color: "#7c3aed" }
-      : type === "service_account" || type === "service_account_credential"
-        ? { icon: "robot", color: "#0e7490" }
-        : type === "ai_approval"
-          ? { icon: "checks", color: "#8e1b6f" }
-          : { icon: "target" };

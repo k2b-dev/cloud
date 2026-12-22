@@ -9,6 +9,7 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { userScope, withAuthority } from "../service/access.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { pulseCapabilities } from "../capabilities";
+import { sqlTables } from "../frontend/workspace/sql-tables";
 import { newShortId } from "../lib/short-id";
 import { createBaseLifecycle } from "../service/base-lifecycle";
 import { listSources } from "../service/source-management";
@@ -137,6 +138,11 @@ suite("SQL HTTP and agent capability share the base read boundary", () => {
         const query = `SELECT * FROM ${q(base.database)}.${q(view)}${readViewArguments(view)} LIMIT 1`;
         const response = await person.request(base, "/sql", { body: { sql: query } });
         expect(response.status).toBe(200);
+        const result = await response.json();
+        expect({ view, columns: result.columns }).toEqual({
+          view,
+          columns: Object.entries(sqlTables[view]).map(([name, type]) => ({ name, type })),
+        });
         expect(await pulseCapabilities.queries["sql.run"].run({ baseId: base.shortId, sql: query }, context)).toMatchObject({ ok: true });
       }
       // Authenticated HTTP rate limits key on the user, not x-forwarded-for.
@@ -191,40 +197,24 @@ suite("SQL HTTP and agent capability share the base read boundary", () => {
     }
   }, 120_000);
 
-  test("HTTP read lists and runs; saved changes need write; base settings need admin", async () => {
+  test("readers can run SQL, base settings need admin and saved query routes are gone", async () => {
     const base = await fixtureBase(),
       person = await createActor("SQL permission fixture");
     const grant = await grantUser(base, person.id, "read");
     try {
       await createBaseLifecycle(store)(base.id);
       expect((await person.request(base, "/sql", { body: { sql: "SELECT 1" } })).status).toBe(200);
-      expect((await person.request(base, "/queries", { method: "GET" })).status).toBe(200);
-      const saved = { name: "Fixture", sql: "SELECT 1" };
-      expect((await person.request(base, "/queries", { body: saved })).status).toBe(403);
       await sql`UPDATE auth.access SET permission='write' WHERE id=${grant}::uuid`;
-      const created = await person.request(base, "/queries", { body: saved });
-      expect(created.status).toBe(201);
-      const row = (await created.json()) as { id: string; revision: number };
       expect((await person.request(base, "", { method: "PATCH", body: { timezone: "Europe/Berlin" } })).status).toBe(403);
-      await sql`UPDATE auth.access SET permission='read' WHERE id=${grant}::uuid`;
-      expect(
-        (await person.request(base, `/queries/${row.id}`, { method: "DELETE", body: { expectedRevision: row.revision } })).status,
-      ).toBe(403);
-      expect(
-        (
-          await person.request(base, `/queries/${row.id}`, {
-            method: "PATCH",
-            body: { expectedRevision: row.revision, name: "Changed", sql: "SELECT 1" },
-          })
-        ).status,
-      ).toBe(403);
       await sql`UPDATE auth.access SET permission='admin' WHERE id=${grant}::uuid`;
       const updated = await person.request(base, "", { method: "PATCH", body: { timezone: "Europe/Berlin" } });
       expect(updated.status).toBe(200);
       expect(await updated.json()).toMatchObject({ timezone: "Europe/Berlin", shortId: base.shortId });
-      expect(
-        (await person.request(base, `/queries/${row.id}`, { method: "DELETE", body: { expectedRevision: row.revision } })).status,
-      ).toBe(200);
+      for (const method of ["GET", "POST", "PATCH", "DELETE"]) {
+        for (const path of ["/queries", "/queries/Query1"]) {
+          expect((await person.request(base, path, { method })).status).toBe(404);
+        }
+      }
     } finally {
       await cleanupFixtureBase(base);
       await sql`DELETE FROM auth.users WHERE id=${person.id}::uuid`;

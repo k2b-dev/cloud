@@ -4,7 +4,7 @@ import { useUiMessages } from "../intl/messages";
 import { useDialog, useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { measureColumnGrip } from "./behavior/table-grip";
-import { custom } from "./marks";
+import { custom, Icon } from "./marks";
 import { ConfirmDialog, type ConfirmOptions, usePhone } from "./overlays";
 import { resolveRailWords } from "./rail-messages";
 import { pairable, seamPane } from "./seam-pane";
@@ -62,6 +62,41 @@ const Parts = (props: {
     setSide({ pane, trigger });
     setSideOpen(true);
   });
+  let sideFocus: Element | null = null;
+  const closeForResize = () => {
+    if (!sideOpen()) return;
+    sideFocus = document.activeElement;
+    setSideOpen(false);
+  };
+  // The split can grow without resizing the workspace. Its button disappears then. A hidden column has no scroll
+  // range, so keep its last visible position across moves, even when crossing from a sheet to a drawer.
+  createRenderEffect(() => {
+    const current = side();
+    if (!current) return;
+    const { pane, trigger } = current;
+    const scroll = pane.querySelector<HTMLElement>(":scope > .k2-scroll");
+    let top = 0;
+    const remember = () => {
+      // WebKit can already scroll the outgoing sheet when the split has gained room for the pane.
+      if (scroll?.clientHeight && (!sideOpen() || !pane.clientHeight)) top = scroll.scrollTop;
+    };
+    const leave = (event: FocusEvent) => {
+      if (!event.relatedTarget && !pane.getClientRects().length) trigger.focus({ preventScroll: true });
+    };
+    const sizes = new ResizeObserver(() => {
+      if (!trigger.getClientRects().length) closeForResize();
+      if (top && scroll?.clientHeight && !scroll.scrollTop) scroll.scrollTop = top;
+    });
+    sizes.observe(trigger);
+    if (scroll) sizes.observe(scroll);
+    scroll?.addEventListener("scroll", remember);
+    pane.addEventListener("focusout", leave);
+    onCleanup(() => {
+      sizes.disconnect();
+      scroll?.removeEventListener("scroll", remember);
+      pane.removeEventListener("focusout", leave);
+    });
+  });
 
   // The drawer holds the sidebar's one stable box while it is open (the column is hidden then) and gives it back when it
   // closes: what Solid renders in it keeps rendering there, islands in it stay alive, and its scroll position and open
@@ -79,7 +114,7 @@ const Parts = (props: {
           refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
           setOpen(false);
         }
-        setSideOpen(false);
+        closeForResize();
         setSheet(next);
       },
       { defer: true },
@@ -116,11 +151,7 @@ const Parts = (props: {
   // When the window grows while the drawer is open, the sidebar is a column again and the drawer closes. Its button is
   // gone then, so a focus inside the drawer goes to the column's current entry once the entries are back there. Where a
   // host's bar takes the navigation instead (a hosted workspace under 64rem), it goes to the host's button for it.
-  // The same holds for a context column's drawer: where its split no longer stacks it, its button is gone, and the
-  // column stands beside again.
   const sizes = new ResizeObserver(() => {
-    const trigger = side()?.trigger;
-    if (sideOpen() && trigger && trigger.getClientRects().length === 0) setSideOpen(false);
     if (!open() || !toggle || toggle.getClientRects().length > 0) return;
     refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
     setOpen(false);
@@ -159,8 +190,8 @@ const Parts = (props: {
     );
   };
 
-  // The drawer holds the column's scroller while it is open and gives it back when it closes, as it does the sidebar's
-  // body: what Solid renders in it keeps rendering there. A pane of its own around it keeps the column's look.
+  // Move the whole content, including Solid's markers between the head, status and scroller. The split keeps its
+  // pane and gets the live nodes back in their current order, including anything that changed while open.
   const Side = (props: { pane: HTMLElement; trigger: HTMLElement; sheet?: boolean }) => {
     const overlay = props.sheet
       ? useDialog(() => ({ open: sideOpen(), onOpenChange: setSideOpen, presentation: "sheet" }))
@@ -168,12 +199,13 @@ const Parts = (props: {
     onCleanup(overlay.bindTrigger(props.trigger));
     const pane = props.pane;
     const hold = (column: HTMLElement) => {
-      const scroll = pane.querySelector<HTMLElement>(":scope > .k2-scroll");
-      if (!scroll) return;
-      const next = scroll.nextSibling;
-      column.append(scroll);
+      column.append(...pane.childNodes);
       onCleanup(() => {
-        if (pane.isConnected) pane.insertBefore(scroll, next?.parentNode === pane ? next : null);
+        const held = sideFocus;
+        sideFocus = null;
+        if (!pane.isConnected) return;
+        pane.append(...column.childNodes);
+        if (held instanceof HTMLElement && pane.contains(held)) requestAnimationFrame(() => held.focus({ preventScroll: true }));
       });
     };
     return (
@@ -188,6 +220,9 @@ const Parts = (props: {
         <Show when={props.sheet}>
           <div class="k2-dialog-grip" aria-hidden="true" />
         </Show>
+        <overlay.Close class="k2-btn" data-variant="ghost" data-icon-only="" data-k2-side-close="" aria-label={t().close} title={t().close}>
+          <Icon name="x" />
+        </overlay.Close>
         <section ref={hold} class="k2-pane" data-side="" />
       </overlay.Popup>
     );

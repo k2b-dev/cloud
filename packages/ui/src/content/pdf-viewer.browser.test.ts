@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../test/browser";
-import { pdfFixture } from "../../test/pdf-fixture";
+import { pdfFixture, scanFixture } from "../../test/pdf-fixture";
 import { expectCompactPills, measurePills } from "../../test/pill";
 
 // pdf.js draws real pages only in a real browser, so the shipped browser build renders a generated 40-page PDF here.
@@ -18,7 +18,7 @@ const result = await Bun.build({
   files: {
     [entry]: `
     import { createComponent, render } from "solid-js/web";
-    import { PdfViewer } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+    import { PdfThumbnails, PdfViewer } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
     // "?doc=text" shows a six-page document dense with text instead of the 40-page one.
     const data = await (await fetch(new URLSearchParams(location.search).get("doc") === "text" ? "/text.pdf" : "/doc.pdf")).arrayBuffer();
     const short = await (await fetch("/short.pdf")).arrayBuffer();
@@ -55,7 +55,11 @@ const result = await Bun.build({
     const source = query.has("request")
       ? { get request() { return request(); }, autoLoad: true }
       : { get data() { return shown(); } };
-    render(() => createComponent(PdfViewer, mergeProps(source, { title: "Fixture", fit: query.get("fit") ?? undefined, open: query.has("open") || undefined, zoom: query.get("zoom") === "0" ? false : undefined, onError: (error) => window.pdfErrors.push(String(error)) })), app);
+    const report = (error) => window.pdfErrors.push(String(error));
+    if (query.has("tiles")) render(() => createComponent(PdfThumbnails, { get data() { return shown(); }, title: "Pages", onError: report }), app);
+    else render(() => createComponent(PdfViewer, mergeProps(source, { title: "Fixture", fit: query.get("fit") ?? undefined,
+      page: query.has("first") ? 0 : undefined, open: query.has("open") || undefined,
+      zoom: query.get("zoom") === "0" ? false : undefined, onError: report })), app);
   `,
   },
   target: "browser",
@@ -87,7 +91,11 @@ const load = async (search = "", viewport = { width: 1000, height: 800 }, drawn 
   const page = await browser.newPage({ viewport });
   await page.route(`${origin}**`, (route) => {
     const path = new URL(route.request().url()).pathname.slice(1);
-    if (path === "doc.pdf") return route.fulfill({ body: Buffer.from(pdf), contentType: "application/pdf" });
+    if (path === "doc.pdf")
+      return route.fulfill({
+        body: new URLSearchParams(search).has("scan") ? scanFixture("blank-then-oversized") : Buffer.from(pdf),
+        contentType: "application/pdf",
+      });
     if (path === "short.pdf") return route.fulfill({ body: Buffer.from(shortPdf), contentType: "application/pdf" });
     if (path === "text.pdf") return route.fulfill({ body: Buffer.from(textPdf), contentType: "application/pdf" });
     const asset = assets.get(path);
@@ -127,7 +135,7 @@ const watchFrames = (page: Page, index?: string) =>
 const framesSeen = (page: Page): Promise<Frames> => page.evaluate(() => (window as unknown as { pdfFrames: Frames }).pdfFrames);
 
 describe("@k2b/ui PdfViewer", () => {
-  test("pdf.js never enters a host's bundle: the engine and its worker arrive as files", () => {
+  test("pdf.js never enters a host's bundle: the engine, worker and decoders arrive as files", () => {
     const bundled = Object.values(result.metafile!.outputs).some((output) =>
       Object.keys(output.inputs).some((path) => path.includes("pdfjs-dist")),
     );
@@ -135,7 +143,40 @@ describe("@k2b/ui PdfViewer", () => {
     const files = [...assets.keys()];
     expect(files.some((file) => file.startsWith("pdf-viewer-engine"))).toBe(true);
     expect(files.some((file) => file.startsWith("pdf-viewer-worker"))).toBe(true);
+    expect(files.some((file) => file.startsWith("pdf-viewer-openjpeg") && file.endsWith(".js"))).toBe(true);
+    expect(files.some((file) => file.startsWith("pdf-viewer-jbig2") && file.endsWith(".js"))).toBe(true);
   });
+
+  test("a real blank page remains a valid preview", async () => {
+    const page = await load("?scan&first");
+    try {
+      await page.locator('.k2b-pdf-viewer[data-state="shown"]').waitFor();
+      expect(await page.evaluate(() => "pdfErrors" in window && window.pdfErrors)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  for (const tiles of [false, true])
+    test(`an oversized scan on a later page is reported by ${tiles ? "PdfThumbnails" : "PdfViewer"}`, async () => {
+      const page = await load(tiles ? "?scan&tiles" : "?scan&open", undefined, false);
+      try {
+        if (tiles) await page.getByText("The pages could not be shown.").waitFor();
+        else await page.getByRole("button", { name: "Open in new tab" }).waitFor();
+        await page.locator(tiles ? ".k2b-pdf-thumbnails__failed" : '.k2b-pdf-viewer[data-state="undrawable"]').waitFor();
+        expect(await page.evaluate(() => "pdfErrors" in window && window.pdfErrors)).toEqual([expect.stringContaining("PdfTooLargeError")]);
+        await page.evaluate(() => {
+          if (!("pdfShow" in window) || typeof window.pdfShow !== "function") throw new Error("Missing document picker");
+          window.pdfShow("short");
+        });
+        await page
+          .locator(tiles ? ".k2b-pdf-thumbnails li:nth-child(3) img" : '.k2b-pdf-viewer[data-state="shown"] [data-pdf-page="0"] img')
+          .waitFor();
+        expect(await page.evaluate(() => "pdfErrors" in window && window.pdfErrors)).toHaveLength(1);
+      } finally {
+        await page.close();
+      }
+    });
 
   test("keeps every page's box, draws only pages near the view, and lays their text over them", async () => {
     const page = await load();

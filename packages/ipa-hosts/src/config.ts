@@ -26,6 +26,7 @@ export const app = defineApp({
   },
   appearance: { accent: "#7e22ce", background: { from: "#9333ea", to: "#7e22ce", angle: 135 } },
   basePath: "/admin/ipa-hosts",
+  pageSwap: ["/admin/ipa-hosts"],
   baseUrl: "http://app-ipa-hosts:3000",
   adminHref: "/admin/ipa-hosts",
   widgets: [

@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
-import type { Browser, Page, Route } from "playwright";
-import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import type { Browser, Locator, Page, Route } from "playwright";
+import { publishedDetails } from "../../../../scripts/fixtures/panel-references";
+import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { mailSharedDraftMessages } from "../lib/draft-document-client";
+import { health, operations } from "./_components/mail-operations.test-fixture";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { context as mailboxContext } from "./_components/mailbox-settings.test-fixture";
-import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // Mail's mailbox on the @k2b/ui v2: the real island and controller with the mockup's data. The boxes of its
@@ -14,36 +16,25 @@ import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 setSystemTime(new Date(MAIL_V2_NOW));
 const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-server");
 
+const startReply = async (page: Page) => {
+  const start = page.locator(".mail-start");
+  if (await start.isVisible()) await start.getByRole("button", { name: "Antworten", exact: true }).click();
+  await page.locator(".mail-write [contenteditable=true]").first().waitFor({ timeout: 9000 });
+};
+
 const mockup: Record<number, Record<string, [selector: string, box: string]>> = {
   1440: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "250,1 1125x56"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,57 432x73"],
+    row: ['[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]', "250,57 432x73"],
     // the reader head is `RecordHead` (its measures since #5517; it scrolls away with the thread, cloud-dev/mail-composer-v4 v2)
     // without a row of its own for who reads along (cloud-dev/mail-v3-study v3, V4)
-    readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x140"],
+    readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x90"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x44"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "0,44 390x73"],
+    row: ['[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]', "0,44 390x73"],
   },
-};
-
-/** Pins only the page's Date to the server's frozen instant, so SSR and hydration name the same day (timers run). */
-const pinPageClock = (at: number) => {
-  const RealDate = Date;
-  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
-  class PinnedDate extends RealDate {
-    constructor(...args: ConstructorParameters<DateConstructor> | []) {
-      if (args.length === 0)
-        super(RealDate.now() + offset); // real clock: flows from the pinned instant
-      else super(...(args as ConstructorParameters<DateConstructor>));
-    }
-    static override now() {
-      return RealDate.now() + offset; // real clock: flows from the pinned instant
-    }
-  }
-  globalThis.Date = PinnedDate as DateConstructor;
 };
 
 let server: Awaited<ReturnType<typeof startMailV2Server>>;
@@ -82,7 +73,8 @@ const open = async (
   return page;
 };
 /** A conversation of the list (the reader's message heads are rows too). */
-const row = (page: Page, sender: string) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"]', { hasText: sender });
+const row = (page: Page, sender: string) =>
+  page.locator('[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]', { hasText: sender });
 /** The row's own link that opens its conversation; it takes the focus. */
 const rowLink = (page: Page, sender: string) => row(page, sender).locator(":scope > a[href]");
 /** Starts a selection as the keys do (Space on a row's link) and waits for the selection bar (mail v3, V2). */
@@ -100,6 +92,271 @@ const selectAll = async (page: Page) => {
 const focusedRow = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-k2-part="Row"]')?.textContent ?? "");
 
 describe("Mail on the v2", () => {
+  for (const width of [1440, 390])
+    test(`windows the inbox and reaches the next page by keyboard at ${width} px`, async () => {
+      const page = await open(MAIL_V2_PATH + "?paged", width);
+      try {
+        await settled(page);
+        const list = page.locator('[data-k2-part="VirtualList"]');
+        const items = list.getByRole("listitem");
+        expect(await items.count()).toBeLessThan(50);
+        // all-forms: virtualization must never nest another list or list item, even offscreen.
+        expect(await items.getByRole("listitem").count()).toBe(0);
+        expect(await list.getByRole("list").count()).toBe(0);
+        const next: string[] = [];
+        page.on("request", (request) => {
+          const url = new URL(request.url());
+          if (url.pathname.endsWith("/workspace-list")) next.push(url.searchParams.get("href") ?? "");
+        });
+        await rowLink(page, "Holzwerk Brandt").press("End");
+        await list.locator('[aria-setsize="100"]').first().waitFor({ timeout: 5000 });
+        expect(next).toHaveLength(1);
+        expect(next[0]).toContain("cursor=next50");
+        expect(await focusedRow(page)).toContain("Paged50");
+        await page.keyboard.press("End");
+        const last = list.locator('[aria-posinset="100"]');
+        await last.locator("a:focus").waitFor({ timeout: 5000 });
+        await settled(page);
+        expect(await focusedRow(page)).toContain("Paged100");
+        await last.getByRole("link").click({ trial: true, timeout: 5000 });
+        expect(await items.count()).toBeLessThan(50);
+        expect(await list.locator('[aria-posinset="1"]').count()).toBe(0);
+        await page.keyboard.press("Home");
+        await rowLink(page, "Holzwerk Brandt").and(page.locator(":focus")).waitFor({ timeout: 5000 });
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const activation of ["click", "Enter"])
+    test(`a failed continuation keeps the inbox and retries at the same cursor by ${activation}`, async () => {
+      const page = await open(MAIL_V2_PATH + "?paged");
+      try {
+        const requests: string[] = [];
+        await page.route("**/Box001/workspace-list?*", (route) => {
+          requests.push(new URL(route.request().url()).searchParams.get("href") ?? "");
+          return requests.length === 1 ? route.fulfill({ status: 503 }) : route.continue();
+        });
+        await rowLink(page, "Holzwerk Brandt").press("End");
+        const list = page.locator('[data-k2-part="VirtualList"]');
+        const retry = list.getByRole("button", { name: "Erneut versuchen", exact: true });
+        await retry.waitFor({ timeout: 5000 });
+        expect(await focusedRow(page)).toContain("Paged50");
+        if (activation === "Enter") await retry.press("Enter");
+        else await retry.click();
+        await list.locator('[aria-posinset="51"] a:focus').waitFor({ timeout: 5000 });
+        expect(await focusedRow(page)).toContain("Paged51");
+        expect(requests).toHaveLength(2);
+        expect(requests[0]).toContain("cursor=next50");
+        expect(requests[1]).toBe(requests[0]);
+        expect(await retry.count()).toBe(0);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const width of [1440, 390])
+    test(`closing the reader reveals a conversation outside the first window at ${width} px`, async () => {
+      const page = await open(MAIL_V2_PATH + "?paged", width);
+      try {
+        await rowLink(page, "Holzwerk Brandt").press("End");
+        const list = page.locator('[data-k2-part="VirtualList"]');
+        await list.locator('[aria-setsize="100"]').first().waitFor({ timeout: 5000 });
+        const link = list.locator('[aria-posinset="50"] a');
+        await link.press("Enter");
+        await page.waitForURL(/conversation=Paged50/, { timeout: 5000 });
+        const reader = page.locator('[data-k2-part="Pane"][data-detail]');
+        await reader.waitFor({ timeout: 5000 });
+        if (width === 390) await reader.getByRole("link", { name: "Alle E-Mails", exact: true }).click({ timeout: 5000 });
+        else {
+          // Move focus into the reader first. A virtual list keeps a focused row mounted even when it scrolls out.
+          await reader.getByRole("button").first().focus({ timeout: 5000 });
+          await settled(page);
+          await page.locator('[data-scroll-preserve^="mail-list-"]').evaluate((pane) => {
+            pane.scrollTop = 0;
+          });
+          await link.waitFor({ state: "detached", timeout: 5000 });
+          await page.keyboard.press("Escape");
+        }
+        await page.waitForURL((url) => !url.searchParams.has("conversation"), { timeout: 5000 });
+        await link.and(page.locator(":focus")).waitFor({ timeout: 5000 });
+        await settled(page);
+        const hit = await link.evaluate((a) => {
+          // The empty anchor's ::after covers the whole row. Hit the visible subject beneath it.
+          const row = a.closest('[data-k2-part="Row"]')!;
+          const box = row.querySelector(".k2-row-l2")!.getBoundingClientRect();
+          const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return {
+            clickable: a.contains(at),
+            hit: at?.className,
+            subject: box.toJSON(),
+            row: row.getBoundingClientRect().toJSON(),
+            offset: row.closest("[data-scroll-preserve]")?.scrollTop,
+          };
+        });
+        expect(hit, "the returned row is visible and clickable").toMatchObject({ clickable: true });
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const pane of [false, true])
+    test(`message previews stay open across the gap ${pane ? "beside the reader" : "in the table"}`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?longParticipant=1${pane ? "&conversation=Demo01" : ""}`);
+      try {
+        await settled(page);
+        const item = row(page, "Jonas Hartwig");
+        expect((await item.boundingBox())!.height).toBe(pane ? 73 : 48);
+        expect(await item.getByRole("link").count()).toBe(1);
+        const tagged = row(page, "Holzwerk Brandt");
+        await tagged.locator(".k2-chip").first().waitFor({ state: "visible" });
+        await tagged
+          .locator(".k2-row-marks")
+          .getByText("Wartet", { exact: true })
+          .waitFor({ state: pane ? "hidden" : "visible" });
+        const type = (el: Element) => {
+          const s = getComputedStyle(el);
+          return [s.fontSize, s.lineHeight, s.fontWeight, s.color];
+        };
+        expect(await item.locator(".k2-row-l2").evaluate(type)).toEqual(["13px", "20px", "600", "rgb(27, 30, 36)"]);
+        expect(await item.locator(".k2-row-l3").evaluate(type)).toEqual(["12.5px", "20px", "400", "rgb(98, 102, 111)"]);
+        if (pane) {
+          const subject = page.locator(".k2-record-title[data-clamp]");
+          expect(await subject.evaluate(type)).toEqual(["18px", "24px", "600", "rgb(27, 30, 36)"]);
+          expect(await subject.evaluate((el) => Number.parseFloat(getComputedStyle(el).letterSpacing))).toBeCloseTo(-0.4, 2);
+          const ink = (el: Element) => getComputedStyle(el).color;
+          const head = page.locator('[data-k2-part="RecordHead"]');
+          expect(await head.locator(".ti-messages").evaluate(ink)).toBe("rgb(43, 47, 54)");
+          expect(await head.locator(".ti-plus").evaluate(ink)).toBe("rgb(76, 80, 89)");
+          const addTag = head.getByRole("button", { name: "Tag", exact: true });
+          expect(await addTag.evaluate(type)).toEqual(["12px", "20px", "500", "rgb(76, 80, 89)"]);
+          expect(await addTag.evaluate((el) => getComputedStyle(el).columnGap)).toBe("2px");
+          expect(await head.getByText("Wartet auf Antwort", { exact: true }).evaluate(ink)).toBe("rgb(27, 30, 36)");
+          expect(await head.getByText("Mira Solberg", { exact: true }).evaluate(ink)).toBe("rgb(98, 102, 111)");
+        }
+        const preview = page.getByRole("tooltip");
+        for (const [part, text] of [
+          [".k2-row-title", "jonas.hartwig@example.org"],
+          [".k2-row-l2", "Nachlass für die zweite Lieferung"],
+        ] as const) {
+          const field = item.locator(part);
+          await hoverInPlace(field);
+          await preview.filter({ hasText: text }).waitFor({ timeout: 5000 });
+          await hoverInPlace(preview);
+          await page.waitForTimeout(300);
+          expect(await preview.textContent()).toContain(text);
+          await page.keyboard.press("Escape");
+          await preview.waitFor({ state: "hidden", timeout: 3000 });
+        }
+        expect(await item.locator(".k2-row-l3").getAttribute("data-slot")).toBeNull();
+        expect(await row(page, "Bauhof Nordtal").locator(".k2-row-title").getAttribute("data-slot")).toBeNull();
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const [width, path] of [
+    [1440, ""],
+    [1440, "?conversation=Demo01"],
+    [390, ""],
+  ] as const)
+    test(`the avatar stays beside the selection box at ${width}px ${path}`, async () => {
+      const page = await open(MAIL_V2_PATH + path, width);
+      try {
+        await settled(page);
+        const item = row(page, "Jonas Hartwig");
+        const face = item.locator(".k2-row-lead > .k2-av");
+        const box = item.getByRole("checkbox");
+        const toggle = item.getByRole("button", { name: /Als gelesen markieren/ });
+        const before = (await face.boundingBox())!;
+        await hoverInPlace(item);
+        await settled(page);
+        expect(await face.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+        expect(await face.boundingBox()).toEqual(before);
+        const check = (await box.boundingBox())!;
+        const read = (await toggle.boundingBox())!;
+        expect(check.x + check.width).toBeLessThanOrEqual(read.x + 0.5);
+        expect(check.width).toBeGreaterThanOrEqual(24);
+        expect(read.x).toBeCloseTo(before.x, 0);
+        await box.click({ timeout: 5000 });
+        await settled(page);
+        expect(await box.isChecked()).toBe(true);
+        const bar = page.locator('[data-k2-part="StatusRow"][data-selecting]');
+        const all = bar.getByRole("checkbox");
+        const center = async (control: Locator) =>
+          control.evaluate((el) => {
+            const rect = el.closest(".k2-mark")!.getBoundingClientRect();
+            return rect.left + rect.width / 2;
+          });
+        expect(await center(all)).toBeCloseTo(await center(box), 1);
+        const done = bar.getByRole("button", { name: "Erledigt", exact: true });
+        expect(await done.getAttribute("title")).toBeNull();
+        expect(await done.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 255, 255)");
+        const action = await done.elementHandle();
+        await all.check();
+        expect(await action?.evaluate((el) => el.isConnected)).toBe(true);
+        await hoverInPlace(done);
+        const tip = page.getByRole("tooltip").filter({ hasText: "Erledigt" });
+        if (path || width < 600) await tip.waitFor({ timeout: 3500 });
+        else {
+          await page.waitForTimeout(650);
+          expect(await tip.count()).toBe(0);
+        }
+        await page.keyboard.press("Escape");
+        await settled(page);
+        expect(await face.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+        expect(new URL(page.url()).search).toBe(path);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  test("the read dot acts only on its conversation and leaves the reader closed", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const item = row(page, "Jonas Hartwig");
+      const action = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/actions"), { timeout: 5000 });
+      await item.getByRole("button", { name: /Als gelesen markieren/ }).click({ timeout: 5000 });
+      const sent = await action;
+      expect(new URL(sent.url()).pathname.endsWith("/mailboxes/Box001/conversations/Demo02/actions")).toBe(true);
+      expect(sent.postDataJSON()).toMatchObject({ kind: "change_state", change: { addFlags: ["seen"] } });
+      expect(new URL(page.url()).search).toBe("");
+      expect(await page.locator('[data-k2-part="Pane"][data-detail]').count()).toBe(0);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("the list adapts without a layout switch and the unread filter uses its real route", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const head = page.locator('.k2-ws-main > [data-slot="head"]');
+      const unread = head.getByRole("link", { name: /^Ungelesen/ });
+      const href = new URL((await unread.getAttribute("href"))!, page.url());
+      expect(JSON.parse(href.searchParams.get("search")!)).toEqual({ expression: { type: "unread" }, sort: "newest" });
+      const layout = head.locator(".ti-table, .ti-layout-sidebar-right");
+      expect(await layout.count()).toBe(0);
+      await rowLink(page, "Holzwerk Brandt").click();
+      await page.waitForURL(/conversation=Demo01/);
+      expect(await layout.count()).toBe(0);
+      await page.goBack();
+      await page.waitForURL((url) => !url.searchParams.has("conversation"));
+      await unread.click();
+      await page.waitForURL(href.href);
+      await settled(page);
+      expect(await unread.getAttribute("aria-current")).toBe("page");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   for (const [width, path] of [
     [1440, `${MAIL_V2_PATH}?conversation=Demo01`],
     [390, MAIL_V2_PATH],
@@ -242,12 +499,17 @@ describe("Mail on the v2", () => {
         await route.continue();
       });
       const action = page.getByRole("button", { name: "Nachrichten aktualisieren", exact: true });
+      await row(page, "Jonas Hartwig").getByRole("checkbox").check();
+      const done = page.locator("[data-selecting]").getByRole("button", { name: "Erledigt", exact: true });
+      const original = await done.elementHandle();
       const arrows = action.locator('[data-name="refresh"]');
       await settled(page);
       const before = await arrows.boundingBox();
       await action.focus();
       await action.press("Enter");
       await page.locator('.k2-nav-primary [aria-busy="true"]').waitFor();
+      expect(await done.isEnabled()).toBe(true);
+      expect(await original?.evaluate((el) => el.isConnected)).toBe(true);
       expect(await arrows.evaluate((el) => getComputedStyle(el).animationName)).toBe("k2-spin");
       expect(await arrows.evaluate((el) => getComputedStyle(el).animationDirection)).toBe("reverse");
       await page.emulateMedia({ reducedMotion: "reduce" });
@@ -257,6 +519,7 @@ describe("Mail on the v2", () => {
       expect(await action.evaluate((el) => el === document.activeElement)).toBe(true);
       held.resolve();
       await page.locator('.k2-nav-primary [aria-busy="true"]').waitFor({ state: "hidden" });
+      expect(await original?.evaluate((el) => el.isConnected)).toBe(true);
       expect(await arrows.boundingBox()).toEqual(before);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
@@ -308,10 +571,36 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  test("a panel follows the committed reader and never a selected row", async () => {
+    const page = await open(MAIL_V2_PATH, 2112);
+    try {
+      expect(await page.evaluate(publishedDetails)).toEqual([]);
+      const link = rowLink(page, "Holzwerk Brandt");
+      const href = await link.getAttribute("href");
+      if (!href) throw new Error("Missing mail link");
+      const id = new URL(href, page.url()).searchParams.get("conversation");
+      if (!id) throw new Error("Missing conversation ID");
+      await link.focus();
+      await page.keyboard.press("Space");
+      expect(await page.evaluate(publishedDetails)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await link.click();
+      await page.waitForURL(/conversation=/);
+      expect(await page.evaluate(publishedDetails)).toEqual([{ type: "mail.conversation", id }]);
+      await page.goBack();
+      await page.waitForFunction(() => !new URL(location.href).searchParams.has("conversation"));
+      await page.locator('[data-k2-part="Pane"][data-detail]').waitFor({ state: "hidden" });
+      expect(await page.evaluate(publishedDetails)).toEqual([]);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("a wide inbox keeps the same search and row heights beside a conversation until the seam moves", async () => {
     const page = await open(MAIL_V2_PATH, 2112);
     try {
-      const field = page.locator(".list-search input");
+      const field = page.locator('.k2-ws-main > [data-slot="head"] input[type="search"]');
       const dimensions = async () => {
         await field.waitFor({ timeout: 5000 });
         await settled(page);
@@ -329,8 +618,7 @@ describe("Mail on the v2", () => {
         if (/\/workspace-|\/received-per-day/.test(request.url())) loads.push(request.url());
       });
       await grip.press("Home");
-      await field.waitFor({ state: "hidden", timeout: 5000 });
-      await page.locator('.k2-ws-main > [data-slot="head"] input[type="search"]').waitFor({ timeout: 5000 });
+      await field.waitFor({ state: "visible", timeout: 5000 });
       await settled(page);
       expect((await row(page, "Holzwerk Brandt").boundingBox())!.height).toBeGreaterThan(before.row);
       await grip.press("Enter");
@@ -357,13 +645,15 @@ describe("Mail on the v2", () => {
       try {
         await settled(page);
         const dates = await page.evaluate(() =>
-          [...document.querySelectorAll<HTMLElement>('[data-k2-part="List"] > [data-k2-part="Row"]')].map((row) => {
-            const time = row.querySelector<HTMLElement>(":scope > .k2-row-time")!;
-            const text = document.createRange();
-            text.selectNodeContents(time);
-            const end = row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
-            return { text: time.textContent, overflow: Math.round(text.getBoundingClientRect().right - end) };
-          }),
+          [...document.querySelectorAll<HTMLElement>('[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]')].map(
+            (row) => {
+              const time = row.querySelector<HTMLElement>(":scope > .k2-row-time")!;
+              const text = document.createRange();
+              text.selectNodeContents(time);
+              const end = row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
+              return { text: time.textContent, overflow: Math.round(text.getBoundingClientRect().right - end) };
+            },
+          ),
         );
         expect(dates.length).toBeGreaterThan(0);
         expect(dates.filter((date) => date.text?.endsWith("2025"))).toHaveLength(dates.length);
@@ -386,23 +676,25 @@ describe("Mail on the v2", () => {
       try {
         await settled(page);
         const rows = await page.evaluate(() =>
-          [...document.querySelectorAll<HTMLElement>('[data-k2-part="List"] > [data-k2-part="Row"]')].map((row) => {
-            const box = (selector: string) => row.querySelector<HTMLElement>(`:scope > ${selector}`)?.getBoundingClientRect() ?? null;
-            const time = row.querySelector<HTMLElement>(":scope > .k2-row-time")!;
-            const text = document.createRange();
-            text.selectNodeContents(time);
-            const end = row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
-            return {
-              time: time.textContent ?? "",
-              // the parts stand centred on one line, so the title and the preview share their middle within a pixel
-              oneLine:
-                Math.abs(box(".k2-row-l1")!.y + box(".k2-row-l1")!.height / 2 - (box(".k2-row-l3")!.y + box(".k2-row-l3")!.height / 2)) <=
-                1,
-              preview: Math.round(box(".k2-row-l3")!.right),
-              marks: box(".k2-row-marks") ? Math.round(box(".k2-row-marks")!.right) : null,
-              overflow: Math.round(text.getBoundingClientRect().right - end),
-            };
-          }),
+          [...document.querySelectorAll<HTMLElement>('[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]')].map(
+            (row) => {
+              const box = (selector: string) => row.querySelector<HTMLElement>(selector)?.getBoundingClientRect() ?? null;
+              const time = row.querySelector<HTMLElement>(":scope > .k2-row-time")!;
+              const text = document.createRange();
+              text.selectNodeContents(time);
+              const end = row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
+              return {
+                time: time.textContent ?? "",
+                // the parts stand centred on one line, so the title and the preview share their middle within a pixel
+                oneLine:
+                  Math.abs(box(".k2-row-l1")!.y + box(".k2-row-l1")!.height / 2 - (box(".k2-row-l3")!.y + box(".k2-row-l3")!.height / 2)) <=
+                  1,
+                preview: Math.round(box(".k2-row-l3")!.right),
+                marks: box(".k2-row-marks") ? Math.round(box(".k2-row-marks")!.right) : null,
+                overflow: Math.round(text.getBoundingClientRect().right - end),
+              };
+            },
+          ),
         );
         // both kinds stand in the list: times of today and dates of another year
         expect(rows.some((row) => /^\d{2}:\d{2}$/.test(row.time))).toBe(true);
@@ -419,6 +711,70 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
 
+  for (const [width, reader] of [
+    [320, false],
+    [390, false],
+    [1100, false],
+    [1440, true],
+    [2112, true],
+  ] as const)
+    test(`a busy draft keeps its marks and text separate at ${width} px${reader ? " beside the reader" : ""}`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?aged=1&busyDraft=1${reader ? "&conversation=Demo01" : ""}`, width);
+      try {
+        if (reader) await page.locator('[data-k2-part="Pane"][data-detail]').waitFor();
+        const draft = row(page, "Architekturbüro Winter");
+        await draft.scrollIntoViewIfNeeded();
+        for (const selecting of [false, true]) {
+          if (selecting) await startSelection(page, "Architekturbüro Winter");
+          await settled(page);
+          const layout = await draft.evaluate((entry) => {
+            const part = (selector: string) => entry.querySelector<HTMLElement>(selector)!;
+            const cells = ["lead", "l1", "l2", "l3", "time", "marks"].map((key) => part(`.k2-row-${key}`).getBoundingClientRect());
+            const collision = cells.some((a, i) =>
+              cells
+                .slice(i + 1)
+                .some(
+                  (b) =>
+                    Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1,
+                ),
+            );
+            const marks = part(".k2-row-marks").getBoundingClientRect();
+            const label = part('[data-tone="draft"]');
+            const text = document.createRange();
+            text.selectNodeContents(label);
+            const word = text.getBoundingClientRect();
+            return {
+              collision,
+              hasWidth: cells.every((cell) => cell.width > 0),
+              subjectClipped: part(".k2-row-l2").scrollWidth > part(".k2-row-l2").clientWidth,
+              draft: label.textContent,
+              wholeWord:
+                text.getClientRects().length === 1 && word.width > 0 && word.left >= marks.left - 1 && word.right <= marks.right + 1,
+              overflow: entry.scrollWidth > entry.clientWidth,
+              avatar: getComputedStyle(part(".k2-row-lead > .k2-av")).opacity,
+              box: getComputedStyle(part(".k2-row-lead > .k2-mark")).opacity,
+            };
+          });
+          expect(layout).toEqual({
+            collision: false,
+            hasWidth: true,
+            subjectClipped: true,
+            draft: "Entwurf",
+            wholeWord: true,
+            overflow: false,
+            avatar: "1",
+            box: "1",
+          });
+          expect(await draft.textContent()).toContain("Rechnung");
+          expect(await draft.textContent()).toContain("Wartet");
+          expect(await draft.getByRole("checkbox").isChecked()).toBe(selecting);
+        }
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
   test("a message an organization's rule blocked says so and offers no attachment to open", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&quarantined=1`);
     try {
@@ -427,7 +783,11 @@ describe("Mail on the v2", () => {
       expect(await notice.textContent()).toContain("In Mail blockiert");
       expect(await notice.textContent()).toContain("Links und Anhänge sind hier deaktiviert");
       expect(await page.locator('a[href*="/attachments/"]').count()).toBe(0);
+      expect(await page.getByRole("button", { name: /Anhänge.*2/ }).count()).toBe(0);
       expect(await page.getByText("Angebot-4471.pdf").count()).toBe(0);
+      await page.locator('[data-letter="DemoMsg3"] .mh .end').getByRole("button").last().click();
+      await page.getByRole("menuitem", { name: "Als Text kopieren", exact: true }).waitFor();
+      expect(await page.getByRole("menuitem", { name: "Alle herunterladen", exact: true }).count()).toBe(0);
     } finally {
       await page.close();
     }
@@ -558,6 +918,16 @@ describe("Mail on the v2", () => {
       const clear = notice.getByRole("link", { name: "Suche zurücksetzen" });
       expect(await clear.getAttribute("href")).not.toContain("q=");
       expect(await invalid.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      const length = await invalid.evaluate(() => history.length);
+      const documents: string[] = [];
+      invalid.on("request", (request) => {
+        if (request.isNavigationRequest()) documents.push(request.url());
+      });
+      await clear.press("Enter");
+      await invalid.waitForURL((url) => !url.searchParams.has("q"));
+      expect(await invalid.evaluate(() => history.length)).toBe(length);
+      expect(documents).toEqual([]);
+      expect(errorsOf.get(invalid)).toEqual([]);
     } finally {
       await invalid.close();
     }
@@ -597,12 +967,186 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  test("a newer mailbox takes over while the first conversation is still loading", async () => {
+    const page = await open(MAIL_V2_PATH);
+    const first = Promise.withResolvers<Route>();
+    try {
+      await page.route("**/workspace-detail/Demo01**", (route) => first.resolve(route));
+      await rowLink(page, "Holzwerk Brandt").click();
+      const request = await first.promise;
+      expect(await page.locator("html[data-nav-pending]").count()).toBe(1);
+      await page.locator('[data-k2-part="Nav"] a[href="/app/mail/Box002?inbox=1"]').click();
+      await page.locator('[data-scroll-preserve="mail-list-Box002"]').waitFor();
+      await request.fulfill({ status: 503 });
+      await settled(page);
+      expect(new URL(page.url()).pathname).toBe("/app/mail/Box002");
+      expect(await page.locator("html[data-nav-pending]").count()).toBe(0);
+      expect(await page.locator('[data-k2-part="Pane"][data-detail]').count()).toBe(0);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a failed mailbox switch keeps the committed list and retries without a document request", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const documents: string[] = [];
+      page.on("request", (request) => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url());
+      });
+      await page.route("**/Box002/workspace-route?*", (route) => route.fulfill({ status: 503 }), { times: 1 });
+      await page.locator('[data-k2-part="Nav"] a[href="/app/mail/Box002?inbox=1"]').click();
+      const retry = page.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor({ timeout: 5000 });
+      expect(new URL(page.url()).pathname).toBe(MAIL_V2_PATH);
+      await row(page, "Holzwerk Brandt").waitFor({ state: "visible" });
+      await retry.click();
+      await page.waitForURL(/Box002\?inbox=1$/);
+      expect(documents).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a failed Back to another mailbox can retry in the same history entry", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const documents: string[] = [];
+      page.on("request", (request) => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url());
+      });
+      const second = "/app/mail/Box002?inbox=1";
+      const list = (id: string) => page.locator(`[data-scroll-preserve="mail-list-${id}"]`);
+      await page.locator(`[data-k2-part="Nav"] a[href="${second}"]`).click();
+      await list("Box002").waitFor();
+      await page.route("**/Box001/workspace-route?*", (route) => route.fulfill({ status: 503 }), { times: 1 });
+      await page.goBack();
+      const retry = page.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor({ timeout: 5000 });
+      expect(page.url()).toBe(server.url + second);
+      await list("Box002").waitFor({ state: "visible" });
+      await retry.click();
+      await list("Box001").waitFor({ timeout: 5000 });
+      expect(page.url()).toBe(server.url + MAIL_V2_PATH);
+      await page.goForward();
+      await list("Box002").waitFor({ timeout: 5000 });
+      expect(page.url()).toBe(server.url + second);
+      expect(documents).toEqual([]);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Automations and Back swap compatible pages and the returning inbox is interactive", async () => {
+    const page = await open(MAIL_V2_PATH + "?permission=admin");
+    try {
+      const documents: string[] = [];
+      page.on("request", (request) => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url());
+      });
+      await page.locator('[data-k2-part="Nav"] a[href="/app/mail/Box001/code"]').click({ timeout: 5000 });
+      await page.waitForURL(/Box001\/code$/, { timeout: 5000 });
+      await page.getByText("Trägt neue Lieferavise ein", { exact: true }).first().waitFor({ timeout: 8000 });
+      await page.goBack();
+      await rowLink(page, "Holzwerk Brandt").click({ timeout: 8000 });
+      await page.waitForURL(/conversation=Demo01/, { timeout: 5000 });
+      expect(documents).toEqual([]);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 40000);
+
+  test("Automations waits for the draft save before replacing the workspace", async () => {
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
+    const errors = pageErrors(page);
+    const save = Promise.withResolvers<void>();
+    try {
+      await answerReplyApi(page);
+      await page.route("**/Box001/drafts/DrfNew", async (route) => {
+        if (route.request().method() === "PUT") await save.promise;
+        await route.fallback();
+      });
+      await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+      await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose&permission=admin`);
+      await waitForMailV2(page);
+      const draft = page.locator('[data-mail-compose-window="DrfNew"]');
+      const subject = draft.locator(".k2-composer-field").nth(2).locator("input");
+      await subject.fill("Liefertermin");
+      const code = page.locator('[data-k2-part="Nav"] a[href="/app/mail/Box001/code"]');
+      await code.click({ timeout: 5000 });
+      await page.getByText("Speichere oder schließe den Entwurf vor dem Seitenwechsel.").waitFor({ timeout: 5000 });
+      expect(new URL(page.url()).pathname).toBe(MAIL_V2_PATH);
+      expect(await subject.inputValue()).toBe("Liefertermin");
+      save.resolve();
+      await draft.locator('[data-mail-save-status="saved"]').waitFor({ state: "attached", timeout: 8000 });
+      await code.click({ timeout: 5000 });
+      await page.waitForURL(/Box001\/code$/, { timeout: 8000 });
+      expect(errors).toEqual([]);
+    } finally {
+      save.resolve();
+      await page.close();
+    }
+  }, 40000);
+
+  test("a later mailbox switch wins even when the first response is late", async () => {
+    const page = await open(MAIL_V2_PATH);
+    const gate = Promise.withResolvers<void>();
+    try {
+      await page.route("**/Box002/workspace-route?*", async (route) => {
+        await gate.promise;
+        await route.continue();
+      });
+      const first = page.waitForRequest("**/Box002/workspace-route?*");
+      const nav = page.locator('[data-k2-part="Nav"]');
+      await nav.locator('a[href="/app/mail/Box002?inbox=1"]').click();
+      await first;
+      await nav.locator('a[href="/app/mail/Box003?inbox=1"]').click({ timeout: 5000 });
+      await page.waitForURL(/Box003\?inbox=1$/, { timeout: 5000 });
+      gate.resolve();
+      await settled(page);
+      expect(new URL(page.url()).pathname).toBe("/app/mail/Box003");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      gate.resolve();
+      await page.close();
+    }
+  }, 40000);
+
+  test("a failed mailbox switch keeps the committed list and retries without a document request", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const documents: string[] = [];
+      page.on("request", (request) => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url());
+      });
+      await page.route("**/Box002/workspace-route?*", (route) => route.fulfill({ status: 503 }), { times: 1 });
+      await page.locator('[data-k2-part="Nav"] a[href="/app/mail/Box002?inbox=1"]').click();
+      const retry = page.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor({ timeout: 5000 });
+      expect(new URL(page.url()).pathname).toBe(MAIL_V2_PATH);
+      await row(page, "Holzwerk Brandt").waitFor({ state: "visible" });
+      await retry.click();
+      await page.waitForURL(/Box002\?inbox=1$/);
+      expect(documents).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // As in v1's mail shell: each mailbox's list keeps its own place in history (the list's `scrollKey`), in place.
   test("back and forward bring each mailbox's list back where it was", async () => {
     const page = await open(MAIL_V2_PATH, 1440, 400);
     try {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
       const list = page.locator('[data-k2-part="Pane"] > [data-scroll-preserve^="mail-list-"]');
+      // A history traversal updates the address before its mailbox response arrives.
+      const waitForMailbox = async (id: string) => {
+        await page.locator(`[data-scroll-preserve="mail-list-${id}"]`).waitFor();
+        await settled(page);
+      };
       const position = () => list.evaluate((element) => element.scrollTop);
       const scrollTo = async (y: number) => {
         await list.evaluate((element, y) => {
@@ -614,16 +1158,16 @@ describe("Mail on the v2", () => {
       await scrollTo(96);
       await page.locator('[data-k2-part="Nav"] a[href="/app/mail/Box002?inbox=1"]').click();
       await page.waitForURL(/\/app\/mail\/Box002\?inbox=1$/);
-      await settled(page);
+      await waitForMailbox("Box002");
       expect(await position(), "another mailbox starts at its list's top").toBe(0);
       await scrollTo(60);
       await page.goBack();
       await page.waitForURL(/\/app\/mail\/Box001$/);
-      await settled(page);
+      await waitForMailbox("Box001");
       expect(await position(), "Back restores the first mailbox's place").toBe(96);
       await page.goForward();
       await page.waitForURL(/\/app\/mail\/Box002\?inbox=1$/);
-      await settled(page);
+      await waitForMailbox("Box002");
       expect(await position(), "Forward restores the second mailbox's place").toBe(60);
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
     } finally {
@@ -646,37 +1190,42 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // Every head action stays on the phone now (#4373): beside them, their words folded to symbols, the subject keeps its
-  // words (it wraps instead of being cut) and nothing in the head runs out of it. At 390 the reader's six symbol
-  // controls still leave the subject about 86 px; the bar fold (#4392) moves the overflow into "⋯" and makes this green.
-  test.todo("on the phone the reader's head keeps its subject whole beside its actions, and nothing runs out of it (#4392)", async () => {
-    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
-    try {
-      const head = page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"] > .k2-bar');
-      await head.waitFor();
-      const measured = await head.evaluate((bar) => {
-        const start = bar.querySelector(":scope > .k2-bar-start")!;
-        const title = start.querySelector<HTMLElement>(".k2-text, h1, h2") ?? (start as HTMLElement);
-        const end = bar.querySelector(":scope > .k2-bar-end")!.getBoundingClientRect();
-        const box = bar.getBoundingClientRect();
-        return {
-          cut: title.scrollWidth > title.clientWidth + 1 || title.scrollHeight > title.clientHeight + 1,
-          endInside: end.right <= box.right + 0.5 && end.left >= box.left - 0.5,
-          overflow: bar.scrollWidth > bar.clientWidth + 1,
-        };
-      });
-      expect(measured).toEqual({ cut: false, endInside: true, overflow: false });
-    } finally {
-      await page.close();
-    }
-  }, 60_000);
+  for (const width of [320, 390])
+    test(`at ${width} px the reader keeps its subject whole and its actions in the phone bar`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][data-detail]');
+        const title = pane.locator('[data-k2-part="RecordHead"] h1');
+        await title.waitFor();
+        await settled(page);
+        expect(await title.evaluate((node) => node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1)).toBe(
+          true,
+        );
+        const controls = pane.locator(".k2-ohead-line-end button:visible");
+        expect(await controls.count()).toBeGreaterThan(0);
+        const back = pane.locator('[data-k2-part="Back"]').getByRole("link", { name: "Alle E-Mails" });
+        const edge = (await back.boundingBox())!;
+        expect(edge.x + edge.width).toBeLessThanOrEqual((await controls.first().boundingBox())!.x);
+        expect(await controls.filter({ hasText: "Anhänge" }).innerText()).toContain("2");
+        expect(
+          await controls.evaluateAll((all) =>
+            all.every((node) => {
+              const box = node.getBoundingClientRect();
+              return box.left >= 0 && box.right <= innerWidth + 0.5;
+            }),
+          ),
+        ).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60000);
 
   test("in a selection each row has its box, which shows and changes what is selected", async () => {
     const page = await open(MAIL_V2_PATH);
     try {
       const status = page.locator('[data-k2-part="StatusRow"]');
       await selectAll(page);
-      const boxes = page.locator('[data-k2-part="List"] > [data-k2-part="Row"]').getByRole("checkbox");
+      const boxes = page.locator('[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]').getByRole("checkbox");
       const count = await boxes.count();
       expect(count).toBeGreaterThan(1);
       for (let index = 0; index < count; index += 1) expect(await boxes.nth(index).isChecked()).toBe(true);
@@ -698,7 +1247,7 @@ describe("Mail on the v2", () => {
       expect(await hero.count()).toBe(0);
       const status = page.locator('[data-k2-part="StatusRow"]');
       expect(await status.count()).toBe(0);
-      const boxes = page.locator('[data-k2-part="List"] > [data-k2-part="Row"]').getByRole("checkbox");
+      const boxes = page.locator('[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]').getByRole("checkbox");
       const count = await boxes.count();
       await startSelection(page);
       expect(await row(page, "Holzwerk Brandt").getByRole("checkbox").isChecked()).toBe(true);
@@ -770,27 +1319,24 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // V9 on the phone: the head's search folds into the shell's bar, and with it the filter at its end. The head's "…"
-  // carries the filter there, so Kept and the sort by activity stay in reach, by touch and by keys.
-  test("on the phone the head's … carries the filter, which reaches Kept and the sort", async () => {
+  test("the phone keeps the filter beside search and out of the mailbox menu", async () => {
     const page = await open(`${MAIL_V2_PATH}?rail=1`, 390);
     try {
       await settled(page);
-      const more = page.locator('.k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" });
-      await more.click();
-      await page.getByRole("menuitem", { name: "Filter", exact: true }).click();
+      const head = page.locator('.k2-ws-main > [data-slot="head"]');
+      await head.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Einstellungen" }).waitFor();
+      expect(await page.getByRole("menuitem", { name: /^Filter/ }).count()).toBe(0);
+      await page.keyboard.press("Escape");
+      await head.getByRole("button", { name: "Filter", exact: true }).click();
       await page.getByRole("menuitemcheckbox", { name: "Letzte Aktivität zuerst" }).waitFor();
       await page.getByRole("menuitemcheckbox", { name: "Aufbewahrt" }).click();
       await page.waitForURL(/\?view=kept$/);
       await settled(page);
-      // a tick keeps the menu open; Escape steps back out of the filter and closes the menu
-      while ((await more.getAttribute("aria-expanded")) === "true") await page.keyboard.press("Escape");
-      // by keys: the "…", then the filter, which counts its one active filter, shows Kept chosen
-      await more.focus();
-      await page.keyboard.press("Enter");
-      const filter = page.getByRole("menuitem", { name: "Filter, 1 aktiv" });
+      await page.keyboard.press("Escape");
+      const filter = head.getByRole("button", { name: "Filter, 1 aktiv" });
       await filter.focus();
-      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Enter");
       const kept = page.getByRole("menuitemcheckbox", { name: "Aufbewahrt" });
       await kept.waitFor();
       expect(await kept.getAttribute("aria-checked")).toBe("true");
@@ -954,11 +1500,12 @@ describe("Mail on the v2", () => {
     });
     return { asked: asked.promise, answer: answer.resolve };
   };
-  const shownRows = (page: Page) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]').count();
+  const shownRows = (page: Page) =>
+    page.locator('[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]').count();
   /** The list's conversations in their order, to see that a row that comes back stands where it stood. */
   const listOrder = (page: Page) =>
     page
-      .locator('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation="]')
+      .locator('[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"] > a[href*="conversation="]')
       .evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).searchParams.get("conversation")));
 
   test("Done takes the row out of the inbox before the server answers, and a refused one comes back with the reason", async () => {
@@ -971,7 +1518,10 @@ describe("Mail on the v2", () => {
       await page.getByRole("menuitem", { name: "Als erledigt markieren" }).click();
       await write.asked;
       await page.waitForFunction(
-        () => !document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]'),
+        () =>
+          !document.querySelector(
+            '[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]',
+          ),
       );
       write.answer((route) => route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Die Unterhaltung hat sich geändert." } }));
       await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Die Unterhaltung hat sich geändert." }).waitFor();
@@ -993,7 +1543,10 @@ describe("Mail on the v2", () => {
         .click();
       await write.asked;
       await page.waitForFunction(
-        () => !document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]'),
+        () =>
+          !document.querySelector(
+            '[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]',
+          ),
       );
       expect(await shownRows(page)).toBe(0);
       write.answer((route) => route.fulfill({ json: { snoozedUntil: "2026-12-10T08:00:00.000Z", revision: 2 } }));
@@ -1015,7 +1568,10 @@ describe("Mail on the v2", () => {
         .click();
       await write.asked;
       await page.waitForFunction(
-        () => !document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]'),
+        () =>
+          !document.querySelector(
+            '[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]',
+          ),
       );
       write.answer((route) => route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Die Unterhaltung hat sich geändert." } }));
       await page
@@ -1108,15 +1664,15 @@ describe("Mail on the v2", () => {
   }, 60_000);
 
   // v1's menus, built by the same shared parts: no button in the reader stands there without doing something.
-  test("the reader's More lays its parts side by side, each under its heading with its sign; the phone's sheet in one column", async () => {
+  test("the reader's More keeps its sections in one column on desktop and phone", async () => {
     for (const width of [1440, 390]) {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
       try {
         // the head scrolls away with the thread (it stands in the column); on the phone its deeds stand at the way back
         const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
         await head.getByRole("button", { name: "Weitere Aktionen" }).click();
-        // three columns on the desktop; the phone's sheet has none
-        const menu = page.locator(width === 1440 ? '.k2-menu[data-columns="3"]' : '.k2-menu[data-presentation="sheet"]');
+        // one column on both screens
+        const menu = page.locator(width === 1440 ? ".k2-menu" : '.k2-menu[data-presentation="sheet"]');
         await menu.waitFor();
         await settled(page);
         // the parts keep their headings, each a named group with its sign
@@ -1125,16 +1681,13 @@ describe("Mail on the v2", () => {
         for (const name of ["Unterhaltung", "Verknüpfen", "Kopieren"])
           expect(await menu.getByRole("menuitem", { name, exact: true }).getAttribute("aria-haspopup")).toBe("menu");
         expect(await menu.getByRole("group", { name: "Weitere" }).count()).toBe(0);
-        // at most about half the window high on the desktop
-        if (width === 1440) expect((await menu.boundingBox())!.height).toBeLessThanOrEqual(450);
-        const heads = await menu.locator(".k2-mh").count();
-        expect(await menu.locator(".k2-mh-tile").count()).toBe(heads);
+        expect(await menu.getAttribute("data-columns")).toBeNull();
+        expect((await menu.boundingBox())!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
         const tops = await menu
           .locator(":scope > .k2-mgroup")
           .evaluateAll((groups) => groups.map((group) => Math.round(group.getBoundingClientRect().top)));
-        // side by side on the desktop, under each other in the phone's sheet
-        if (width === 1440) expect(new Set(tops.slice(0, 3)).size).toBe(1);
-        else expect(tops).toEqual([...tops].sort((a, b) => a - b).filter((top, index, all) => all.indexOf(top) === index));
+        expect(tops.length).toBeGreaterThanOrEqual(3);
+        expect(tops).toEqual([...new Set(tops)].sort((a, b) => a - b));
         await page.keyboard.press("Escape");
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
@@ -1148,30 +1701,29 @@ describe("Mail on the v2", () => {
     try {
       const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
       await head.getByRole("button", { name: "Weitere Aktionen" }).click();
-      const parent = page.locator('.k2-menu[data-columns="3"]');
+      const parent = page.locator(".k2-menu").first();
       const trigger = parent.getByRole("menuitem", { name: "Verknüpfen", exact: true });
-      await trigger.press("ArrowRight");
-      const popup = page.locator(".k2-menu[data-submenu-below]");
-      await popup.waitFor({ timeout: 5000 });
+      // Reproduce keyboard focus before the browser has scrolled the tall menu.
+      await trigger.evaluate((item) => item.focus({ preventScroll: true }));
+      await page.keyboard.press("ArrowRight");
+      const popup = page.locator(".k2-menu").nth(1);
+      await popup.locator('[role="menuitem"]:focus').waitFor({ timeout: 5000 });
       await settled(page);
       const main = (await parent.boundingBox())!;
       const child = (await popup.boundingBox())!;
       expect(main.y).toBeGreaterThanOrEqual(0);
-      expect(child.y).toBeGreaterThanOrEqual(main.y + main.height);
+      expect(child.y).toBeGreaterThanOrEqual(0);
+      expect(child.x + child.width <= main.x + 8 || child.x >= main.x + main.width - 8).toBe(true);
       expect(child.y + child.height).toBeLessThanOrEqual(445);
       expect((await trigger.boundingBox())!.y + (await trigger.boundingBox())!.height).toBeLessThanOrEqual(main.y + main.height);
-      // Enter and leave by keyboard only after the open level has taken focus.
-      await popup.locator('[role="menuitem"]:focus').waitFor({ timeout: 5000 });
       await page.keyboard.press("ArrowLeft");
       await popup.waitFor({ state: "detached", timeout: 5000 });
       await trigger.and(page.locator(":focus")).waitFor({ timeout: 5000 });
       await settled(page);
       expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
-      // A late boundary event from lowering the menu must not undo the keyboard return.
-      await parent.evaluate((menu) => {
-        menu.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse", relatedTarget: document.body }));
-      });
-      expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
+      // This submenu opens to the side. The parent stays put while the pointer takes over again.
+      expect((await parent.boundingBox())!.y).toBe(main.y);
+      expect(main.y + main.height).toBeLessThanOrEqual(445);
       const archive = parent.getByRole("menuitem", { name: "Archivieren", exact: true });
       await archive.hover();
       await archive.and(page.locator(":focus")).waitFor({ timeout: 5000 });
@@ -1182,7 +1734,7 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  test("Copy opens below the reader menu and copies only a permalink, the newest message or its reference", async () => {
+  test("Copy opens beside the reader menu and copies only a permalink, the newest message or its reference", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&withReference=1`);
     try {
       await page.evaluate(() => {
@@ -1198,8 +1750,8 @@ describe("Mail on the v2", () => {
         });
       });
       const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
-      const parent = page.locator('.k2-menu[data-columns="3"]');
-      const popup = page.locator(".k2-menu[data-submenu-below]");
+      const parent = page.locator(".k2-menu").first();
+      const popup = page.locator(".k2-menu").nth(1);
       for (const [index, name] of ["Link kopieren", "Nachricht kopieren", "Referenz kopieren"].entries()) {
         await head.getByRole("button", { name: "Weitere Aktionen" }).click();
         const trigger = parent.getByRole("menuitem", { name: "Kopieren", exact: true });
@@ -1207,7 +1759,8 @@ describe("Mail on the v2", () => {
         await popup.waitFor({ timeout: 5000 });
         await settled(page);
         const box = (await parent.boundingBox())!;
-        expect((await popup.boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height);
+        const child = (await popup.boundingBox())!;
+        expect(child.x + child.width <= box.x + 8 || child.x >= box.x + box.width - 8).toBe(true);
         await popup.getByRole("menuitem", { name, exact: true }).click({ timeout: 5000 });
         await page.waitForFunction((n) => Reflect.get(window, "copied").length === n, index + 1, { timeout: 5000 });
       }
@@ -1263,7 +1816,7 @@ describe("Mail on the v2", () => {
   test("on the phone the editor starts at the top as on desktop and the overflow menu keeps Archive and Later", async () => {
     const phone = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
     try {
-      await phone.locator('[data-k2-part="Composer"] [contenteditable="true"]').first().waitFor();
+      await startReply(phone);
       expect(await phone.getByRole("toolbar", { name: "Antworten" }).count()).toBe(0);
       expect(await phone.getByRole("link", { name: "Neu" }).count()).toBe(0);
       const inMore = async (shot?: string) => {
@@ -1291,7 +1844,7 @@ describe("Mail on the v2", () => {
     }
     const wide = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440);
     try {
-      await wide.locator('[data-k2-part="Composer"]').first().waitFor({ state: "visible" });
+      await startReply(wide);
       await wide.getByRole("toolbar", { name: "Antworten" }).waitFor({ state: "hidden" });
     } finally {
       await wide.close();
@@ -1319,7 +1872,9 @@ describe("Mail on the v2", () => {
       try {
         const place = () =>
           page.evaluate(() => {
-            const row = document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"]')!.getBoundingClientRect();
+            const row = document
+              .querySelector('[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]')!
+              .getBoundingClientRect();
             const nav = document.querySelector('[data-k2-workspace] [data-k2-part="Nav"]')?.getBoundingClientRect();
             return {
               rowLeft: Math.round(row.left),
@@ -1378,7 +1933,7 @@ describe("Mail on the v2", () => {
                   id: "Hist01",
                   conversationId: "Demo01",
                   body: "**Angebot** besprochen. ![Beleg](https://example.invalid/image.png)",
-                  summary: { source: "person", ai: false, generatedAt: "2026-03-05T12:00:00Z" },
+                  summary: { source: "person", generatedAt: "2026-03-05T12:00:00Z" },
                   author: { kind: "user", id: "user-ada", displayName: "Ada Renz", avatarHash: null },
                   revision: 2,
                   canEdit: false,
@@ -1401,17 +1956,29 @@ describe("Mail on the v2", () => {
       expect(await other.locator("strong").innerText()).toBe("schriftlich");
       expect(await page.locator('[role="note"]', { hasText: "Notiz von Jonas Weber gelöscht" }).count()).toBe(1);
 
-      // The reply editor above the notes takes its full height when it mounts.
-      await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
+      // Wait for the resting editor to mount before interacting with the notes.
+      await page
+        .locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]')
+        .first()
+        .waitFor({ state: "attached" });
       await settled(page);
-      await own.getByRole("button", { name: "Bearbeiten" }).click();
+      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await settled(page);
+      expect(await own.getAttribute("data-mine")).toBe("");
+      expect(await other.getAttribute("data-mine")).toBeNull();
+      const bounds = await page.locator(".mail-letters").boundingBox();
+      const bubble = await own.boundingBox();
+      expect(Math.abs(bubble!.x + bubble!.width - bounds!.x - bounds!.width)).toBeLessThan(1);
+      expect((await other.boundingBox())!.x).toBeLessThan(bubble!.x);
+      await page.getByRole("button", { name: "Klassische Ansicht", exact: true }).first().click();
+      await own.getByRole("button", { name: "Notiz bearbeiten" }).click();
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("textbox").fill("Ich rufe Brandt heute noch an.");
       const saved = page.waitForRequest((request) => request.method() === "PATCH" && request.url().includes("/comments/DemoNote2"));
       await dialog.getByRole("button", { name: "Speichern" }).click();
       expect((await saved).postData() ?? "").toContain("Ich rufe Brandt heute noch an.");
 
-      await own.getByRole("button", { name: "Löschen" }).click();
+      await own.getByRole("button", { name: "Notiz löschen" }).click();
       const removed = page.waitForRequest((request) => request.method() === "DELETE" && request.url().includes("/comments/DemoNote2"));
       await page.getByRole("button", { name: "Kommentar löschen" }).click();
       await removed;
@@ -1432,38 +1999,19 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // The summary's states as v1's card: new messages since the text continue it, a failure tries again from the start.
-  test("the summary continues itself after new messages and tries again after a failure, through v1's request", async () => {
-    for (const [state, button, mode] of [
-      ["new", "Fortschreiben", "rolling"],
-      ["failed", "Erneut versuchen", "replace"],
-    ] as const) {
-      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&summary=${state}`);
-      try {
-        const asked: unknown[] = [];
-        // The answer waits until the page has said "being written": after it, the page asks the fixture server for the
-        // workspace again, which knows nothing of this request and brings the summary back as it was (#4703). The page
-        // shows the words only while it asks, so the test looks while the request is open, never after it.
-        let answer = () => {};
-        const answered = new Promise<void>((resolve) => {
-          answer = resolve;
-        });
-        await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary/generate", async (route) => {
-          asked.push(route.request().postDataJSON());
-          await answered;
-          await route.fulfill({ json: summaryState({ status: "writing", canGenerate: true }) });
-        });
-        const summary = page.locator('[role="note"][aria-label="Zusammenfassung"]');
-        await Promise.all([page.waitForRequest("**/summary/generate"), summary.getByRole("button", { name: button }).click()]);
-        await page.waitForFunction(() => document.body.textContent?.includes("wird geschrieben"));
-        await Promise.all([page.waitForResponse("**/summary/generate"), Promise.resolve().then(answer)]);
-        expect(asked).toEqual([expect.objectContaining({ mode })]);
-        expect(errorsOf.get(page)).toEqual([]);
-      } finally {
-        await page.close();
-      }
+  test("new replies keep the saved summary and its source without offering generation", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&summary=new`);
+    try {
+      const summary = page.locator('[role="note"][aria-label="Zusammenfassung"]');
+      const text = await summary.innerText();
+      expect(text).toContain("2 neue Nachrichten seit dieser Fassung");
+      expect(text).toContain("Von einer Automation geschrieben");
+      expect(text).not.toContain("Fortschreiben");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
     }
-  }, 60_000);
+  });
 
   // New message's dialog loads only when the URL asks for it (`?compose`, which /app/mail/compose redirects to), out of
   // the island's first load; Cancel leaves the mailbox as it was, without the dialog's parameters.
@@ -1481,7 +2029,7 @@ describe("Mail on the v2", () => {
       // the draft's window is named "Neue Nachricht" too; no v2 dialog stood before it
       expect(await page.locator('[data-k2-part="Dialog"]').count()).toBe(0);
       // the window is the mockup's "Neue Nachricht": rows Von, An, Betreff on one label column, the text, and the bar
-      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      await window.locator('.k2-composer-foot [data-mail-save-status="saved"]').waitFor({ state: "attached" });
       const frame = await window.evaluate((body) => {
         const rows = [...body.querySelectorAll<HTMLElement>(".k2-composer-field")];
         const left = (selector: string) =>
@@ -1550,7 +2098,12 @@ describe("Mail on the v2", () => {
     await waitForMailV2(page);
     try {
       const window = page.locator('[data-mail-compose-window="DrfNew"]');
-      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      await window.locator('.k2-composer-foot [data-mail-save-status="saved"]').waitFor({ state: "attached" });
+      const status = window.locator(".k2-composer-foot .mail-compose-window-status");
+      expect(await status.textContent()).toBe("");
+      // Ordinary saves stay silent. A lost connection renders the same icon and label as other blocking states.
+      await page.evaluate(() => globalThis.dispatchEvent(new Event("offline")));
+      await status.locator(".mail-compose-window-status-text").waitFor({ state: "attached" });
       // the window's own resize handle, by keys, down to its smallest width
       const handle = page.locator('.mail-compose-window .k2b-floating-window__resize[data-edge="bottom-right"]');
       await handle.focus();
@@ -1639,7 +2192,7 @@ describe("Mail on the v2", () => {
     await waitForMailV2(page);
     try {
       const window = page.locator('[data-mail-compose-window="DrfNew"]');
-      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      await window.locator('.k2-composer-foot [data-mail-save-status="saved"]').waitFor({ state: "attached" });
       // a few words to send
       await window.locator('[contenteditable="true"]').first().click();
       await page.keyboard.type("Hallo Lea, anbei der Plan.");
@@ -1689,7 +2242,7 @@ describe("Mail on the v2", () => {
     try {
       const sheet = page.locator('.k2b-floating-window[data-mobile="true"]');
       await sheet.locator("header .k2b-floating-window__actions button").first().waitFor();
-      await sheet.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      await sheet.locator('.k2-composer-foot [data-mail-save-status="saved"]').waitFor({ state: "attached" });
       const measured = await sheet.evaluate((window) => {
         const right = Math.round(window.getBoundingClientRect().right);
         const foot = window.querySelector(".k2-composer-foot")!;
@@ -1783,8 +2336,9 @@ describe("Mail on the v2", () => {
     test(`field filters narrow ${folder ?? "mail"} before Enter and survive reload until their chip is removed`, async () => {
       const page = await open(folder ? `${MAIL_V2_PATH}?folder=${folder}` : MAIL_V2_PATH);
       try {
-        const field = page.locator('.list-search input[type="search"]');
-        const filters = page.locator(".list-search").getByRole("button", { name: /^Filter/ });
+        const head = page.locator('.k2-ws-main > [data-slot="head"]');
+        const field = head.locator('input[type="search"]');
+        const filters = head.getByRole("button", { name: /^Filter/ });
         await filters.click({ timeout: 5000 });
         await page.getByText("Betreff", { exact: true }).last().click({ timeout: 5000 });
         if (await page.getByRole("menu").count()) await page.keyboard.press("Escape");
@@ -1818,15 +2372,18 @@ describe("Mail on the v2", () => {
   test("the search field follows the page: another folder clears it, Back brings the search back", async () => {
     const page = await open(MAIL_V2_PATH);
     try {
+      const length = await page.evaluate(() => history.length);
       const field = page.locator('[data-k2-workspace] [data-slot="head"] input[type="search"]');
       await field.fill("Angebot");
       await field.press("Enter");
       await page.waitForURL((url) => url.searchParams.get("q") === "Angebot");
       await settled(page);
+      expect(await page.evaluate(() => history.length)).toBe(length);
       await page.locator('[data-k2-part="Nav"]').locator('a[href$="folder=Sent1"]').click();
       await page.waitForURL(/folder=Sent1/);
       await settled(page);
       expect(await field.inputValue()).toBe("");
+      expect(await page.evaluate(() => history.length)).toBe(length + 1);
       await page.goBack();
       await page.waitForURL((url) => url.searchParams.get("q") === "Angebot");
       await settled(page);
@@ -1843,20 +2400,26 @@ describe("Mail on the v2", () => {
     const page = await open(MAIL_V2_PATH);
     try {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
+      const length = await page.evaluate(() => history.length);
       const field = page.locator('[data-k2-workspace] [data-slot="head"] input[type="search"]');
+      await field.fill("ange");
+      await field.press("Enter");
+      await page.waitForURL((url) => url.searchParams.get("q") === "ange");
+      expect(await page.evaluate(() => history.length)).toBe(length);
       await field.fill("angebot");
       await field.press("Enter");
       await page.waitForURL((url) => url.searchParams.get("q") === "angebot");
       await settled(page);
+      expect(await page.evaluate(() => history.length)).toBe(length);
       const head = page.locator('[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .msearch');
       expect(await head.locator(".hits").textContent()).toBe("3 Treffer");
       expect(await head.locator(".scope").textContent()).toBe("für „angebot“ in Kontakt");
       // no figure and no status row: the hits are the list's one head row
       expect(await page.locator(".mhero:not(.msearch)").count()).toBe(0);
       expect(await page.locator('[data-k2-part="StatusRow"]').count()).toBe(0);
-      expect(await page.locator('[data-k2-part="List"] > [data-k2-part="Row"]').count()).toBe(3);
+      expect(await page.locator('[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]').count()).toBe(3);
       // each found word marked where it stands, in its own case
-      const marked = await page.locator('[data-k2-part="List"] [data-k2-part="Hit"]').allTextContents();
+      const marked = await page.locator('[data-k2-part="VirtualList"] [data-k2-part="Hit"]').allTextContents();
       expect(marked.length).toBeGreaterThanOrEqual(3);
       expect(new Set(marked)).toEqual(new Set(["Angebot"]));
       expect(await page.locator('[data-k2-part="Nav"]').locator('a[href="/app/mail/Box001?inbox=1"]').getAttribute("href")).toContain(
@@ -1870,8 +2433,9 @@ describe("Mail on the v2", () => {
       await page.waitForURL((url) => !url.searchParams.has("q"));
       await settled(page);
       expect(await page.locator(".mhero:not(.msearch)").count()).toBe(0);
-      expect(await page.locator('[data-k2-part="List"] [data-k2-part="Hit"]').count()).toBe(0);
+      expect(await page.locator('[data-k2-part="VirtualList"] [data-k2-part="Hit"]').count()).toBe(0);
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
+      expect(await page.evaluate(() => history.length)).toBe(length);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -2103,6 +2667,35 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  test("a folder switch leaves the new list clickable without a document transition", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.evaluate(() => {
+        document.documentElement.dataset.mailTransitions = "0";
+        Object.defineProperty(document, "startViewTransition", {
+          configurable: true,
+          value: (update: () => void | Promise<void>) => {
+            document.documentElement.dataset.mailTransitions = "started";
+            void update();
+            return {};
+          },
+        });
+      });
+      const folder = page.locator('[data-k2-part="Nav"] a[href$="folder=Inbox1"]');
+      await folder.click({ timeout: 5000 });
+      await page.waitForURL(/folder=Inbox1/, { timeout: 5000 });
+      expect(await page.locator("html").getAttribute("data-mail-transitions")).toBe("0");
+      await rowLink(page, "Holzwerk Brandt").click({ trial: true, timeout: 5000 });
+      await page.goBack();
+      await page.waitForURL(`${server.url}${MAIL_V2_PATH}`, { timeout: 5000 });
+      expect(await page.locator("html").getAttribute("data-mail-transitions")).toBe("0");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("a mailbox opens its inbox, Sent omits status tabs and nested folders have their own links", async () => {
     const page = await open(`${MAIL_V2_PATH}?nested=1`);
     try {
@@ -2172,13 +2765,154 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  test("Forward in the reader's More opens Mail's reply box as a forward", async () => {
+  for (const width of [1440, 390, 320]) {
+    test(`at ${width} px the single row of reply actions returns after folding and reopening preserves the draft`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      try {
+        const api = await answerReplyApi(page);
+        const start = page.locator(".mail-start");
+        await settled(page);
+        const actions = await start
+          .getByRole("button")
+          .evaluateAll((buttons) => buttons.map((b) => Math.round(b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2)));
+        expect(actions.length).toBe(4);
+        expect(new Set(actions).size).toBe(1);
+        await startReply(page);
+        const editor = page.locator(".mail-write [contenteditable=true]").first();
+        await editor.fill("Hallo Herr Brandt");
+        await page.getByRole("button", { name: "Eingabe einklappen", exact: true }).click();
+        await editor.waitFor({ state: "hidden" });
+        await startReply(page);
+        expect(await editor.innerText()).toContain("Hallo Herr Brandt");
+        expect(api.commands).toEqual([]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60000);
+  }
+  test("the narrow desktop reader keeps the two-line subject, tags and assignment above the V23 reply row", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&newsletter=1&extraTag=1`, 1024);
+    try {
+      const pane = page.locator('[data-k2-part="Pane"][data-detail]');
+      const head = pane.locator('[data-k2-part="RecordHead"]');
+      const reply = pane.locator(".mail-start").getByRole("button", { name: "Antworten", exact: true });
+      await head.getByRole("button", { name: "Erledigt", exact: true }).waitFor();
+      await settled(page);
+      const title = await head.locator("h1").boundingBox();
+      const bounds = await head.boundingBox();
+      const button = await reply.boundingBox();
+      expect(bounds!.height).toBe(102);
+      expect(title!.x).toBe(button!.x);
+      expect(button!.height).toBe(42);
+      expect(button!.y - bounds!.y - bounds!.height).toBe(12);
+      await head.getByRole("button", { name: "Mira Solberg" }).waitFor();
+      await head.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Angebot 4471 prüfen", exact: true }).waitFor();
+      await page.keyboard.press("Escape");
+      const latest = pane.locator('[data-letter="DemoMsg3"]');
+      await latest.locator(".addr").getByRole("button", { name: "an mich" }).click();
+      const envelope = page.locator('[data-k2-part="Popover"]');
+      await envelope.getByText("einkauf@holzwerk-brandt.example", { exact: true }).waitFor();
+      await envelope.getByText("kontakt@solberg-kramer.example", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
+      await latest.locator(".mh .end").getByRole("button").last().click();
+      await page.getByRole("menuitem", { name: "Alle herunterladen", exact: true }).waitFor();
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
+  test("at 320 px one button opens both copy fields and leaves the first recipient on one line", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 320);
+    try {
+      await answerReplyApi(page);
+      await startReply(page);
+      await page.locator(".mail-address-toggle button").click();
+      const fields = page.locator(".mail-addresses");
+      const copies = fields.getByRole("button", { name: "Cc und Bcc einblenden" });
+      await copies.waitFor();
+      await settled(page);
+      expect((await fields.locator(".mail-address").first().boundingBox())!.height).toBe(44);
+      await copies.click();
+      expect(await fields.locator(".mail-recipient-control").count()).toBe(3);
+      expect(await copies.count()).toBe(0);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
+  test("a phone keeps wrapped To, Cc and Bcc chips inside their own outlined rows", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
+    try {
+      await answerReplyApi(page);
+      await startReply(page);
+      await page.locator(".mail-address-toggle button").click();
+      const fields = page.locator(".mail-addresses");
+      await settled(page);
+      expect((await fields.locator(".mail-address").first().boundingBox())!.height).toBe(44);
+      for (const name of ["Cc", "Bcc"]) await fields.getByRole("button", { name, exact: true }).click();
+      const controls = fields.locator(".mail-recipient-control");
+      expect(await controls.count()).toBe(3);
+      for (let i = 0; i < 3; i++) {
+        const input = controls.nth(i).locator("input").last();
+        for (const address of ["anna@example.org", "jonas@example.org"]) {
+          await input.fill(address);
+          await input.press("Enter");
+        }
+      }
+      await settled(page);
+      const chips = fields.locator(".mail-recipient-pill-shell");
+      expect(await chips.count()).toBe(7);
+      expect(
+        await chips.evaluateAll((items) =>
+          items.every((chip) => {
+            const row = chip.closest(".mail-address,.mail-copy")!.getBoundingClientRect();
+            const box = chip.getBoundingClientRect();
+            // A 36 px chip has 3 px of padding plus the outline on each side in the classic composer.
+            return box.top >= row.top + 4 && box.bottom <= row.bottom - 4 && box.left >= row.left && box.right <= row.right;
+          }),
+        ),
+      ).toBe(true);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
+  test("a wide reader puts frequent actions in reach and opens the completion menu from its status", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1920);
+    try {
+      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
+      const flag = head.getByRole("button", { name: /^Markieren$|^Markierung entfernen$/ });
+      await flag.waitFor({ timeout: 5000 });
+      const read = head.getByRole("button", { name: /^Als (un)?gelesen markieren$/ });
+      const chat = head.getByRole("button", { name: "Chatansicht", exact: true });
+      expect((await flag.boundingBox())!.x).toBeLessThan((await read.boundingBox())!.x);
+      expect((await read.boundingBox())!.x).toBeLessThan((await chat.boundingBox())!.x);
+      expect(await head.getByRole("button", { name: "Weiterleiten", exact: true }).count()).toBe(0);
+      await page.locator(".mail-start").getByRole("button", { name: "Weiterleiten", exact: true }).waitFor();
+      await head.getByRole("button", { name: /^Stand.*Wartet auf Antwort/ }).click({ timeout: 5000 });
+      await page.getByRole("menuitem", { name: "Erledigt", exact: true }).waitFor({ timeout: 5000 });
+      await page.keyboard.press("Escape");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+  test("Forward in the reader's More opens a forward in a window and leaves all three actions in place", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
+      await answerReplyApi(page);
       const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
       await head.getByRole("button", { name: "Weitere Aktionen" }).click();
       await page.getByRole("menuitem", { name: "Weiterleiten" }).click();
-      await page.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor();
+      await page.locator('[data-mail-compose-window="DrfNew"] [contenteditable="true"]').first().waitFor({ timeout: 8000 });
+      const start = page.locator(".mail-start");
+      for (const label of ["Antworten", "Weiterleiten", "Interne Notiz"])
+        await start.getByRole("button", { name: label, exact: true }).waitFor({ state: "visible" });
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -2196,6 +2930,7 @@ describe("Mail on the v2", () => {
       await page.locator(`${pane}[data-head-scrolls] [data-k2-part="RecordHead"]`).waitFor();
       // Measure the same content on both sides of the scroll. The reply and its two-line signature load separately.
       await answerReplyApi(page);
+      await startReply(page);
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
       await page.locator(`${pane} [data-mail-draft-signature]`).getByText("Tischlerei Solberg & Kramer").waitFor();
       await settled(page);
@@ -2251,7 +2986,7 @@ describe("Mail on the v2", () => {
             const box = band.getBoundingClientRect();
             const before = scroll.scrollTop;
             scroll.scrollTop += into === "half" ? box.top + box.height / 2 - edge : box.bottom - edge + 24;
-            const foot = band.querySelector<HTMLElement>(".k2-composer-foot")!.getBoundingClientRect();
+            const foot = band.querySelector<HTMLElement>(".mail-foot")!.getBoundingClientRect();
             const under = document.elementFromPoint(foot.right - 40, edge + 4);
             return {
               moved: Math.round(scroll.scrollTop - before),
@@ -2285,8 +3020,7 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // The phone's head (cloud-dev/mail-reader-head-phone): slim, it scrolls away whole with no line. The way back stays
-  // and carries Erledigt and "…"; Archive and Later stand in the reader's foot, Delete, Zuständig and Verknüpft in "…".
+  // The subject and facts scroll away. Back, the view switch, reply history and actions stay in one row.
   test("at 390 px the reader's head is slim, scrolls away whole, and its way back keeps Erledigt and …", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
     const shots = process.env.MAIL_V2_SCREENSHOTS;
@@ -2303,19 +3037,20 @@ describe("Mail on the v2", () => {
               .filter((element) => element.checkVisibility() && element.getBoundingClientRect().width > 0)
               .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? "");
           return {
-            facts: names(`${scope} [data-k2-part="RecordHead"] .k2-ohead-fact > dt`),
+            facts: names(`${scope} [data-k2-part="RecordHead"] .k2-chip[data-kind=tag] a`),
             // the head and its way back, not the reader's foot (where Later and Archive stand on purpose)
             deeds: names(`${scope} > .k2-pane-back .k2-btn, ${scope} [data-slot="head"] .k2-btn`).filter((name) => name.length > 0),
           };
         }, scope);
       const top = await shown(pane);
       // the head keeps where it stands and its tags; Zuständig and Verknüpft wait in "…"
-      expect(top.facts).toEqual(["Stand", "Tags"]);
-      // each deed once: Erledigt and "…" at the way back; Archive, Later and Delete not in the head or its bar
+      expect(top.facts).toEqual(["Angebot"]);
+      expect(top.deeds).toContain("Antwortverlauf");
+      expect(top.deeds).not.toContain("Erinnere mich");
       expect(top.deeds.filter((name) => ["Erledigt", "Weitere Aktionen"].includes(name))).toEqual(["Erledigt", "Weitere Aktionen"]);
       expect(top.deeds.filter((name) => ["Archivieren", "Später", "Löschen"].includes(name))).toEqual([]);
 
-      // scrolled, the head is gone whole: no line, and the way back stays with its two deeds
+      // Scrolling only leaves the line with Back and its actions.
       await page.evaluate((pane) => {
         document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!.scrollTop = 600;
       }, pane);
@@ -2339,6 +3074,11 @@ describe("Mail on the v2", () => {
       ]);
       if (shots) await page.screenshot({ path: `${shots}/head-scrolled-light-390.png` });
 
+      const history = page.locator(`${pane} .k2-ohead-line-end`).getByRole("button", { name: "Antwortverlauf" });
+      await history.click();
+      await page.locator(".mail-history[open] button").first().waitFor();
+      await history.click();
+      await page.locator(".mail-history[open]").waitFor({ state: "hidden" });
       // "…" opens with Zuständig and Verknüpft, and holds Delete
       await page.locator(`${pane} .k2-ohead-line-end`).getByRole("button", { name: "Weitere Aktionen" }).click();
       await page.getByRole("menuitem", { name: "Angebot 4471 prüfen", exact: true }).waitFor();
@@ -2413,9 +3153,13 @@ describe("Mail on the v2", () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
     try {
       await answerReplyApi(page);
+      await startReply(page);
       const card = page.locator("[data-mail-quote-card]");
       const toggle = card.getByRole("button", { name: /Ursprüngliche Nachricht von Holzwerk Brandt/ });
       await toggle.waitFor();
+      // In V23 the sender fits beside the remove control, even on a 390 px phone.
+      await settled(page);
+      expect(await toggle.locator("span").evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
       const quote = card.locator(".mail-quote-card-text");
       await quote.waitFor({ state: "hidden" });
       await toggle.click();
@@ -2434,6 +3178,45 @@ describe("Mail on the v2", () => {
     }
   }, 60000);
 
+  for (const chat of [false, true])
+    test(`a collaborator's first-line name fits above the reply, chat=${chat}`, async () => {
+      const page = await open(MAIL_V2_PATH + "?conversation=Demo01");
+      try {
+        await answerReplyApi(page);
+        if (chat) await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        await startReply(page);
+        const editor = page.locator(".mail-write .cm-content").first();
+        await editor.click();
+        await settled(page);
+        // Reproduce y-codemirror's widget at the first character without a second socket.
+        const clipped = await editor
+          .locator(".cm-line")
+          .first()
+          .evaluate((line) => {
+            const cursor = document.createElement("span");
+            cursor.className = "cm-ySelectionCaret";
+            const label = document.createElement("span");
+            label.className = "cm-ySelectionInfo";
+            label.textContent = "Ada";
+            cursor.append(label);
+            line.prepend(cursor);
+            const box = label.getBoundingClientRect();
+            const cut = [];
+            for (let parent = cursor.parentElement; parent; parent = parent.parentElement) {
+              const rect = parent.getBoundingClientRect();
+              if (getComputedStyle(parent).overflowY !== "visible" && (rect.top > box.top + 0.5 || rect.bottom < box.bottom - 0.5))
+                cut.push([parent.className, rect.top - box.top]);
+            }
+            cursor.remove();
+            return cut;
+          });
+        expect(clipped).toEqual([]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60000);
+
   test("the editor is ready without stealing focus or creating an empty draft when reading", async () => {
     const page = await open(MAIL_V2_PATH);
     try {
@@ -2449,14 +3232,17 @@ describe("Mail on the v2", () => {
       } finally {
         releaseDefaults.resolve();
       }
-      const composer = page.locator('[data-k2-part="Composer"]');
-      // Mail's own composer writes there, in the same frame: its editor takes text, the head and the foot stay v2's.
-      await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
+      const composer = page.locator(".mail-write");
+      await composer.waitFor({ state: "attached" });
+      await composer.waitFor({ state: "hidden" });
       expect(await composer.count()).toBe(1);
       expect(await composer.evaluate((el) => el.contains(document.activeElement))).toBe(false);
       expect(api.calls).not.toContain("POST /draft-seeds/materialize");
+      await startReply(page);
+      await page.waitForFunction(() => document.activeElement?.matches(".mail-write [contenteditable=true]"));
+      expect(api.calls).not.toContain("POST /draft-seeds/materialize");
       expect(await page.locator(".mail-reply-modes").innerText()).toContain("Interne Notiz");
-      expect(await page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]').count()).toBe(1);
+      expect(await page.locator('[data-k2-part="Canvas"] .mail-write').count()).toBe(1);
       const send = composer.getByRole("button", { name: "Senden", exact: true });
       expect(await send.textContent()).toBe("Senden");
       // v1's green split button and its tool row are not drawn in the frame.
@@ -2548,13 +3334,350 @@ describe("Mail on the v2", () => {
     });
     return { calls, commands, nextSend: () => next.promise };
   };
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    test(`Chat at ${width} px keeps one editor, its selection, the signature gap and the first tap on a note`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&branch=1`, width);
+      try {
+        const api = await answerReplyApi(page);
+        await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        const room = page.locator(".mail-write");
+        const editor = room.locator("[contenteditable=true]").first();
+        const fields = room.locator(".mail-addresses");
+        const signature = room.locator("[data-mail-draft-signature]");
+        await editor.waitFor({ timeout: 8000 });
+        await signature.waitFor({ state: "attached" });
+        await fields.waitFor({ state: "hidden" });
+        await signature.waitFor({ state: "hidden" });
+        const restHeight = (await room.boundingBox())!.height;
+        const frame = page.locator(".mail-reply-box-frame");
+        await settled(page);
+        // The active chat view is tinted both beside the subject and in the phone's Back row.
+        const toggle = page.getByRole("button", { name: "Klassische Ansicht", exact: true }).first();
+        expect(await toggle.evaluate((button) => getComputedStyle(button).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+        const outer = (await frame.boundingBox())!;
+        // V23 at the 844px and 900px viewport heights in this test.
+        expect(Math.round(outer.height)).toBe(width < 1024 ? 147 : 149);
+        // A 768px tablet has more room for tools than the split reader in a 1024px window.
+        const tools = room.locator(".mail-tools");
+        expect(await tools.getByRole("button", { name: /^Signatur/ }).count()).toBe(width === 1440 || width === 768 ? 1 : 0);
+        const method = (await frame.locator(".mail-method").boundingBox())!;
+        const to = (await frame.locator(".mail-target").boundingBox())!;
+        expect(to.y).toBe(method.y);
+        expect(to.x).toBeGreaterThanOrEqual(method.x + method.width);
+        expect(to.width).toBeGreaterThan(32);
+        expect(method.x - outer.x).toBe(method.y - outer.y);
+        expect(Math.round(outer.y + outer.height - (await frame.locator(".mail-foot").boundingBox())!.y)).toBe(48);
+        await editor.click();
+        await signature.waitFor({ timeout: 3000 });
+        expect(await editor.evaluate((el) => document.activeElement === el)).toBe(true);
+        const area = page.locator(".mail-reply-frame-body");
+        const distance = async () => {
+          await settled(page);
+          return await room.evaluate(
+            (el) =>
+              el.querySelector("[data-mail-draft-signature]")!.getBoundingClientRect().top -
+              el.querySelector(".cm-content")!.getBoundingClientRect().top,
+          );
+        };
+        const gap = await distance();
+        const pane = await page.locator('[data-k2-part="Pane"][data-detail]').boundingBox();
+        const writingHeight = Math.floor(pane!.height / 3) - 5;
+        expect(Math.round((await frame.boundingBox())!.height)).toBe(writingHeight);
+        expect(await area.evaluate((e) => e.scrollHeight <= e.clientHeight + 1)).toBe(true);
+        expect(gap).toBeGreaterThanOrEqual(40);
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Backspace");
+        expect(await distance()).toBe(gap);
+        await page.keyboard.press("Backspace");
+        expect(await distance()).toBe(gap);
+        await page.keyboard.type("Hallo Welt");
+        await page.keyboard.press("ArrowLeft");
+        await settled(page);
+        const height = (await area.boundingBox())!.height;
+        for (const label of ["Empfänger und Betreff bearbeiten", "Adressfelder einklappen"]) {
+          await room.getByRole("button", { name: label }).click();
+          await settled(page);
+          expect(await editor.evaluate((el) => document.activeElement === el)).toBe(true);
+          expect((await area.boundingBox())!.height).toBe(height);
+          await signature.waitFor({ state: "visible" });
+          const unfolded = label === "Empfänger und Betreff bearbeiten";
+          await fields.waitFor({ state: unfolded ? "visible" : "hidden" });
+          if (unfolded) {
+            const row = await fields.locator(".mail-address").first().boundingBox();
+            const mode = await page.locator(".mail-reply-modes").boundingBox();
+            expect(row!.x).toBe(mode!.x);
+            const starts = await fields.evaluate((group) => {
+              const contentStart = (selector: string) => {
+                const control = group.querySelector(selector)!;
+                const css = getComputedStyle(control);
+                return control.getBoundingClientRect().left + parseFloat(css.borderLeftWidth) + parseFloat(css.paddingLeft);
+              };
+              return [
+                group.querySelector(".mail-recipient-pill-shell")!.getBoundingClientRect().left,
+                contentStart(".mail-inline-draft-subject input"),
+                contentStart(".mail-sender-row button"),
+              ];
+            });
+            expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(1);
+            expect(Math.round((await frame.boundingBox())!.height)).toBe(
+              writingHeight + Math.round((await fields.boundingBox())!.height) + 6,
+            );
+          }
+        }
+        await page.keyboard.type("!");
+        expect(await editor.innerText()).toContain("Hallo Wel!t");
+        const modes = page.locator(".mail-reply-modes [role=radio], .mail-chat-method > button");
+        await modes.first().click();
+        await page.getByRole("menuitemradio", { name: "Weiterleiten" }).waitFor({ timeout: 4000 });
+        await page.keyboard.press("Escape");
+        await modes.nth(1).click();
+        const note = page.locator('[data-mail-reply-box="note"] textarea');
+        await note.waitFor({ timeout: 3000 });
+        await note.fill("Nur intern");
+        await note.selectText();
+        await page.locator(".mail-reply-box-note-foot").getByRole("button", { name: /Fett/ }).click();
+        expect(await note.inputValue()).toBe("**Nur intern**");
+        const foot = page.locator(".mail-reply-box-note-foot");
+        if (width < 1024) {
+          await foot.getByRole("button", { name: "Weitere", exact: true }).click();
+          await page.getByRole("menuitem", { name: "Verwerfen" }).waitFor({ timeout: 4000 });
+          await page.keyboard.press("Escape");
+        } else {
+          expect(await foot.getByRole("button", { name: "Verwerfen" }).count()).toBe(1);
+        }
+        await modes.nth(2).click();
+        expect(await note.inputValue()).toBe("**Nur intern**");
+        expect(await page.locator(".mail-reply-box-frame[data-summary]").count()).toBe(1);
+        await modes.first().click();
+        expect(await editor.innerText()).toContain("Hallo Wel!t");
+        const stream = page.locator(".mail-stream");
+        await stream.dispatchEvent("wheel", { deltaY: -150 });
+        await settled(page);
+        expect((await room.boundingBox())!.height).toBe(restHeight);
+        await signature.waitFor({ state: "hidden" });
+        expect(api.commands).toEqual([]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60000);
+  }
+  test("a signature change in chat keeps the editor, text selection and undo history", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
+    try {
+      await answerReplyApi(page);
+      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      const room = page.locator(".mail-write");
+      const editor = room.locator("[contenteditable=true]").first();
+      await editor.click();
+      await page.keyboard.type("Hallo");
+      await page.keyboard.press("Shift+ArrowLeft");
+      const choose = room.locator(".mail-tools").getByRole("button", { name: /^Signatur/ });
+      await choose.click();
+      await page.getByRole("menuitemradio", { name: /Keine Signatur/ }).click({ timeout: 4000 });
+      await settled(page);
+      expect(await editor.evaluate((el) => document.activeElement === el)).toBe(true);
+      expect(await page.evaluate(() => getSelection()?.toString())).toBe("o");
+      await page.keyboard.type("e");
+      expect(await editor.innerText()).toContain("Halle");
+      await page.keyboard.press("Control+z");
+      expect(await editor.innerText()).toContain("Hallo");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+  test("chat previews a photo inline and keeps the reading position while the composer shrinks", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&newsletter=1&photo=1`, 390);
+    try {
+      await answerReplyApi(page);
+      await page.route("**/messages/DemoMsg3/attachments/DemoAtt1?inline=true", (route) =>
+        route.fulfill({
+          contentType: "image/png",
+          body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
+        }),
+      );
+      const preview = page.locator(".att .file img");
+      expect(await preview.count()).toBe(0);
+      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await preview.waitFor({ timeout: 6000 });
+      await preview.evaluate((img: HTMLImageElement) => img.decode());
+      await preview.waitFor({ state: "visible" });
+      const editor = page.locator(".mail-write [contenteditable=true]").first();
+      await editor.click();
+      const stream = page.locator(".mail-stream");
+      await settled(page);
+      await stream.evaluate((el) => {
+        el.scrollTop = 70;
+      });
+      await settled(page);
+      const position = await stream.evaluate((el) => el.scrollTop);
+      expect(position).toBe(70);
+      await stream.dispatchEvent("wheel", { deltaY: -150 });
+      await settled(page);
+      expect(await stream.evaluate((el) => el.scrollTop)).toBe(position);
+      await page.locator(".mail-write [data-mail-draft-signature]").waitFor({ state: "hidden" });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+  test("Chat shows the author, only indirect references and the jump to an older message in both views", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&branch=1`);
+    try {
+      const letters = page.locator("article[data-letter]");
+      const order = () => letters.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-letter")));
+      expect(await order()).toEqual(["DemoMsg3", "DemoMsg2", "DemoMsg1"]);
+      expect(await letters.locator(".mail-reference").count()).toBe(2);
+      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      expect(await order()).toEqual(["DemoMsg1", "DemoMsg2", "DemoMsg3"]);
+      expect(await letters.locator(".mail-reference").count()).toBe(1);
+      expect(await page.locator(".msg[data-mine]").getAttribute("data-letter")).toBe("DemoMsg2");
+      expect(await letters.last().locator(".nm").innerText()).toContain("Ada Renz");
+      expect(await letters.last().locator(".mail-team").innerText()).toBe("Team");
+      expect(await page.locator(".mail-day").last().innerText()).toBe("Heute");
+      expect(await letters.last().locator(".body iframe[sandbox]").count()).toBe(1);
+      await letters.last().locator(".mail-reference").click();
+      expect(await page.locator("article[data-highlight]").getAttribute("data-letter")).toBe("DemoMsg1");
+      await page.getByRole("button", { name: "Klassische Ansicht" }).first().click();
+      await page.locator(".mail-history summary").click();
+      const jumps = page.locator(".mail-history button");
+      expect(await jumps.count()).toBe(3);
+      await jumps.nth(1).click();
+      expect(await page.locator("article[data-highlight]").getAttribute("data-letter")).toBe("DemoMsg2");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+  test("a message attachment opens in place and leaves modified clicks to the browser", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
+    try {
+      const initial = page.url();
+      const file = page.locator('[data-letter="DemoMsg3"] a.file[href$="/attachments/DemoAtt2"]');
+      await file.waitFor({ state: "visible" });
+      const native = await file.evaluate((link) => {
+        let kept = false;
+        document.addEventListener(
+          "click",
+          (event) => {
+            kept = !event.defaultPrevented;
+            event.preventDefault();
+          },
+          { once: true },
+        );
+        link.dispatchEvent(new MouseEvent("click", { ctrlKey: true, cancelable: true, bubbles: true }));
+        return kept;
+      });
+      expect(native).toBe(true);
+      expect(await page.getByRole("dialog").count()).toBe(0);
+      await page.route("**/messages/DemoMsg3/attachments/*", (route) => route.fulfill({ status: 404 }));
+      const request = page.waitForRequest("**/messages/DemoMsg3/attachments/DemoAtt2?inline=true", { timeout: 12000 });
+      await file.press("Enter");
+      await request;
+      await page.getByRole("dialog").last().waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").last().waitFor({ state: "hidden" });
+      expect(page.url()).toBe(initial);
+      expect(await file.evaluate((link) => link === document.activeElement)).toBe(true);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+  test("Chat and classic keep the newsletter isolated and the file counter opens the selected attachment", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`);
+    try {
+      const latest = page.locator('[data-letter="DemoMsg3"]');
+      const body = latest.frameLocator("iframe[sandbox]");
+      await body.getByText("Ihre Lieferung").waitFor();
+      const reference = latest.getByRole("button", { name: /^Zur Bezugsnachricht springen Du/ });
+      expect(
+        await reference
+          .locator(":scope > span")
+          .first()
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await body.getByText("Ihre Lieferung").waitFor();
+      expect(await body.getByRole("cell", { name: /Eiche Natur/ }).count()).toBe(1);
+      expect(await latest.locator(".body table").count()).toBe(0);
+      const head = page.locator('[data-k2-part="RecordHead"]');
+      await head.getByRole("button", { name: /Anhänge.*2/ }).click({ timeout: 4000 });
+      const request = page.waitForRequest("**/messages/DemoMsg3/attachments/DemoAtt2?inline=true", { timeout: 12000 });
+      await page.route("**/messages/DemoMsg3/attachments/*", (route) => route.fulfill({ status: 404 }));
+      await page.getByRole("menuitem", { name: /Lieferbedingungen/ }).click();
+      await request;
+      await page.getByRole("dialog").last().waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator(".mail-rp.thread").waitFor();
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+  test("Reply to an older message uses its own seed and keeps a started draft on its original source", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&forwarded=1`);
+    try {
+      const api = await answerReplyApi(page);
+      const latest = page.locator('[data-letter="DemoMsg3"]');
+      const editor = page.locator(".mail-write [contenteditable=true]").first();
+      await editor.waitFor({ state: "attached" });
+      const start = page.waitForRequest((request) => request.url().endsWith("/draft-seeds") && request.method() === "POST", {
+        timeout: 8000,
+      });
+      await latest.getByRole("button", { name: "Nachrichtenaktionen" }).click();
+      await page.getByRole("menuitem", { name: "Ursprünglichem Absender antworten" }).click({ timeout: 4000 });
+      const input = (await start).postDataJSON().origin.input;
+      expect(input.sourceMessageId).toBe("DemoMsg1");
+      expect(input.intent).toBe("reply");
+      expect(input.subject).not.toContain("WG:");
+      await editor.waitFor();
+      await editor.click();
+      await page.keyboard.type("An Henrik");
+      await page.locator('[data-letter="DemoMsg2"]').getByRole("button", { name: "Nachrichtenaktionen" }).click();
+      await page.getByRole("menuitem", { name: "Antworten", exact: true }).click();
+      await page.locator("[data-mail-reply-switch-failed]").waitFor({ timeout: 5000 });
+      expect(await editor.innerText()).toContain("An Henrik");
+      expect(api.commands).toEqual([]);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+  test("the header filters by tag and removes only the chosen tag from the current revision", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&extraTag`);
+    try {
+      const head = page.locator('[data-k2-part="RecordHead"]');
+      const filter = head.getByRole("link", { name: "Angebot", exact: true });
+      const href = await filter.getAttribute("href");
+      expect(decodeURIComponent(href!)).toContain("Tag001");
+      const requests: unknown[] = [];
+      await page.route("**/conversations/Demo01/local-tags", (route) => {
+        requests.push(route.request().postDataJSON());
+        return route.fulfill({
+          json: { conversationId: "Demo01", conversationRevision: 3, tags: [{ id: "Tag002", name: "Rechnung", color: "#b45309" }] },
+        });
+      });
+      await head.getByRole("button", { name: "Angebot entfernen" }).click();
+      await filter.waitFor({ state: "detached", timeout: 4000 });
+      expect(requests).toEqual([{ expectedRevision: 2, tagIds: ["Tag002"] }]);
+      expect(await head.getByRole("link", { name: "Rechnung", exact: true }).count()).toBe(1);
+      expect(await row(page, "Holzwerk Brandt").locator('[data-kind="tag"]').innerText()).toBe("Rechnung");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
   /** Opens the reply of the first conversation and types into Mail's editor in the frame. */
   const openReply = async (page: Page, text: string) => {
+    await startReply(page);
     const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
     await editor.waitFor();
     await editor.click();
     await page.keyboard.type(text);
-    return page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]');
+    return page.locator('[data-k2-part="Canvas"] .mail-write');
   };
 
   for (const width of [320, 390, 1440]) {
@@ -2573,12 +3696,13 @@ describe("Mail on the v2", () => {
       });
       try {
         await answerReplyApi(page);
-        const composer = page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]');
+        await startReply(page);
+        const composer = page.locator('[data-k2-part="Canvas"] .mail-write');
         const frame = composer.frameLocator("[data-mail-signature-frame]");
         await frame.getByText("Mira Solberg", { exact: true }).waitFor({ timeout: 8000 });
         await page.waitForFunction(() => (document.querySelector("[data-mail-signature-frame]")?.clientHeight ?? 0) > 40);
         expect(await frame.locator("body").evaluate((body) => body.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-        const foot = composer.locator(".k2-composer-foot");
+        const foot = composer.locator(".mail-foot");
         await foot.scrollIntoViewIfNeeded();
         await settled(page);
         const send = foot.getByRole("button", { name: "Senden", exact: true });
@@ -2710,12 +3834,13 @@ describe("Mail on the v2", () => {
         );
         const phone = width < 1024;
         if (phone) {
+          await startReply(page);
           const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
           await editor.waitFor();
           await editor.click();
           await page.keyboard.type("Danke, KW 49 passt uns.");
         } else await openReply(page, "Danke, KW 49 passt uns.");
-        const reply = page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]');
+        const reply = page.locator('[data-k2-part="Canvas"] .mail-write');
         await reply.locator('[contenteditable="true"]').first().getByText("Danke, KW 49 passt uns.").waitFor();
         if (shots) await page.screenshot({ path: `${shots}/reply-open-light-${width}.png` });
         if (phone) {
@@ -2731,11 +3856,9 @@ describe("Mail on the v2", () => {
           }
           await entry.click();
         } else {
-          const large = reply.getByRole("button", { name: "Groß schreiben" });
-          // the hint under the pointer names the deed
-          expect(await large.getAttribute("title")).toBe("Groß schreiben");
-          await large.focus();
-          await page.keyboard.press("Enter");
+          await reply.getByRole("button", { name: "Mehr", exact: true }).click();
+          const large = page.getByRole("menuitem", { name: "Groß schreiben" });
+          await large.press("Enter");
         }
         // the window holds the draft the seed became, with the typed text; nothing was copied
         const window = page.locator('[data-mail-compose-window="DrfNew"]');
@@ -2770,24 +3893,14 @@ describe("Mail on the v2", () => {
   // Forward starts the reply box as a forward, and R
   // answers from the keyboard; a letter typed in a text field or in an open menu stays there.
   test("Weiterleiten forwards, and R focuses the reply where no field or menu takes the key", async () => {
-    // the open reply's head shows its mode by its symbol: forward or reply
-    const mode = async (target: Page) => {
-      const head = target.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"] .k2-composer-head').first();
-      await head.waitFor();
-      return head.evaluate((element) =>
-        element.querySelector('[class*="arrow-forward-up"]')
-          ? "forward"
-          : element.querySelector('[class*="arrow-back-up"]')
-            ? "reply"
-            : null,
-      );
-    };
+    const mode = (target: Page) => target.locator('[data-mail-reply-box="mail"]').getAttribute("data-intent");
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
       await answerReplyApi(page);
-      await page.locator('[data-k2-part="Composer"]').getByRole("button", { name: "Mehr" }).click();
+      await startReply(page);
+      await page.locator(".mail-write").getByRole("button", { name: "Mehr" }).click();
       await page.getByRole("menuitemradio", { name: "Weiterleiten" }).click();
-      await page.locator(".k2-composer-head [class*=arrow-forward-up]").first().waitFor();
+      await page.locator('[data-mail-reply-box="mail"][data-intent="forward"]').waitFor();
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
       expect(await mode(page)).toBe("forward");
       expect(errorsOf.get(page)).toEqual([]);
@@ -2798,7 +3911,7 @@ describe("Mail on the v2", () => {
     try {
       await answerReplyApi(keys);
       const editor = keys.locator('[data-mail-reply-box="mail"] [contenteditable="true"]').first();
-      await editor.waitFor();
+      await editor.waitFor({ state: "attached" });
       // an open menu keeps its keys: R there answers nothing
       await keys
         .locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]')
@@ -2826,21 +3939,20 @@ describe("Mail on the v2", () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
       await answerReplyApi(page);
-      // x of the mode's symbol, "An", the recipient's name and the sender's control, and the placeholder's type
+      await startReply(page);
+      await page.locator(".mail-address-toggle button").click();
       const row = () =>
         page.evaluate(() => {
-          const composer = Array.from(document.querySelectorAll('[data-k2-part="Composer"]')).at(-1)!;
-          const head = composer.querySelector(".k2-composer-head")!;
+          const composer = document.querySelector(".mail-write")!;
+          const head = composer.querySelector(".mail-addresses")!;
           const x = (element: Element | null | undefined) => (element ? Math.round(element.getBoundingClientRect().x * 10) / 10 : null);
-          const name = head.querySelector(".mail-recipient-pill") ?? head.querySelector(":scope > .k2-text:not(.k2-t-meta)");
-          const from = Array.from(head.querySelectorAll('[data-k2-part="Button"]')).find((button) =>
-            button.textContent?.startsWith("von "),
-          );
+          const name = head.querySelector(".mail-recipient-pill");
+          const from = head.querySelector(".mail-address:last-child button[aria-haspopup]");
           const words = composer.querySelector(".cm-placeholder");
           const style = words ? getComputedStyle(words) : null;
           return {
-            mode: x(head.querySelector(":scope > .k2-icon")),
-            to: x(head.querySelector(":scope > .k2-t-meta")),
+            mode: x(document.querySelector(".mail-reply-modes [role=radiogroup]")),
+            to: x(head.querySelector(".mail-address")),
             name: x(name),
             nameText: name?.textContent?.trim(),
             from: x(from),
@@ -2863,11 +3975,35 @@ describe("Mail on the v2", () => {
       for (const [part, value] of Object.entries(opened)) expect(value, part).not.toBeNull();
       for (const [part, value] of Object.entries(opened)) expect(value, part).not.toBeUndefined();
       // The reply draft stays in place while writing a note.
-      expect({ mode: opened.mode, placeholder: opened.placeholder }).toEqual({ mode: resting.mode, placeholder: resting.placeholder });
+      expect(opened).toEqual(resting);
+      expect(opened.mode).toBe(opened.to);
       // The name alone, whole while there is room; the address is the chip's hint.
       const chip = page.locator('[data-k2-part="Canvas"] .mail-recipient-pill');
       expect(await chip.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
       expect(await chip.getAttribute("title")).toContain("einkauf@holzwerk-brandt.example");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("internal notes match the conversation and chat composer in both themes", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`, 390);
+    try {
+      await answerReplyApi(page);
+      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await page.locator(".mail-chat-method > button").nth(1).click();
+      const frame = page.locator('.mail-reply-box-frame[data-mode="note"]');
+      const saved = page.locator(".note[data-mine]").first();
+      await frame.waitFor();
+      await saved.waitFor({ state: "attached" });
+      for (const dark of [false, true]) {
+        await page.evaluate((on) => document.documentElement.classList.toggle("dark", on), dark);
+        await settled(page);
+        const bubble = dark ? "rgb(48, 46, 32)" : "rgb(255, 253, 233)";
+        expect(await saved.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(bubble);
+        expect(await frame.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(bubble);
+      }
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -2883,15 +4019,15 @@ describe("Mail on the v2", () => {
         writes.push(route.request().postDataJSON());
         await route.fulfill({ json: summaryState({ summary: "Neue Zusammenfassung", summaryRevision: 2 }) });
       });
-      await page.locator(".mail-reply-modes").getByText("Interne Notiz").click();
+      await page.locator(".mail-start").getByText("Interne Notiz").click();
       const note = page.locator('[data-mail-reply-box="note"]');
       const field = note.getByRole("textbox");
       await field.fill("Eine **interne** Notiz.\n".repeat(50));
       await settled(page);
       expect(await field.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
       await field.fill("Neue Zusammenfassung");
-      await note.getByRole("button", { name: "Speicheroptionen" }).click();
-      await page.getByRole("menuitem", { name: "Als Zusammenfassung speichern" }).click();
+      await page.locator(".mail-reply-modes").getByText("Zusammenfassung").click();
+      await note.getByRole("button", { name: "Zusammenfassung speichern" }).click();
       await note.waitFor({ state: "hidden" });
       expect(writes).toEqual([{ summary: "Neue Zusammenfassung", expectedSummaryRevision: 1 }]);
       expect(errorsOf.get(page)).toEqual([]);
@@ -2915,7 +4051,7 @@ describe("Mail on the v2", () => {
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="note"]').waitFor();
       // (the note's own mode menu is v1's and keeps its entries closed in the page; the v2 menu leaves it)
       await page.waitForFunction(() => document.querySelector(".k2-menu") === null);
-      expect(await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"]').isHidden()).toBe(true);
+      await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"]').waitFor({ state: "hidden" });
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -2927,11 +4063,11 @@ describe("Mail on the v2", () => {
     try {
       await answerReplyApi(page);
       const composer = await openReply(page, "Hallo");
-      await composer.locator('[data-k2-part="Button"]', { hasText: /^Cc$/ }).click();
-      await composer.locator(".mail-inline-draft-rows").waitFor();
+      await composer.getByRole("button", { name: "Cc / Bcc", exact: true }).click();
+      await composer.locator(".mail-inline-draft-rows").first().waitFor();
       expect(await composer.locator(".mail-inline-draft-rows input").count()).toBe(2);
       // Cc and Bcc have their rows now; the head no longer offers them.
-      expect(await composer.locator('[data-k2-part="Button"]', { hasText: /^(Cc|Bcc)$/ }).count()).toBe(0);
+      expect(await composer.getByRole("button", { name: "Cc / Bcc", exact: true }).count()).toBe(0);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -3018,11 +4154,12 @@ describe("Mail on the v2", () => {
     try {
       const detail = page.locator('[data-k2-part="Pane"][data-detail]');
       await ready();
-      await row(page, "Re: Treppe Haus am Hang").locator(":scope > a[href]").click();
+      const draft = page.locator('[data-k2-part="List"] [data-k2-part="Row"]').filter({ hasText: "Re: Treppe Haus am Hang" });
+      await draft.locator(":scope > a[href]").click();
       await page.waitForURL(/draftView=Drf001/);
       await detail.locator(".mail-rp.ohead h1", { hasText: "Re: Treppe Haus am Hang" }).waitFor();
       const shown = async () => ({
-        current: await row(page, "Re: Treppe Haus am Hang").getAttribute("aria-current"),
+        current: await draft.getAttribute("aria-current"),
         rights: (await detail.locator(".mail-rp.ohead .facts").textContent())?.includes("Nur lesen"),
         deed: await detail.getByRole("button", { name: "Als neue Nachricht übernehmen" }).first().isVisible(),
         files: await detail.locator(".mail-rp .att .file").count(),
@@ -3485,75 +4622,53 @@ describe("Mail on the v2", () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&reader`, 390);
     try {
       const current = page.locator('[role="note"][aria-label="Zusammenfassung"]');
-      await current.locator(".bm").waitFor();
-      expect(await current.getByRole("button", { name: /Bearbeiten|Löschen/ }).count()).toBe(0);
+      await current.locator(".by .bm").waitFor();
+      expect(await current.getByRole("button", { name: /Zusammenfassung (bearbeiten|löschen)/ }).count()).toBe(0);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
     }
   }, 60_000);
 
-  // Composer v4 (cloud-dev/mail-composer-v4 v2): "Zusammenfassung" is a flat band in light blue across the reader, and
-  // the reply's band stands right under it. `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
   for (const width of [1440, 390] as const)
-    test(`at ${width} px the summary is a flat band in light blue, the reply right above it`, async () => {
+    test(`at ${width} px the grey summary aligns with the reply, folds, and keeps the attribution below the text`, async () => {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
-      const shots = process.env.MAIL_V2_SCREENSHOTS;
       try {
-        const brief = page.locator('[data-k2-part="Canvas"] .brief');
-        await brief.waitFor();
-        const author = brief.locator(".bm");
-        expect(await author.innerText()).toContain("Angebote · ");
-        await author.waitFor();
-        await brief.getByRole("button", { name: "Bearbeiten" }).waitFor();
-        await brief.getByRole("button", { name: "Löschen" }).waitFor();
+        await startReply(page);
+        const brief = page.locator("details.brief");
+        const author = brief.locator(".by .bm");
+        expect(await author.innerText()).toBe("Von einer Automation geschrieben");
+        for (const name of ["Zusammenfassung bearbeiten", "Zusammenfassung löschen"])
+          await brief.getByRole("button", { name }).waitFor({ state: "visible" });
         await settled(page);
-        if (shots) await page.screenshot({ path: `${shots}/brief-light-${width}.png` });
-        const band = await page.evaluate(() => {
-          const element = document.querySelector<HTMLElement>('[data-k2-part="Canvas"] .brief')!;
+        const area = await brief.evaluate((element) => {
+          const reply = document.querySelector(".mail-reply-box-frame")!.getBoundingClientRect();
           const box = element.getBoundingClientRect();
-          const thread = element.closest(".mail-rp.thread")!.getBoundingClientRect();
-          const style = getComputedStyle(element);
-          // the AI's colours as the v2 tokens resolve them on this page
           const probe = document.createElement("span");
-          probe.style.cssText = "color: var(--k2-blue-ink); background: var(--k2-blue-tint)";
+          probe.style.background = "var(--k2-n50)";
           element.append(probe);
-          const ai = getComputedStyle(probe);
-          const tokens = { ink: ai.color, tint: ai.backgroundColor };
+          const grey = getComputedStyle(element).backgroundColor === getComputedStyle(probe).backgroundColor;
           probe.remove();
-          const title = element.querySelector(".bh b")!;
-          const reply = document.querySelector('[data-k2-part="Canvas"] .reply');
           return {
-            tone: element.classList.contains("ai"),
-            left: box.left - thread.left,
-            width: box.width - thread.width,
-            radius: style.borderTopLeftRadius,
-            side: style.borderLeftWidth,
-            under: style.borderBottomWidth,
-            tint: style.backgroundColor === tokens.tint,
-            ink: getComputedStyle(title).color === tokens.ink,
-            // the summary begins where the reply ends
-            replyAbove:
-              reply && getComputedStyle(reply).display !== "none" ? Math.round(box.top - reply.getBoundingClientRect().bottom) : null,
+            grey,
+            edges: [box.x - reply.x, box.width - reply.width],
+            gap: box.top - reply.bottom,
+            rounded: getComputedStyle(element).borderRadius,
+            footer:
+              element.querySelector(".by")!.getBoundingClientRect().top >= element.querySelector(".bt")!.getBoundingClientRect().bottom,
           };
         });
-        expect(band).toEqual({
-          tone: true,
-          left: 0,
-          width: 0,
-          radius: "0px",
-          side: "0px",
-          under: "1px",
-          tint: true,
-          ink: true,
-          replyAbove: 0,
-        });
+        expect(await brief.locator(".ti-notes").count()).toBe(1);
+        expect(area).toEqual({ grey: true, rounded: "10px", edges: [0, 0], gap: 16, footer: true });
+        await brief.locator("summary").click();
+        await author.waitFor({ state: "hidden" });
+        await brief.locator("summary").click();
+        await author.waitFor({ state: "visible" });
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
         await page.close();
       }
-    }, 60_000);
-
+    }, 60000);
   // Composer v4 (cloud-dev/mail-composer-v4 v2): the reply is a band across the reader with no frame; it grows with
   // its text, the reader scrolls, and the foot with Send stays at the bottom of the view with only a 1 px line.
   // `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
@@ -3585,20 +4700,21 @@ describe("Mail on the v2", () => {
       try {
         await answerReplyApi(page);
         if (phone) {
+          await startReply(page);
           const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
           await editor.waitFor();
           await editor.click();
           await page.keyboard.type("Guten Tag Herr Brandt,");
         } else {
-          // The editor and its signature are visible before typing.
+          await startReply(page);
           if (shots) {
-            await page.locator('[data-k2-part="Composer"] [contenteditable=true]').waitFor();
+            await page.locator(".mail-write [contenteditable=true]").waitFor();
             await settled(page);
             await page.screenshot({ path: `${shots}/band-rest-light-${width}.png` });
           }
           await openReply(page, "Guten Tag Herr Brandt,");
         }
-        const composer = '[data-k2-part="Canvas"] [data-k2-part="Composer"]';
+        const composer = '[data-k2-part="Canvas"] .mail-write';
         await page.locator(`${composer} [data-mail-draft-signature]`).getByText("Tischlerei Solberg & Kramer").waitFor();
         // the phone's foot gives way to the reply's own foot while the reply is written
         if (phone) await page.getByRole("toolbar", { name: "Antworten" }).waitFor({ state: "hidden" });
@@ -3606,7 +4722,7 @@ describe("Mail on the v2", () => {
         if (shots) await page.screenshot({ path: `${shots}/band-light-${width}.png` });
         const send = page.locator(composer).getByRole("button", { name: "Senden", exact: true });
         await send.waitFor({ timeout: 5000 });
-        const foot = page.locator(composer).locator(".k2-composer-foot");
+        const foot = page.locator(composer).locator(".mail-foot");
         expect(
           await foot.evaluate((bar) => {
             const box = bar.getBoundingClientRect();
@@ -3629,7 +4745,8 @@ describe("Mail on the v2", () => {
             under: style.borderBottomWidth,
           };
         }, composer);
-        expect(band).toEqual({ left: 0, width: 0, radius: "0px", side: "0px", under: "1px" });
+        const inset = 16 + 12; // reader edge and composer padding
+        expect(band).toEqual({ left: inset, width: -2 * inset, radius: "0px", side: "0px", under: "0px" });
 
         // the whole writing room takes a click: the empty room under the text and the band's edge focus the text with
         // the caret at its end; nothing gets selected and nothing moves
@@ -3639,9 +4756,9 @@ describe("Mail on the v2", () => {
           const spot = await page.evaluate(
             ({ selector, where }) => {
               const element = document.querySelector(selector)!;
-              const write = element.querySelector(".k2-composer-write")!.getBoundingClientRect();
+              const write = element.querySelector(".mail-reply-frame-body")!.getBoundingClientRect();
               const signature = element.querySelector("[data-mail-draft-signature]")!.getBoundingClientRect();
-              return { x: where === "at the edge" ? write.left + 6 : write.left + write.width / 2, y: signature.top - 30 };
+              return { x: where === "at the edge" ? write.left + 6 : write.left + write.width / 2, y: signature.top - 10 };
             },
             { selector: composer, where },
           );
@@ -3682,19 +4799,19 @@ describe("Mail on the v2", () => {
           )
             scroller = scroller.parentElement;
           const bottom = scroller ? Math.min(scroller.getBoundingClientRect().top + scroller.clientHeight, innerHeight) : innerHeight;
-          const foot = element.querySelector(".k2-composer-foot")!.getBoundingClientRect();
+          const foot = element.querySelector(".mail-foot")!.getBoundingClientRect();
           const selection = getSelection();
           const caret = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).getBoundingClientRect() : null;
           return {
             innerScroll: inner.length,
             footAtBottom: Math.abs(foot.bottom - bottom) <= 1,
-            line: getComputedStyle(element.querySelector(".k2-composer-foot")!).borderTopWidth,
-            shadow: getComputedStyle(element.querySelector(".k2-composer-foot")!).boxShadow,
+            line: getComputedStyle(element.querySelector(".mail-foot")!).borderTopWidth,
+            shadow: getComputedStyle(element.querySelector(".mail-foot")!).boxShadow,
             caretAboveFoot: caret !== null && caret.bottom <= foot.top + 1,
             // no mask or fade lies over the foot: none on the band or any element around it
             masked: (() => {
               const found: string[] = [];
-              for (let node: HTMLElement | null = element.querySelector(".k2-composer-foot"); node; node = node.parentElement) {
+              for (let node: HTMLElement | null = element.querySelector(".mail-foot"); node; node = node.parentElement) {
                 const style = getComputedStyle(node);
                 if (style.maskImage !== "none" || style.getPropertyValue("-webkit-mask-image") !== "none") found.push(node.className);
               }
@@ -3722,7 +4839,7 @@ describe("Mail on the v2", () => {
           await page.keyboard.type("Eine Zeile über der Tastatur.");
           await settled(page);
           const raised = await page.evaluate((selector) => {
-            const foot = document.querySelector(`${selector} .k2-composer-foot`)!.getBoundingClientRect();
+            const foot = document.querySelector(`${selector} .mail-foot`)!.getBoundingClientRect();
             const selection = getSelection();
             const caret = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).getBoundingClientRect() : null;
             return {
@@ -3776,13 +4893,14 @@ describe("Mail on the v2 in its live states", () => {
   test("the open composer spans the thread and draws no second line", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, 2200);
     try {
+      await startReply(page);
       const line = page.locator(".mail-reply-modes");
       await line.waitFor();
       await page.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor();
       // The seed carries the sender's signature, as the server derives it; the open frame shows it once it loaded.
       await page.locator('[data-k2-part="Canvas"] [data-mail-draft-signature]').getByText("Tischlerei Solberg & Kramer").waitFor();
       await settled(page);
-      const open = await page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]').boundingBox();
+      const open = await page.locator('[data-k2-part="Canvas"] .mail-write').boundingBox();
       const tabs = await line.boundingBox();
       expect(open?.x).toBe(tabs?.x);
       expect(open?.width).toBe(tabs?.width);
@@ -3791,9 +4909,10 @@ describe("Mail on the v2 in its live states", () => {
         page.evaluate((selector) => {
           const composer = document.querySelector(selector)!;
           const height = (part: string) => composer.querySelector(part)!.getBoundingClientRect().height;
-          return { head: height(".k2-composer-head"), foot: height(".k2-composer-foot") };
+          return { head: height(".mail-destination"), foot: height(".mail-foot") };
         }, scope);
-      expect(await parts('[data-k2-part="Canvas"] [data-k2-part="Composer"]')).toEqual({ head: 52, foot: 56 });
+      // V23 has one divider, a 12px gap and a 36px send action.
+      expect(await parts('[data-k2-part="Canvas"] .mail-write')).toEqual({ head: 45, foot: 49 });
       expect(await layoutProblems(page)).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {
@@ -3827,7 +4946,9 @@ describe("Mail on the v2 in its live states", () => {
         if (column && box.width > 0 && (box.right > column.right + 0.5 || box.left < column.left - 0.5))
           found.push(`${control.getAttribute("aria-label") ?? control.textContent?.trim()} runs past its column`);
       }
-      for (const line of Array.from(document.querySelectorAll('[data-k2-part="List"] > [data-k2-part="Row"] > .k2-row-l1')))
+      for (const line of Array.from(
+        document.querySelectorAll('[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"] .k2-row-l1'),
+      ))
         if (line.getBoundingClientRect().height > 20.5) found.push(`"${line.textContent?.trim()}" wraps in its row`);
       return found;
     });
@@ -3856,4 +4977,152 @@ describe("Mail on the v2 in its live states", () => {
   test("at 1024 px nothing is cut: the head's actions keep their room, every row's first line on one line", async () => {
     expect(await cutAt(1024, false)).toEqual([]);
   }, 60_000);
+});
+
+describe("Mailbox actions and settings", () => {
+  const headMenu = (page: Page) => page.locator('.k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" });
+  const sidebarMenu = (page: Page, name: string) =>
+    page.locator("[data-k2-part=Nav]").getByRole("treeitem", { name, exact: true }).press("Shift+F10");
+  const actions = (page: Page) => page.getByRole("menuitem").allTextContents();
+  test("the head and sidebar offer the same mailbox actions and use the selected mailbox's access", async () => {
+    const page = await open(MAIL_V2_PATH + "?permission=assigned-only");
+    try {
+      await headMenu(page).click();
+      await page.getByRole("menuitem", { name: "Kontakt lösen" }).waitFor();
+      const limited = await actions(page);
+      expect(limited).toHaveLength(2);
+      await page.keyboard.press("Escape");
+      await sidebarMenu(page, "Kontakt");
+      await page.getByRole("menuitem", { name: "Kontakt lösen" }).waitFor();
+      expect(await actions(page)).toEqual(limited);
+      await page.keyboard.press("Escape");
+      await sidebarMenu(page, "Rechnungen");
+      await page.getByRole("menuitem", { name: "Einstellungen" }).waitFor();
+      expect(await actions(page)).toHaveLength(4);
+      expect(await page.getByRole("menuitem", { name: /^Ereignisse/ }).getAttribute("href")).toBe("/app/mail/Box002?view=events");
+      await page.route("**/Box002/settings-context", (route) => {
+        const context = mailboxContext("read");
+        return route.fulfill({ json: { ...context, mailbox: { ...context.mailbox, id: "Box002", name: "Rechnungen" } } });
+      });
+      await page.route("**/Box002/details", (route) =>
+        route.fulfill({ json: { permission: "read", account: null, access: [], hiddenAccessCount: 0, lastSyncAt: null } }),
+      );
+      await page.route("**/Box002/folders", (route) => route.fulfill({ json: [] }));
+      await page.getByRole("menuitem", { name: "Einstellungen" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText("rechnung@solberg-kramer.example", { exact: true }).first().waitFor();
+      expect(await dialog.getByRole("tab", { name: /Status|Geteilte Anhänge/ }).count()).toBe(0);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 40000);
+  test("one dialog manages links from the overview, cancels and confirms revocation, then sets up email links", async () => {
+    let revoked = 0;
+    const page = await open(MAIL_V2_PATH + "?permission=admin", 1440, 900, async (page) => {
+      await page.addInitScript(() =>
+        Object.defineProperty(navigator, "registerProtocolHandler", {
+          value: (protocol: string) => (document.body.dataset.protocol = protocol),
+        }),
+      );
+      await page.route("**/Box001/settings-context", (route) => {
+        const context = mailboxContext("admin");
+        return route.fulfill({ json: { ...context, mailbox: { ...context.mailbox, id: "Box001", name: "Kontakt" } } });
+      });
+      await page.route("**/Box001/health", (route) => route.fulfill({ json: { ...health, mailboxId: "Box001" } }));
+      await page.route("**/Box001/operations?*", (route) => route.fulfill({ json: { ...operations, mailboxId: "Box001" } }));
+      await page.route("**/Box001/commands", (route) => route.fulfill({ json: {} }));
+      await page.route("**/Box001/details", (route) =>
+        route.fulfill({
+          json: {
+            permission: "admin",
+            account: { email: "kontakt@example.org", server: "example.org" },
+            access: [],
+            hiddenAccessCount: 0,
+            lastSyncAt: null,
+            activeLinks: revoked ? 0 : 1,
+          },
+        }),
+      );
+      await page.route("**/Box001/attachment-links?*", (route) =>
+        route.fulfill({
+          json: {
+            items: [
+              {
+                id: "Lnk001",
+                filename: "Preisliste.pdf",
+                contentType: "application/pdf",
+                downloadCount: 2,
+                maxDownloads: 5,
+                expiresAt: "2026-12-24T10:00:00Z",
+                revokedAt: revoked ? MAIL_V2_NOW : null,
+                passwordProtected: false,
+              },
+              {
+                id: "Lnk002",
+                filename: "Lieferschein.pdf",
+                contentType: "application/pdf",
+                downloadCount: 1,
+                maxDownloads: null,
+                expiresAt: "2026-11-24T10:00:00Z",
+                revokedAt: null,
+                passwordProtected: false,
+              },
+            ],
+            nextCursor: null,
+          },
+        }),
+      );
+      await page.route("**/Box001/attachment-links/Lnk001", async (route) => {
+        expect(route.request().method()).toBe("DELETE");
+        revoked++;
+        await route.fulfill({ json: {} });
+      });
+    });
+    try {
+      await headMenu(page).click();
+      await page.getByRole("menuitem", { name: "Einstellungen" }).waitFor();
+      const full = await actions(page);
+      expect(full).toHaveLength(4);
+      await page.keyboard.press("Escape");
+      await sidebarMenu(page, "Kontakt");
+      await page.getByRole("menuitem", { name: "Einstellungen" }).waitFor();
+      expect(await actions(page)).toEqual(full);
+      await page.getByRole("menuitem", { name: "Einstellungen" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText("1 aktiver Link").waitFor();
+      await dialog.getByRole("button", { name: "Status ansehen" }).click();
+      const request = page.waitForRequest("**/Box001/commands");
+      const refreshed = page.waitForResponse("**/Box001/health");
+      await dialog.getByRole("button", { name: "Jetzt abrufen", exact: true }).click();
+      expect((await request).postDataJSON()).toMatchObject({ kind: "sync_mailbox" });
+      await refreshed;
+      await dialog.getByRole("tab", { name: "Postfach", exact: true }).click();
+      await dialog.getByRole("button", { name: "Verwalten", exact: true }).click();
+      await dialog.getByText("Preisliste.pdf").waitFor();
+      expect(await dialog.getByRole("tab", { name: "Geteilte Anhänge" }).evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(await dialog.getByRole("heading", { level: 3 }).allTextContents()).toEqual(["Öffentliche Links zu Anhängen"]);
+      await dialog.getByText(/Abgelaufen/).waitFor();
+      const revoke = dialog.getByRole("button", { name: "Widerrufen", exact: true });
+      await revoke.click();
+      expect(await dialog.count()).toBe(1);
+      await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+      expect(revoked).toBe(0);
+      await revoke.click();
+      await dialog.getByRole("button", { name: "Link widerrufen", exact: true }).click();
+      await revoke.waitFor({ state: "hidden" });
+      expect(revoked).toBe(1);
+      await dialog.getByRole("tab", { name: "Postfach", exact: true }).click();
+      await dialog.getByText("Kein aktiver Link").waitFor();
+      await dialog.getByRole("tab", { name: "E-Mail-Links" }).click();
+      expect(await dialog.getByRole("heading", { level: 3 }).allTextContents()).toEqual(["E-Mail-Adressen mit Cloud Mail öffnen"]);
+      await dialog.getByRole("button", { name: "Im Browser einrichten" }).click();
+      expect(await page.locator("body").getAttribute("data-protocol")).toBe("mailto");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 40000);
 });

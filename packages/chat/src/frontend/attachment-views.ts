@@ -1,12 +1,6 @@
 import { encoding, text } from "@k2b/stdlib";
-import {
-  type FileViewContent,
-  type FileViewPreviewKind,
-  getFileViewPreviewKind,
-  type LightboxAction,
-  type LightboxItem,
-  type MessageRowAttachment,
-} from "@k2b/ui";
+import { type FileViewContent, type FileViewPreviewKind, getFileViewPreviewKind, type MessageRowAttachment } from "@k2b/ui";
+import type { LightboxAction, LightboxItem } from "@k2b/ui/v2";
 import type { chatMessages } from "../messages";
 import type { AttachmentView } from "../service/contracts";
 
@@ -57,8 +51,8 @@ export const rowAttachments = (
   );
 
 /** Reads a text attachment for the Lightbox; a table keeps its bytes, so its encoding setting can read other exports. */
-const readText = async (attachment: AttachmentView, kind: FileViewPreviewKind): Promise<FileViewContent> => {
-  const response = await fetch(attachment.href, { credentials: "same-origin" });
+const readText = async (attachment: AttachmentView, kind: FileViewPreviewKind, signal: AbortSignal): Promise<FileViewContent> => {
+  const response = await fetch(attachment.href, { credentials: "same-origin", signal });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   return kind === "delimited-text"
@@ -73,13 +67,18 @@ const readText = async (attachment: AttachmentView, kind: FileViewPreviewKind): 
 export const lightboxItem = (attachment: AttachmentView, t: Messages, locale: string, actions: readonly LightboxAction[]): LightboxItem => {
   const file = { path: attachment.name, mediaType: attachment.mimeType, size: attachment.size };
   const kind = getFileViewPreviewKind(file);
-  const read = kind === "pdf" || kind === "video" || kind === "audio" || (kind === "image" && isShownImage(attachment));
+  const read =
+    /\.xlsx$/i.test(attachment.name) ||
+    kind === "pdf" ||
+    kind === "video" ||
+    kind === "audio" ||
+    (kind === "image" && isShownImage(attachment));
   return {
     name: attachment.name,
     meta: attachmentDetail(attachment, t, locale),
     file,
     src: read ? attachment.href : undefined,
-    load: kind && !read && kind !== "image" ? () => readText(attachment, kind) : undefined,
+    load: kind && !read && kind !== "image" ? (signal) => readText(attachment, kind, signal) : undefined,
     thumbnail: isShownImage(attachment) ? attachment.href : undefined,
     downloadUrl: attachment.href,
     actions,

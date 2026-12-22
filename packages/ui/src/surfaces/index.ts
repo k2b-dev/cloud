@@ -1,3 +1,4 @@
+export { Illustration, type IllustrationName, type IllustrationProps } from "../internal/illustration";
 export type { AvatarProps, AvatarRing, AvatarShape, AvatarSize, AvatarTone } from "./Avatar";
 export { Avatar } from "./Avatar";
 export type { AvatarFacesPerson, AvatarFacesProps, AvatarStackPerson, AvatarStackProps } from "./AvatarStack";

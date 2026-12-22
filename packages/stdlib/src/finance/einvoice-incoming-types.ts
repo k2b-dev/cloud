@@ -119,11 +119,12 @@ export type IncomingInvoiceUnmapped = { path: string; line: number; column: numb
   | { kind: "element"; element: IncomingInvoiceXmlElement }
   | { kind: "attribute"; name: string; namespace: string; value: string }
 );
+/** Filename and bytes are sender-controlled. Never use the filename as a path. */
+export type IncomingInvoicePdf = { id: string; filename?: string; bytes: Uint8Array };
+/** The format identifies the read model. It does not certify conformance. */
 export type ParsedIncomingInvoice = {
-  /** Identifies the read model, not a ZUGFeRD version or validation result. */
-  format: "cii-en16931";
   profile: string;
   xml: string;
   invoice: IncomingInvoice;
   unmapped: IncomingInvoiceUnmapped[];
-};
+} & ({ format: "cii-en16931" } | { format: "ubl-en16931"; pdfAttachments: IncomingInvoicePdf[] });

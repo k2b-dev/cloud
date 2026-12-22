@@ -12,6 +12,7 @@ import {
   Facts,
   Failed,
   Field,
+  Illustration,
   Input,
   List,
   Loading,
@@ -387,12 +388,15 @@ function Orphans(props: { t: PulseAdminMessages; signal: AbortSignal }) {
   return (
     <Section icon="unlink" title={props.t.orphansTitle} summary={props.t.orphansDescription} count={ready()?.items.length || undefined}>
       <Show when={view().kind !== "loading"} fallback={<Loading rows={2} />}>
-        <Show when={ready()} fallback={<Failed text={props.t.orphansFailed} onRetry={() => void load()} />}>
+        <Show
+          when={ready()}
+          fallback={<Failed illustration={<Illustration name="error" />} text={props.t.orphansFailed} onRetry={() => void load()} />}
+        >
           {(current) => (
             // A bounded scan may end before it found an orphan; the list's end continues it.
             <Show
               when={current().items.length > 0 || current().nextCursor !== null}
-              fallback={<Empty icon="circle-check" text={props.t.orphansNone} />}
+              fallback={<Empty illustration={<Illustration name="done" />} text={props.t.orphansNone} />}
             >
               <VirtualList
                 label={props.t.orphansTitle}
@@ -627,7 +631,13 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
       </Show>
       <Show
         when={!loadFailed() && policy()}
-        fallback={<Failed text={`${t().basesLoadFailed} ${t().basesLoadFailedDescription}`} onRetry={() => void reload()} />}
+        fallback={
+          <Failed
+            illustration={<Illustration name="error" />}
+            text={`${t().basesLoadFailed} ${t().basesLoadFailedDescription}`}
+            onRetry={() => void reload()}
+          />
+        }
       >
         <Setting name="creation" label={t().creationTitle} hint={t().creationDescription}>
           <Select

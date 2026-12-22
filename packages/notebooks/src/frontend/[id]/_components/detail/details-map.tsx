@@ -280,67 +280,21 @@ export const IndexSection = (props: {
   </section>
 );
 
-/** A note in a list of links: its notebook for the group header, and what the row shows. */
 export type LinkRow = {
   key: string;
   title: string;
   href: string;
   meta: string;
-  group: string;
-  groupId: string;
-  groupCount?: string;
-  color?: string;
 };
 
-/** A row of a list of links, or the head of a notebook's group of them. */
-export type LinkEntry = { key: string; row: LinkRow; head: boolean };
-
-/** A group's header and its rows, in the list's order; a header's key names the first row after it. */
-export const linkEntries = (rows: LinkRow[], grouped: boolean) => {
-  const out: LinkEntry[] = [];
-  rows.forEach((row, index) => {
-    if (grouped && (index === 0 || rows[index - 1]?.groupId !== row.groupId))
-      out.push({ key: `group:${row.groupId}:${row.key}`, row, head: true });
-    out.push({ key: row.key, row, head: false });
-  });
-  return out;
-};
-
-/**
- * An opened list of links in the panel: the search field (`search`), the rows (`list`, a `VirtualList` of
- * `LinkEntryView`s that `NoteDetails` places) and at its end what stands after them (`end`).
- */
-export const LinkList = (props: { label: string; search?: JSX.Element; list: JSX.Element; end?: JSX.Element }) => (
-  <section class="nb-dsec nb-links" aria-label={props.label}>
-    <Show when={props.search}>
-      <div class="nb-search">{props.search}</div>
-    </Show>
-    {props.list}
-    {props.end}
-  </section>
-);
-
-/** One entry of a list of links: a notebook's header where the notebook changes, or a note's row with its time. */
-export const LinkEntryView = (props: { entry: LinkEntry; meta: string }) => (
-  <Show
-    when={!props.entry.head}
-    fallback={
-      <div class="nb-grp">
-        {props.entry.row.group}
-        <Show when={props.entry.row.groupCount}>
-          <em>{props.entry.row.groupCount}</em>
-        </Show>
-      </div>
-    }
-  >
-    <a class="nb-rw" href={props.entry.row.href}>
-      <span class="nb-mark" style={{ "--nb-c": props.entry.row.color }} aria-hidden="true">
-        <i class="ti ti-file-text" />
-      </span>
-      <span class="nb-nm">{props.entry.row.title}</span>
-      <span class="nb-mt">{props.meta}</span>
-    </a>
-  </Show>
+export const LinkEntryView = (props: { row: LinkRow }) => (
+  <a class="nb-rw" href={props.row.href}>
+    <span class="nb-mark" aria-hidden="true">
+      <i class="ti ti-file-text" />
+    </span>
+    <span class="nb-nm">{props.row.title}</span>
+    <span class="nb-mt">{props.row.meta}</span>
+  </a>
 );
 
 /** One row of a list of links that is still loading: blank, in the row's own box, so nothing moves when it comes. */
@@ -353,17 +307,5 @@ export const LinkRowLoading = () => (
     <span class="nb-mt">
       <span class="nb-link-bar" />
     </span>
-  </div>
-);
-
-/** Rows of a list of links that are still loading: blank, in the rows' own boxes, so nothing moves when they come. */
-export const LinkRowsLoading = (props: { rows: number; label: string }) => (
-  <div class="nb-backlinks-loading">
-    <span class="sr-only" role="status" aria-live="polite">
-      {props.label}
-    </span>
-    <div aria-hidden="true">
-      <For each={Array.from({ length: props.rows })}>{() => <LinkRowLoading />}</For>
-    </div>
   </div>
 );

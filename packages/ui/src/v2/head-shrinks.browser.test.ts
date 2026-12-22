@@ -138,6 +138,12 @@ for (const table of ["virtual", "grid"] as const) {
       // far down: the column head stands right under the filter bar, and rows fill the view from it to its foot (a
       // windowed table draws the rows the view shows, the table's room above them included)
       await scrollTo(page, 5000);
+      expect(
+        await page.evaluate(() => {
+          const color = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
+          return color(".k2-ohead-tabs") === color(".k2-table thead");
+        }),
+      ).toBe(true);
       const far = await page.evaluate(() => {
         const th = document.querySelector(".k2-table th")!.getBoundingClientRect();
         const row = (y: number) => document.elementFromPoint(300, y)?.closest(".k2-table tbody tr") != null;

@@ -1,3 +1,4 @@
+import type { Dir, Dirent } from "node:fs";
 import { lstat, open, opendir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,28 +39,61 @@ export async function withTransferFiles<T>(run: (paths: { input: string; output:
   }
 }
 
+// A busy temporary directory may have more than a page of unrelated entries. Keep one
+// directory handle between ticks so the same first page cannot hide a crash leftover forever.
+let directory: Dir | undefined;
+let sweep: Promise<void> | undefined;
+
+async function closeDirectory() {
+  const current = directory;
+  directory = undefined;
+  await current?.close();
+}
+
+export async function stopTransferSweep() {
+  try {
+    await sweep;
+  } finally {
+    await closeDirectory();
+  }
+}
+
+export function sweepTransferFiles(): Promise<void> {
+  sweep ??= scanPage().finally(() => {
+    sweep = undefined;
+  });
+  return sweep;
+}
+
 /** Per-pass budget: inspect at most 1,000 entries and remove at most 100 files within two seconds. */
-export async function sweepTransferFiles(): Promise<void> {
+async function scanPage() {
   const uid = process.getuid?.();
   if (uid === undefined) return;
   const deadline = Date.now() + 2000;
   const staleBefore = Date.now() - STALE_MS;
-  let scanned = 0;
+  directory ??= await opendir(tmpdir());
+  const dir = directory;
   let removed = 0;
-  for await (const entry of await opendir(tmpdir())) {
-    if (++scanned > 1000 || removed >= 100 || Date.now() >= deadline) break;
+  for (let scanned = 0; scanned < 1000 && removed < 100 && Date.now() < deadline; scanned++) {
+    let entry: Dirent | null;
+    try {
+      entry = await dir.read();
+    } catch (error) {
+      await closeDirectory();
+      throw error;
+    }
+    if (!entry) return closeDirectory();
     if (!entry.name.startsWith("grids-transfer-") || !entry.isFile()) continue;
-    const path = join(tmpdir(), entry.name);
+    const path = join(dir.path, entry.name);
     try {
       const file = await lstat(path);
       if (!file.isFile() || file.uid !== uid || (file.mode & 0o777) !== 0o600) continue;
-      // PID 1 is reused after container restart. Age exceeds the rebuild deadline and also
-      // protects fresh scratch belonging to another replica on a shared temporary volume.
-      // Failed cleanup of this process's files becomes eligible after the next process start.
+      // A container restart can reuse PID 1. Age also protects active work on a shared volume.
       if (file.mtimeMs >= PROCESS_STARTED_AT || file.mtimeMs > staleBefore) continue;
       await unlink(path);
       removed++;
     } catch (error) {
+      // Keep the cursor past a failed file so the next pass can reach its neighbours.
       if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
     }
   }

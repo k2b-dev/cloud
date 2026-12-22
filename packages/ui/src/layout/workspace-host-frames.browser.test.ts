@@ -59,6 +59,8 @@ for (const { host, viewport, options } of [
   { host: 1024, viewport: 1440, options: { scenario: "open" } },
   { host: 1024, viewport: 1440, options: { scenario: "levels" } },
   { host: 860, viewport: 1440, options: { scenario: "open" } },
+  { host: 1185, viewport: 1440, options: { detailMin: 520 } },
+  { host: 1186, viewport: 1440, options: { detailMin: 520 } },
   { host: null, viewport: 1194, options: { mainMin: 760, detailWidth: "lg" } },
   { host: null, viewport: 834, options: { mainMin: 760, detailWidth: "lg" } },
   { host: null, viewport: 1440, options: { mainMin: 760, detailWidth: "lg", sidebar: false } },
@@ -90,7 +92,7 @@ for (const { host, viewport, options } of [
             workspaceHostMountedFrame?: ReturnType<typeof workspaceGeometry>;
             workspaceHostSettledFrame?: ReturnType<typeof workspaceGeometry>;
           };
-          return [state.workspaceHostServerFrame!, state.workspaceHostMountedFrame!, state.workspaceHostSettledFrame!];
+          return [state.workspaceHostServerFrame!, state.workspaceHostMountedFrame!, state.workspaceHostSettledFrame!] as const;
         });
         expect(frames[1], `mount #${attempt + 1}`).toEqual(frames[0]);
         expect(frames[2], `settled #${attempt + 1}`).toEqual(frames[0]);
@@ -109,6 +111,14 @@ for (const { host, viewport, options } of [
           expect(await page.locator("[data-app-workspace-detail-toggle]").isVisible()).toBe(viewport !== 1440);
         }
         if (host === 860) expect(await page.locator("[data-app-workspace-detail-toggle]").isVisible()).toBe(true);
+        if (options.detailMin) {
+          // Two 64 px margins, two border pixels, the 208 px sidebar, Main, Detail and the inset.
+          const fits = (host ?? viewport) >= 128 + 2 + 208 + 320 + options.detailMin + 8;
+          const { detail, toggle, main } = frames[0];
+          expect(detail?.[0]?.width).toBe(fits ? options.detailMin : 0);
+          expect(toggle![0]!.width > 0).toBe(!fits);
+          if (fits) expect(main![0]!.x + main![0]!.width).toBe(detail![0]!.x);
+        }
       } finally {
         await page.close();
       }

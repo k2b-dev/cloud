@@ -1010,20 +1010,9 @@ suite("contact observations with real Filegate and private history", () => {
     expect(own.map((entry) => [entry.actor.userId, entry.after.visibility === "full" ? entry.after.source : null])).toEqual([
       [userId, "snapshot"],
     ]);
-    const start = await loadStart(
-      call,
-      { now: observedAt.toISOString(), timeZone: "Europe/Berlin", self: userId, allFavorites: false },
-      administrator,
-    );
+    const start = await loadStart(call, { now: observedAt.toISOString(), timeZone: "Europe/Berlin", allFavorites: false }, administrator);
     // the other person's changes, in this storage and in their own, never become rows of this person
     expect(start?.recent?.map((row) => [row.base.id, row.entry.path, row.what])).toEqual([[baseId, "file.txt", "file.edit"]]);
-    // they stand beside it under "Neu von anderen", both of them, and a snapshot is no link there
-    expect(start?.news?.map((item) => [item.name, item.target])).toEqual(
-      expect.arrayContaining([
-        ["theirs.txt", null],
-        ["bob.txt", null],
-      ]),
-    );
-    expect(start?.news?.some((item) => item.name === "file.txt")).toBe(false);
+    expect(start).not.toHaveProperty("news");
   });
 });

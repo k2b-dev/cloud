@@ -57,6 +57,7 @@ const mount = () => {
         preview: null,
         tags: [],
         editors: [],
+        attachmentCount: 0,
         createdAt: FIXTURE_NOW,
         updatedAt: FIXTURE_NOW,
         lockedAt: null,

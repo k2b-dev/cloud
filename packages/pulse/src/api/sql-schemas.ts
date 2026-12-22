@@ -24,16 +24,3 @@ export const SqlResultSchema = z.object({
   stats: z.object({ elapsedMs: z.number(), readRows: z.number(), readBytes: z.number(), memoryBytes: z.number().optional() }),
   limits: SqlLimitsSchema,
 });
-export const SavedQuerySchema = z.object({
-  id: z.string(),
-  baseId: z.string(),
-  name: z.string(),
-  sql: z.string(),
-  params: z.record(z.string(), z.string()),
-  revision: z.number().int(),
-  createdBy: z.string().nullable(),
-  updatedBy: z.string().nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-export const SavedQueriesPageSchema = z.object({ items: z.array(SavedQuerySchema), total: z.number(), nextOffset: z.number().nullable() });

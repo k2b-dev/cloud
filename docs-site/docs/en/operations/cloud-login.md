@@ -360,7 +360,7 @@ that runs the Action, named from the Cloud's registry, **Requested by**, the
 requesting app and its chat, and the app's details. The sentence, reason, chat
 title and details are the application's text; they are displayed as text, without HTML
 or links. Read them before choosing **Approve** or **Deny**. Shortened requests
-carry a note to see everything under **My account → Approvals** in Cloud.
+carry a note to see everything under **My account → Activity → Open approvals** in Cloud.
 **Asks every time** marks an Action that always needs confirmation. The sheet
 shows its remaining lifetime. Both buttons become available half a second
 after the sheet opens.
@@ -396,7 +396,7 @@ built for an older Android version. The manifest, icons and headers of this
 origin neither cause nor prevent that warning. The app's installation guide
 therefore offers **Open in Chrome** in Samsung Internet instead of an install
 button. For what people see and how to move to Chrome, see
-[Install on Android](/en/apps/cloud-login#install-on-android).
+[Install on Android](/en/apps/cloud-login/guide#install-on-android).
 
 ## Turn on notifications
 

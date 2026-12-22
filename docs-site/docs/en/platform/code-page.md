@@ -83,9 +83,10 @@ their type ("a space you cannot see").
   **Stored** or **No value** with what that means, and the dialogs to enter,
   replace or delete a value. Never the value. See
   [Code secrets](/en/docs/platform/code-secrets).
-- **Versions:** each version with its state word, and for the selected one
-  what changed in access and triggers, Gustav's description and its examples.
-  `?tab=versions&version=<id>` opens that version.
+- **Versions** shows a timeline with each version's number, state, time, and
+  author when known. Select a version to see changes to access and triggers,
+  Gustav's description and examples. The address `?tab=versions&version=<id>`
+  opens that version. Selecting a version leaves the running version unchanged.
 - **Code (editors only):** the source of the switched-on version, read only,
   in a fixed-height field that scrolls. **Compare with** chooses an earlier
   version and shows the difference with its added and removed lines; the files
@@ -470,13 +471,15 @@ so the page does not say it. An application that keeps its own tabs shows the
 same lines in the overview.
 
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?automation=<entrypoint>` (with `ui: "v2"`), `?tab=routes`,
-`?tab=code&file=<path>&compare=<id>`, `?tab=code&version=<id>&file=<path>` and `?tab=rights`. The older addresses
-keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
-shows all versions under the files' switcher in the frame of the runs: a list
-and the chosen version (the waiting, running or newest one until `&version=<id>`
-names another), each scrolling in itself; on a phone the list stands alone and
-a chosen version is its own screen. A waiting version decides under its head with
-the same flat approval as **Rights**. `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
+`?tab=code&file=<path>&compare=<id>`, `?tab=code&version=<id>&file=<path>` and `?tab=rights`. The older addresses still work.
+`?tab=versions` marks **Files** and shows the version timeline under the file
+switcher. The timeline and the selected version scroll independently. The
+timeline loads older versions as you scroll. If loading fails, try again at
+the end of the list without losing the versions already shown. Add
+`&version=<id>` to choose a version. By default the page selects a waiting
+version first, then the active version, then the newest. On a phone the chosen
+version opens on its own screen. To decide on a waiting version, use the
+same approval controls as on **Rights**, just below the heading. `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
 with the secrets. The v1 `CodePage` keeps its Versions and Secrets tabs and
 opens `?tab=routes` as the overview and `?tab=rights` as the secrets. The view
 keeps the deeds of `CodePage`: switching on a waiting version, running an

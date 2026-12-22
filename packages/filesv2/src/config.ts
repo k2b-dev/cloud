@@ -36,6 +36,7 @@ export const app = defineApp({
   },
   appearance: { accent: "#1d4ed8", background: { from: "#2563eb", to: "#60a5fa", angle: 135 } },
   basePath: "/app/filesv2",
+  pageSwap: ["/app/filesv2", "/admin/filesv2"],
   baseUrl: "http://app-filesv2:3000",
   adminHref: "/admin/filesv2",
   nav: { href: "/app/filesv2", match: "/app/filesv2", section: "primary", requiresAuth: true, requiresRoles: ["user"] },

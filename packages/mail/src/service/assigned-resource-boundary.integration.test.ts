@@ -186,8 +186,8 @@ suite("Mail assigned resource and SSR boundaries", () => {
           { ...c, target: { type: "mail.mailbox", id: m } },
         );
       calls[`summary.${phase}`] = (id, c) =>
-        actions["conversation.summary.write"][phase](
-          { conversationId: id, expectedRevision: 1, expectedSummaryRevision: 0, summary: "Prepared" },
+        actions["conversation.note.create"][phase](
+          { conversationId: id, expectedRevision: 1, expectedSummaryRevision: 1, summary: true, text: "Prepared" },
           { ...c, target: { type: "mail.mailbox", id: m } },
         );
       calls[`reference.${phase}`] = (id, c) =>
@@ -221,11 +221,11 @@ suite("Mail assigned resource and SSR boundaries", () => {
           }),
           { ...c, target: { type: "mail.mailbox", id: m } },
         );
-      calls[`conversation.comment.create.${phase}`] = (id, c) =>
-        actions["conversation.comment.create"][phase](
-          actions["conversation.comment.create"].input.parse({ conversationId: id, body: "Note" }),
-          { ...c, target: { type: "mail.mailbox", id: m } },
-        );
+      calls[`conversation.note.create.${phase}`] = (id, c) =>
+        actions["conversation.note.create"][phase](actions["conversation.note.create"].input.parse({ conversationId: id, text: "Note" }), {
+          ...c,
+          target: { type: "mail.mailbox", id: m },
+        });
       calls[`conversation.mark.${phase}`] = (id, c) =>
         actions["conversation.mark"][phase](
           actions["conversation.mark"].input.parse({ target: { conversationId: id, sourceFolderId: "Fold01" }, read: true }),

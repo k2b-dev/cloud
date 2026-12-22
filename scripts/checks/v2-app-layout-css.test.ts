@@ -275,6 +275,26 @@ test("green: a port component draws its own markup with classes beside v2 contro
   ).toEqual([]);
 });
 
+test("a port can style its SSR anchor, while inline styles and other components stay protected", () => {
+  const view = [
+    'import { Button } from "@k2b/ui/v2";',
+    'import { Link as Anchor } from "@k2b/ssr/nav";',
+    'import { Link } from "./custom";',
+    'export const Card = () => <div data-port="">',
+    '  <Anchor href="/item" class="card-title">Item</Anchor>',
+    '  <Anchor href="/other" style={{ color: "red" }}>Other</Anchor>',
+    '  <Button class="card-title">Save</Button>',
+    '  <Link class="card-title">Back</Link>',
+    "</div>;",
+  ].join("\n");
+  expect(lines(layoutInV2Source("Card.port.tsx", view))).toEqual([
+    [6, "style on <Anchor> in a port component"],
+    [7, "class on <Button> in a port component restyles a v2 part"],
+    [8, "class on <Link> in a port component restyles a v2 part"],
+  ]);
+  expect(lines(layoutInV2Source("Card.tsx", view))).toContainEqual([5, "class on <Anchor> in a v2 screen"]);
+});
+
 test("red: the same row without the .port.tsx name, a port used outside a Canvas, a port root without data-port, style and a class on a v2 part", async () => {
   expect(
     await tree({

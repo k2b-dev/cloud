@@ -5,7 +5,7 @@ import { useLocale } from "@k2b/ui";
 import { type Action, type MenuEntry, Nav, type NavGroup, type NavItem, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, lazy, Show } from "solid-js";
 import { spaceCommandMessages } from "../../commands";
-import { setPinnedSpaceIds } from "../[id]/_components/settings/SpaceSettingsStore";
+import { setPinnedSpaceIds, type ViewType } from "../[id]/_components/settings/SpaceSettingsStore";
 import {
   createPinnedSpaces,
   type SidebarSpace,
@@ -17,7 +17,7 @@ import { overviewMessages } from "../overview-messages";
 import { createSidebarRead } from "./sidebar-read";
 import { SPACE_MARK_ICON } from "./space-mark";
 
-export type SpacesNavProps = SpacesSidebarData & { current: SpacesSidebarCurrent; canCreate: boolean };
+export type SpacesNavProps = SpacesSidebarData & { current: SpacesSidebarCurrent; canCreate: boolean; view?: ViewType };
 /**
  * The places of Spaces on v2: "My work", the calendar of all Spaces, and the Spaces with their open counts: pinned
  * first, then the ones opened last, at most 20 before a search and "+n more" for the rest; the sidebar holds a
@@ -50,7 +50,8 @@ export function useSpacesNav(props: SpacesNavProps) {
       label: space.name,
       icon: SPACE_MARK_ICON,
       color: space.color ?? undefined,
-      href: `/app/spaces/${space.id}`,
+      // Only carry the visible view. Filters, the selected task and the page belong to the previous Space.
+      href: `/app/spaces/${space.id}${props.view ? "?view=" + props.view : ""}`,
       count: count(space.openItemCount),
       current: props.current.kind === "space" && props.current.id === space.id,
       menu: [

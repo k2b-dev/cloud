@@ -44,6 +44,9 @@ test("resource service-account collections fail closed without a valid book bind
   expect(await contactsService.book.listPage({ ...caller, filter: { minimumPermission: "write" } })).toEqual(denied);
   expect(await contactsService.book.findReadableByName({ ...caller, name: "Customers", limit: 5 })).toEqual(denied);
   expect(await contactsService.contact.search({ ...caller, pagination: { page: 3, perPage: 20 } })).toEqual(denied);
+  expect(
+    await contactsService.contact.searchPreview({ ...caller, query: "Ada", limit: 5, requireEmail: false, requirePhone: false }),
+  ).toEqual(denied);
   expect(await contactsService.lookup.resolveContactsByEmail({ ...caller, input: { emails: ["ada@example.test"], limit: 5 } })).toEqual(
     denied,
   );

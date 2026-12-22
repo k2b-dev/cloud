@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { Button, Input } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import { AI_AREA_PATH } from "./area";
@@ -21,7 +21,7 @@ export const contentHref = (address: ContentAddress): string => {
  * island runs it loads the first page of the matches. Escape in a filled field shows everything again.
  */
 export const ContentSearch = (props: { address: ContentAddress; label: string; placeholder: string }) => {
-  const search = (text: string) => navigateTo(contentHref({ sec: props.address.sec, search: text.trim(), page: 1 }));
+  const search = (text: string) => void swapPage(contentHref({ sec: props.address.sec, search: text.trim(), page: 1 }), { replace: true });
   return (
     <Input
       type="search"

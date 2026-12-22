@@ -119,6 +119,7 @@ describe("@k2b/ssr/nav", () => {
         href: "/target",
         replace: true,
         scroll: "preserve",
+        beforeNavigate: () => true,
         onNavigate: () => undefined,
         class: "link",
         children: "Open",
@@ -131,6 +132,7 @@ describe("@k2b/ssr/nav", () => {
     expect(html).toContain(">Open</a>");
     expect(html).not.toContain("replace=");
     expect(html).not.toContain("scroll=");
+    expect(html).not.toContain("beforeNavigate=");
     expect(html).not.toContain("onNavigate=");
   });
 

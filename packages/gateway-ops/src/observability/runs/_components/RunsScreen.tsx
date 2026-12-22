@@ -1,6 +1,7 @@
 import { api } from "@k2b/cloud/browser";
 import type { TraceSuccessMinutes } from "@k2b/cloud/services";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { createNavigation, refreshCurrentPath } from "@k2b/ssr/nav";
 import { query as readQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -12,6 +13,7 @@ import {
   Failed,
   FilterBar,
   Icon,
+  Illustration,
   ListOrder,
   Loading,
   Menu,
@@ -24,8 +26,7 @@ import {
   Text,
 } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { isServer } from "solid-js/web";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { ListSearch } from "../../_components/ListSearch";
 import type { JobTimelineInterval } from "../../jobs/service";
 import RunNow from "../../sync/_components/RunNow";
@@ -145,8 +146,23 @@ export default function RunsScreen(props: RunsScreenProps) {
     return params.toString();
   };
   const [source, setSource] = createSignal(sourceFor(props.state, props.page));
+  const navigation = createNavigation({
+    source: () => ({ state: state(), page: page() }),
+    setSource: (next) => {
+      setState(next.state);
+      setPage(next.page);
+      setSource(sourceFor(next.state, next.page));
+    },
+    href: (next) => runsHref(query(), next.state, { page: next.page, run: props.run, tab: props.tab === "runs" ? undefined : props.tab }),
+    ready: (): boolean => snapshot.data()?.source === source(),
+    error: (): Error | null => snapshot.error(),
+  });
+  navigation.follow((url) => parseRunsAddress(query(), url.searchParams));
   const snapshot = readQuery.create<string, { source: string; list: RunsList | null; minutes: RunsScreenProps["minutes"] }>({
     source,
+    // A failed navigation restores the address and filters. Keep the last rows for the retry
+    // without starting another read for the restored source behind the error.
+    enabled: () => !navigation.failed(),
     initial: { source: source(), data: { source: source(), list: props.list, minutes: props.minutes } },
     load: async (source, { abortSignal }) => {
       const params = Object.fromEntries(new URLSearchParams(source));
@@ -165,63 +181,27 @@ export default function RunsScreen(props: RunsScreenProps) {
   const figures = () => snapshot.data()?.list?.figures ?? {};
   const timeline = () => snapshot.data()?.list?.timeline ?? null;
   const minutes = () => snapshot.data()?.minutes;
-  const sameSource = () => snapshot.data()?.source === source();
+  const sameSource = () => !navigation.failed() && snapshot.data()?.source === source();
   const loading = () => snapshot.loading() || snapshot.refreshing() || (!snapshot.error() && snapshot.data()?.source !== source());
-  const failed = createMemo<boolean>((failed) => Boolean(snapshot.error()) || (snapshot.refreshing() && failed), false);
-  // Keep the summary during the first read; a failed source's retry waits for fresh data before restoring it.
+  const failed = createMemo<boolean>(
+    (failed) => !!navigation.failed() || !!snapshot.error() || (failed && (!sameSource() || snapshot.refreshing())),
+    false,
+  );
   const failedSource = () => failed() && !sameSource();
   const replacing = () => loading() && !sameSource();
-  const load = (next: RunsState) => {
-    const nextSource = sourceFor(next, page());
-    if (source() === nextSource) return snapshot.refresh();
-    setSource(nextSource);
-  };
+  const retry = () => (navigation.failed() ? navigation.failed()?.retry() : void snapshot.refresh());
   const kinds = () => kindsOf(state());
   const single = () => kinds().length === 1;
   const rows = createMemo(() => parts().flatMap((part) => part.rows));
   const unreadList = () => parts().length > 0 && parts().every((part) => part.error !== null);
 
-  /** The page of the address after a history step (back or forward), read before the bar reports the step. */
-  let restoring: number | undefined;
-  onMount(() => {
-    // This must run before the bar's own popstate listener reports the step through `change`. It does because this
-    // onMount registers first (window listeners run in registration order; capture changes nothing on window).
-    // k2b-ui gap: FilterBar.onChange should say whether a change came from history; switch to that when it lands.
-    const step = () => {
-      restoring = parseRunsAddress(query(), new URLSearchParams(location.search)).page;
-    };
-    addEventListener("popstate", step, { capture: true });
-    onCleanup(() => removeEventListener("popstate", step, { capture: true }));
-  });
-
-  /**
-   * A new state from the bar, the search or the order starts the list at its first page. A history step restores the
-   * address as it was, its page included, and writes no history.
-   */
-  const change = (next: RunsState) => {
-    setState(next);
-    const restored = restoring;
-    restoring = undefined;
-    if (restored !== undefined) {
-      setPage(restored);
-      void load(next);
-      return;
-    }
-    setPage(1);
-    if (!isServer) {
-      const params = new URLSearchParams(location.search);
-      if (params.has("page")) {
-        params.delete("page");
-        history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
-      }
-    }
-    void load(next);
-  };
+  const change = (next: RunsState) => navigation.navigate({ state: next, page: 1 }, { replace: true });
   const search = (text: string) => {
     const next = { ...state(), search: text.trim() || undefined };
-    const params = query().serialize(next, location.search);
-    params.delete("page");
-    history.pushState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
+    if (!navigation.failed() && sourceFor(next, 1) === source()) {
+      void snapshot.refresh();
+      return;
+    }
     change(next);
   };
 
@@ -521,6 +501,8 @@ export default function RunsScreen(props: RunsScreenProps) {
       status={
         <>
           <FilterBar
+            history="manual"
+            statements="below"
             search={searchField()}
             query={query()}
             state={state()}
@@ -552,7 +534,7 @@ export default function RunsScreen(props: RunsScreenProps) {
       <For each={notes()}>{(note) => <Notice tone="note">{note}</Notice>}</For>
       <For each={!failedSource() ? parts().filter((part) => part.error) : []}>
         {(part) => (
-          <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void load(state()) }]}>
+          <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retry }]}>
             {parts().some((other) => other.kind !== part.kind && other.rows.length > 0)
               ? t().unavailable({ kind: kindLabel(part.kind) })
               : t().kindUnavailable({ kind: kindLabel(part.kind) })}
@@ -560,7 +542,7 @@ export default function RunsScreen(props: RunsScreenProps) {
         )}
       </For>
       <Show when={sameSource() && failed() && snapshot.data()?.list}>
-        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void load(state()) }]}>
+        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retry }]}>
           {t().runsUnavailable}
         </Notice>
       </Show>
@@ -668,13 +650,16 @@ export default function RunsScreen(props: RunsScreenProps) {
           {/* the count and the order of the list, quiet above it: the tab and the hero already say what matters */}
           <div class="gw-rn-listhead" aria-busy={loading() ? "true" : undefined}>
             <span>{!failedSource() ? lead() : null}</span>
-            <ListOrder query={query()} state={state()} onChange={change} />
+            <ListOrder history="manual" query={query()} state={state()} onChange={change} />
           </div>
           {/* Another source uses blank cells in this same port; quiet refreshes keep the mounted rows. */}
           <Show
             when={snapshot.data()?.list && (sameSource() || (loading() && (rows().length > 0 || !failed())))}
             fallback={
-              <Show when={loading()} fallback={<Failed text={t().runsUnavailable} onRetry={() => void load(state())} />}>
+              <Show
+                when={loading()}
+                fallback={<Failed illustration={<Illustration name="error" />} text={t().runsUnavailable} onRetry={retry} />}
+              >
                 <Loading />
               </Show>
             }
@@ -684,12 +669,16 @@ export default function RunsScreen(props: RunsScreenProps) {
               fallback={
                 unreadList() ? null : changed() ? (
                   <Empty
-                    icon="filter-off"
+                    illustration={<Illustration name="filter" />}
                     text={t().noMatches}
-                    action={{ label: t().resetFilters, icon: "filter-off", href: runsHref(query(), base()) }}
+                    inlineAction={{
+                      label: t().resetFilters,
+                      href: runsHref(query(), base(), { run: props.run }),
+                      onNavigate: () => change(base()),
+                    }}
                   />
                 ) : (
-                  <Empty icon="player-play" text={t().noRuns} />
+                  <Empty illustration={<Illustration name="folder" />} text={t().noRuns} />
                 )
               }
             >
@@ -923,6 +912,8 @@ export default function RunsScreen(props: RunsScreenProps) {
         status={
           <>
             <FilterBar
+              history="manual"
+              statements="below"
               search={searchField()}
               sheetResults={
                 !replacing() && !failedSource() && data()
@@ -963,7 +954,7 @@ export default function RunsScreen(props: RunsScreenProps) {
       >
         <Notice tone="note">{t().minutesNote}</Notice>
         <Show when={sameSource() && failed() && data() !== null}>
-          <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void load(state()) }]}>
+          <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retry }]}>
             {t().minutesUnavailable}
           </Notice>
         </Show>
@@ -973,7 +964,7 @@ export default function RunsScreen(props: RunsScreenProps) {
           fallback={
             <Show
               when={loading() && data() !== null}
-              fallback={<Failed text={t().minutesUnavailable} onRetry={() => void load(state())} />}
+              fallback={<Failed illustration={<Illustration name="error" />} text={t().minutesUnavailable} onRetry={retry} />}
             >
               <Loading />
             </Show>
@@ -988,9 +979,13 @@ export default function RunsScreen(props: RunsScreenProps) {
             empty={
               changed()
                 ? {
-                    icon: "filter-off",
+                    illustration: <Illustration name="filter" />,
                     text: t().noMatches,
-                    action: { label: t().resetFilters, icon: "filter-off", href: runsHref(query(), base(), { tab: "minutes" }) },
+                    inlineAction: {
+                      label: t().resetFilters,
+                      href: runsHref(query(), base(), { tab: "minutes", run: props.run }),
+                      onNavigate: () => change(base()),
+                    },
                   }
                 : { icon: "check", text: t().noMinutes }
             }
@@ -1039,7 +1034,16 @@ export default function RunsScreen(props: RunsScreenProps) {
         status={<StatusRow lead={t().schedulesCount({ count: number(list.length), n: list.length })} />}
       >
         <For each={data?.warnings ?? []}>{(warning) => <Notice tone="warn">{warning}</Notice>}</For>
-        <Show when={!data?.error} fallback={<Failed text={t().schedulesUnavailable} onRetry={() => location.reload()} />}>
+        <Show
+          when={!data?.error}
+          fallback={
+            <Failed
+              illustration={<Illustration name="error" />}
+              text={t().schedulesUnavailable}
+              onRetry={() => void refreshCurrentPath()}
+            />
+          }
+        >
           <Table
             label={t().schedules}
             rows={list}

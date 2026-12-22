@@ -36,34 +36,38 @@ const state = (page: Page) =>
     const pane = ill?.closest<HTMLElement>('[data-k2-part="Pane"]');
     const box = ill?.getBoundingClientRect();
     const column = pane?.getBoundingClientRect();
-    const way = ill?.parentElement?.querySelector<HTMLElement>(".k2-state-ways .k2-btn");
+    const way = ill?.parentElement?.querySelector<HTMLAnchorElement>("a[href]");
     return {
       motif: ill?.dataset.name ?? null,
       size: box ? [Math.round(box.width), Math.round(box.height)] : null,
       // centred across the column
       centred: box && column ? Math.abs(box.left + box.width / 2 - (column.left + column.width / 2)) <= 1 : false,
       title: ill?.parentElement?.querySelector("h2")?.textContent ?? null,
-      way: way && getComputedStyle(way).display !== "none" ? way.textContent : null,
+      way: way?.getBoundingClientRect().width ? way.textContent : null,
       fab: [...document.querySelectorAll<HTMLElement>(".k2-fab")].some((fab) => fab.getBoundingClientRect().width > 0),
     };
   });
 
 describe("Mail's empty list", () => {
-  test("an inbox emptied today says all is done, once, with the inbox picture at 1:1 and the new message, which on the phone floats alone", async () => {
+  test("an inbox emptied today shows its progress once and leaves the compose action to the floating button on phones", async () => {
     const desktop = await open("?folder=Inbox1&inbox=empty", { width: 1440, height: 900 });
     try {
       expect(await state(desktop.page)).toEqual({
-        motif: "inbox",
+        motif: "done",
         size: [160, 120],
         centred: true,
         title: "Alles erledigt",
-        way: "Neue Nachricht",
+        way: "eine neue Nachricht schreiben",
         fab: false,
       });
       // mail v3, V7: said once, in its place; no figure over the list and no reader place beside it
       expect(await desktop.page.getByText("Heute 12 erledigt, 5 davon automatisch.").count()).toBe(1);
       expect(await desktop.page.locator(".mhero").count()).toBe(0);
       expect(await desktop.page.getByText("Nichts ausgewählt").count()).toBe(0);
+      const link = desktop.page.getByRole("link", { name: "eine neue Nachricht schreiben", exact: true });
+      expect(await link.getAttribute("href")).toBe("/app/mail/compose?mailbox=Box001&autostart=1");
+      await link.focus();
+      expect(await link.evaluate((element) => element === document.activeElement)).toBe(true);
       expect(desktop.errors).toEqual([]);
     } finally {
       await desktop.page.close();
@@ -71,23 +75,42 @@ describe("Mail's empty list", () => {
     const phone = await open("?folder=Inbox1&inbox=empty", { width: 390, height: 844 });
     try {
       expect(await state(phone.page)).toEqual({
-        motif: "inbox",
+        motif: "done",
         size: [160, 120],
         centred: true,
         title: "Alles erledigt",
         way: null,
         fab: true,
       });
+      await phone.page.getByText("Heute 12 erledigt, 5 davon automatisch.", { exact: true }).waitFor();
+      await phone.page.setViewportSize({ width: 1440, height: 900 });
+      await phone.page.getByRole("link", { name: "eine neue Nachricht schreiben" }).waitFor();
+      expect((await state(phone.page)).fab).toBe(false);
+      await phone.page.setViewportSize({ width: 390, height: 844 });
+      await phone.page.getByText("Heute 12 erledigt, 5 davon automatisch.", { exact: true }).waitFor();
+      expect((await state(phone.page)).way).toBeNull();
       expect(phone.errors).toEqual([]);
     } finally {
       await phone.page.close();
     }
   }, 60_000);
 
+  for (const width of [390, 1440])
+    test(`an English read-only inbox at ${width} shows progress without a compose action`, async () => {
+      const { page, errors } = await open("?folder=Inbox1&inbox=empty&locale=en&reader=1", { width, height: 844 });
+      try {
+        expect(await state(page)).toMatchObject({ title: "All done", motif: "done", way: null, fab: false });
+        await page.getByText("12 done today, 5 of them automatically.", { exact: true }).waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
   test("a folder, a search and a failed load each show their own picture", async () => {
     for (const [query, motif, title] of [
       // without a folder the list is all mail of the mailbox, not its inbox
-      ["?inbox=empty", "inbox", "Alles erledigt"],
+      ["?inbox=empty", "done", "Alles erledigt"],
       ["?folder=Sent1&inbox=empty", "folder", "Dieser Ordner ist leer"],
       ["?q=Angebot%202027&inbox=empty", "search", "Nichts gefunden für „Angebot 2027“"],
       ["?listError=load_failed&inbox=empty", "error", "Konnte nicht geladen werden"],

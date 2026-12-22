@@ -254,10 +254,6 @@
   font-weight: 600;
 }
 
-.k2b-ui .mail-summary-row[data-mail-summary-ai] .mail-summary-row__label {
-  color: var(--k2b-ai-accent);
-}
-
 .k2b-ui .mail-summary-row__line {
   min-width: 0;
   flex: 1 1 auto;

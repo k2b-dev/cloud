@@ -1,5 +1,6 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import { PWA_LIMITS, PwaPairingStartResultSchema, PwaPairingStatusSchema, pairingLink } from "@k2b/cloud/contracts";
+import { replaceUrl } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { qr } from "@k2b/stdlib/qr";
 import { mutation } from "@k2b/stdlib/solid";
@@ -248,7 +249,7 @@ export function createCloudAppPairing(props: {
     const requested = url.searchParams.get("pairCloudApp") === "1";
     if (requested) {
       url.searchParams.delete("pairCloudApp");
-      history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+      replaceUrl(url.pathname + url.search + url.hash);
     }
     try {
       const saved = Resume.safeParse(JSON.parse(window.sessionStorage.getItem(storageKey) ?? "null"));

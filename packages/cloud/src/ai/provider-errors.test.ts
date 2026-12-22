@@ -126,6 +126,7 @@ for (const mode of ["complete", "stream", "stream-start", "stream-close", "abort
       model: "fixture",
       capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: false },
       async *stream() {
+        if (mode === "aborted") controller.abort(raw);
         if (mode === "stream-close") {
           try {
             yield { type: "block_delta", blockId: "text", delta: "ok" };
@@ -140,7 +141,6 @@ for (const mode of ["complete", "stream", "stream-start", "stream-close", "abort
       provider.stream = () => {
         throw raw;
       };
-    if (mode === "aborted") controller.abort(raw);
     const safe = withProviderErrors(provider);
     let caught: unknown;
     try {

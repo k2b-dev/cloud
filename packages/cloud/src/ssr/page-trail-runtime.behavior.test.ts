@@ -129,22 +129,27 @@ else {
 
   test("the way up swaps in scope and loads destinations outside the scope", async () => {
     const nav = await import("@k2b/ssr/nav");
-    const swap = spyOn(nav, "swapPage").mockResolvedValue(undefined);
     const tab = open();
     const canvas = document.createElement("div");
     canvas.className = "cloud-app-canvas";
     canvas.dataset.navShell = "fixture";
     canvas.dataset.navScope = "/app/things";
+    canvas.appendChild(document.createElement("main")).dataset.navRoot = "";
     document.body.append(canvas);
+    const stop = nav.installPageSwap();
+    const request = spyOn(globalThis, "fetch").mockResolvedValue(new Response());
     try {
       tab.visit("/app/things/42", ["/app/things"]);
       goUp("/app/things");
-      expect(swap).toHaveBeenCalledWith("http://localhost/app/things");
+      expect(request.mock.calls.map(([href]) => href)).toEqual(["http://localhost/app/things"]);
       expect(tab.loads).toEqual([]);
       goUp("/app/things-other");
       expect(tab.loads).toEqual(["http://localhost/app/things-other"]);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
     } finally {
-      swap.mockRestore();
+      request.mockRestore();
+      stop();
       tab.close();
     }
   });

@@ -119,32 +119,11 @@
   column-gap: 8px;
 }
 
-/* the base's sign: the current one in its colour, the others grey; the chosen one ringed */
-.bs-icons,
 .bs-swatches {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-}
-.bs-icons {
-  gap: 6px;
-}
-.bs-swatches {
   gap: 8px;
-}
-.bs-mark {
-  --c: var(--k2-data-zinc);
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  font-size: 15px;
-  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix));
-  background: color-mix(in srgb, var(--c) 13%, var(--k2-surface));
-  cursor: pointer;
 }
 .bs-swatch {
   --c: var(--k2-data-zinc);
@@ -156,18 +135,15 @@
   background: var(--c);
   cursor: pointer;
 }
-.bs-mark[aria-pressed="true"],
 .bs-swatch[aria-pressed="true"] {
   box-shadow:
     0 0 0 2px var(--k2-surface),
     0 0 0 4px var(--k2-text);
 }
-.bs-mark:focus-visible,
 .bs-swatch:focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: 4px;
 }
-.bs-mark:disabled,
 .bs-swatch:disabled {
   cursor: default;
 }

@@ -1,6 +1,7 @@
-import { type CompactFn, estimateTokens, type Message, type Provider, type ProviderRequest, type Tool } from "@k2b/nessi";
+import { estimateTokens, type Message, type Provider, type ProviderRequest, type Tool } from "@k2b/nessi";
 import { CORE_SETTINGS } from "../services/settings/core-settings";
 import { PROVIDER_TIMEOUTS } from "./provider";
+import { aiRequestFailure } from "./quota-provider";
 import { AiTurnFailure, AiTurnInferenceLimit } from "./turn-failure";
 import { AI_MODEL_REPAIR_TURNS, type AiTurnPolicyToolCall } from "./turn-policy";
 import type { AiAutomationTurnStop, AiChatTurnRunConfig, AiCodeAuthoringStop } from "./types";
@@ -45,8 +46,6 @@ export const AUTOMATION_TURN_BUDGET = {
   maxOutputTokens: 4096,
   /** Ceiling for all calls of the turn together. */
   outputTokens: 12_000,
-  /** One representative call: reserved for an input estimate that undershoots on the last call. */
-  reserveInputTokens: 32_000,
   /** Charged per attempt that reports no usage, when the model's context window is unknown. */
   unknownInputTokens: 64_000,
   /** Automatic turns compact a chat history above this size; person turns keep the model's fill threshold. */
@@ -246,19 +245,13 @@ export function createCodeAuthoringTurnBudget(input: {
     // preserves a receipt unless the one tool-free closing call actually answered.
     stopped: () => (stopped && !(stopped.drafts > 0 && stopped.unsubmitted === 0 && closingAnswered) ? stopped : null),
     automationStopped: () => automationStop,
-    // Compaction's source is bounded to 60k characters; a half-window reserves
-    // room for that source, its instructions, and the next chat admission.
-    // Never let a locally generated stop become a persisted conversation summary.
-    compact:
-      (compact: CompactFn): CompactFn =>
-      (context) => {
-        if (active() && stopReason(allocation.unknownInputTokens)) return null;
-        // Large-window models may reach the turn allowance before their normal
-        // fill threshold. Compact history early so a later turn can continue.
-        const threshold = input.nonPerson ? AUTOMATION_TURN_BUDGET.compactAboveTokens : allocation.unknownInputTokens;
-        const largeHistory = active() && estimateTokens(context.entries.map((entry) => entry.message)) > threshold;
-        return compact(largeHistory ? { ...context, fillRatio: Math.max(1, context.fillRatio ?? 0) } : context);
-      },
+    // Nessi measures the complete provider input. Keep the output reserve and the earlier
+    // automatic/authoring limit inside that window. The wrapped provider still admits each call.
+    compactionThreshold: (window?: number, output = 0) => {
+      if (!window) return 0.85;
+      const budget = input.nonPerson ? AUTOMATION_TURN_BUDGET.compactAboveTokens : allocation.unknownInputTokens;
+      return Math.min(0.85, Math.max(1, window - output) / window, active() ? budget / window : 1);
+    },
     tools: (tools: Tool[]): Tool[] =>
       tools.map((tool) =>
         tool.kind !== "server" || !authoringNames.has(tool.def.name)
@@ -354,11 +347,14 @@ export function createCodeAuthoringTurnBudget(input: {
         } catch (error) {
           if (prepared.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
           if (!closing) {
-            if (!(error instanceof AiTurnInferenceLimit) || !input.nonPerson) throw error;
+            const failure = aiRequestFailure(error);
+            // Only the turn's own technical ceiling produces a local pause. Other policy
+            // refusals retain Nessi's blocked terminal reason for the executor.
+            if (!(failure instanceof AiTurnInferenceLimit) || !input.nonPerson) throw error;
             if (purpose === "compaction") return;
-            if (authoring) stopped = { reason: error.reason, ...progress() };
-            else automationStop = { reason: error.reason };
-            input.onStop?.(error.reason);
+            if (authoring) stopped = { reason: failure.reason, ...progress() };
+            else automationStop = { reason: failure.reason };
+            input.onStop?.(failure.reason);
           }
           // Without a terminal assistant block, nessi closes an unfinished turn
           // as failed and the store never gets a message carrying the pause.

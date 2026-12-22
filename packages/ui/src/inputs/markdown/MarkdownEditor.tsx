@@ -2,6 +2,7 @@ import { highlight } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
+import { renderSafeMarkdown } from "../../content/MarkdownView";
 import { Tooltip } from "../../feedback/Tooltip";
 import { createFieldMeta, Field, fieldControlAria } from "../../internal/field";
 import { useLocale } from "../../intl/locale";
@@ -40,7 +41,8 @@ export type MarkdownEditorProps = ValueFieldProps<string> & {
   abbreviations?: Record<string, string>;
   completions?: readonly Completion[];
   showStats?: boolean;
-  variant?: "default" | "paper" | "embedded";
+  /** Subtle shows formatted text until focus. Its parent can limit the height with --k2b-markdown-height. */
+  variant?: "default" | "paper" | "embedded" | "subtle";
   /**
    * The font of the text, its highlighting, and the placeholder together: `mono` (default) for Markdown source,
    * `sans` for a message composer whose text later shows in the interface font.
@@ -61,6 +63,17 @@ type CompletionState = {
   context: QueryContext;
   suggestions: readonly Suggestion[];
   selectedIndex: number;
+};
+
+/** A click in a unique run of text maps back to its Markdown source, even inside emphasis. */
+const sourceOffset = (event: MouseEvent, read: HTMLElement, value: string) => {
+  const caret = document.caretPositionFromPoint?.(event.clientX, event.clientY);
+  const range = caret ? null : document.caretRangeFromPoint?.(event.clientX, event.clientY);
+  const node = caret?.offsetNode ?? range?.startContainer;
+  if (!(node instanceof Text) || !read.contains(node) || !node.data.trim()) return value.length;
+  const start = value.indexOf(node.data);
+  if (start < 0 || start !== value.lastIndexOf(node.data)) return value.length;
+  return start + (caret?.offset ?? range?.startOffset ?? 0);
 };
 
 export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
@@ -84,6 +97,58 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
   const [activeFormats, setActiveFormats] = createSignal<Set<string>>(new Set());
   const [composing, setComposing] = createSignal(false);
   const [localValue, setLocalValue] = createSignal(resolveMaybeAccessor(props.value) ?? "");
+  const [editing, setEditing] = createSignal(false);
+  const subtle = () => props.variant === "subtle";
+  const reading = () => subtle() && (!editing() || props.disabled);
+  let editor!: HTMLDivElement;
+  let read: HTMLDivElement | undefined;
+  const startEdit = (event: MouseEvent) => {
+    if (!textarea || !read || props.disabled) return;
+    const at = sourceOffset(event, read, localValue());
+    const scroll = read.scrollTop;
+    textarea.focus({ preventScroll: true });
+    textarea.setSelectionRange(at, at);
+    textarea.scrollTop = scroll;
+    updateActiveFormats();
+  };
+  // Keep the field's height through a pointer click outside. Collapsing on mousedown
+  // would move the next field out from under the pointer before it receives the click.
+  createEffect(() => {
+    if (!subtle() || !editing()) return;
+    if (props.disabled) {
+      setEditing(false);
+      return;
+    }
+    let pointing = false;
+    let frame: number | undefined;
+    const leave = () => {
+      if (pointing || editor.contains(document.activeElement)) return;
+      const readScroll = textarea?.scrollTop ?? 0;
+      setEditing(false);
+      if (read) read.scrollTop = readScroll;
+    };
+    const down = () => {
+      pointing = true;
+    };
+    const up = () => {
+      pointing = false;
+      frame = requestAnimationFrame(leave);
+    };
+    const blur = (event: FocusEvent) => {
+      if (event.relatedTarget instanceof Node && editor.contains(event.relatedTarget)) return;
+      queueMicrotask(leave);
+    };
+    // On touch, pointerup precedes the synthetic mousedown which actually moves focus.
+    document.addEventListener("mousedown", down, true);
+    document.addEventListener("mouseup", up, true);
+    editor.addEventListener("focusout", blur);
+    onCleanup(() => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      document.removeEventListener("mousedown", down, true);
+      document.removeEventListener("mouseup", up, true);
+      editor.removeEventListener("focusout", blur);
+    });
+  });
   const error = () => resolveMaybeAccessor(props.error);
   const [state, setState] = createSignal<CompletionState | null>(null);
   const [loading, setLoading] = createSignal(false);
@@ -122,7 +187,7 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
   });
 
   createEffect(() => {
-    if (!preview) return;
+    if (!preview || reading()) return;
     const value = localValue();
     const labels = knownLabels();
     const current = state();
@@ -460,7 +525,7 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
         setState(null);
         return;
       }
-      if ((mergedCompletions()?.length ?? 0) > 0) {
+      if (subtle() || (mergedCompletions()?.length ?? 0) > 0) {
         event.preventDefault();
         textarea.blur();
         return;
@@ -511,6 +576,7 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
       disabled={props.disabled}
     >
       <div
+        ref={editor}
         class="k2b-markdown-editor"
         role="group"
         aria-labelledby={props.label ? meta.labelId : undefined}
@@ -518,10 +584,14 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
         data-disabled={props.disabled ? "true" : undefined}
         data-invalid={error() ? "true" : undefined}
         data-variant={props.variant === "default" ? undefined : props.variant}
+        data-reading={reading() ? "" : undefined}
         data-font={props.font === "sans" ? "sans" : undefined}
         data-fill={props.fill ? "true" : undefined}
         style={{
           "--k2b-editor-lines": String(props.lines ?? 6),
+        }}
+        onFocusIn={() => {
+          if (subtle() && !props.disabled) setEditing(true);
         }}
         onKeyDown={(event) => {
           if (props.onSave && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
@@ -530,7 +600,7 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
           }
         }}
       >
-        <Show when={!props.noToolbar}>
+        <Show when={!props.noToolbar && !reading()}>
           <Toolbar
             textarea={textareaSignal}
             activeFormats={activeFormats}
@@ -556,7 +626,21 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
           />
         </Show>
         <div class="k2b-markdown-editor__surface">
-          <Show when={!localValue() && props.placeholder}>
+          <Show when={reading()}>
+            {/* The real textarea remains the only control. Tab, the label and focus() all enter it directly. */}
+            <div
+              ref={read}
+              class="k2b-markdown-editor__read"
+              data-placeholder={props.placeholder}
+              aria-hidden="true"
+              on:click={startEdit}
+              innerHTML={renderSafeMarkdown(localValue(), { allowImages: false, allowTables: false, linkProtocols: [], locale: locale() })}
+            />
+            <Show when={!props.disabled}>
+              <i class="ti ti-pencil k2b-markdown-editor__pencil" aria-hidden="true" />
+            </Show>
+          </Show>
+          <Show when={!localValue() && props.placeholder && !reading()}>
             <div class="k2b-markdown-editor__placeholder" aria-hidden="true">
               {props.placeholder}
             </div>
@@ -569,7 +653,7 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
             class="k2b-markdown-editor__preview"
             aria-hidden="true"
             innerHTML={
-              isServer
+              isServer && !reading()
                 ? renderWithOverlay(untrack(localValue), (text) => highlight.markdown(text, { knownLabels: untrack(knownLabels) }), {})
                 : undefined
             }
@@ -582,6 +666,7 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
             id={meta.controlId}
             name={props.name}
             class="k2b-markdown-editor__input"
+            placeholder={reading() ? props.placeholder : undefined}
             onInput={onInput}
             onChange={(event) => props.onValueCommit?.(event.currentTarget.value)}
             onKeyDown={onKeyDown}
@@ -617,7 +702,7 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
             {isServer ? `\n${untrack(localValue)}` : undefined}
           </textarea>
         </div>
-        <Show when={(props.showStats ?? true) && !props.disabled}>
+        <Show when={(props.showStats ?? !subtle()) && !props.disabled && !reading()}>
           <div class="k2b-markdown-editor__stats" aria-hidden="true" data-empty={stats().chars === 0 ? "true" : undefined}>
             <span>{markdownEditorMessages().editorLines({ count: stats().lines, value: formatCount(stats().lines) })}</span>
             <span>{markdownEditorMessages().editorWords({ count: stats().words, value: formatCount(stats().words) })}</span>

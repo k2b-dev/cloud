@@ -949,11 +949,17 @@ describe("a board of tiles", () => {
       serveBoard(tab, engine, "aufgaben"),
     );
     try {
+      // A prior visit to this list is already in history. Editing this visit must leave it untouched.
+      const visits = await tab.evaluate(() => {
+        history.pushState(history.state, "", location.href);
+        return history.length;
+      });
       await tab.getByRole("button", { name: /Spalten: Status/ }).click();
       await tab.getByRole("menuitemradio", { name: "Keine Spalten" }).click();
       await tab.locator(".gk-grid .gk-card").first().waitFor();
       expect(await tab.locator(".gb-board").count()).toBe(0);
       expect(new URL(tab.url()).searchParams.has("group")).toBe(false);
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.locator(".gb-board").waitFor();
       expect(errors).toEqual([]);

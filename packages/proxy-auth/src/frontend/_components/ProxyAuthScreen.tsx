@@ -1,5 +1,6 @@
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -14,6 +15,7 @@ import {
   Empty,
   Facts,
   Field,
+  Illustration,
   Input,
   Lookup,
   Menu,
@@ -152,8 +154,7 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
         }
       } else {
         // the next picture shows the change; a toast before the page is replaced would never be seen
-        location.reload();
-        return new Promise<never>(() => {});
+        await refreshCurrentPath();
       }
     },
     onError: (error) => setFailure(error.message),
@@ -174,8 +175,7 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
         const response = await apiClient[":id"].$delete({ param: { id: client.id } }, { init: { signal: abortSignal } });
         if (!response.ok) throw new Error(t().notDeleted);
         // back to the list as it was, search included
-        location.assign(listHref());
-        return new Promise<never>(() => {});
+        await swapPage(listHref(), { replace: true });
       },
       // Menu actions have no bound Button. Retry keeps the existing confirmation.
       onError: () => toast(t().notDeleted, { status: "bad", retry: () => void remove(client) }),
@@ -326,9 +326,17 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
           // the empty state holds its way on; a search that finds nothing says so and how to see all again
           empty={
             props.search
-              ? { icon: "search-off", text: t().noMatch({ query: props.search }), action: { label: t().resetSearch, href: LIST } }
+              ? {
+                  illustration: <Illustration name="search" />,
+                  text: t().noMatch({ query: props.search }),
+                  inlineAction: { label: t().resetSearch, href: LIST, onNavigate: () => swapPage(LIST, { replace: true }) },
+                }
               : // the one way to the first client: the head and the phone's button hold none while the list is empty
-                { icon: "shield-half", text: t().empty, action: { label: t().newClient, icon: "plus", onClick: () => start("new") } }
+                {
+                  illustration: <Illustration name="welcome" />,
+                  text: t().empty,
+                  inlineAction: { label: t().createFirst, onClick: () => start("new") },
+                }
           }
           // two lines on the phone: the name, then its groups and since when
           phone={(client) => ({
@@ -367,7 +375,11 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
           when={opened()}
           fallback={
             <Pane detail label={t().clients} back={{ label: t().backToClients, href: listHref() }}>
-              <Empty icon="file-off" text={t().notFound} action={{ label: t().backToClients, href: listHref() }} />
+              <Empty
+                illustration={<Illustration name="missing" />}
+                text={t().notFound}
+                inlineAction={{ label: t().clientList, href: listHref() }}
+              />
             </Pane>
           }
         >
@@ -459,8 +471,9 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
                   if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   const text = input.value.trim();
-                  if (event.key === "Enter") location.assign(text ? `${LIST}?${new URLSearchParams({ search: text })}` : LIST);
-                  if (event.key === "Escape" && input.value) location.assign(LIST);
+                  if (event.key === "Enter")
+                    void swapPage(text ? `${LIST}?${new URLSearchParams({ search: text })}` : LIST, { replace: true });
+                  if (event.key === "Escape" && input.value) void swapPage(LIST, { replace: true });
                 }}
               />
               {/* `Workspace primary` repeats it as the floating button, so on the phone the head lets it go */}
@@ -517,12 +530,12 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
         title={t().clientCreated}
         open={created() !== null}
         onOpenChange={(open) => {
-          if (!open) location.reload();
+          if (!open) void refreshCurrentPath();
         }}
         dismissible={false}
         foot={
           <>
-            <Button onClick={() => location.reload()}>{t().close}</Button>
+            <Button onClick={() => void refreshCurrentPath()}>{t().close}</Button>
             <Button variant="primary" icon="route" href={`${LIST}?tab=setup`}>
               {t().toSetup}
             </Button>

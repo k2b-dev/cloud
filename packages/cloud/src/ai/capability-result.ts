@@ -41,7 +41,7 @@ export const aiCapabilityCheckResult = (check: AiActionCheck): unknown => {
 export const projectSettledAiToolChecks = (
   rows: readonly (StoreEntry & { meta?: { toolChecks?: Record<string, AiActionCheck> } | null })[],
 ): StoreEntry[] => {
-  const entries = rows.map(({ seq, kind, message }) => ({ seq, kind, message }));
+  const entries = rows.map(({ meta: _meta, ...entry }) => entry);
   const missing = new Map<number, StoreEntry[]>();
   for (const [index, row] of rows.entries()) {
     if (row.message.role !== "assistant" || !row.meta?.toolChecks) continue;

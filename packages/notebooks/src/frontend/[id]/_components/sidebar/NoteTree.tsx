@@ -1,4 +1,4 @@
-import { navigateTo, refreshCurrentPath } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import {
   AppWorkspace,
@@ -154,7 +154,7 @@ export function useNoteActions(
       if (!res.ok) throw new Error(await readErrorMessage(res, t().failedDeleteNote));
     },
     onSuccess: () => {
-      navigateTo(`/app/notebooks/${notebookId}`);
+      swapPage(`/app/notebooks/${notebookId}`);
     },
     onError: (err) => toast.error(err.message),
   });
@@ -448,6 +448,7 @@ function NoteTreeLevel(props: {
         {(node) => (
           <AppWorkspace.NavTree.Item
             id={node.id}
+            class="notebook-note-row"
             label={
               <NoteRowLabel note={node} title={props.titleOf(node)} emoji={node.id === props.homepageId ? null : noteEmoji(node.icon)} />
             }

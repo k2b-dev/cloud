@@ -4,6 +4,7 @@ import {
   Button,
   Empty,
   Icon,
+  Illustration,
   type MarkProps,
   Menu,
   type MenuEntry,
@@ -19,8 +20,7 @@ import type { z } from "zod";
 import { chatMessages } from "../../messages";
 import type { ConversationSchema } from "../../service/contracts";
 import { type ChatDeviceNoticeProps, createDeviceNotice } from "../ChatDeviceNotice";
-import { channelLine, notificationMarks } from "../ChatList";
-import { lastMessageLine, listTime } from "../chat-format";
+import { channelLine, lastMessageLine, listTime, notificationMarks } from "../chat-format";
 import { chatV2Messages } from "./chat-v2-messages";
 
 type Conversation = z.infer<typeof ConversationSchema>;
@@ -231,8 +231,8 @@ export function ChatDeviceNoticeV2(props: ChatDeviceNoticeProps): JSX.Element {
  * A chat the reader may not see, or one that does not exist: it says so in one sentence (never naming the chat or
  * whether it exists) and leads back to the chats.
  */
-export function NoAccessV2(props: { back: Action }): JSX.Element {
+export function NoAccessV2(props: { back: { label: string; href: string; onNavigate?: Action["onNavigate"] } }): JSX.Element {
   const locale = useLocale();
   const t = () => chatMessages.resolve([locale()]).t;
-  return <Empty icon="lock" text={t().noAccessDescription} action={props.back} />;
+  return <Empty illustration={<Illustration name="lock" />} text={t().noAccessDescription} inlineAction={props.back} />;
 }

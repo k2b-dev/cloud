@@ -1,18 +1,19 @@
 import { expect, mock, test } from "bun:test";
 import type { Provider } from "@k2b/nessi";
-import { codeAiModelBudget } from "../../../core/src/code/ai-loop";
 import type { AiResolvedModel } from "../ai";
 import { streamAnswer } from "../ai/answer-stream.test-fixture";
+import { AiAutomationBudgetError } from "../ai/automation-budget";
 import { aiModelFixture } from "../ai/model-fixture";
+import { aiRequestFailure, inferenceProvider } from "../ai/quota-provider";
 
 const consume = async (provider: Provider) => {
   for await (const _event of provider.stream({ messages: [], maxOutputTokens: 10 })) {
     /* drain */
   }
 };
-test("every model step reauthorizes and reserves its worst-case cost before provider work", async () => {
+test("every model attempt reauthorizes before provider work and accounts only its measured usage", async () => {
   const invoked = mock(() => {}),
-    check = mock(async () => {});
+    check = mock(async () => ({ codeId: "article", ownerKey: "person", timeZone: "UTC", ownerLimit: 1, codeLimit: 1 }));
   const model: AiResolvedModel = {
     model: { id: "chat" },
     profile: aiModelFixture({ contextWindow: 10, pricing: { inputPerMillion: 1000, outputPerMillion: 1000 } }),
@@ -31,13 +32,37 @@ test("every model step reauthorizes and reserves its worst-case cost before prov
       },
     },
   };
-  const budget = codeAiModelBudget("0.020000000000", check),
-    guarded = budget(model);
-  await consume(guarded.provider);
-  await expect(consume(guarded.provider)).rejects.toMatchObject({ code: "code_ai_budget_limit" });
+  const finish = mock(async () => {});
+  const guarded = inferenceProvider(
+    model.provider,
+    model.profile,
+    { kind: "background", task: "article", beforeInference: check },
+    {
+      begin: async (_, context, _input, maxOutputTokens) => {
+        expect(context.automation).toMatchObject({ codeId: "article" });
+        if (invoked.mock.calls.length) throw new AiAutomationBudgetError("code_ai_budget_limit");
+        return { id: crypto.randomUUID(), maxOutputTokens };
+      },
+      finish,
+      heartbeat: async () => {},
+    },
+  );
+  await consume(guarded);
+  expect(finish).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({ cost: { currency: "EUR", amount: 0.002 } }),
+    "ok",
+    expect.anything(),
+  );
+  await expect(
+    consume(guarded).catch((error) => {
+      throw aiRequestFailure(error);
+    }),
+  ).rejects.toMatchObject({ limit: "code_ai_budget_limit" });
   expect(check).toHaveBeenCalledTimes(2);
   expect(invoked).toHaveBeenCalledTimes(1);
-  check.mockRejectedValue(Object.assign(new Error("Approval revoked"), { code: "code_approval_revoked" }));
-  await expect(consume(guarded.provider)).rejects.toMatchObject({ code: "code_approval_revoked" });
+  check.mockRejectedValue(new Error("Approval revoked"));
+  await expect(consume(guarded)).rejects.toThrow();
+  expect(finish).toHaveBeenCalledTimes(1);
   expect(invoked).toHaveBeenCalledTimes(1);
 });

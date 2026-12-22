@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Facts, Failed, FilterBar, type NavProps, Pane, Section, StatusRow, Table, Tabs, Text } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
@@ -34,7 +35,8 @@ export default function BrowserScreen(props: BrowserScreenProps) {
   const locale = useLocale();
   const t = () => browserMessages.resolve([locale()]).t;
   const query = createMemo(() => browserQuery(locale(), props.apps, props.state.filters.app));
-  const change = (next: Pick<BrowserState, "filters">) => location.replace(browserHref(query(), { ...props.state, filters: next.filters }));
+  const change = (next: Pick<BrowserState, "filters">) =>
+    void swapPage(browserHref(query(), { ...props.state, filters: next.filters }), { replace: true });
   return (
     <AdminWorkspace
       nav={props.nav}
@@ -58,7 +60,13 @@ export default function BrowserScreen(props: BrowserScreenProps) {
         scrollKey="gateway-ops-telemetry-browser"
         status={
           <>
-            <FilterBar query={query()} state={props.state} onChange={change} icons={{ range: "clock", app: "apps", route: "route" }} />
+            <FilterBar
+              history="manual"
+              query={query()}
+              state={props.state}
+              onChange={change}
+              icons={{ range: "clock", app: "apps", route: "route" }}
+            />
             <StatusRow lead={props.data ? t().p75Summary({ count: props.data.total }) : t().error} />
           </>
         }
@@ -78,7 +86,7 @@ export default function BrowserScreen(props: BrowserScreenProps) {
             ]}
           />
         </Section>
-        <Show when={props.data} fallback={<Failed text={t().error} onRetry={() => location.reload()} />}>
+        <Show when={props.data} fallback={<Failed text={t().error} onRetry={() => void refreshCurrentPath()} />}>
           {(data) => (
             <>
               <KeyCells cells={data().cells} />

@@ -2287,6 +2287,9 @@ const queryDefinitions = {
             blobId: opened.data.blobId,
             chunkSize: opened.data.chunkSize,
             chunkCount: opened.data.chunkCount,
+            object: opened.data.object,
+            total: opened.data.total,
+            signal: context.signal,
             start: 0,
             endExclusive: stream.size,
             async assertCurrentAccess(last) {
@@ -4968,67 +4971,6 @@ const actionDefinitions = {
     description: "Mark a conversation done or reopen it using the latest message direction, with a revision fence.",
     input: c.ConversationStatusUpdateInputSchema,
   },
-  "conversation.summary.write": {
-    title: "Write automated conversation summary",
-    description:
-      "Save prepared text with conversation and summary revision fences. Never replace a person's text, even after they cleared it; returns skipped=edited_by_person. Does not generate text.",
-    target: "mailbox",
-    input: c.ConversationSummaryWriteInputSchema,
-    data: c.ConversationSummaryWriteDataSchema,
-    destructive: false,
-    openWorld: false,
-    idempotency: "required",
-    policy: { silent: "shared" },
-    review: async (input: z.output<typeof c.ConversationSummaryWriteInputSchema>, context: CapabilityExecutionContext) => {
-      const target = requireMailboxTarget(context);
-      if (!target.ok) return target;
-      const mailboxId = target.data;
-      const conversation = await requireConversationForReview(mailboxId, input.conversationId, context);
-      if (!conversation.ok) return conversation;
-      return ok(
-        mailActionReviews["conversation.summary.write"](
-          context.locale,
-          { conversation: conversationSlot(input.conversationId, conversation.data.subject) },
-          {
-            scope: `mailbox:${mailboxId}`,
-            links: [openLink(conversation.data.href)],
-            view: { version: 1 as const, blocks: [{ kind: "Text" as const, text: conversation.data.subject + "\n\n" + input.summary }] },
-          },
-        ),
-      );
-    },
-    run: async (input: z.output<typeof c.ConversationSummaryWriteInputSchema>, context: CapabilityExecutionContext) => {
-      const target = requireMailboxTarget(context);
-      if (!target.ok) return target;
-      const mailboxId = target.data;
-      const key = requireIdempotencyKey(context, "conversation.summary.write");
-      if (!key.ok) return key;
-      const scope = await resolveConversationScope(mailboxId, input.conversationId, context);
-      if (!scope.ok) return scope;
-      const result = await conversationSummaries.writeAutomatedConversationSummary({
-        context: requestContext(context),
-        mailboxId: scope.data.mailbox.id,
-        conversationId: scope.data.conversationId,
-        input: { expectedRevision: input.expectedRevision, expectedSummaryRevision: input.expectedSummaryRevision, summary: input.summary },
-      });
-      if (!result.ok) return result;
-      const { value, skipped } = result.data;
-      const t = mailCapabilityMessages(context.locale);
-      return ok({
-        data: {
-          conversationId: input.conversationId,
-          summaryRevision: value.summaryRevision,
-          conversationRevision: value.conversationRevision,
-          skipped,
-        },
-        receipt: mailReceipt(skipped ? "conversation.summary.preserved" : "conversation.summary.write", context.locale, {
-          conversation: conversationSlot(input.conversationId, mailCapabilityMessages(context.locale).conversationNoun),
-        }),
-        summary: skipped ? t.summaryPreserved : t.summaryWritten,
-        ...conversationMetadata(mailboxId, input.conversationId),
-      });
-    },
-  },
   "conversation.reference.ensure": {
     title: "Ensure conversation reference",
     description:
@@ -5368,47 +5310,84 @@ const actionDefinitions = {
       });
     },
   },
-  "conversation.comment.create": {
-    title: "Create internal comment",
-    description: "Add an internal team comment to a conversation.",
+  "conversation.note.create": {
+    title: "Create internal note",
+    description:
+      "Add an internal note with View access. With summary=true, require Edit and both revisions read before preparing the text. Never replace a person's summary.",
     target: "mailbox",
-    input: c.CommentCreateInputSchema,
-    data: c.CommentMutationDataSchema,
+    input: c.ConversationNoteCreateInputSchema,
+    data: c.ConversationNoteCreateDataSchema,
     destructive: false,
     openWorld: false,
     idempotency: "required",
     policy: { silent: "shared" },
-    review: async (input: z.output<typeof c.CommentCreateInputSchema>, context: CapabilityExecutionContext) => {
+    review: async (value: z.output<typeof c.ConversationNoteCreateInputSchema>, context: CapabilityExecutionContext) => {
       const target = requireMailboxTarget(context);
       if (!target.ok) return target;
+      const parsed = c.ConversationNoteCreateInputSchema.safeParse(value);
+      if (!parsed.success) return fail(err.badInput("Invalid internal note"));
+      const input = parsed.data;
       const mailboxId = target.data;
-      const conversation = await requireConversationForReview(mailboxId, input.conversationId, context, "read");
+      const conversation = await requireConversationForReview(mailboxId, input.conversationId, context, input.summary ? "write" : "read");
       if (!conversation.ok) return conversation;
       if (input.referencedMessageId) {
         const message = await resolveMailboxMessage(conversation.data.mailboxInternalId, input.referencedMessageId, context);
         if (!message.ok) return message;
       }
       return ok(
-        mailActionReviews["conversation.comment.create"](
+        mailActionReviews["conversation.note.create"](
+          input.summary === true,
           context.locale,
           { conversation: conversationSlot(input.conversationId, conversation.data.subject) },
           {
-            view: commentPreview(input.body, context.locale),
+            view: input.summary
+              ? { version: 1, blocks: [{ kind: "Text", text: conversation.data.subject + "\n\n" + input.text }] }
+              : commentPreview(input.text, context.locale),
             links: [openLink(conversation.data.href)],
             scope: `mailbox:${mailboxId}`,
           },
         ),
       );
     },
-    run: async (input: z.output<typeof c.CommentCreateInputSchema>, context: CapabilityExecutionContext) => {
+    run: async (value: z.output<typeof c.ConversationNoteCreateInputSchema>, context: CapabilityExecutionContext) => {
       const target = requireMailboxTarget(context);
       if (!target.ok) return target;
+      if (!context.idempotencyKey) return fail(err.badInput("An idempotency key is required"));
+      const parsed = c.ConversationNoteCreateInputSchema.safeParse(value);
+      if (!parsed.success) return fail(err.badInput("Invalid internal note"));
+      const input = parsed.data;
       const mailboxId = target.data;
+      const scope = await resolveConversationScope(mailboxId, input.conversationId, context);
+      if (!scope.ok) return scope;
+      if (input.summary) {
+        if (input.expectedRevision === undefined || input.expectedSummaryRevision === undefined)
+          return fail(err.badInput("Missing summary revisions"));
+        const result = await conversationSummaries.writeAutomatedConversationSummary({
+          context: requestContext(context),
+          mailboxId: scope.data.mailbox.id,
+          conversationId: scope.data.conversationId,
+          input: { expectedRevision: input.expectedRevision, expectedSummaryRevision: input.expectedSummaryRevision, summary: input.text },
+        });
+        if (!result.ok) return result;
+        const { value, skipped } = result.data;
+        const t = mailCapabilityMessages(context.locale);
+        return ok({
+          data: {
+            conversationId: input.conversationId,
+            summaryRevision: value.summaryRevision,
+            conversationRevision: value.conversationRevision,
+            skipped,
+          },
+          receipt: mailReceipt(skipped ? "conversation.note.preserved" : "conversation.note.summary", context.locale, {
+            conversation: conversationSlot(input.conversationId, mailCapabilityMessages(context.locale).conversationNoun),
+          }),
+          summary: skipped ? t.summaryPreserved : t.summaryWritten,
+          ...conversationMetadata(mailboxId, input.conversationId),
+        });
+      }
       const t = mailCapabilityMessages(context.locale);
       const conversation = await requireConversationForReview(mailboxId, input.conversationId, context, "read");
       if (!conversation.ok) return conversation;
-      const scope = await resolveConversationScope(mailboxId, input.conversationId, context);
-      if (!scope.ok) return scope;
       const referencedMessageId = input.referencedMessageId
         ? await resolveMailboxMessage(scope.data.mailbox.id, input.referencedMessageId, context)
         : ok(null);
@@ -5417,7 +5396,7 @@ const actionDefinitions = {
         context: requestContext(context),
         mailboxId: scope.data.mailbox.id,
         conversationId: scope.data.conversationId,
-        input: { body: input.body, referencedMessageId: referencedMessageId.data },
+        input: { body: input.text, referencedMessageId: referencedMessageId.data },
       });
       if (!result.ok) return result;
       const [item] = await projectComments([result.data]);
@@ -5430,7 +5409,7 @@ const actionDefinitions = {
           revision: item.revision,
           deleted: item.deletedAt !== null,
         },
-        receipt: mailReceipt("conversation.comment.create", context.locale, {
+        receipt: mailReceipt("conversation.note.create", context.locale, {
           conversation: conversationSlot(input.conversationId, conversation.data.subject),
         }),
         summary: capabilitySummary(t.commentAdded({ subject: conversation.data.subject })),

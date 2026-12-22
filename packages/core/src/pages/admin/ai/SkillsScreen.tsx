@@ -1,7 +1,7 @@
 import type { AiAppSkillIssue } from "@k2b/cloud/ai";
 import { coreClient } from "@k2b/cloud/clients/core";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation, query } from "@k2b/stdlib/solid";
 import {
   Bar,
@@ -28,7 +28,6 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { leavePage } from "../../leave-page";
 import { StateDot } from "../_area/StateWord";
 import { settingsMessages } from "../settings/_components/messages";
 import { diffSkillVersions } from "../settings/_components/skill-diff";
@@ -56,7 +55,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
   const appName = (source: { appId: string; appName: string }) => data().appNames[source.appId] ?? source.appName;
   const sourceApp = (skill: AiSkillRow) => (skill.source ? appName(skill.source) : "");
   const listHref = () => contentHref({ ...address(), open: null });
-  const reload = () => leavePage(() => navigateTo(window.location.pathname + window.location.search));
+  const reload = () => swapPage(window.location.pathname + window.location.search);
 
   // A loading access list shows on its button; leaving the page drops the answer instead of opening a dialog over it.
   const loading = new AbortController();
@@ -85,7 +84,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
       const response = await coreClient.admin.core["ai-skills"][":skillId"]
         .$delete({ param: { skillId: skill.shortId } }, { init: { signal: abortSignal } })
         .catch(() => null);
-      if (response?.ok) return leavePage(() => navigateTo(intent.listHref));
+      if (response?.ok) return swapPage(intent.listHref);
 
       if (abortSignal.aborted) throw new DOMException("Aborted", "AbortError");
       const message = response ? await readError(response, s().deleteSkillFailed) : s().deleteSkillFailed;
@@ -329,7 +328,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
 }
 
 /** The app Skills Cloud does not install again on its own, each with the way back where one exists. */
-function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiAppSkillIssue) => string; reload: () => Promise<never> }) {
+function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiAppSkillIssue) => string; reload: () => Promise<void> }) {
   const locale = useLocale();
   const s = () => settingsMessages.resolve([locale()]).t;
   const t = () => aiContentMessages.resolve([locale()]).t;
@@ -422,13 +421,7 @@ function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiA
 }
 
 /** The Skill beside its app's version: the differences per file, and the way back to the app's version. */
-function AppVersionDialog(props: {
-  open: boolean;
-  skill: AiSkillRow;
-  appName: string;
-  onClose: () => void;
-  onReset: () => Promise<never>;
-}) {
+function AppVersionDialog(props: { open: boolean; skill: AiSkillRow; appName: string; onClose: () => void; onReset: () => Promise<void> }) {
   const locale = useLocale();
   const s = () => settingsMessages.resolve([locale()]).t;
   const t = () => aiContentMessages.resolve([locale()]).t;

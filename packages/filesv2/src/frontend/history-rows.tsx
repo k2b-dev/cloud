@@ -1,19 +1,21 @@
-import { Link } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
-import { Avatar, Button, InlineGuidance, prompts, Skeleton, StatusBadge, Tag, toast, useLocale } from "@k2b/ui";
-import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
-import type { ActivityEntry } from "../activity-contracts";
-import type { MarkedEntry } from "../contracts";
+import { prompts, toast, useLocale } from "@k2b/ui";
+import { Button, Digest, Failed, Loading, VisuallyHidden } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import type { ActivityEntry, ShareAccessPeriod } from "../activity-contracts";
+import type { MarkedEntry, ShareView } from "../contracts";
 import {
-  type ActorView,
   actorOf,
   actorParts,
+  type ChainHop,
   fill,
+  formatDate,
   formatTime,
   formatWhen,
   type HistoryActions,
   type HistoryEnvironment,
   type HistoryRowModel,
+  hopSentence,
   isDirectory,
   type MetaPart,
   metaParts,
@@ -31,214 +33,8 @@ import {
   viaLabel,
 } from "./history-actions";
 import { type HistoryMessages, useHistoryMessages } from "./history-messages";
+import { MetaLine, Sentence } from "./history-text";
 import { filesUrl } from "./urls";
-
-/* ------------------------------------------------------------------ shared row parts */
-
-type Navigate = HistoryEnvironment["onNavigate"];
-
-/** A breadcrumb inside a sentence; segments with an address open that folder. */
-export function PlacePath(props: { segments: readonly string[]; hrefs?: readonly (string | null)[]; onNavigate?: Navigate }) {
-  return (
-    <span class="filesv2-history-path">
-      <For each={props.segments}>
-        {(segment, index) => (
-          <>
-            <Show when={index() > 0}>
-              <span class="filesv2-history-path__sep"> › </span>
-            </Show>
-            <Show when={props.hrefs?.[index()]} fallback={segment}>
-              {(href) => (
-                <Link class="filesv2-history-target" href={href()} onNavigate={props.onNavigate}>
-                  {segment}
-                </Link>
-              )}
-            </Show>
-          </>
-        )}
-      </For>
-    </span>
-  );
-}
-
-/** Names are strong; a current item is a link, a vanished one says so quietly. Compact rows set actors in regular weight. */
-export function Sentence(props: { parts: readonly Part[]; compact?: boolean; onNavigate?: Navigate }) {
-  return (
-    <For each={props.parts}>
-      {(part) => (
-        <Switch fallback={part.kind === "text" ? part.text : null}>
-          <Match when={part.kind === "actor" && part}>
-            {(actor) => (props.compact ? <span class="filesv2-history-actor">{actor().text}</span> : <strong>{actor().text}</strong>)}
-          </Match>
-          <Match when={part.kind === "name" && part}>
-            {(item) => (
-              <>
-                <Show when={item().href} fallback={<strong>{item().text}</strong>}>
-                  {(href) => (
-                    <Link class="filesv2-history-target filesv2-history-target--name" href={href()} onNavigate={props.onNavigate}>
-                      {item().text}
-                    </Link>
-                  )}
-                </Show>
-                <Show when={item().hint}>{(hint) => <span class="filesv2-history-hint"> ({hint()})</span>}</Show>
-              </>
-            )}
-          </Match>
-          <Match when={part.kind === "place" && part}>
-            {(place) => <PlacePath segments={place().segments} hrefs={place().hrefs} onNavigate={props.onNavigate} />}
-          </Match>
-        </Switch>
-      )}
-    </For>
-  );
-}
-
-/** Approved avatar sizes: 30 px in lists, 26 px in the detail, 20 px in compact rows. The public size sets the type scale. */
-const AVATAR_PX = { compact: 20, xs: 26, sm: 30 } as const;
-
-/** The actor's avatar is decorative: the sentence names the actor. A finding without a Cloud entry reads as a warning. */
-export function HistoryAvatar(props: { actor: ActorView; size: "compact" | "xs" | "sm" }) {
-  const px = () => `${AVATAR_PX[props.size]}px`;
-  return (
-    <span class="filesv2-history-row__who" data-actor={props.actor.kind} aria-hidden="true">
-      <Avatar
-        name={props.actor.kind === "person" ? props.actor.label : (props.actor.agent ?? props.actor.label)}
-        icon={props.actor.icon ?? undefined}
-        size={props.size === "compact" ? "xs" : props.size}
-        style={{
-          width: px(),
-          height: px(),
-          ...(props.actor.kind === "observed" ? { background: "var(--k2b-warning-surface)", color: "var(--k2b-warning-text)" } : {}),
-        }}
-      />
-    </span>
-  );
-}
-
-function MetaDot() {
-  return (
-    <span class="filesv2-history-row__dot" aria-hidden="true">
-      {"\u2060·\u2060"}
-    </span>
-  );
-}
-
-/**
- * Quiet facts joined by dots. The line flows as text: a dot touches its neighbours without a break opportunity, so a
- * wrap happens inside a fact and never leaves a dot at the start or end of a line.
- */
-export function MetaLine(props: { parts: readonly MetaPart[] }) {
-  const followingTime = (index: number) => {
-    const next = props.parts[index + 1];
-    return next?.kind === "time" ? next : undefined;
-  };
-  return (
-    <p class="filesv2-history-row__meta">
-      <For each={props.parts}>
-        {(part, index) => (
-          <Show when={!(part.kind === "time" && props.parts[index() - 1]?.kind === "status")}>
-            <Show when={index() > 0}>
-              <MetaDot />
-            </Show>
-            <Switch>
-              <Match when={part.kind === "status" && part}>
-                {(status) => (
-                  // A badge is a box; group it with its time so WebKit cannot strand their separator.
-                  <span class="filesv2-history-row__lead">
-                    <StatusBadge
-                      class="filesv2-history-row__status"
-                      tone={status().tone === "running" ? "running" : status().tone}
-                      icon={status().icon}
-                      label={status().label}
-                    />
-                    <Show when={followingTime(index())}>
-                      {(time) => (
-                        <>
-                          <MetaDot />
-                          <time datetime={time().iso}>{time().text}</time>
-                        </>
-                      )}
-                    </Show>
-                  </span>
-                )}
-              </Match>
-              <Match when={part.kind === "time" && part}>{(time) => <time datetime={time().iso}>{time().text}</time>}</Match>
-              <Match when={part.kind === "link" && part}>
-                {(link) => (
-                  <a class="filesv2-history-link" href={link().href}>
-                    {link().label}
-                  </a>
-                )}
-              </Match>
-              <Match when={(part.kind === "text" || part.kind === "via") && part}>{(item) => <span>{item().text}</span>}</Match>
-            </Switch>
-          </Show>
-        )}
-      </For>
-    </p>
-  );
-}
-
-/**
- * The facts of a compact row, at its end: state and quiet facts, then the channel as a small tag, then the time, so
- * times line up down the list.
- */
-export function CompactFacts(props: { parts: readonly MetaPart[] }) {
-  const facts = () => props.parts.filter((part) => part.kind !== "via" && part.kind !== "time");
-  const via = () => props.parts.find((part): part is Extract<MetaPart, { kind: "via" }> => part.kind === "via");
-  const time = () => props.parts.find((part): part is Extract<MetaPart, { kind: "time" }> => part.kind === "time");
-  return (
-    <span class="filesv2-history-row__facts">
-      <Show when={facts().length > 0}>
-        <span class="filesv2-history-row__facts-text">
-          <For each={facts()}>
-            {(part, index) => (
-              <>
-                <Show when={index() > 0}>
-                  <MetaDot />
-                </Show>
-                <Switch>
-                  <Match when={part.kind === "status" && part}>
-                    {(status) => (
-                      <StatusBadge
-                        class="filesv2-history-row__status"
-                        tone={status().tone === "running" ? "running" : status().tone}
-                        icon={status().icon}
-                        label={status().label}
-                      />
-                    )}
-                  </Match>
-                  <Match when={part.kind === "link" && part}>
-                    {(link) => (
-                      <a class="filesv2-history-link" href={link().href}>
-                        {link().label}
-                      </a>
-                    )}
-                  </Match>
-                  <Match when={part.kind === "text" && part}>{(item) => <span>{item().text}</span>}</Match>
-                </Switch>
-              </>
-            )}
-          </For>
-        </span>
-      </Show>
-      <Show when={via()}>
-        {(channel) => (
-          <Tag size="sm" class="filesv2-history-via">
-            {channel().text}
-          </Tag>
-        )}
-      </Show>
-      <Show when={time()}>
-        {(at) => (
-          <time class="filesv2-history-row__time" datetime={at().iso}>
-            {at().text}
-          </time>
-        )}
-      </Show>
-    </span>
-  );
-}
 
 /**
  * Restores a trashed item to its old place. When something with the same name is there by now, asks for a new name
@@ -295,23 +91,21 @@ export function useRowAction(onChanged?: () => void) {
 }
 
 export type HistoryRowProps = {
+  connected?: boolean;
   row: HistoryRowModel;
   env: HistoryEnvironment;
   actions?: HistoryActions;
   context: SentenceContext;
   /** Rows under a day heading show the time alone. */
   dated: boolean;
-  /**
-   * List rows reveal their action on hover and focus; detail rows always show it below the sentence. Compact rows
-   * keep one line with the facts at the end, the way the activity list reads.
-   */
+  /** Compact event sentences name the object first. */
   variant: "list" | "detail" | "compact";
   /** Names and folders of current sides become links, and vanished items say so; only for the viewer's own reader. */
   links?: boolean;
-  /** The previous line names the same actor, so this compact row leaves its avatar and name out. */
+  /** The previous line names the same actor, so this compact row leaves the name out. */
   repeat?: boolean;
   /**
-   * Compact rows only. `all` shows the actor in its own column before the change; `me` is the reader's own activity
+   * Compact rows only. `all` names the actor before the change; `me` is the reader's own activity
    * and shows no actor at all.
    */
   mode?: "me" | "all";
@@ -322,9 +116,10 @@ export type HistoryRowProps = {
   sentence?: readonly Part[];
   meta?: readonly MetaPart[];
   action?: RowAction | null;
-  /** Shows a list row's action without hover, for a row whose action is the reason it is shown. */
-  keep?: boolean;
   others?: number;
+  /** A virtual window can unmount an expanded batch and later bring it back. */
+  expanded?: boolean;
+  onToggle?: (expanded: boolean) => void;
   onChanged?: () => void;
 };
 
@@ -371,7 +166,7 @@ export function HistoryRow(props: HistoryRowProps) {
         links: props.links,
       }),
   );
-  const showsActor = () => compact() && props.mode !== "me";
+  const showsActor = () => props.mode !== "me" && !props.repeat && !!note();
   const meta = createMemo(
     () =>
       props.meta ??
@@ -389,104 +184,141 @@ export function HistoryRow(props: HistoryRowProps) {
     return trashed && restore ? { ...chosen, run: () => restoreFromTrash(trashed, restore, h()) } : chosen;
   });
   const runner = useRowAction(() => props.onChanged?.());
-  const [expanded, setExpanded] = createSignal(false);
-  const membersId = `filesv2-history-members-${createUniqueId()}`;
   const members = () => (props.row.kind === "batch" ? props.row.entries : []);
-  const shown = () => (expanded() ? members() : members().slice(0, 3));
+  const facts = createMemo(() => meta().filter((part) => part.kind !== "via" && part.kind !== "time"));
+  const at = () => meta().find((part) => part.kind === "time");
+  const via = () => meta().find((part) => part.kind === "via");
   return (
-    <article
-      class="filesv2-history-row"
-      data-variant={props.variant}
-      data-mode={compact() ? (props.mode ?? "all") : undefined}
-      data-state={props.row.lead.state}
-    >
-      <Show when={!compact() || showsActor()}>
-        <Show when={!(compact() && props.repeat)} fallback={<span class="filesv2-history-row__who" data-repeat="" aria-hidden="true" />}>
-          <HistoryAvatar actor={actor()} size={compact() ? "compact" : props.variant === "detail" ? "xs" : "sm"} />
-        </Show>
-      </Show>
-      <Show when={showsActor()}>
-        {/* A full sentence names its actor itself; a repeated actor stays in place for screen readers only. */}
-        <span class="filesv2-history-row__actor" data-repeat={props.repeat ? "" : undefined}>
-          {note() ? plain(actorParts(actor(), h())) : ""}
-        </span>
-      </Show>
-      <div class="filesv2-history-row__text">
-        <p class="filesv2-history-row__sentence">
-          <Sentence parts={parts()} compact={compact()} onNavigate={props.env.onNavigate} />
-        </p>
-        <Show when={!compact()}>
-          <MetaLine parts={meta()} />
-        </Show>
-        <Show when={members().length > 0}>
-          <ul id={membersId} class="filesv2-history-row__members">
-            <For each={shown()}>
-              {(member: ActivityEntry) => (
-                <li>
-                  <i class={isDirectory(member) ? "ti ti-folder" : "ti ti-file"} aria-hidden="true" />
-                  <span class="filesv2-history-row__member-name">{subjectName(member)}</span>
-                </li>
-              )}
-            </For>
-          </ul>
-          <Show when={members().length > 3}>
-            <Button
-              size="xs"
-              variant="text"
-              class="filesv2-history-row__more"
-              aria-expanded={expanded()}
-              aria-controls={membersId}
-              onClick={() => setExpanded(!expanded())}
-            >
-              <i class={expanded() ? "ti ti-chevron-up" : "ti ti-chevron-down"} aria-hidden="true" />
-              {expanded() ? h().fewerItems : h().moreItems.replace("{count}", String(members().length - 3))}
-            </Button>
-          </Show>
-        </Show>
-        <Show when={versions.loading()}>
-          <span class="sr-only" role="status">
-            {h().loading}
-          </span>
-        </Show>
-        <Show when={versions.error()}>
-          <p class="filesv2-history-row__error" role="alert">
-            {versions.error() instanceof Error ? versions.error()!.message : h().historyFailed}
-            <Button size="xs" variant="text" class="filesv2-history-link" onClick={() => void versions.refresh()}>
-              {h().retry}
-            </Button>
-          </p>
-        </Show>
-        <Show when={runner.error()}>
-          {(message) => (
-            <p class="filesv2-history-row__error" role="alert">
-              {message()}
-            </p>
-          )}
-        </Show>
-      </div>
-      <Show when={compact()}>
-        <CompactFacts parts={meta()} />
-      </Show>
-      <div class="filesv2-history-row__action" data-keep={props.keep || runner.pending() || runner.error() ? "" : undefined}>
-        <Show when={action()}>
-          {(current) => (
-            <Button
-              size={compact() ? "xs" : "sm"}
-              variant="secondary"
-              loading={runner.pending()}
-              onClick={() => void runner.run(current())}
-            >
-              <i class={current().icon} aria-hidden="true" />
-              {current().label}
-            </Button>
-          )}
-        </Show>
-      </div>
-    </article>
+    <Digest.Event
+      timeline
+      connected={props.connected}
+      entry={{
+        id: props.row.key,
+        person: showsActor() && actor().kind === "person" ? { name: actor().label } : undefined,
+        icon: historyIcon(props.row.lead),
+        tone:
+          props.row.lead.state === "failed"
+            ? "bad"
+            : props.row.lead.state === "unclear" || props.row.lead.actor.kind === "observed"
+              ? "warn"
+              : undefined,
+        actor: showsActor() ? plain(actorParts(actor(), h())) : undefined,
+        text: <Sentence parts={parts()} compact={compact()} onNavigate={props.env.onNavigate} />,
+        at: at()?.iso,
+        time: at()?.text ?? "",
+        place: via()?.text,
+        count: members().length || undefined,
+        get open() {
+          return props.expanded;
+        },
+        onOpenChange: props.onToggle,
+        description:
+          facts().length || versions.loading() || versions.error() || runner.error() ? (
+            <HistoryFacts
+              parts={facts()}
+              loading={versions.loading()}
+              error={versions.error()}
+              onRetry={() => void versions.refresh()}
+              actionError={runner.error()}
+            />
+          ) : undefined,
+        detail: members().length
+          ? () => (
+              <Digest
+                timeline
+                label={plain(parts())}
+                activity={members().map((entry) => ({
+                  id: entry.id,
+                  icon: isDirectory(entry) ? "folder" : "file",
+                  text: <strong>{subjectName(entry)}</strong>,
+                  at: entry.time,
+                  time: formatTime(entry.time, locale(), props.env),
+                }))}
+              />
+            )
+          : undefined,
+        end: action() ? (
+          <Button
+            variant="secondary"
+            icon={action()!.icon.replace(/^ti ti-/, "")}
+            busy={runner.pending()}
+            onClick={() => {
+              const current = action();
+              if (current) void runner.run(current);
+            }}
+          >
+            {action()!.label}
+          </Button>
+        ) : undefined,
+      }}
+    />
   );
 }
 
+/** File history owns permissions, links and status text. Digest owns every row and disclosure. */
+function HistoryFacts(props: {
+  parts: readonly MetaPart[];
+  loading: boolean;
+  error: unknown;
+  onRetry: () => void;
+  actionError: string | null;
+}) {
+  const h = useHistoryMessages();
+  return (
+    <>
+      <Show when={props.parts.length}>
+        <MetaLine parts={props.parts} />
+      </Show>
+      <Show when={props.loading}>
+        <VisuallyHidden>
+          <span role="status">{h().loading}</span>
+        </VisuallyHidden>
+      </Show>
+      <Show when={props.error}>
+        <Failed text={props.error instanceof Error ? props.error.message : h().historyFailed} onRetry={props.onRetry} />
+      </Show>
+      <Show when={props.actionError}>{(message) => <p role="alert">{message()}</p>}</Show>
+    </>
+  );
+}
+
+function historyIcon(entry: ActivityEntry) {
+  switch (entry.action) {
+    case "folder.create":
+      return "folder";
+    case "file.create":
+      return "file-plus";
+    case "file.upload":
+      return "upload";
+    case "file.overwrite":
+    case "file.edit":
+    case "item.rename":
+      return "pencil";
+    case "item.move":
+      return "arrow-move-right";
+    case "item.copy":
+      return "copy";
+    case "item.trash":
+    case "item.purge":
+      return "trash";
+    case "item.restore":
+    case "version.restore":
+      return "restore";
+    case "share.create":
+      return "link";
+    case "share.revoke":
+      return "link-off";
+    case "item.missing":
+      return "file-off";
+    case "item.differs":
+      return "file-diff";
+    default:
+      return isDirectory(entry) ? "folder" : "file";
+  }
+}
+
 export type HistoryRunRowProps = {
+  connected?: boolean;
   rows: readonly HistoryRowModel[];
   env: HistoryEnvironment;
   actions?: HistoryActions;
@@ -505,86 +337,51 @@ export type HistoryRunRowProps = {
 export function HistoryRunRow(props: HistoryRunRowProps) {
   const h = useHistoryMessages();
   const locale = useLocale();
-  const rowsId = `filesv2-history-run-${createUniqueId()}`;
   const lead = () => props.rows[0]!.lead;
-  const actor = createMemo(() => actorOf(lead(), h(), props.env));
-  const facts = createMemo<MetaPart[]>(() => {
-    const newest = formatTime(lead().time, locale(), props.env);
-    const oldestTime = props.rows.at(-1)!.entries.at(-1)!.time;
-    const oldest = formatTime(oldestTime, locale(), props.env);
-    const via = viaLabel(lead(), h(), props.env);
-    return [
-      ...(via ? [{ kind: "via" as const, text: via }] : []),
-      { kind: "time", iso: lead().time, text: oldest === newest ? newest : `${oldest}–${newest}` },
-    ];
-  });
-  const showsActor = () => props.mode !== "me";
-  // Lines under a line that names the destination show only what changed besides it.
+  const actor = createMemo(() => (props.mode !== "me" && !props.repeat ? actorOf(lead(), h(), props.env) : undefined));
+  const via = () => viaLabel(lead(), h(), props.env);
   const short = () => (runDestination(props.rows, props.env) ? ("short" as const) : undefined);
+  const keyed = createMemo(() => new Map(props.rows.map((row) => [row.key, row])));
   return (
-    <div class="filesv2-history-run" data-expanded={props.expanded ? "" : undefined}>
-      <button
-        type="button"
-        class="filesv2-history-row filesv2-history-run__toggle"
-        data-variant="compact"
-        data-mode={props.mode ?? "all"}
-        aria-expanded={props.expanded}
-        aria-controls={rowsId}
-        onClick={() => props.onToggle(!props.expanded)}
-      >
-        <Show when={showsActor()}>
-          <Show when={!props.repeat} fallback={<span class="filesv2-history-row__who" data-repeat="" aria-hidden="true" />}>
-            <HistoryAvatar actor={actor()} size="compact" />
-          </Show>
-          <span class="filesv2-history-row__actor" data-repeat={props.repeat ? "" : undefined}>
-            {plain(actorParts(actor(), h()))}
-          </span>
-        </Show>
-        <span class="filesv2-history-row__text">
-          <span class="filesv2-history-row__sentence">
-            {/* Inside a button nothing else is interactive, so the destination is named without links. */}
-            <Sentence parts={runSentence(props.rows, h(), props.env, locale())} compact />
-          </span>
-        </span>
-        <span class="filesv2-history-row__facts">
-          <Show when={facts().find((part) => part.kind === "via")}>
-            {(via) => (
-              <Tag size="sm" class="filesv2-history-via">
-                {via().text}
-              </Tag>
-            )}
-          </Show>
-          <span class="filesv2-history-run__count">
-            {props.rows.length}
-            <i class="ti ti-chevron-down filesv2-history-run__chevron" aria-hidden="true" />
-          </span>
-          <time class="filesv2-history-row__time" datetime={lead().time}>
-            {facts().find((part) => part.kind === "time")?.text}
-          </time>
-        </span>
-      </button>
-      <ul id={rowsId} class="filesv2-history-run__rows" hidden={!props.expanded}>
-        <For each={props.rows}>
-          {(row) => (
-            <li>
-              <HistoryRow
-                row={row}
-                env={props.env}
-                actions={props.actions}
-                context="activity"
-                dated
-                variant="compact"
-                mode={props.mode}
-                links={props.links}
-                repeat
-                member={short()}
-                onChanged={props.onChanged}
-              />
-            </li>
-          )}
-        </For>
-      </ul>
-    </div>
+    <Digest.Event
+      timeline
+      connected={props.connected}
+      entry={{
+        icon: historyIcon(lead()),
+        person: actor()?.kind === "person" ? { name: actor()!.label } : undefined,
+        actor: actor() ? plain(actorParts(actor()!, h())) : undefined,
+        text: <Sentence parts={runSentence(props.rows, h(), props.env, locale())} compact />,
+        count: props.rows.length,
+        place: via() ?? undefined,
+        at: lead().time,
+        time: formatTime(lead().time, locale(), props.env),
+        get open() {
+          return props.expanded;
+        },
+        onOpenChange: props.onToggle,
+        detail: () => (
+          <Digest label={plain(runSentence(props.rows, h(), props.env, locale()))}>
+            <For each={[...keyed().keys()]}>
+              {(key) => (
+                <HistoryRow
+                  row={keyed().get(key)!}
+                  env={props.env}
+                  actions={props.actions}
+                  context="activity"
+                  dated
+                  variant="compact"
+                  mode={props.mode}
+                  links={props.links}
+                  repeat
+                  member={short()}
+                  onChanged={props.onChanged}
+                />
+              )}
+            </For>
+          </Digest>
+        ),
+      }}
+    />
   );
 }
 
@@ -593,6 +390,7 @@ export function HistoryRunRow(props: HistoryRunRowProps) {
  * on every read, so its name and folders lead there directly.
  */
 export function OpenedRow(props: {
+  connected?: boolean;
   item: MarkedEntry;
   env: HistoryEnvironment;
   bases: readonly { id: string; label: string }[];
@@ -618,58 +416,87 @@ export function OpenedRow(props: {
       ? formatWhen(props.item.markedAt, locale(), h(), props.env)
       : formatTime(props.item.markedAt, locale(), props.env);
   return (
-    <article class="filesv2-history-row filesv2-history-row--opened" data-variant="compact" data-mode="me" data-state="done">
-      <div class="filesv2-history-row__text">
-        <p class="filesv2-history-row__sentence">
-          <Sentence parts={parts()} compact onNavigate={props.env.onNavigate} />
-        </p>
-      </div>
-      <CompactFacts parts={[{ kind: "time", iso: props.item.markedAt, text: time() }]} />
-    </article>
+    <Digest.Event
+      timeline
+      connected={props.connected}
+      entry={{
+        icon: props.item.entry.directory ? "folder" : "file",
+        text: <Sentence parts={parts()} compact onNavigate={props.env.onNavigate} />,
+        at: props.item.markedAt,
+        time: time(),
+      }}
+    />
   );
 }
 
-/** Placeholder rows with the height of real rows, so loading never shifts the list. */
-export function SkeletonRows(props: { count: number; variant: "list" | "detail" | "compact" }) {
-  return (
-    <For each={Array.from({ length: props.count }, (_, index) => index)}>
-      {() => (
-        <div class="filesv2-history-row filesv2-history-row--skeleton" data-variant={props.variant} aria-hidden="true">
-          <Skeleton class="filesv2-history-skeleton__who" />
-          <div class="filesv2-history-row__text">
-            <Skeleton class="filesv2-history-skeleton__line" />
-            <Show when={props.variant !== "compact"}>
-              <Skeleton class="filesv2-history-skeleton__meta" />
-            </Show>
-          </div>
-          <Show when={props.variant === "compact"}>
-            <Skeleton class="filesv2-history-skeleton__facts" />
-          </Show>
-        </div>
-      )}
-    </For>
-  );
+export function SkeletonRows(props: { count: number }) {
+  return <Loading rows={props.count} lines={2} lead="timeline" />;
 }
 
-/** End of a loaded list: older pages, a failed page with retry, or the search limit. */
-export function MoreFooter(props: { hasMore: boolean; loadingMore: boolean; failed: boolean; limitReached: boolean; onMore: () => void }) {
+export function MoveRow(props: { hop: ChainHop; env: HistoryEnvironment }) {
   const h = useHistoryMessages();
+  const locale = useLocale();
   return (
-    <div class="filesv2-history-more">
-      <Show when={props.failed}>
-        <InlineGuidance tone="danger" role="alert">
-          {h().olderFailed}
-        </InlineGuidance>
-      </Show>
-      <Show when={props.hasMore || props.failed}>
-        <Button size="sm" variant="text" loading={props.loadingMore} loadingLabel={h().loadingOlder} onClick={props.onMore}>
-          <i class={props.failed ? "ti ti-refresh" : "ti ti-chevron-down"} aria-hidden="true" />
-          {props.failed ? h().retry : h().loadOlder}
-        </Button>
-      </Show>
-      <Show when={props.limitReached}>
-        <InlineGuidance tone="info">{h().searchLimit}</InlineGuidance>
-      </Show>
-    </div>
+    <Digest.Event
+      timeline
+      entry={{
+        icon: "arrow-move-right",
+        text: <Sentence parts={hopSentence(props.hop, h(), props.env)} />,
+        at: props.hop.time,
+        time: formatWhen(props.hop.time, locale(), h(), props.env),
+      }}
+    />
+  );
+}
+
+function periodLabel(period: ShareAccessPeriod, h: HistoryMessages, locale: string, env: HistoryEnvironment) {
+  const date = formatDate(period.date, locale, env);
+  if (period.granularity === "day") return h.periodDay.replace("{date}", date);
+  const end = new Date(Date.parse(period.date) + 3_600_000).toISOString();
+  return h.periodHour
+    .replace("{date}", date)
+    .replace("{from}", formatTime(period.date, locale, env))
+    .replace("{to}", formatTime(end, locale, env));
+}
+
+/**
+ * One access period of a public link as a history row: the link avatar, what visitors did, the bucket's time range and
+ * the link. Counts and shortened networks only; a network is never a person, and the row has no action.
+ */
+export function AccessRow(props: { share: ShareView; period: ShareAccessPeriod; env: HistoryEnvironment }) {
+  const h = useHistoryMessages();
+  const locale = useLocale();
+  const text = () => {
+    const period = props.period;
+    if (period.pages > 0) {
+      const count = period.pageNetworks;
+      return count === null ? h().accessPages(period.pages) : h().accessPagesNetworks({ pages: period.pages, networks: count });
+    }
+    if (period.downloads > 0) return h().accessDownloads.replace("{count}", String(period.downloads));
+    return h().accessPasswords.replace("{count}", String(period.passwordFailed));
+  };
+  const meta = (): MetaPart[] => {
+    const period = props.period;
+    const parts: MetaPart[] = [
+      { kind: "time", iso: period.date, text: periodLabel(period, h(), locale(), props.env) },
+      { kind: "text", text: props.share.title ? h().linkNamed.replace("{title}", props.share.title) : h().publicLink },
+    ];
+    if (period.pages > 0 && period.downloads > 0)
+      parts.push({ kind: "text", text: h().periodDownloads.replace("{count}", String(period.downloads)) });
+    if ((period.pages > 0 || period.downloads > 0) && period.passwordFailed > 0)
+      parts.push({ kind: "text", text: h().periodPasswords.replace("{count}", String(period.passwordFailed)) });
+    return parts;
+  };
+  return (
+    <Digest.Event
+      timeline
+      entry={{
+        icon: "link",
+        text: text(),
+        description: <MetaLine parts={meta().filter((part) => part.kind !== "time")} />,
+        time: periodLabel(props.period, h(), locale(), props.env),
+        at: props.period.date,
+      }}
+    />
   );
 }

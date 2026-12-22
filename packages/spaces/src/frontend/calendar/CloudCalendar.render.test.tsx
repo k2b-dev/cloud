@@ -90,7 +90,7 @@ describe("calendar of all Spaces on the server", () => {
     // Nothing could stand in the days: the calendar's picture, a title and its sentence take their place.
     expect(html).toMatch(/data-name="calendar"[\s\S]*<h2[^>]*class="k2-state-title[^>]*>Kein Kalender gewählt</);
     expect(html).toContain("Wähle mindestens einen Kalender");
-    expect(html).toContain("Standard-Kalender laden");
+    expect(html).toMatch(/<button [^>]*class="k2-state-inline[^>]*>Standard-Kalender laden<\/button>/);
     expect(html).not.toContain("data-calendar-body");
   });
 });

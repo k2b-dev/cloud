@@ -8,6 +8,8 @@ import {
   ContextMenu,
   type DropdownAction,
   type DropdownItem,
+  Illustration,
+  lightboxRenderers,
   NoticeCard,
   Placeholder,
   prefersReducedMotion,
@@ -27,7 +29,7 @@ import type { ConversationPresenceParticipant } from "../../service/presence";
 import type { ConversationReminder } from "../../service/reminders";
 import type { MailDetailErrors, MailWorkspaceMessage } from "../../service/workspace";
 import MailConversationNote from "./MailConversationNote";
-import MailConversationSummaryCard, { type MailSummaryGenerateMode, showsConversationSummary } from "./MailConversationSummaryCard";
+import MailConversationSummaryCard, { showsConversationSummary } from "./MailConversationSummaryCard";
 import { AttachmentLightbox, attachmentLightboxItem, loadAttachmentLightbox } from "./MailMessageAttachments";
 import MailMessageCard from "./MailMessageCard";
 import MailReaderHead from "./MailReaderHead";
@@ -51,8 +53,6 @@ import { quoteOriginalOf } from "./mail-quote-original";
 import { mailReaderMessages } from "./mail-reader-messages";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "./mail-sender-identity-status";
 import { createMailSummaryEdit } from "./mail-summary-edit";
-import { createMailSummaryGenerate } from "./mail-summary-generate";
-import { mailSummaryMessages } from "./mail-summary-messages";
 import type { MailReadingFormat } from "./mail-user-preferences";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
 
@@ -157,7 +157,6 @@ export default function MailConversationReader(props: {
       () => createRetryToasts(),
     ),
   );
-  const summaryText = createMemo(() => mailSummaryMessages.resolve([locale()]).t);
   const selectedHistoryMessageId = () =>
     props.selectedMessageId && props.messages.some((message) => message.id === props.selectedMessageId)
       ? props.selectedMessageId
@@ -280,15 +279,6 @@ export default function MailConversationReader(props: {
     onSaved: () => props.onSummarySaved,
   });
   const summarySaving = summaryEdit.saving;
-  /** The summary was saved, only the view is stale, so Retry repeats the refresh, not the save. */
-  /** A person asks the AI for this conversation's summary; the card shows "being written" until the live update arrives. */
-  const summaryGenerate = createMailSummaryGenerate({
-    mailboxId: () => props.mailboxId,
-    conversationId: () => props.selectedConversationId,
-    summary: () => props.conversationSummary,
-    onSaved: () => props.onSummarySaved,
-  });
-  const generateSummary = (mode: MailSummaryGenerateMode) => summaryGenerate.generate(mode);
   const closeHref = () => buildMailListHref(mailRouteUrl(props.requestUrl));
   let cleanupPrint: (() => void) | null = null;
   let readerScrollFrame: number | null = null;
@@ -853,16 +843,6 @@ export default function MailConversationReader(props: {
                 disabled: summarySaving() || !props.conversationSummary,
                 action: () => void editConversationSummary(),
               },
-              ...(props.conversationSummary?.canGenerate && !props.conversationSummary.summary
-                ? [
-                    {
-                      label: summaryText().summarizeWithAi,
-                      icon: "ti ti-sparkles",
-                      disabled: summaryGenerate.generating() || props.conversationSummary.status === "writing",
-                      action: () => generateSummary("replace"),
-                    },
-                  ]
-                : []),
               ...(props.mailboxWide
                 ? [
                     {
@@ -1003,11 +983,8 @@ export default function MailConversationReader(props: {
               variant="panel"
               title={t().couldNotLoadMessage}
               description={message}
-              action={
-                <Button variant="secondary" size="sm" type="button" onClick={() => void props.onReconcile()}>
-                  <i class="ti ti-refresh" aria-hidden="true" /> {t().retry}
-                </Button>
-              }
+              illustration={<Illustration name="error" />}
+              inlineAction={{ label: t().retry, onClick: () => void props.onReconcile() }}
             />
           );
         }}
@@ -1020,9 +997,14 @@ export default function MailConversationReader(props: {
       <Show
         when={props.messages.length > 0}
         fallback={
-          <div class="flex min-h-0 flex-1 items-center justify-center p-[var(--ui-space-shell)]">
-            <Placeholder icon="ti ti-mail-opened" title={t().chooseConversationTitle} description={t().chooseConversationDescription} />
-          </div>
+          <Show when={!props.error}>
+            <Placeholder
+              variant="panel"
+              title={t().chooseConversationTitle}
+              description={t().chooseConversationDescription}
+              illustration={<Illustration name="preview" />}
+            />
+          </Show>
         }
       >
         {/* A right-click anywhere in the conversation opens its "…" menu; a message opens its own. Links, fields, the
@@ -1084,9 +1066,6 @@ export default function MailConversationReader(props: {
                       canEdit={props.canWrite}
                       editDisabled={summarySaving()}
                       onEdit={() => void editConversationSummary()}
-                      onGenerate={generateSummary}
-                      onRemind={(due) => conversationState.setReminder(due)}
-                      generating={summaryGenerate.generating()}
                     />
                   )}
                 </Show>
@@ -1226,6 +1205,7 @@ export default function MailConversationReader(props: {
           </div>
           <Show when={shownAttachment() !== null && lightboxItems().length > 0}>
             <AttachmentLightbox
+              renderers={lightboxRenderers}
               items={lightboxItems()}
               index={shownAttachment() ?? 0}
               onIndexChange={setShownAttachment}

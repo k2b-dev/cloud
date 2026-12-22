@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { AppWorkspace, Button, FileGrid, FileTypeIcon, IconButton, Placeholder, Skeleton, toast, useLocale } from "@k2b/ui";
+import { AppWorkspace, FileGrid, FileTypeIcon, IconButton, Illustration, Placeholder, Skeleton, toast, useLocale } from "@k2b/ui";
 import { createSignal, For, Match, Switch } from "solid-js";
 import { apiClient } from "../api/client";
 import type { MarkedEntry } from "../contracts";
@@ -62,13 +62,9 @@ export default function FavoritesPage(props: {
           <Placeholder
             variant="panel"
             state="error"
-            title={b().favoritesFailed}
-            action={
-              <Button variant="secondary" onClick={() => void favorites.refresh()}>
-                <i class="ti ti-refresh" aria-hidden="true" />
-                {b().retry}
-              </Button>
-            }
+            illustration={<Illustration name="error" />}
+            description={b().favoritesFailed}
+            inlineAction={{ label: b().retry, onClick: () => void favorites.refresh() }}
           />
         </Match>
         <Match when={!favorites.data()}>
@@ -80,7 +76,12 @@ export default function FavoritesPage(props: {
           </div>
         </Match>
         <Match when={rows().length === 0}>
-          <Placeholder variant="panel" icon="ti ti-star" title={b().noFavoritesTitle} description={b().noFavoritesText} />
+          <Placeholder
+            variant="panel"
+            title={b().noFavoritesTitle}
+            description={b().noFavoritesText}
+            illustration={<Illustration name="welcome" />}
+          />
         </Match>
         <Match when={rows().length > 0}>
           <FileGrid

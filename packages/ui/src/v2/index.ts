@@ -10,6 +10,9 @@
  *   enforce this.
  */
 
+// spot illustrations above the sentence of a main page's Empty or Failed: a module of its own, so a page without one
+// loads none of them
+export { Illustration, type IllustrationName, type IllustrationProps } from "../internal/illustration";
 // The page's language, as in the rest of @k2b/ui, without the v1 entry: a v2 island imports it from here.
 export { useLocale } from "../intl/locale";
 export { type PageAccent, pageAccent } from "./accent";
@@ -38,6 +41,7 @@ export { Button, type ButtonMutation, type ButtonProps } from "./button";
 export { Calendar, type CalendarEvent, type CalendarProps } from "./calendar";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
+export { closeSide } from "./close-side";
 export { Code, type CodeProps } from "./code";
 export {
   CodeField,
@@ -66,6 +70,8 @@ export {
   NavQuota,
   type NavQuotaProps,
   type NavSearch,
+  NavTitle,
+  type NavTitleProps,
   Notice,
   type NoticeProps,
   Path,
@@ -182,9 +188,7 @@ export { foldScript } from "./fold-prepaint";
 export { HeadSearch } from "./head-search";
 // A year of days as a picture: what happened per day, in tones of one colour.
 export { Heat, type HeatDay, type HeatProps } from "./heat";
-// spot illustrations above the sentence of a main page's Empty or Failed: a module of its own, so a page without one
-// loads none of them
-export { Illustration, type IllustrationName, type IllustrationProps } from "./illustration";
+export { IconInput, type IconInputProps } from "./icon-input";
 // a shortcut as keycaps, beside a menu entry, a button's hint or a sentence
 export { Kbd, type KbdProps, type MenuKeys, menuKeys } from "./kbd";
 export {

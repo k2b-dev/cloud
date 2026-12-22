@@ -22,7 +22,7 @@ An administrator must enable **OpenAI-compatible API** in AI settings
 (`ai.openai_api_enabled`, off by default). You also need
 [access to a chat model](/en/docs/ai/models-and-providers#add-models-and-variants).
 
-In your account under **Security & devices → API keys**, create a key with the access
+Under **My account → API keys**, create a key with the access
 **AI models only**, or run:
 
 ```bash
@@ -233,8 +233,8 @@ Revoke the key like any personal key in your profile or with
 For machines, revoke the key in Accounts or disable its service account.
 Credential revocation, expiry, account disable, and model grant removal affect
 the next request. Cloud rechecks the credential and model grant immediately
-before provider dispatch, after quota admission; rejected dispatch releases
-its reservation without charging inference usage.
+before provider dispatch. A rejected dispatch incurs no charge. When the
+allowance is exhausted the API responds with HTTP 429.
 
 Turning off `ai.openai_api_enabled` stops new requests with existing keys too.
 It does not cancel provider calls already running.

@@ -4,7 +4,7 @@ import { type BrowseOptions, BrowseOptionsSchema } from "../contracts";
 export const SORT_KEYS = ["name", "modified", "size"] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 const viewSchema = z.object({
-  view: z.enum(["list", "grid", "tree"]).default("list"),
+  view: z.enum(["list", "grid"]).catch("list"),
   size: z.enum(["sm", "md", "lg"]).default("md"),
   sort: z.enum(SORT_KEYS).catch("name"),
   type: z.enum(["all", "files", "directories"]).default("all"),

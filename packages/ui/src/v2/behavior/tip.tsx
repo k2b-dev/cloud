@@ -28,16 +28,18 @@ export function useTip(
     onPayloadChange?: (payload: unknown) => void;
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
+    /** Allow the pointer to cross the gap to a hoverable preview. */
+    closeDelay?: number;
     /** `false`: a press on the trigger leaves the tip as it is. */
     closeOnPress?: boolean;
   } = () => ({}),
   mode?: "visual",
 ): TipParts {
   const handle = usePrimitive(tooltipPrimitive, options);
-  const omit = mode === "visual" ? ["aria-describedby", "aria-labelledby", "type"] : [];
   return {
     bindTrigger: (element, payload) => {
       triggers += 1;
+      const omit = mode === "visual" ? ["aria-describedby", "aria-labelledby", "type"] : element.localName === "button" ? [] : ["type"];
       return bindSlot(handle, "trigger", { id: `k2-tip-${triggers}`, ...(payload === undefined ? {} : { payload }) }, element, omit);
     },
     Popup: popupComponent(handle, "content"),

@@ -9,8 +9,8 @@ import FileVersionRow, { type VersionFile, type VersionLine } from "./FileVersio
 import HistoryUnavailable, { isHistoryUnavailable } from "./HistoryUnavailable";
 import { type HistoryActions, type HistoryEnvironment, type HistoryRowModel, historyRows } from "./history-actions";
 import { useHistoryMessages } from "./history-messages";
-import { HistoryRow, SkeletonRows } from "./history-rows";
-import { AccessRow, periodHasAccess, type ShareAccess } from "./ShareHistory";
+import { AccessRow, HistoryRow, SkeletonRows } from "./history-rows";
+import { periodHasAccess, type ShareAccess } from "./ShareHistory";
 
 const RECENT = 4;
 
@@ -65,7 +65,7 @@ export default function ItemHistory(props: ItemHistoryProps) {
   const versions = () => props.file?.versions;
   const [opened, setOpened] = createSignal<string | null>(null);
   const rowsId = createUniqueId();
-  let rows: HTMLUListElement | undefined;
+  let rows: HTMLDivElement | undefined;
   let disclosure: HTMLButtonElement | undefined;
   const history = query.createInfinite({
     source: () => props.source,
@@ -276,7 +276,9 @@ export default function ItemHistory(props: ItemHistoryProps) {
               <p class="sr-only" role="status">
                 {h().historyLoading}
               </p>
-              <SkeletonRows count={RECENT} variant="detail" />
+              <div class="k2-ui" aria-hidden="true">
+                <SkeletonRows count={RECENT} />
+              </div>
             </Match>
             <Match when={lines().length === 0 && (more() || history.error())}>
               <p class="filesv2-item-history__line" role={history.error() ? "alert" : undefined}>
@@ -303,14 +305,16 @@ export default function ItemHistory(props: ItemHistoryProps) {
               <p class="sr-only" role="status">
                 {h().accessLoading}
               </p>
-              <SkeletonRows count={RECENT} variant="detail" />
+              <div class="k2-ui" aria-hidden="true">
+                <SkeletonRows count={RECENT} />
+              </div>
             </Match>
             <Match when={lines().length === 0 && !accessFailed() && props.links?.state === "partial"}>
               <p class="filesv2-item-history__line">{h().linksIncomplete}</p>
             </Match>
           </Switch>
           <Show when={lines().length > 0}>
-            <ul ref={rows} id={rowsId} class="filesv2-history-rows" data-timeline={props.file ? "" : undefined} tabindex="-1">
+            <div ref={rows} id={rowsId} class="filesv2-history-rows k2-ui" role="list" tabindex="-1">
               <For each={Array.from(byKey().keys())}>
                 {(key) => {
                   const line = () => byKey().get(key);
@@ -327,44 +331,39 @@ export default function ItemHistory(props: ItemHistoryProps) {
                     return item?.kind === "version" ? item : null;
                   };
                   return (
-                    <li>
-                      <Show when={props.file}>
-                        <i class={version() ? "ti ti-file-text" : "ti ti-point"} aria-hidden="true" />
-                      </Show>
-                      <Switch>
-                        <Match when={version()}>
-                          {(item) => (
-                            <FileVersionRow
-                              file={props.file!}
-                              line={item()}
-                              env={props.env}
-                              open={opened() === key}
-                              onActivity={() => void history.refresh()}
-                              onToggle={() => setOpened(opened() === key ? null : key)}
-                            />
-                          )}
-                        </Match>
-                        <Match when={row()}>
-                          {(entry) => (
-                            <HistoryRow
-                              row={entry()}
-                              env={props.env}
-                              actions={actions()}
-                              context={props.directory ? "activity" : "item"}
-                              directory={props.directory ? undefined : false}
-                              dated={false}
-                              variant="detail"
-                              onChanged={changed}
-                            />
-                          )}
-                        </Match>
-                        <Match when={access()}>{(item) => <AccessRow share={item().share} period={item().period} env={props.env} />}</Match>
-                      </Switch>
-                    </li>
+                    <Switch>
+                      <Match when={version()}>
+                        {(item) => (
+                          <FileVersionRow
+                            file={props.file!}
+                            line={item()}
+                            env={props.env}
+                            open={opened() === key}
+                            onActivity={() => void history.refresh()}
+                            onToggle={() => setOpened(opened() === key ? null : key)}
+                          />
+                        )}
+                      </Match>
+                      <Match when={row()}>
+                        {(entry) => (
+                          <HistoryRow
+                            row={entry()}
+                            env={props.env}
+                            actions={actions()}
+                            context={props.directory ? "activity" : "item"}
+                            directory={props.directory ? undefined : false}
+                            dated={false}
+                            variant="detail"
+                            onChanged={changed}
+                          />
+                        )}
+                      </Match>
+                      <Match when={access()}>{(item) => <AccessRow share={item().share} period={item().period} env={props.env} />}</Match>
+                    </Switch>
                   );
                 }}
               </For>
-            </ul>
+            </div>
             <div class="filesv2-item-history__more">
               <Show when={(expanded() || older() <= 0) && (more() || (loaded() && history.error()))}>
                 <Button

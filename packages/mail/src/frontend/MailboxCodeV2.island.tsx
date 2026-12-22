@@ -5,7 +5,7 @@ import { type CodePageData, codePageNeedsAttention } from "@k2b/cloud/ssr/code-p
 import CodeProject, { type CodeProjectMenu, type CodeProjectTab, codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { useLocale } from "@k2b/ui";
-import { Canvas, type MenuEntry, Pane, Workspace } from "@k2b/ui/v2";
+import { Canvas, Pane, Workspace } from "@k2b/ui/v2";
 import { createMemo } from "solid-js";
 import type { MailContactDirectory } from "../contact-directory-settings";
 import type { RetiredRules } from "../service/retired-rules";
@@ -18,7 +18,7 @@ import MailCodeHistoryV2 from "./_components/v2/MailCodeHistoryV2";
 import { CodeBodyPort, RulesPort } from "./_components/v2/mail-code.port";
 import { mailboxProjectAccess } from "./_components/v2/mail-code-access";
 import { mailV2Messages } from "./_components/v2/mail-v2-messages";
-import { mailV2NavFoot, mailV2NavGroups } from "./_components/v2/mail-v2-nav";
+import { createMailboxActions, mailV2NavFoot, mailV2NavGroups } from "./_components/v2/mail-v2-nav";
 import type { MailCodeHistoryData } from "./MailCodeHistory";
 import MailCodeCatchUp, { type MailCodeCatchUpData, mailCodeCatchUpAvailable, mailCodeCatchUpHref } from "./MailCodeTools";
 import { mailCodeV2Messages } from "./mail-code-v2-messages";
@@ -65,19 +65,6 @@ export default function MailboxCodeV2(props: {
   const title = () => v().title({ name: open().name });
 
   // ── Sidebar: the same places as the mailbox page, with this mailbox's automations open under its folders ─────────
-  const rowMenu = (id: string, name: string): MenuEntry[] => {
-    if (preferences.isHidden(id))
-      return [{ label: overviewText().showMailbox({ name }), icon: "eye", onClick: () => preferences.change(id, "hidden", false) }];
-    const pinned = preferences.isPinned(id);
-    return [
-      {
-        label: pinned ? overviewText().unpinMailbox({ name }) : overviewText().pinMailbox({ name }),
-        icon: pinned ? "flag-off" : "flag",
-        onClick: () => preferences.change(id, "pinned", !pinned),
-      },
-      { label: overviewText().hideMailbox({ name }), icon: "eye-off", onClick: () => preferences.change(id, "hidden", true) },
-    ];
-  };
   const management = createMailboxManagement({
     canCreate: true,
     get currentUserEmail() {
@@ -86,6 +73,13 @@ export default function MailboxCodeV2(props: {
     get contactDirectory() {
       return props.contactDirectory;
     },
+  });
+  const rowMenu = createMailboxActions({
+    preferences,
+    mailboxes: props.sidebar.mailboxes,
+    openId: () => open().id,
+    assignedOnly,
+    settings: (id) => void management.openSettings(id, open().id),
   });
   const navGroups = createMemo(() =>
     mailV2NavGroups({

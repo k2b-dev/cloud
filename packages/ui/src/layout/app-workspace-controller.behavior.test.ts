@@ -1211,6 +1211,20 @@ describe("floating detail controller", () => {
     dispose();
   });
 
+  test("an inline preview leaves Escape to the detail while the maximised preview owns it", () => {
+    const { root, aside, item, closed } = detailWorkspace();
+    const dialog = document.createElement("dialog");
+    dialog.open = true;
+    aside.append(dialog);
+    const dispose = installAppWorkspaceController({ root });
+    detailKey(item, "Escape");
+    expect(closed).toHaveLength(0);
+    dialog.dataset.inline = "";
+    expect(detailKey(item, "Escape").defaultPrevented).toBe(true);
+    expect(closed).toHaveLength(1);
+    dispose();
+  });
+
   test("an expanded tree row without a popup still closes the detail with Escape", () => {
     const { root, item, closed } = detailWorkspace();
     item.setAttribute("role", "treeitem");
@@ -1893,6 +1907,23 @@ describe("floating detail controller", () => {
       flushFrames();
       expect(written).toEqual([]);
       expect(root.style.getPropertyValue("--k2b-workspace-pane-sections-width")).toBe("720px");
+      // The first movement fits the 720 px preference into 560 px. Canceling must restore the
+      // original preference and leave the default of the neighbouring level alone.
+      for (const painted of [false, true]) {
+        handle!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, clientX: 600, isPrimary: true }));
+        window.dispatchEvent(new window.PointerEvent("pointermove", { pointerId: 1, clientX: 584 }));
+        if (painted) {
+          flushFrames();
+          expect(sectionsWidth()).toBe(544);
+        }
+        dispatchKey(handle!, "Escape");
+        window.dispatchEvent(new window.PointerEvent("pointerup", { pointerId: 1, clientX: 584 }));
+        flushFrames();
+        expect(sectionsWidth()).toBe(560);
+        expect(root.style.getPropertyValue("--k2b-workspace-pane-sections-width")).toBe("720px");
+        expect(root.style.getPropertyValue("--k2b-workspace-pane-items-width")).toBe("");
+        expect(written).toEqual([]);
+      }
       dispatchKey(handle!, "ArrowLeft");
       expect(sectionsWidth()).toBe(552);
       expect(root.style.getPropertyValue("--k2b-workspace-pane-items-width")).toBe("");

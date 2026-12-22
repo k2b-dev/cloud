@@ -8,6 +8,7 @@ import { AiModelRequestSchema } from "../shared/ai-models";
 import { aiAttachmentMarker } from "./attachments";
 import { CODE_RUNTIME_TOOL_NAMES } from "./browser-code-contracts";
 import { hasAiChoiceProvenance } from "./choices";
+import { AiCurrentViewSchema } from "./current-view";
 import { AI_DRAFT_QUOTE_MAX_ITEMS, AI_TURN_ATTACHMENT_MAX_ITEMS } from "./limits";
 import { AI_LOCAL_TOOL_NAMES, AiLocalClientSchema, AiLocalContextSchema } from "./local-tool-contracts";
 import { AiQuotaError } from "./quotas";
@@ -207,6 +208,7 @@ export const AiSubmitConversationDraftInputSchema = z
   .object({
     queueId: z.uuid().optional(),
     draftRevision: z.number().int().min(1),
+    currentView: AiCurrentViewSchema.optional(),
     model: AiModelRequestSchema.optional(),
     clientToolIds: AiClientToolIdsSchema.optional(),
     /** Set by a local client such as cld; the web never sends it. */
@@ -215,6 +217,7 @@ export const AiSubmitConversationDraftInputSchema = z
     localContext: AiLocalContextSchema.optional(),
   })
   .strict()
+  .refine((input) => !input.currentView || !input.client, { message: "Page references belong to the web panel.", path: ["currentView"] })
   .refine((input) => !input.localContext || Boolean(input.client), {
     message: "Local context requires a local client.",
     path: ["localContext"],

@@ -7,8 +7,7 @@ import { hoverInPlace, launchBrowser, settled } from "../../test/browser";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import { clientFixture, type FixtureOptions, workspaceCss, workspaceFrames } from "../../test/workspace-host-fixture";
 
-// Every column boundary of a workspace carries the same quiet shadow and no
-// line, whatever DOM nesting the columns use: sidebar, panes, levels, Detail.
+// Sidebar, panes and levels share one quiet shadow. Docked Detail has a line.
 const directory = mkdtempSync(resolve(tmpdir(), "k2b-workspace-column-shadow-"));
 registerSsrTestPlugin({ dev: true, rootDir: directory });
 
@@ -105,7 +104,7 @@ const scenarios: { label: string; options: FixtureOptions; expected: string[] }[
 
 for (const dark of [false, true])
   for (const { label, options, expected } of scenarios)
-    test(`1440 ${dark ? "dark" : "light"}: ${label} share one quiet shadow at every boundary and no line`, async () => {
+    test(`1440 ${dark ? "dark" : "light"}: ${label} keep their own column boundaries`, async () => {
       const page = await load(1440, options, dark);
       try {
         const edges = await boundaries(page);
@@ -126,8 +125,14 @@ for (const dark of [false, true])
             innerPlain: plain[index * 5 + 1]!,
           };
         });
-        const strongest = Math.max(...rows.map((row) => row.edgeShade!));
-        for (const row of rows) {
+        const detail = rows.find((row) => row.name === "detail");
+        if (detail) {
+          expect(Math.abs(detail.edgeShade!)).toBeGreaterThan(4);
+          expect([detail.mid, detail.start, detail.outside, detail.right]).toEqual([0, 0, 0, 0]);
+        }
+        const shadows = rows.filter((row) => row.name !== "detail");
+        const strongest = Math.max(...shadows.map((row) => row.edgeShade!));
+        for (const row of shadows) {
           // Darkest at the boundary, fading over 24 px into the column before it.
           expect(row.edgeShade!).toBeGreaterThanOrEqual(dark ? 0.9 : 4);
           expect(row.edgeShade!).toBeLessThanOrEqual(dark ? 3 : 8);
@@ -136,7 +141,7 @@ for (const dark of [false, true])
           expect(row.outside!).toBe(0);
           // The column on the right is untouched: the shade falls to the left.
           expect(row.right!).toBe(0);
-          // One shadow everywhere, not a stronger one at a single boundary.
+          // All shaded boundaries have the same strength.
           expect(strongest - row.edgeShade!).toBeLessThanOrEqual(1.5);
         }
         // Without the shade, the column before a boundary keeps its own paint up
@@ -160,7 +165,7 @@ for (const dark of [false, true])
         );
         expect(paints.length).toBe(expected.filter((name) => name !== "detail").length);
         for (const paint of paints) expect(paint).toEqual({ width: "24px", pointerEvents: "none", mask: true });
-        // Main draws no side shadow of its own, and no column draws a line.
+        // Main draws no side shadow. The Detail line takes no space in either column.
         expect(
           await page.evaluate(() => {
             const main = getComputedStyle(document.querySelector(".k2b-app-workspace__main")!).boxShadow;
@@ -246,7 +251,7 @@ const insets = (page: Page) =>
       }),
   );
 
-// The shadow marks every column edge, so content that touches one edge reads as
+// The boundary marks every column edge, so content that touches one edge reads as
 // stuck to it: rows and group titles keep the same space from both side edges,
 // whether a classic scrollbar takes room at the end or not.
 for (const [width, options] of [

@@ -1,4 +1,5 @@
 import { live as liveChannel } from "@k2b/cloud/browser/live";
+import { documentNavigate } from "@k2b/ssr/nav";
 import { createMemo } from "solid-js";
 import { type GridsV2LiveEvent, GridsV2LiveEventSchema } from "../../../live-events";
 import { GRIDS_BASE } from "../paths";
@@ -93,7 +94,7 @@ export function followBase(id: () => string, live: () => BaseLive | undefined) {
       else if (reason) await refresh(signal, reason);
     },
     resync: (signal) => refresh(signal, "restore"),
-    revoked: () => location.assign(GRIDS_BASE),
+    revoked: () => documentNavigate(GRIDS_BASE),
   });
   return { failed: () => updates.status() === "failed", retry: updates.retry };
 }

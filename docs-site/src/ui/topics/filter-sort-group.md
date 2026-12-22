@@ -280,4 +280,4 @@ Other field types in column headings and a free query builder (and, or, brackets
 
 ## Next
 
-[Record and detail](/en/ui/v2/record-and-detail)
+[States and notices](/en/ui/v2/states-and-notices)

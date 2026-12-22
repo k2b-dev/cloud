@@ -595,3 +595,59 @@ test("a plain link swaps the page after the host closed its menu, so a host with
     dom.cleanup();
   }
 });
+
+test("the switcher and a row's menu send destinations through the same page swap after dismissal", async () => {
+  const dom = createDomTestHarness();
+  delegateEvents(["click", "pointerdown"], dom.document);
+  const swapped = spyOn(nav, "swapPage").mockResolvedValue();
+  const loaded = spyOn(nav, "documentNavigate").mockImplementation(() => {});
+  const { default: Navigation } = await import("../src/layout/Navigation");
+  const order: string[] = [];
+  swapped.mockImplementation(async (href) => {
+    order.push(new URL(href, dom.document.baseURI).pathname);
+  });
+  const navigation = createNavigation({
+    items: () => [{ id: "inbox", label: "Inbox", href: "/app/mail/a", actions: [{ id: "edit", label: "Edit", href: "/app/mail/a/edit" }] }],
+    switcher: () => ({
+      switchLabel: "Switch",
+      currentId: "a",
+      icon: "ti ti-mail",
+      label: "A",
+      options: [{ id: "b", label: "B", href: "/app/mail/b" }],
+    }),
+  });
+  let allowed = false;
+  const dispose = render(
+    () => (
+      <Navigation
+        navigation={navigation}
+        label="Mail"
+        beforeSelect={async () => {
+          order.push("closed");
+          return allowed;
+        }}
+      />
+    ),
+    dom.root,
+  );
+  try {
+    for (allowed of [false, true]) {
+      dom.root.querySelector<HTMLButtonElement>(".k2b-sidebar-switcher__trigger")!.click();
+      dom.document.querySelector<HTMLAnchorElement>("[data-switcher-option]")!.click();
+      await Bun.sleep(0);
+    }
+    dom.root.querySelector<HTMLButtonElement>(".ti-dots")!.closest("button")!.click();
+    await Bun.sleep(0);
+    const edit = [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Edit");
+    expect(edit).toBeDefined();
+    edit!.click();
+    await Bun.sleep(0);
+    expect(order).toEqual(["closed", "closed", "/app/mail/b", "closed", "/app/mail/a/edit"]);
+    expect(loaded).not.toHaveBeenCalled();
+  } finally {
+    dispose();
+    swapped.mockRestore();
+    loaded.mockRestore();
+    dom.cleanup();
+  }
+});

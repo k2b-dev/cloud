@@ -163,7 +163,13 @@ describe("changing an agent's picture in a browser", () => {
           const dialog = tab.locator("dialog[open]");
           const ways = dialog.getByRole("radiogroup", { name: t.ways });
           await ways.waitFor();
-          expect(await ways.getByRole("radio").allTextContents()).toEqual([t.photo, `${t.robot}${t.active}`]);
+          expect(await ways.getByRole("radio").count()).toBe(2);
+          expect(await ways.getByRole("radio", { name: t.photo, exact: true }).isChecked()).toBe(false);
+          const robotChoice = ways.getByRole("radio", { name: t.robot, exact: true });
+          expect(await robotChoice.isChecked()).toBe(true);
+          expect(
+            await robotChoice.evaluate((radio) => document.getElementById(radio.getAttribute("aria-describedby") ?? "")?.textContent),
+          ).toBe(t.active);
           expect(await ways.getByRole("radio", { name: new RegExp(t.initials) }).count()).toBe(0);
           await dialog.getByText(t.visibleAgent).waitFor();
           await settled(tab);

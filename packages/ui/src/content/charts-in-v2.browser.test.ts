@@ -187,7 +187,7 @@ for (const shape of shapes)
       const found = await tooltip.evaluate((element) => {
         const style = getComputedStyle(element);
         const probe = document.createElement("span");
-        probe.style.cssText = "border-radius: var(--k2-r-overlay); box-shadow: var(--k2-float); color: var(--k2-surface)";
+        probe.style.cssText = "border-radius: var(--k2-r-overlay); color: var(--k2-surface)";
         element.closest(".k2-ui")!.append(probe);
         const overlay = getComputedStyle(probe);
         const found = {
@@ -197,13 +197,16 @@ for (const shape of shapes)
           background: style.backgroundColor,
           position: style.position,
           margin: style.margin,
-          overlay: { radius: overlay.borderRadius, shadow: overlay.boxShadow, surface: overlay.color },
+          edge: [style.borderWidth, style.borderStyle],
+          overlay: { radius: overlay.borderRadius, surface: overlay.color },
         };
         probe.remove();
         return found;
       });
       expect(found.font).toBe(`${typeRoles.meta.size}px/${typeRoles.meta.lineHeight}px`);
-      expect({ radius: found.radius, shadow: found.shadow }).toEqual({ radius: found.overlay.radius, shadow: found.overlay.shadow });
+      expect(found.radius).toBe(found.overlay.radius);
+      expect(found.shadow).toBe("none");
+      expect(found.edge).toEqual(["1px", "solid"]);
       expect(found.background).toBe(found.overlay.surface);
       expect({ position: found.position, margin: found.margin }).toEqual({ position: "fixed", margin: "0px" });
       // placed by the script beside the mark, not stretched or centred in the viewport by the popover defaults

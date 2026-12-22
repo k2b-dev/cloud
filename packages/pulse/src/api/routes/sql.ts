@@ -3,16 +3,13 @@ import type { Result, ServiceError } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { savedQueries } from "../../service/saved-queries";
 import { baseSqlLimits, cancelBaseSql, runBaseSql } from "../../service/sql-service";
 import { requestAccessScope } from "../shared";
 
-import { SavedQueriesPageSchema, SavedQuerySchema, SqlLimitsSchema, SqlResultSchema } from "../sql-schemas";
+import { SqlLimitsSchema, SqlResultSchema } from "../sql-schemas";
 
 const Params = z.record(z.string(), z.string());
 const Run = z.object({ sql: z.string(), params: Params.optional(), runId: z.uuid().optional() }).strict();
-const Save = z.object({ name: z.string(), sql: z.string(), params: Params.optional() }).strict();
-const Patch = Save.extend({ expectedRevision: z.number().int().positive() }).strict();
 const ErrorBody = z.object({
   code: z.string(),
   message: z.string(),
@@ -23,14 +20,13 @@ const ErrorBody = z.object({
 });
 const responses = {
   400: jsonResponse(ErrorBody, "Invalid SQL or parameters"),
-  403: jsonResponse(ErrorBody, "Read or write access required"),
-  409: jsonResponse(ErrorBody, "Saved query revision or idempotency conflict"),
+  403: jsonResponse(ErrorBody, "Read access required"),
   422: jsonResponse(ErrorBody, "Query time, memory or result limit reached"),
   429: jsonResponse(ErrorBody, "Hourly quota reached; Retry-After indicates reset"),
   503: jsonResponse(ErrorBody, "Pulse busy or store unavailable"),
 };
-const metadata = (summary: string, schema: z.ZodType, status: 200 | 201 = 200) =>
-  describeRoute({ tags: ["Pulse"], summary, responses: { ...responses, [status]: jsonResponse(schema, summary) } });
+const metadata = (summary: string, schema: z.ZodType) =>
+  describeRoute({ tags: ["Pulse"], summary, responses: { ...responses, 200: jsonResponse(schema, summary) } });
 const identity = (c: Context<AuthContext>) => ({
   actor: c.get("actor"),
   accessSubject: c.get("accessSubject"),
@@ -41,7 +37,6 @@ const identity = (c: Context<AuthContext>) => ({
 const answer = <T>(
   c: Context<AuthContext>,
   result: Result<T, ServiceError & { line?: number; column?: number; retryAfter?: number; resetAt?: string }>,
-  successStatus: 200 | 201 = 200,
 ) => {
   if (!result.ok) {
     const error = result.error;
@@ -50,7 +45,7 @@ const answer = <T>(
     if ("retryAfter" in error) c.header("Retry-After", String(error.retryAfter));
     return c.json({ code: error.code, message: error.message, ...extras }, error.status);
   }
-  return c.json(result.data, successStatus);
+  return c.json(result.data);
 };
 const routes = new Hono<AuthContext>()
   .post(
@@ -76,43 +71,5 @@ const routes = new Hono<AuthContext>()
   )
   .get("/bases/:baseId/sql/limits", metadata("Read Pulse SQL limits and hourly quota", SqlLimitsSchema), async (c) =>
     answer(c, await baseSqlLimits(identity(c))),
-  )
-  .get(
-    "/bases/:baseId/queries",
-    metadata("List saved queries in one Pulse base", SavedQueriesPageSchema),
-    v(
-      "query",
-      z.object({ limit: z.coerce.number().int().min(1).max(1000).optional(), offset: z.coerce.number().int().nonnegative().optional() }),
-    ),
-    async (c) => answer(c, await savedQueries.list({ ...identity(c), ...c.req.valid("query") })),
-  )
-  .get("/bases/:baseId/queries/:queryId", metadata("Read a saved Pulse query", SavedQuerySchema), async (c) =>
-    answer(c, await savedQueries.get({ ...identity(c), queryId: c.req.param("queryId") })),
-  )
-  .post("/bases/:baseId/queries", metadata("Save a Pulse SQL query", SavedQuerySchema, 201), v("json", Save), async (c) =>
-    answer(c, await savedQueries.save({ ...identity(c), ...c.req.valid("json"), idempotencyKey: c.req.header("idempotency-key") }), 201),
-  )
-  .patch(
-    "/bases/:baseId/queries/:queryId",
-    metadata("Update a saved Pulse query at an expected revision", SavedQuerySchema),
-    v("json", Patch),
-    async (c) => {
-      const input = { ...identity(c), queryId: c.req.param("queryId")! };
-      return answer(c, await savedQueries.save({ ...input, ...c.req.valid("json"), idempotencyKey: c.req.header("idempotency-key") }));
-    },
-  )
-  .delete(
-    "/bases/:baseId/queries/:queryId",
-    metadata("Delete a saved Pulse query at an expected revision", z.object({ deleted: z.boolean() })),
-    v("json", z.object({ expectedRevision: z.number().int().positive() }).strict()),
-    async (c) => {
-      const result = await savedQueries.remove({
-        ...identity(c),
-        queryId: c.req.param("queryId")!,
-        expectedRevision: c.req.valid("json").expectedRevision,
-        idempotencyKey: c.req.header("idempotency-key"),
-      });
-      return result.ok ? c.json({ deleted: true }) : answer(c, result);
-    },
   );
 export default routes;

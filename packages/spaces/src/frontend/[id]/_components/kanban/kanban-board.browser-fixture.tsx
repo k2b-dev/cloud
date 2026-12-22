@@ -61,7 +61,6 @@ export default function KanbanFixture(props: Props) {
           hasOverride: false,
           isAdmin: false,
           canWrite: props.canWrite,
-          accessVisible: false,
           query,
           icalBaseUrl: "https://cloud.example.test",
           eventCursor: null,

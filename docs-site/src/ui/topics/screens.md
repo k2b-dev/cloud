@@ -1,6 +1,6 @@
-# Whole screens
+# All examples
 
-Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`: open it, switch the width and the state, copy the code.
+Choose a screen to try its controls, switch between layouts and copy the SolidJS code. Each recipe uses sample data.
 
 ## The frame of an app
 

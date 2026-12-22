@@ -1,5 +1,20 @@
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Chip, FilterBar, Inline, Input, ListOrder, Mark, Notice, Pane, StatusRow, Table, Text, Workspace } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Chip,
+  FilterBar,
+  Illustration,
+  Inline,
+  Input,
+  Mark,
+  Notice,
+  Pane,
+  StatusRow,
+  Table,
+  Text,
+  Workspace,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
 import { usePageSwap } from "../lib/page-swap";
@@ -45,7 +60,7 @@ export type GroupsScreenProps = {
 export default function GroupsScreen(props: GroupsScreenProps) {
   const locale = useLocale();
   const t = useListMessages();
-  const { showChanges, openPage } = usePageSwap();
+  const { openPage } = usePageSwap();
   const groupCreated = useGroupCreated();
   // the form lives while the dialog is open: a new dialog starts empty
   const [creating, setCreating] = createSignal(false);
@@ -57,22 +72,17 @@ export default function GroupsScreen(props: GroupsScreenProps) {
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const changed = () => query().serialize(state()).toString() !== query().serialize(query().reset()).toString();
 
-  /** The bar wrote the address; a new filter starts at page 1, and the server shows the list for it. */
+  // The arriving page owns the new address. A cancelled request keeps the existing entry.
   const change = (next: GroupsState) => {
     setState(next);
     setRefreshing(true);
-    const params = new URLSearchParams(location.search);
-    if (params.has("page") && query().serialize(next).toString() !== query().serialize(props.state).toString()) {
-      params.delete("page");
-      history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
-    }
-    void showChanges();
+    void openPage(groupsHref(query(), next), { replace: true });
   };
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
     if (next) {
       setRefreshing(true);
-      void openPage(groupsHref(query(), next));
+      void openPage(groupsHref(query(), next), { replace: true });
     }
   };
   const emptyText = () =>
@@ -109,6 +119,8 @@ export default function GroupsScreen(props: GroupsScreenProps) {
         status={
           <>
             <FilterBar
+              history="manual"
+              statements="below"
               search={
                 <Input
                   type="search"
@@ -138,7 +150,6 @@ export default function GroupsScreen(props: GroupsScreenProps) {
               loading={refreshing()}
               // what the page shows at a glance: the groups this person manages, and the POSIX groups
               facts={[{ value: props.groups.filter((group) => group.posix).length, after: "POSIX" }]}
-              filters={<ListOrder query={query()} state={state()} onChange={change} />}
             />
           </>
         }
@@ -158,8 +169,16 @@ export default function GroupsScreen(props: GroupsScreenProps) {
           open={(group) => ({ href: group.href })}
           empty={
             changed() || state().search
-              ? { icon: "filter-off", text: emptyText(), action: { label: t().resetFilters, icon: "filter-off", href: GROUPS_PAGE_PATH } }
-              : { icon: "users-group", text: emptyText() }
+              ? {
+                  illustration: <Illustration name={state().search ? "search" : "filter"} />,
+                  text: emptyText(),
+                  inlineAction: {
+                    label: t().resetFilters,
+                    href: GROUPS_PAGE_PATH,
+                    onNavigate: ({ href }) => openPage(href, { replace: true }),
+                  },
+                }
+              : { illustration: <Illustration name="welcome" />, text: emptyText() }
           }
           phone={(group) => ({
             lines: [group.name, group.description || t().noDescription],

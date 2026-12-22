@@ -263,6 +263,7 @@ test("server markup: the code is one named input under drawn boxes, the folded g
   expect(markup).toContain('maxlength="6"');
   expect(markup.match(/class="k2-code-box ?"/g)?.length).toBe(6);
   expect(markup).toContain('data-k2-part="TagsInput"');
+  expect(markup).toContain('aria-label="Fertig"');
   expect(markup).toContain(">werkstatt.example<");
   expect(markup).toContain('aria-expanded="false"');
   expect(markup).not.toContain("Drei Pakete");
@@ -594,6 +595,211 @@ test("tags: Enter adds the typed text as a chip, Backspace in the empty field ta
   });
 });
 
+for (const width of [390, 1440])
+  test(`tags at ${width} px: replacing a partial match with an existing tag never toggles the chip`, async () => {
+    await withPage(async (page) => {
+      const tags = field(page, "Schlagwörter");
+      const input = tags.getByRole("combobox");
+      await input.click();
+      await input.pressSequentially("Früh");
+      await page.getByRole("option", { name: "Frühling" }).waitFor();
+      await input.fill("ARCHIV");
+      await input.press("Enter");
+      expect(await deeds(page)).toEqual([]);
+      expect(await tags.locator(".k2-chip").allTextContents()).toEqual(["Archiv"]);
+      expect(await input.inputValue()).toBe("");
+    }, width);
+  });
+
+test("tags: Enter adds a partial match as typed, arrows and a click pick suggestions", async () => {
+  await withPage(async (page) => {
+    const input = field(page, "Schlagwörter").getByRole("combobox");
+    await input.click();
+    await input.fill("Früh");
+    await page.getByRole("option", { name: "Frühling" }).waitFor();
+    await input.press("Enter");
+    expect(await deeds(page)).toEqual(["labels:Archiv,Früh"]);
+    await input.fill("Frü");
+    await input.press("ArrowDown");
+    await input.press("Enter");
+    expect((await deeds(page)).at(-1)).toBe("labels:Archiv,Früh,Frühling");
+    await input.fill("FRÜHLING");
+    await page.getByRole("option", { name: "Frühling" }).waitFor({ state: "hidden" });
+    await input.press("Enter");
+    expect(await deeds(page)).toHaveLength(2);
+    await input.fill("Jahr");
+    await page.getByRole("option", { name: "Jahresende" }).click();
+    expect((await deeds(page)).at(-1)).toBe("labels:Archiv,Früh,Frühling,Jahresende");
+  });
+});
+
+test("tags: Enter during composition leaves the query and the highlighted suggestion alone", async () => {
+  await withPage(async (page) => {
+    const input = field(page, "Schlagwörter").getByRole("combobox");
+    await input.fill("Früh");
+    await page.getByRole("option", { name: "Frühling" }).waitFor();
+    await input.press("ArrowDown");
+    for (const safari of [false, true]) {
+      const untouched = await input.evaluate((element, safari) => {
+        const event = new KeyboardEvent("keydown", { key: "Enter", isComposing: !safari, bubbles: true, cancelable: true });
+        if (safari) Object.defineProperty(event, "keyCode", { value: 229 });
+        return element.dispatchEvent(event);
+      }, safari);
+      expect(untouched).toBe(true);
+      expect(await input.inputValue()).toBe("Früh");
+      expect(await deeds(page)).toEqual([]);
+    }
+    await input.press("Enter");
+    expect(await deeds(page)).toEqual(["labels:Archiv,Frühling"]);
+  });
+});
+
+for (const width of [320, 1440])
+  test(`tags at ${width} px: the check adds the draft, stays clear of wrapped chips and finishes only when empty`, async () => {
+    await withPage(async (page) => {
+      const tags = field(page, "Schlagwörter").locator("[data-tags]");
+      const input = tags.getByRole("combobox");
+      const done = tags.getByRole("button", { name: "Fertig", exact: true });
+      await input.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await settled(page);
+      expect(await done.getAttribute("type")).toBe("button");
+      expect(await done.locator(".ti-check").getAttribute("aria-hidden")).toBe("true");
+      expect(await field(page, "Erlaubte Domains").locator(".k2-input-end").count()).toBe(0);
+      const press = () => (width < 1024 ? done.tap() : done.click());
+      await input.fill("Früh");
+      await page.getByRole("option", { name: "Frühling" }).waitFor();
+      await press();
+      expect(await deeds(page)).toEqual(["labels:Archiv,Früh"]);
+      expect(await input.inputValue()).toBe("");
+      expect(await input.evaluate((element) => document.activeElement === element)).toBe(true);
+      await input.fill("ARCHIV");
+      await press();
+      expect(await deeds(page)).toEqual(["labels:Archiv,Früh"]);
+      const long = "ÜberregionalerAusstellungsbestand".repeat(4);
+      await input.fill(long);
+      await press();
+      await tags.locator(".k2-chip", { hasText: long }).waitFor();
+      await settled(page);
+      const geometry = await done.evaluate(
+        (button, target) => {
+          const box = button.getBoundingClientRect();
+          const field = button.closest("[data-tags]")!;
+          const frame = field.getBoundingClientRect();
+          const cells = [...field.querySelectorAll(".k2-chip,input")];
+          const input = cells.at(-1)!.getBoundingClientRect();
+          const hit = (x: number, y: number) => button.contains(document.elementFromPoint(frame.right - 1 - x, frame.bottom - 1 - y));
+          return {
+            wrap: frame.height > 44,
+            right: frame.right - box.right,
+            clear: cells.every((el) => el.getBoundingClientRect().right <= box.left - 4),
+            beside: input.top >= box.top && input.bottom <= box.bottom,
+            overflow: field.scrollWidth - field.clientWidth,
+            target: [1, target - 1].every((edge) => hit(edge, target / 2) && hit(target / 2, edge)),
+          };
+        },
+        width < 1024 ? 44 : 36,
+      );
+      expect(geometry).toEqual({ wrap: true, right: 4, clear: true, beside: true, overflow: 0, target: true });
+      await press();
+      expect(await deeds(page)).toEqual(["labels:Archiv,Früh", `labels:Archiv,Früh,${long}`, "labels:done"]);
+    }, width);
+  });
+
+test("tags: Tab takes the draft to the check and an outstanding change cannot end the edit", async () => {
+  await withPage(async (page) => {
+    const tags = field(page, "Schlagwörter");
+    const input = tags.getByRole("combobox");
+    const done = tags.getByRole("button", { name: "Fertig" });
+    await page.evaluate(() => {
+      window.__k2Gate = new Promise((done) => {
+        Reflect.set(window, "__k2Open", done);
+      });
+    });
+    await input.fill("Früh");
+    await page.getByRole("option", { name: "Frühling" }).waitFor();
+    await input.press("Tab");
+    expect(await done.evaluate((button) => button === document.activeElement)).toBe(true);
+    expect(await input.inputValue()).toBe("Früh");
+    await page.keyboard.press("Enter");
+    await tags.locator("button[aria-label=Fertig]:disabled").waitFor();
+    expect(await input.inputValue()).toBe("Früh");
+    await done.dispatchEvent("click");
+    expect(await deeds(page)).toEqual(["labels:Archiv,Früh"]);
+    await page.evaluate(() => Reflect.get(window, "__k2Open")?.());
+    await tags.locator(".k2-chip", { hasText: "Früh" }).waitFor();
+    expect(await input.inputValue()).toBe("");
+    await input.press("Enter");
+    expect(await deeds(page)).toEqual(["labels:Archiv,Früh", "labels:done"]);
+  });
+});
+
+test("tags: a rejected change keeps the draft for another press without retyping", async () => {
+  await withPage(async (page) => {
+    const tags = field(page, "Schlagwörter");
+    const input = tags.getByRole("combobox");
+    const done = tags.getByRole("button", { name: "Fertig" });
+    await page.evaluate(() => {
+      window.__k2Gate = new Promise((_, reject) => {
+        Reflect.set(window, "__rejectTag", reject);
+      });
+    });
+    const draft = "Neue    Gebu\u0308hr";
+    await input.fill(draft);
+    await done.tap();
+    await tags.locator("button[aria-label=Fertig]:disabled").waitFor();
+    await page.evaluate(() => {
+      Reflect.get(window, "__rejectTag")(new Error("Save failed"));
+      delete window.__k2Gate;
+    });
+    await tags.getByText("Schlagwort nicht gespeichert.").waitFor();
+    expect(await input.inputValue()).toBe(draft);
+    expect(await tags.locator(".k2-chip").allTextContents()).toEqual(["Archiv"]);
+    await done.tap();
+    await tags.locator(".k2-chip", { hasText: "Neue Gebühr" }).waitFor();
+    expect(await input.inputValue()).toBe("");
+    expect(await deeds(page)).toEqual([`labels:Archiv,${draft}`, `labels:Archiv,${draft}`]);
+    await done.tap();
+    expect((await deeds(page)).at(-1)).toBe("labels:done");
+  }, 390);
+});
+
+test("tags: distinct spacing survives in an ordinary field", async () => {
+  await withPage(async (page) => {
+    const tags = field(page, "Erlaubte Domains");
+    const input = tags.getByRole("combobox");
+    for (const value of ["A B", "A   B"]) {
+      await input.fill(value);
+      await input.press("Enter");
+    }
+    expect(await tags.locator(".k2-chip").allTextContents()).toEqual(["werkstatt.example", "A B", "A   B"]);
+  });
+});
+
+test("tags: composition, a disabled field and an invalid address never signal completion", async () => {
+  await withPage(async (page) => {
+    const fieldDone = (label: string) => field(page, label).getByRole("button", { name: "Fertig", exact: true });
+    const locked = fieldDone("Gesperrte Server");
+    expect(await locked.isDisabled()).toBe(true);
+    await locked.dispatchEvent("click");
+    const tags = field(page, "Schlagwörter").getByRole("combobox");
+    await tags.focus();
+    await tags.dispatchEvent("compositionstart");
+    await fieldDone("Schlagwörter").click();
+    await tags.dispatchEvent("compositionend");
+    const address = field(page, "Kopie").getByRole("combobox");
+    await address.fill("kein-at");
+    await fieldDone("Kopie").click();
+    expect(await address.getAttribute("aria-invalid")).toBe("true");
+    expect(await address.inputValue()).toBe("kein-at");
+    await address.fill("lea@example.org");
+    await fieldDone("Kopie").click();
+    await field(page, "Kopie").locator(".k2-chip", { hasText: "lea@example.org" }).waitFor();
+    expect(await deeds(page)).toEqual([]);
+    await fieldDone("Kopie").press("Space");
+    expect(await deeds(page)).toEqual(["cc:done"]);
+  });
+});
+
 test("image: a picked file becomes the value through transform, the preview shows it, remove clears it", async () => {
   await withPage(async (page) => {
     const logo = field(page, "Logo");
@@ -610,6 +816,32 @@ test("image: a picked file becomes the value through transform, the preview show
     await logo.getByRole("alert").waitFor();
   });
 });
+
+for (const width of [320, 390, 1440]) {
+  test(`code at ${width} px: every drawn box passes a click or tap through to the one real input`, async () => {
+    await withPage(async (page) => {
+      const code = page.getByRole("textbox", { name: "Code vom anderen Gerät" });
+      if (width === 320) await page.addStyleTag({ content: ".k2-ui .k2-code { max-width: 258px }" });
+      await code.scrollIntoViewIfNeeded();
+      const boxes = page.locator(".k2-code-box");
+      expect(await boxes.count()).toBe(6);
+      const input = await code.boundingBox();
+      const last = await boxes.last().boundingBox();
+      expect(last!.x + last!.width).toBeLessThanOrEqual(input!.x + input!.width + 0.5);
+      expect(last!.height).toBe(width < 1024 ? 44 : 36);
+      for (const box of await boxes.all()) {
+        const { x, y } = await box.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        });
+        if (width < 1024) await page.touchscreen.tap(x, y);
+        else await page.mouse.click(x, y);
+        expect(await code.evaluate((el) => el === document.activeElement)).toBe(true);
+        await code.blur();
+      }
+    }, width);
+  });
+}
 
 test("code: typing fills the boxes, the last box completes it, the input is the one named control", async () => {
   await withPage(async (page) => {
@@ -638,6 +870,49 @@ test("slider: named by its field, arrows step it, the end of a key press commits
     expect(control?.height).toBe(36);
     expect(thumb?.width).toBe(16);
   });
+});
+
+test("slider: a double-click on the thumb or track resets to the current photo's value and commits it once", async () => {
+  await withPage(async (page) => {
+    const zoom = field(page, "Zoom");
+    const input = zoom.getByRole("slider");
+    const thumb = zoom.locator(".k2-slider-thumb");
+    await thumb.dblclick();
+    expect(await input.inputValue()).toBe("20");
+    expect(await deeds(page)).toEqual(["zoom:20", "saved:20"]);
+    await page.getByRole("button", { name: "Foto wechseln" }).click();
+    expect(await input.inputValue()).toBe("60");
+    await zoom.locator(".k2-slider-control").dblclick({ position: { x: 8, y: 18 } });
+    expect(await input.inputValue()).toBe("80");
+    expect(await zoom.locator(".k2-slider-value").textContent()).toBe("80");
+    expect(entriesOf((await sent(page)).entries, "zoom")).toEqual(["80"]);
+    expect((await deeds(page)).slice(-2)).toEqual(["zoom:80", "saved:80"]);
+    const after = await deeds(page);
+    await thumb.dblclick();
+    expect(await deeds(page)).toEqual(after);
+    await input.press("ArrowRight");
+    expect((await deeds(page)).slice(-2)).toEqual(["zoom:90", "saved:90"]);
+    await page.getByRole("button", { name: "Zoom sperren" }).click();
+    await thumb.dispatchEvent("dblclick");
+    expect(await input.inputValue()).toBe("90");
+    expect((await deeds(page)).slice(-2)).toEqual(["zoom:90", "saved:90"]);
+  });
+});
+
+test("slider: double-click accepts zero for an uncontrolled slider and leaves its form default alone", async () => {
+  await withPage(async (page) => {
+    const level = field(page, "Stufe");
+    await level.locator(".k2-slider-thumb").dblclick();
+    expect(await level.getByRole("slider").inputValue()).toBe("0");
+    expect(await deeds(page)).toEqual(["level:0"]);
+    expect(entriesOf((await sent(page)).entries, "level")).toEqual(["0"]);
+    await reset(page);
+    await page.waitForFunction(() => document.querySelector("#sent .k2-slider-value")?.textContent === "30");
+    expect(entriesOf((await sent(page)).entries, "level")).toEqual(["30"]);
+    const ordinary = field(page, "Ecken");
+    await ordinary.locator(".k2-slider-thumb").dblclick();
+    expect(await ordinary.getByRole("slider").inputValue()).toBe("12");
+  }, 390);
 });
 
 test("colour: a swatch press sets it, a typed CSS colour becomes its code, the hue thumb is named and steps", async () => {
@@ -842,6 +1117,22 @@ test("addresses: a field takes no more than it may, and says so beside a refused
   });
 });
 
+test("addresses: retyping a suggested address clears the query and keeps the original chip", async () => {
+  await withPage(async (page) => {
+    const bcc = field(page, "Weitere Empfänger");
+    const input = bcc.getByRole("combobox");
+    await input.click();
+    await input.fill("tom");
+    await page.getByRole("option", { name: "tom@werkstatt.example" }).click();
+    for (const address of ["tom@werkstatt.example", "TOM@werkstatt.example"]) {
+      await input.fill(address);
+      await input.press("Enter");
+      expect(await bcc.locator(".k2-chip").allTextContents()).toEqual(["tom@werkstatt.example"]);
+      expect(await input.inputValue()).toBe("");
+    }
+  });
+});
+
 test("addresses: a press beside the open suggestions takes the typed address", async () => {
   await withPage(async (page) => {
     const bcc = field(page, "Weitere Empfänger");
@@ -933,6 +1224,20 @@ test("tags: named by their field's label; a form's reset puts the uncontrolled l
   await withPage(async (page) => {
     const input = page.getByRole("combobox", { name: "Server", exact: true });
     expect(await input.count()).toBe(1);
+    await input.press("ArrowLeft");
+    await settled(page);
+    const chip = await page.evaluate(() => {
+      const current = document.activeElement!;
+      const style = getComputedStyle(current);
+      return {
+        focused: current.matches('.k2-chip[role="group"]:focus-visible'),
+        ring: style.outlineStyle !== "none" || style.boxShadow !== "none",
+        field: getComputedStyle(current.closest(".k2-input")!).boxShadow,
+      };
+    });
+    expect(chip).toEqual({ focused: true, ring: true, field: "none" });
+    await page.keyboard.press("ArrowRight");
+    expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
     await input.click();
     await page.keyboard.type("mx2.example");
     await page.keyboard.press("Enter");
@@ -1052,6 +1357,24 @@ test("a form reads down one column: a field in a wide pane is at most 600 px wid
     );
     expect(widths.length).toBeGreaterThan(5);
     expect(widths.filter((width) => width > 600)).toEqual([]);
+  });
+});
+
+test("a disclosure keeps its rounded keyboard focus, including in forced colours", async () => {
+  await withPage(async (page) => {
+    const head = page.locator(".k2-disc-head").first();
+    await head.focus();
+    await page.keyboard.press("Enter");
+    await settled(page);
+    const ring = await head.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { radius: style.borderRadius, control: style.getPropertyValue("--k2-r-control").trim(), shadow: style.boxShadow };
+    });
+    expect(ring.radius).toBe(ring.control);
+    expect(ring.shadow).toContain("inset");
+    await page.emulateMedia({ forcedColors: "active" });
+    await settled(page);
+    expect(await head.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("solid");
   });
 });
 

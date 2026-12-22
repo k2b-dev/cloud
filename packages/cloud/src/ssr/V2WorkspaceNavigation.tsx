@@ -167,7 +167,7 @@ export type V2WorkspaceNavigationProps = {
   menu?: { label: string; items: readonly MenuEntry[] };
   /**
    * The page's search, as its `Nav` shows it among its `actions` (Cloud's search with the app as its scope). The phone
-   * bar of a signed-in person holds the shell's one search, so the menu leaves it out there; for a signed-out visitor
+   * bar uses its onClick when there is no visible search field, so the menu leaves it out there; for a signed-out visitor
    * of a public page, whose bar has none, it heads the menu's entries.
    */
   search?: NavItem;
@@ -229,7 +229,17 @@ export default function V2WorkspaceNavigation(props: V2WorkspaceNavigationProps)
   // after the provider's own mount, which tells the shell which navigation it shows
   onMount(() => {
     const shown = window.__cloudWorkspaceNavigation;
-    if (shown?.navigation === navigation) island = islandOf(shown.owner);
+    if (shown?.navigation === navigation) {
+      island = islandOf(shown.owner);
+      if (!signedOut) {
+        shown.openSearch = () => {
+          const open = props.search?.onClick;
+          if (!open) return false;
+          open();
+          return true;
+        };
+      }
+    }
   });
   return provided;
 }

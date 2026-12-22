@@ -4,9 +4,9 @@ import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { SpaceItemAttachment } from "../src/contracts";
 
-/** The media tile of the named attachment. */
-const tile = (root: HTMLElement, filename: string) =>
-  [...root.querySelectorAll<HTMLElement>(".k2-tile")].find((entry) => entry.querySelector(".k2-tile-title")?.textContent === filename);
+/** The media row of the named attachment. */
+const row = (root: HTMLElement, filename: string) =>
+  [...root.querySelectorAll<HTMLElement>(".k2-row")].find((entry) => entry.querySelector(".k2-row-title")?.textContent === filename);
 /** Lets the Lightbox resolve the shown file's address. */
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
@@ -31,7 +31,7 @@ const mount = async (attachments: SpaceItemAttachment[], canWrite: boolean) => {
 };
 /** The names of the Lightbox pill's deeds. */
 const deeds = (dialog: HTMLElement | null | undefined) =>
-  [...(dialog?.querySelectorAll<HTMLElement>(".k2b-lightbox__actions :is(a, button)") ?? [])].map(
+  [...(dialog?.querySelectorAll<HTMLElement>(".k2-lightbox-actions :is(a, button)") ?? [])].map(
     (deed) => deed.getAttribute("aria-label") ?? deed.textContent?.trim() ?? "",
   );
 
@@ -52,20 +52,19 @@ describe("Spaces task attachments", () => {
 
   test("a reader opens an attached image in the shared Lightbox, with Download and Save to Files and no Delete", async () => {
     const { dom, done } = await mount([board], false);
-    const image = tile(dom.root, "broken-dialog.webp");
+    const image = row(dom.root, "broken-dialog.webp");
     expect(image).not.toBeUndefined();
-    // the tile is the picture and the name: no size line and no deeds of its own
-    expect(image!.querySelector(".k2-tile-line")).toBeNull();
-    expect([...image!.querySelectorAll("button")].map((button) => button.textContent?.trim())).toEqual(["broken-dialog.webp"]);
+    expect(image!.textContent).toContain("Image · 41");
+    expect(image!.querySelectorAll("button")).toHaveLength(1);
     image!.querySelector<HTMLButtonElement>("button.k2-row-open")!.click();
     await settle();
 
-    const dialog = dom.document.querySelector<HTMLDialogElement>("dialog.k2b-lightbox");
+    const dialog = dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox");
     expect(dialog?.getAttribute("aria-label")).toBe("broken-dialog.webp");
     expect(dialog?.querySelector<HTMLImageElement>('img[alt="broken-dialog.webp"]')?.src).toContain(
       "/api/spaces/Space1/items/Item01/attachments/File01/content",
     );
-    // the Lightbox names the kind and the size the tile leaves out
+    // the Lightbox repeats the same kind and size
     expect(dialog?.textContent).toContain("Image · 41");
     expect(dialog?.querySelector<HTMLAnchorElement>('a[aria-label="Download"]')?.href).toContain(
       "/attachments/File01/content?download=true",
@@ -74,17 +73,17 @@ describe("Spaces task attachments", () => {
     expect(deeds(dialog)).not.toContain("Delete attachment");
 
     dialog?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
-    expect(dom.document.querySelector("dialog.k2b-lightbox")).toBeNull();
+    expect(dom.document.querySelector("dialog.k2-lightbox")).toBeNull();
     done();
   });
 
-  test("a writer finds Delete in the Lightbox's pill, not on the tile", async () => {
+  test("a writer finds Delete in the Lightbox and on the attachment row", async () => {
     const { dom, done } = await mount([board], true);
-    const image = tile(dom.root, "broken-dialog.webp")!;
-    expect([...image.querySelectorAll("button")].map((button) => button.textContent?.trim())).toEqual(["broken-dialog.webp"]);
+    const image = row(dom.root, "broken-dialog.webp")!;
+    expect(image.querySelector('button[aria-label="Delete broken-dialog.webp"]')).not.toBeNull();
     image.querySelector<HTMLButtonElement>("button.k2-row-open")!.click();
     await settle();
-    expect(deeds(dom.document.querySelector("dialog.k2b-lightbox"))).toContain("Delete attachment");
+    expect(deeds(dom.document.querySelector("dialog.k2-lightbox"))).toContain("Delete attachment");
     done();
   });
 
@@ -113,12 +112,23 @@ describe("Spaces task attachments", () => {
     );
 
     const content = "/api/spaces/Space1/items/Item01/attachments/Reel01/content";
-    const reel = tile(dom.root, "Reel for approval.mov");
+    const reel = row(dom.root, "Reel for approval.mov");
     expect(reel).not.toBeUndefined();
-    expect(reel!.querySelector('[data-k2-part="Mark"] video')?.getAttribute("src")).toBe(`${content}#t=0.001`);
+    const preview = reel!.querySelector<HTMLVideoElement>('[data-k2-part="Mark"] video')!;
+    // The marker names its media only after its lazy loader has mounted.
+    if (!preview.hasAttribute("src")) {
+      await new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(preview, { attributeFilter: ["src"] });
+      });
+    }
+    expect(preview.getAttribute("src")).toBe(`${content}#t=0.001`);
     expect(reel!.querySelector(".k2-mk-kind")?.textContent).toBe("MOV");
-    // Only images and playable videos are tiles, videos first.
-    expect([...dom.root.querySelectorAll(".k2-tile-title")].map((title) => title.textContent)).toEqual([
+    // Only images and playable videos are listed, videos first.
+    expect([...dom.root.querySelectorAll(".k2-row-title")].map((title) => title.textContent)).toEqual([
       "Reel for approval.mov",
       "Board.webp",
     ]);
@@ -126,10 +136,10 @@ describe("Spaces task attachments", () => {
 
     reel!.querySelector<HTMLButtonElement>("button.k2-row-open")!.click();
     await settle();
-    const dialog = dom.document.querySelector<HTMLDialogElement>("dialog.k2b-lightbox");
+    const dialog = dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox");
     expect(dialog?.getAttribute("aria-label")).toBe("Reel for approval.mov");
     // The shared player starts at the first frame, so the address carries its time fragment.
-    expect(dialog?.querySelector<HTMLVideoElement>(".k2b-lightbox__video video")?.getAttribute("src")).toBe(`${content}#t=0.001`);
+    expect(dialog?.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.getAttribute("src")).toBe(content);
     expect(dialog?.querySelector<HTMLAnchorElement>('a[aria-label="Download"]')?.getAttribute("href")).toBe(`${content}?download=true`);
     // the next file is the image
     dialog?.querySelector<HTMLButtonElement>('button[aria-label="Next file"]')?.click();

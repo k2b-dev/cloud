@@ -66,9 +66,6 @@ export const basesMessages = i18n.define({
       withAssistant: ({ name }: { name: string }) => `Page or automation with ${name}`,
       // the account the code runs as, by the platform's name for it ("Code of Werkstatt")
       assistantHint: ({ name, base }: { name: string; base: string }) => `${name} writes the base's code. It runs as “Code of ${base}”.`,
-      // "Anna changed record 4": the words before and after the record
-      beforeRecord: ({ op }: { op: "insert" | "update" | "delete" }) => ({ insert: "created", update: "changed", delete: "deleted" })[op],
-      afterRecord: (_: { op: "insert" | "update" | "delete" }) => "",
       recordNo: ({ record }: { record: number }) => `record ${record}`,
       newTable: "New table",
       newAction: "New",
@@ -123,8 +120,6 @@ export const basesMessages = i18n.define({
       needsManage: "This needs Manage on the base.",
       // the settings as the mockup draws them
       baseLead: "How the base appears in the sidebar and the switcher.",
-      moreIcons: "More icons",
-      iconChoice: ({ icon }: { icon: string }) => `Icon ${icon}`,
       export: "Export",
       exportLead: "The whole base as a SQLite file.",
       storage: "Storage",
@@ -141,7 +136,7 @@ export const basesMessages = i18n.define({
       andList: ({ items }: { items: string[] }) => new Intl.ListFormat("en", { type: "conjunction" }).format(items),
       withoutPeriod: ({ tables }: { tables: number }) => (tables === 1 ? "1 table without a period" : `${tables} tables without a period`),
       noPeriods: "No table has a period.",
-      holds: "Holds",
+      holds: "Deletion hold",
       holdsLead: "While a hold applies, nothing is destroyed.",
       noHolds: "None",
       holdAllTables: "all tables",
@@ -239,9 +234,6 @@ export const basesMessages = i18n.define({
       withAssistant: ({ name }: { name: string }) => `Seite oder Automation mit ${name}`,
       assistantHint: ({ name, base }: { name: string; base: string }) =>
         `${name} schreibt den Code der Base. Er läuft als „Code von ${base}“.`,
-      // "Anna hat Datensatz 4 geändert"
-      beforeRecord: (_: { op: "insert" | "update" | "delete" }) => "hat",
-      afterRecord: ({ op }: { op: "insert" | "update" | "delete" }) => ({ insert: "angelegt", update: "geändert", delete: "gelöscht" })[op],
       recordNo: ({ record }: { record: number }) => `Datensatz ${record}`,
       newTable: "Neue Tabelle",
       newAction: "Neu",
@@ -294,8 +286,6 @@ export const basesMessages = i18n.define({
       onlyManagers: "Nur wer die Base verwaltet, kann ändern, wer Zugriff hat.",
       needsManage: "Dafür musst du die Base verwalten.",
       baseLead: "So erscheint die Base in der Seitenleiste und im Umschalter.",
-      moreIcons: "Weitere Symbole",
-      iconChoice: ({ icon }: { icon: string }) => `Symbol ${icon}`,
       export: "Exportieren",
       exportLead: "Die ganze Base als SQLite-Datei.",
       storage: "Speicher",
@@ -312,7 +302,7 @@ export const basesMessages = i18n.define({
       andList: ({ items }: { items: string[] }) => new Intl.ListFormat("de", { type: "conjunction" }).format(items),
       withoutPeriod: ({ tables }: { tables: number }) => (tables === 1 ? "1 Tabelle ohne Frist" : `${tables} Tabellen ohne Frist`),
       noPeriods: "Keine Tabelle hat eine Frist.",
-      holds: "Sperren",
+      holds: "Löschsperre",
       holdsLead: "Solange eine Sperre gilt, wird nichts vernichtet.",
       noHolds: "Keine",
       holdAllTables: "alle Tabellen",

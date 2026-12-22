@@ -1,4 +1,4 @@
-import { documentNavigate } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { Button, ChangeList, NoticeCard, prompts } from "@k2b/ui";
 import { createSignal, onCleanup, Show } from "solid-js";
 import { ActivationSchema, type CodeActivationStatus, type CodePageData, type CodePageReady, type CodePageVersion, wrapped } from "./data";
@@ -124,7 +124,7 @@ function ActivationDialog(props: {
     if (status.state === "active") {
       pending.write(null);
       props.close();
-      documentNavigate(withQuery(props.data.href, { activated: String(props.version.number) }));
+      void swapPage(withQuery(props.data.href, { activated: String(props.version.number) }));
       return true;
     }
     if (status.state === "failed" || status.state === "cancelled") {

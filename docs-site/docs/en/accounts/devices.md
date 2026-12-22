@@ -16,7 +16,7 @@ Cloud lists two kinds of paired devices separately:
   authenticator such as Cloud Login. Most of this page covers them.
 - **App devices** are devices paired with the Cloud app (preview). Each one
   holds its own app session. You pair and remove your own devices under **App**
-  in your profile menu, which opens **Security & devices** (`/me/security`); for administrators, see
+  in your profile menu, which opens **Sign-in and devices** (`/me/security`); for administrators, see
   [Pair the Cloud app for someone](#pair-the-cloud-app-for-someone) and
   [Remove an app device for someone](#remove-an-app-device-for-someone).
 
@@ -32,13 +32,13 @@ one app. Use the authenticator address configured by your administrator.
 
 ## Pair a device
 
-Choose **Install app** under **My account → Security** to open
+Choose **Install app** under **My account → Sign-in and devices** to open
 the configured authenticator on a phone. On a desktop, this shows a QR code and
 a button to copy the app address. Installing the app does not pair an account.
 On Android, install Cloud Login from Chrome; see
-[Install on Android](/en/apps/cloud-login#install-on-android).
+[Install on Android](/en/apps/cloud-login/guide#install-on-android).
 
-1. Open **My account → Security → Pair a device**. The pairing dialog starts
+1. Open **My account → Sign-in and devices → Pair a device**. The pairing dialog starts
    immediately. If asked, confirm your identity; pairing reopens after sign-in.
 2. Scan the QR with the authenticator or copy the pairing link into it.
    Each method transfers the Cloud address and
@@ -52,7 +52,7 @@ On Android, install Cloud Login from Chrome; see
    minutes; denial or expiry leaves the new device unpaired. The first device
    pairs as soon as the codes are confirmed.
 6. Keep both pages open until pairing completes. The device then appears under
-   **My account → Security**.
+   **My account → Sign-in and devices**.
 
 The pairing link is a temporary secret. Do not put it in tickets, screenshots
 or messages to other people. It expires after five minutes.
@@ -88,7 +88,7 @@ email address.
 
 ## Review or remove a device
 
-Under **My account → Security**, rename devices so you recognize them.
+Under **My account → Sign-in and devices**, rename devices so you recognize them.
 Request removal of a lost or unwanted device there, then approve the request
 in Cloud Login on an active paired device. The device being removed can also
 approve its own removal, but only another paired device can deny it. Until
@@ -147,7 +147,7 @@ recovery. A synced passkey is not a backup of the authenticator's local vault.
 
 > **Preview:** the Cloud app is not released yet.
 
-Open **App** in your profile menu (**Security & devices**, `/me/security`). The section lists your paired
+Open **App** in your profile menu (**Sign-in and devices**, `/me/security`). The section lists your paired
 devices with their platform and last use, and marks the device you are using.
 
 1. Choose **Pair a device**. A dialog opens with a QR code and shows how long

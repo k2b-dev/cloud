@@ -1,6 +1,23 @@
 import { formatDateTime } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { Avatar, Bar, Button, Canvas, Dialog, Digest, Empty, Facts, Icon, Lookup, Pane, Row, Section, StatusRow, Text } from "@k2b/ui/v2";
+import { swapPage } from "@k2b/ssr/nav";
+import {
+  Bar,
+  Button,
+  Canvas,
+  Dialog,
+  Digest,
+  Empty,
+  Facts,
+  Icon,
+  Illustration,
+  Lookup,
+  Pane,
+  Row,
+  Section,
+  StatusRow,
+  Text,
+} from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { z } from "zod";
@@ -78,7 +95,7 @@ function PickDialog(props: { kind: "group" | "person"; open: boolean; onClose: (
         load={searchEntities(props.kind === "group" ? "group" : "user")}
         onChange={(value) => {
           const id = value[0];
-          if (id) window.location.assign(codeAreaHref({ sec: props.kind === "group" ? "groups" : "effective", id }));
+          if (id) void swapPage(codeAreaHref({ sec: props.kind === "group" ? "groups" : "effective", id }));
         }}
       />
     </Dialog>
@@ -105,89 +122,96 @@ export default function PolicyScreen(props: PolicyScreenProps) {
   const t = useCodeText();
   const policy = ok(props.policy) ? props.policy : null;
   const pausedHref = codeAreaHref({ sec: "code", status: "paused" });
-  const when = (iso: string) => formatDateTime(iso, props.dateConfig);
   const [picking, setPicking] = createSignal(false);
 
-  /** Who changed which row from what to what, newest first (mockup `.ctx` "Zuletzt geändert"), as words for each entry. */
-  const recentChanges = () => {
+  const policyEvents = (items: readonly CodeAdminPolicyChange[], compact: boolean) => {
     const presetLabel = (preset: string) =>
       ({ off: t().presetOff, admin: t().presetAdmin, open: t().presetOpen, custom: t().presetCustom })[preset] ?? preset;
     const value = (cell: CodePolicyValue | null) => (cell ? t().value({ value: cell }) : t().unset);
-    // a day of this year, short, as the mockup has it ("29.11.")
     const day = new Intl.DateTimeFormat(props.dateConfig.locale, { day: "2-digit", month: "2-digit", timeZone: props.dateConfig.timeZone });
-    return (ok(props.history) ? props.history.items : []).map((entry) => {
-      // one change reads "Ins Internet (Werkstatt)" with "Automatisch → Nie"; more name the first two and count
+    return items.map((entry) => {
+      const by = entry.by ?? t().unknownAuthor;
+      const event = {
+        person: { name: by },
+        actor: by,
+        at: entry.at,
+        time: compact ? day.format(new Date(entry.at)) : formatDateTime(entry.at, props.dateConfig),
+      };
+      const row = (change: CodeAdminPolicyChange["changes"][number]) =>
+        t().historyRow({ row: t().rowLabel({ row: change.row }), group: change.group });
+      if (!compact) {
+        const parts = [
+          ...(entry.preset
+            ? [t().historyPresetChange({ before: presetLabel(entry.preset.before), after: presetLabel(entry.preset.after) })]
+            : []),
+          ...entry.changes.map((change) =>
+            t().historyChange({ row: row(change), before: value(change.before), after: value(change.after) }),
+          ),
+        ];
+        return { ...event, text: parts.join(" · ") };
+      }
+      // The preview names at most two changed rules. One rule still shows both values.
       const steps = [
         ...(entry.preset ? [{ what: t().presets, how: `${presetLabel(entry.preset.before)} → ${presetLabel(entry.preset.after)}` }] : []),
-        ...entry.changes.map((change) => ({
-          what: t().historyRow({ row: t().rowLabel({ row: change.row }), group: change.group }),
-          how: `${value(change.before)} → ${value(change.after)}`,
-        })),
+        ...entry.changes.map((change) => ({ what: row(change), how: `${value(change.before)} → ${value(change.after)}` })),
       ];
-      const by = entry.by ?? t().unknownAuthor;
       return {
-        by,
-        what: `${steps
+        ...event,
+        text: `${steps
           .slice(0, 2)
           .map((step) => step.what)
           .join(", ")}${steps.length > 2 ? ` ${t().confirmMore({ n: steps.length - 2 })}` : ""}`,
-        how: `${by} · ${steps.length === 1 ? (steps[0]?.how ?? "") : t().changes({ n: steps.length })}`,
-        day: day.format(new Date(entry.at)),
+        description: steps.length === 1 ? steps[0]?.how : t().changes({ n: steps.length }),
       };
     });
   };
 
   const policyPane = (): JSX.Element => (
-    <Pane label={t().sectionLabel({ s: "policy" })}>
-      <Show when={policy} fallback={<LoadFailed />}>
-        {(current) => (
-          <Canvas label={t().sectionLabel({ s: "policy" })} height="fill">
-            <div class="cpo">
-              <div class="cpo-main">
-                <CodePolicyEditor
-                  revision={current().policy.revision}
-                  definition={current().policy.definition}
-                  groupId={null}
-                  usage={current().usage}
-                  groups={current().groups}
-                  pausedHref={pausedHref}
-                  lead={
-                    <section class="cpo-sec">
-                      <p class="cpo-lead">{t().policyLead}</p>
-                    </section>
-                  }
-                />
+    <Show
+      when={policy}
+      fallback={
+        <Pane label={t().sectionLabel({ s: "policy" })}>
+          <LoadFailed />
+        </Pane>
+      }
+    >
+      {(current) => (
+        <Pane.Split>
+          <Pane label={t().sectionLabel({ s: "policy" })}>
+            <Canvas label={t().sectionLabel({ s: "policy" })} height="fill">
+              <div class="cpo">
+                <div class="cpo-main">
+                  <CodePolicyEditor
+                    revision={current().policy.revision}
+                    definition={current().policy.definition}
+                    groupId={null}
+                    usage={current().usage}
+                    groups={current().groups}
+                    pausedHref={pausedHref}
+                    lead={
+                      <section class="cpo-sec">
+                        <p class="cpo-lead">{t().policyLead}</p>
+                      </section>
+                    }
+                  />
+                </div>
               </div>
-              <aside class="cpo-ctx" aria-labelledby="code-policy-recent">
-                <section class="cpo-sec">
-                  <h2 id="code-policy-recent">
-                    <i class="ti ti-history" aria-hidden="true" />
-                    {t().recentChanges}
-                  </h2>
-                  <For each={recentChanges()} fallback={<p class="cpo-muted">{t().historyEmptySub}</p>}>
-                    {(entry) => (
-                      <div class="cpo-hist">
-                        <Avatar name={entry.by} decorative />
-                        <div class="cpo-b">
-                          <div>{entry.what}</div>
-                          <div class="cpo-w">{entry.how}</div>
-                        </div>
-                        <span class="cpo-w">{entry.day}</span>
-                      </div>
-                    )}
-                  </For>
-                  <p class="cpo-note">
-                    <a class="cpo-link" href={codeAreaHref({ sec: "history" })}>
-                      {t().history}
-                    </a>
-                  </p>
-                </section>
-              </aside>
-            </div>
-          </Canvas>
-        )}
-      </Show>
-    </Pane>
+            </Canvas>
+          </Pane>
+          <Pane side={{ from: 1080 }} width={{ min: 280, default: 320 }} label={t().recentChanges} scrollKey="admin-code-recent">
+            <Section title={t().recentChanges} more={{ label: t().history, href: codeAreaHref({ sec: "history" }), forward: true }}>
+              <Show when={ok(props.history) ? props.history : null} fallback={<LoadFailed text={t().historyFailedSub} />}>
+                {(history) => (
+                  <Show when={history().items.length} fallback={<Text muted>{t().historyEmptySub}</Text>}>
+                    <Digest timeline label={t().recentChanges} activity={policyEvents(history().items, true)} />
+                  </Show>
+                )}
+              </Show>
+            </Section>
+          </Pane>
+        </Pane.Split>
+      )}
+    </Show>
   );
 
   const groupsPanes = (): JSX.Element => {
@@ -202,9 +226,9 @@ export default function PolicyScreen(props: PolicyScreenProps) {
               fallback={
                 <Empty
                   fill
-                  icon="users-group"
+                  illustration={<Illustration name="welcome" />}
                   text={t().noGroupsSub}
-                  action={{ label: t().addGroup, icon: "plus", onClick: () => setPicking(true) }}
+                  inlineAction={{ label: t().addGroup, onClick: () => setPicking(true) }}
                 />
               }
             >
@@ -304,9 +328,9 @@ export default function PolicyScreen(props: PolicyScreenProps) {
             effective === null ? (
               <Empty
                 fill
-                icon="user-search"
-                text={t().choosePerson}
-                action={{ label: t().choosePersonTitle, icon: "search", onClick: () => setPicking(true) }}
+                illustration={<Illustration name="search" />}
+                text={t().personHint}
+                inlineAction={{ label: t().findPerson, onClick: () => setPicking(true) }}
               />
             ) : effective === "missing" ? (
               <Missing text={t().personMissing} back={{ sec: "effective" }} />
@@ -375,38 +399,16 @@ export default function PolicyScreen(props: PolicyScreenProps) {
 
   const historyPane = (): JSX.Element => {
     const loaded = props.history;
-    const value = (cell: CodePolicyValue | null) => (cell ? t().value({ value: cell }) : t().unset);
-    const presetLabel = (preset: string) =>
-      ({ off: t().presetOff, admin: t().presetAdmin, open: t().presetOpen, custom: t().presetCustom })[preset] ?? preset;
-    const sentence = (entry: CodeAdminPolicyChange): JSX.Element => (
-      <>
-        <Text weight="strong">{entry.by ?? t().unknownAuthor}</Text>{" "}
-        {[
-          ...(entry.preset
-            ? [t().historyPresetChange({ before: presetLabel(entry.preset.before), after: presetLabel(entry.preset.after) })]
-            : []),
-          ...entry.changes.map((change) =>
-            t().historyChange({
-              row: t().historyRow({ row: t().rowLabel({ row: change.row }), group: change.group }),
-              before: value(change.before),
-              after: value(change.after),
-            }),
-          ),
-        ].join("; ")}
-      </>
-    );
     return (
       <Pane label={t().history} scrollKey="admin-code-history">
         <Show when={ok(loaded) ? loaded : null} fallback={<LoadFailed text={t().historyFailedSub} />}>
           {(page) => (
-            <Show when={page().items.length} fallback={<Empty fill icon="history-off" text={t().historyEmptySub} />}>
-              <Section icon="history" title={t().historyChanges} count={page().items.length}>
-                {/* slot for #4208/#4223 (DP): Digest activity, one entry per change (who, the sentence, when) */}
-                <Digest label={t().historyChangesLabel}>
-                  <For each={page().items}>
-                    {(entry) => <Row avatar={{ name: entry.by ?? t().unknownAuthor }} lines={[sentence(entry), when(entry.at)]} />}
-                  </For>
-                </Digest>
+            <Show
+              when={page().items.length}
+              fallback={<Empty fill illustration={<Illustration name="folder" />} text={t().historyEmptySub} />}
+            >
+              <Section title={t().historyChanges} count={page().items.length}>
+                <Digest timeline label={t().historyChangesLabel} activity={policyEvents(page().items, false)} />
               </Section>
               <Show when={page().nextPage}>
                 {(next) => (
@@ -432,7 +434,7 @@ export default function PolicyScreen(props: PolicyScreenProps) {
       nav={props.nav}
       detail={props.section === "groups" && props.query.id ? 520 : undefined}
       // head rule (mockup cloud-dev/code-admin v13): no section here has a head that would only name its place. The
-      // policy's way to the history stands under its recent changes, a group is added from the list's own bar, and
+      // policy's recent changes link to the full history, a group is added from the list's own bar, and
       // effective rights offer another person at the end of their status row.
     >
       {props.section === "policy"

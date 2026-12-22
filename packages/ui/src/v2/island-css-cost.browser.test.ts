@@ -4,7 +4,7 @@ import { cpus } from "node:os";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { shippedV2Css } from "../../scripts/v2-island-css";
-import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs, settled } from "../../test/browser";
 
 // Guards for v2.css as it ships, with every relation also through an island wrapper (scripts/v2-island-css.ts).
 //
@@ -78,6 +78,55 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
 });
+
+// A virtual slot owns its divider. Mounting a menu beside its row should cost the same whether that row has
+// text alone or a whole subtree. Count styled elements, independent of the speed of the test machine.
+test.skipIf(browserName !== "chromium")(
+  "menus beside virtual rows leave the contents of each row alone",
+  async () => {
+    const slots = 22;
+    const styled = async (width: number, content: string) => {
+      const tab = await browser.newPage({ viewport: { width, height: 900 } });
+      try {
+        const slot = `<div class="k2-virtual-item"><div class="k2-row" data-lines="3">${content}</div></div>`;
+        await tab.setContent(page(shipped, `<div class="k2-list">${slot.repeat(slots)}</div>`));
+        await settled(tab);
+        const trace = await tab.context().newCDPSession(tab);
+        let count = 0;
+        trace.on("Tracing.dataCollected", ({ value }) => {
+          for (const event of value) {
+            if (event.name !== "UpdateLayoutTree") continue;
+            const args: unknown = event.args;
+            if (args && typeof args === "object" && "elementCount" in args && typeof args.elementCount === "number")
+              count = Math.max(count, args.elementCount);
+          }
+        });
+        await trace.send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-devtools.timeline" });
+        await tab.evaluate(() => {
+          for (const item of document.querySelectorAll(".k2-virtual-item")) {
+            const menu = document.createElement("div");
+            menu.popover = "manual";
+            item.append(menu);
+          }
+        });
+        await settled(tab);
+        const done = new Promise((resolve) => trace.once("Tracing.tracingComplete", resolve));
+        await trace.send("Tracing.end");
+        await done;
+        return count;
+      } finally {
+        await tab.close();
+      }
+    };
+    for (const width of [1440, 390]) {
+      const bare = await styled(width, "Name");
+      expect(bare).toBeGreaterThanOrEqual(slots);
+      const lines = '<div class="k2-row-l1"><span class="k2-row-title">Name</span></div><div class="k2-row-l2">Betreff</div>';
+      expect(await styled(width, lines), `${width} px`).toBeLessThanOrEqual(bare);
+    }
+  },
+  60_000,
+);
 
 /** Milliseconds to style and lay out 20 redraws of the graph's 300 nodes, the best of three batches after a warm-up. */
 const styleTime = async (css: string): Promise<number> => {

@@ -785,6 +785,10 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
           side={side()}
           ref={(element: HTMLElement) => {
             panel = element;
+            // Keyboard focus can arrive without scrolling. Reveal the row before it anchors a side menu.
+            if (!props.item.submenuBelow && menu()?.dataset.presentation === "popover") {
+              trigger?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            }
           }}
           {...(props.item.submenuBelow ? { anchor: below } : {})}
           sideOffset={4}

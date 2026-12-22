@@ -176,7 +176,7 @@ for (const [status, outcome] of [
     async () => {
       const { client } = modules!;
       const nav = await import("@k2b/ssr/nav");
-      const navigate = spyOn(nav, "documentNavigate").mockImplementation(() => {});
+      const navigate = spyOn(nav, "swapPage").mockResolvedValue();
       const invoke = spyOn(client, "invokeCapabilityWithDataSchema").mockResolvedValue({
         ok: false,
         error: { code: "FIXTURE", message: "Fixture refusal", status },

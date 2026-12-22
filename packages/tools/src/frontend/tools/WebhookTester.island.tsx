@@ -1,4 +1,4 @@
-import { listenPopState } from "@k2b/ssr/nav";
+import { listenPopState, navigate, replaceUrl, trackNavigation } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -10,6 +10,7 @@ import {
   Failed,
   Field,
   HeadSearch,
+  Illustration,
   Inline,
   Input,
   Menu,
@@ -95,7 +96,7 @@ const useTester = (data: WebhookTesterData) => {
   const show =
     (id: string | null): OnNavigate =>
     (navigation) => {
-      history.pushState(history.state, "", navigation.href);
+      navigation.push(undefined, { scroll: "manual" });
       setRequest(id);
     };
   const copy = (text: string) =>
@@ -170,7 +171,7 @@ function NeedsPerson() {
   return (
     <ToolsScreen tool="webhooks" headless>
       <Pane label={t().requests}>
-        <Empty icon="user" text={t().needsPerson} />
+        <Empty illustration={<Illustration name="lock" />} text={t().needsPerson} />
       </Pane>
     </ToolsScreen>
   );
@@ -216,7 +217,7 @@ function Received(props: { data: WebhookTesterData }) {
     const address = new URLSearchParams(location.search);
     const named = address.get("endpoint");
     if (named === null || named === shown.filters.endpoint) return;
-    history.replaceState(history.state, "", addressOf("receive", query().serialize(shown), address.get("request")));
+    replaceUrl(addressOf("receive", query().serialize(shown), address.get("request")));
   });
   const logs = () => queries.logs.data() ?? [];
   const failed = queries.logs.state.neverLoaded;
@@ -239,7 +240,7 @@ function Received(props: { data: WebhookTesterData }) {
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
     if (!next) return;
-    history.pushState(history.state, "", addressOf("receive", query().serialize(next), null));
+    replaceUrl(addressOf("receive", query().serialize(next), null));
     setRequest(null);
     setState(next);
   };
@@ -247,7 +248,7 @@ function Received(props: { data: WebhookTesterData }) {
   /** A filter chosen in the head: the list follows in place, an open request stays. */
   const filter = (next: ReturnType<typeof state> | undefined) => {
     if (!next) return;
-    history.pushState(history.state, "", addressOf("receive", query().serialize(next), request()));
+    replaceUrl(addressOf("receive", query().serialize(next), request()));
     setState(next);
   };
   const dropped = (field: "endpoint" | "method"): Pick<WebhookStatement, "href" | "onNavigate"> => {
@@ -255,7 +256,7 @@ function Received(props: { data: WebhookTesterData }) {
     return {
       href: addressOf("receive", query().serialize(next), request()),
       onNavigate: (navigation) => {
-        history.pushState(history.state, "", navigation.href);
+        navigation.replaceWith(undefined, { scroll: "manual" });
         setState(next);
       },
     };
@@ -282,7 +283,7 @@ function Received(props: { data: WebhookTesterData }) {
   const applyFilter =
     (next: ListQueryStateOf<ReturnType<typeof receivedQuery>>): OnNavigate =>
     (navigation) => {
-      history.pushState(history.state, "", navigation.href);
+      navigation.replaceWith(undefined, { scroll: "manual" });
       setRequest(null);
       setState(next);
     };
@@ -366,7 +367,7 @@ function Received(props: { data: WebhookTesterData }) {
     // a filter on the deleted endpoint ends with it
     if (state().filters.endpoint === endpoint.id) {
       const cleared = query().clear(state(), "endpoint");
-      history.replaceState(history.state, "", addressOf("receive", query().serialize(cleared), request()));
+      replaceUrl(addressOf("receive", query().serialize(cleared), request()));
       setState(cleared);
     }
     toast(t().endpointDeleted, { status: "ok" });
@@ -377,7 +378,13 @@ function Received(props: { data: WebhookTesterData }) {
     if (!document.activeElement || document.activeElement === document.body) {
       const there = new Set(endpoints().map((each) => each.id));
       const next = [...before.slice(at + 1), ...before.slice(0, at).reverse()].find((id) => there.has(id));
-      document.querySelector<HTMLElement>(next ? `[data-endpoint="${next}"] a` : '[data-slot="endpoints"] button')?.focus();
+      if (next) document.querySelector<HTMLElement>(`[data-endpoint="${next}"] a`)?.focus();
+      else {
+        const create = [...document.querySelectorAll("button")].find(
+          (button) => button.textContent?.trim() === t().newEndpoint && button.getClientRects().length > 0,
+        );
+        create?.focus();
+      }
     }
     await Promise.all(reads).catch(() => undefined);
   };
@@ -414,13 +421,7 @@ function Received(props: { data: WebhookTesterData }) {
     const only = endpoints().find((endpoint) => endpoint.id === state().filters.endpoint);
     const known = Boolean(queries.logs.data());
     return {
-      lead: !known
-        ? t().requests
-        : only
-          ? only.name
-          : last
-            ? t().lastArrived({ time: times().sentence(last.createdAt) })
-            : t().nothingArrived,
+      lead: only?.name ?? (last ? t().lastArrived({ time: times().sentence(last.createdAt) }) : t().requests),
       // without the endpoints nothing is known about where it came in
       from: known && last && !only && queries.endpoints.data() ? t().arrivedFrom({ name: endpointName(last) }) : undefined,
       count: known && logs().length > 0 ? countOf(t(), logs().length) : undefined,
@@ -498,8 +499,6 @@ function Received(props: { data: WebhookTesterData }) {
                 open() ? undefined : endpointsFailed() ? (
                   // when the requests failed too, one statement and one way to try again stand for both
                   <Failed text={failed() ? t().bothLoadFailed : t().endpointsLoadFailed} onRetry={retryFailed} />
-                ) : !queries.endpoints.state.waiting() && endpoints().length === 0 ? (
-                  <Empty icon="webhook" text={t().noEndpoints} action={{ label: t().newEndpoint, icon: "plus", onClick: openCreate }} />
                 ) : undefined
               }
               rows={logs()}
@@ -517,14 +516,24 @@ function Received(props: { data: WebhookTesterData }) {
                   endpointsFailed() ? (
                     <></>
                   ) : (
-                    <Failed text={t().loadFailed} onRetry={() => void queries.logs.state.retry()} />
+                    <Failed
+                      illustration={<Illustration name="error" />}
+                      text={t().loadFailed}
+                      onRetry={() => void queries.logs.state.retry()}
+                    />
                   )
                 ) : waiting() > 0 || logs().length > 0 ? undefined : state().search ||
                   state().filters.endpoint ||
                   state().filters.method ? (
-                  <Empty icon="filter-off" text={t().noMatches} action={{ label: t().resetFilters, icon: "filter-off", href: BASE }} />
+                  <Empty
+                    illustration={<Illustration name="filter" />}
+                    text={t().noMatches}
+                    inlineAction={{ label: t().resetFilters, href: BASE, onNavigate: applyFilter(parse("")) }}
+                  />
+                ) : endpointsFailed() || queries.endpoints.state.waiting() ? (
+                  <></>
                 ) : (
-                  <Empty icon="inbox" text={t().emptyIncoming} />
+                  <Empty illustration={<Illustration name="inbox" />} text={endpoints().length ? t().emptyIncoming : t().noEndpoints} />
                 )
               }
               scrollKey="tools-webhooks"
@@ -544,6 +553,15 @@ function Received(props: { data: WebhookTesterData }) {
             title={openLog() ? summaryOf(openLog()!) : t().requests}
             sign={endpointMark(openLog())}
             where={openLog() ? endpointName(openLog()!) : undefined}
+            action={
+              <Show when={endpoints().find((endpoint) => endpoint.id === openLog()?.endpointId)}>
+                {(endpoint) => (
+                  <Button icon="copy" onClick={() => copy(urlOf(endpoint()))}>
+                    {t().copyEndpoint}
+                  </Button>
+                )}
+              </Show>
+            }
             t={t()}
             times={times()}
             locale={locale()}
@@ -594,6 +612,7 @@ function Received(props: { data: WebhookTesterData }) {
 
 /** How many placeholder rows stand while a result is on its way: as many as stood there. An empty list stays empty. */
 const createWaiting = (logs: ReturnType<typeof createWebhookQueries>["logs"]) => {
+  trackNavigation(logs.state.waiting);
   const count = createMemo<number>((last) => logs.data()?.length ?? last, 3);
   return () => (logs.state.waiting() ? count() : 0);
 };
@@ -638,6 +657,7 @@ const RequestPane = (props: {
   sign: { icon: string; color?: string };
   /** The endpoint it came in at. */
   where?: string;
+  action?: JSX.Element;
   t: WebhookMessages;
   times: WebhookTimes;
   locale: string;
@@ -676,6 +696,7 @@ const RequestPane = (props: {
             )}
           </Show>
         }
+        action={<Show when={props.action}>{(action) => <div class="wht-part">{action()}</div>}</Show>}
         copyJson={
           <Button
             variant="secondary"
@@ -731,7 +752,7 @@ function Sent(props: { data: WebhookTesterData }) {
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
     if (!next) return;
-    history.pushState(history.state, "", addressOf("send", query().serialize(next), null));
+    replaceUrl(addressOf("send", query().serialize(next), null));
     setRequest(null);
     setState(next);
   };
@@ -740,7 +761,7 @@ function Sent(props: { data: WebhookTesterData }) {
   /** A filter chosen in the head: the list follows in place, an open request stays. */
   const filter = (next: ReturnType<typeof state> | undefined) => {
     if (!next) return;
-    history.pushState(history.state, "", addressOf("send", query().serialize(next), request()));
+    replaceUrl(addressOf("send", query().serialize(next), request()));
     setState(next);
   };
   const statements = (): WebhookStatement[] => {
@@ -753,22 +774,43 @@ function Sent(props: { data: WebhookTesterData }) {
         value: method,
         href: addressOf("send", query().serialize(next), request()),
         onNavigate: (navigation) => {
-          history.pushState(history.state, "", navigation.href);
+          navigation.replaceWith(undefined, { scroll: "manual" });
           setState(next);
         },
       },
     ];
   };
 
-  const [target, setTarget] = createSignal("");
-  const [method, setMethod] = createSignal<Method>("POST");
-  const [headers, setHeaders] = createSignal('{\n  "content-type": "application/json"\n}');
-  const [body, setBody] = createSignal('{\n  "hello": "world"\n}');
+  type Draft = { target: string; method: Method; headers: string; body: string };
+  const [draft, setDraft] = createSignal<Draft>({
+    target: "",
+    method: "POST",
+    headers: '{\n  "content-type": "application/json"\n}',
+    body: '{\n  "hello": "world"\n}',
+  });
+  // Editing a log starts a separate draft. The one in the page head survives cancellation and a send.
+  const [revision, setRevision] = createSignal<Draft>();
+  const form = () => revision() ?? draft();
+  const change = (patch: Partial<Draft>) => {
+    const next = { ...form(), ...patch };
+    if (revision()) setRevision(next);
+    else setDraft(next);
+  };
   const [headersError, setHeadersError] = createSignal<string>();
   const [targetError, setTargetError] = createSignal<string>();
   const [sendError, setSendError] = createSignal<string>();
-  // the form keeps what was typed between two sends, so a request is easy to send again with a change
   const [composing, setComposing] = createSignal(false);
+  const compose = (source?: Draft) => {
+    setHeadersError(undefined);
+    setTargetError(undefined);
+    setSendError(undefined);
+    setRevision(source);
+    setComposing(true);
+  };
+  const close = () => {
+    setComposing(false);
+    setRevision(undefined);
+  };
   const send = mutation.create<WebhookLog, { url: string; method: Method; headers: Record<string, string>; body: string }>({
     mutation: async (intent, { abortSignal }) => {
       const response = await apiClient.webhooks.send.$post({ json: intent }, { init: { signal: abortSignal } });
@@ -782,7 +824,7 @@ function Sent(props: { data: WebhookTesterData }) {
   // the requests sent on this page count on the tab at once; the server's count comes with the next page
   const [sentHere, setSentHere] = createSignal(0);
   const parseHeaders = (): Record<string, string> | undefined => {
-    const text = headers().trim();
+    const text = form().headers.trim();
     if (!text) return {};
     try {
       const parsed: unknown = JSON.parse(text);
@@ -797,16 +839,21 @@ function Sent(props: { data: WebhookTesterData }) {
   const submit = async () => {
     if (send.loading()) return;
     setSendError(undefined);
-    if (!target().trim()) return setTargetError(t().enterTarget);
+    if (!form().target.trim()) return setTargetError(t().enterTarget);
     const parsed = parseHeaders();
     if (!parsed) return;
     const startedAt = location.href;
-    const outcome = await send.mutate({ url: target().trim(), method: method(), headers: parsed, body: method() === "GET" ? "" : body() });
+    const outcome = await send.mutate({
+      url: form().target.trim(),
+      method: form().method,
+      headers: parsed,
+      body: form().method === "GET" ? "" : form().body,
+    });
     // the reason (a blocked or unreachable target) stands in the dialog, where the request can be changed
     if (outcome === "error") return setSendError(send.error()?.message || t().requestFailed);
     if (outcome !== "success") return;
     const log = send.data()!;
-    setComposing(false);
+    close();
     setSentHere((count) => count + 1);
     toast(t().requestSent, { status: "ok" });
     try {
@@ -817,26 +864,31 @@ function Sent(props: { data: WebhookTesterData }) {
     }
     // the answer opens beside the list, unless the person went elsewhere while it was sent
     if (location.href !== startedAt) return;
-    history.pushState(history.state, "", href(log.id));
+    // A GET filter may hide a POST we just sent. Leave that filter in the previous history entry for Back.
+    if ((state().filters.method || state().search) && !logs().some((row) => row.id === log.id)) {
+      setState(query().parse("").state);
+    }
+    navigate(href(log.id), { scroll: "manual", viewTransition: false });
     setRequest(log.id);
   };
   const openLog = () => {
     const id = request();
     return id ? logs().find((log) => log.id === id) : undefined;
   };
+  const editableRequest = createMemo<Draft | undefined>(() => {
+    const log = openLog();
+    if (!log) return;
+    const method = METHODS.find((item) => item === log.method);
+    // Stored headers may be redacted. Never turn those entries into credentials on a new request.
+    return method && { target: log.url, method, headers: "", body: log.requestBody ?? "" };
+  });
   /** How many answers failed, and when and where the last request went. */
   const line = () => {
     const last = logs()[0];
     const known = Boolean(queries.logs.data());
     const errors = logs().filter((log) => log.error || (log.responseStatus ?? 0) >= 400).length;
     return {
-      lead: !known
-        ? t().requests
-        : !last
-          ? t().nothingSent
-          : errors > 0
-            ? t().answersFailed({ count: errors, total: logs().length })
-            : t().answersOk,
+      lead: !last ? t().requests : errors > 0 ? t().answersFailed({ count: errors, total: logs().length }) : t().answersOk,
       bad: known && errors > 0,
       facts: last ? t().sentTo({ time: times().sentence(last.createdAt), host: hostOf(last) }) : undefined,
       count: known && logs().length >= WEBHOOK_LOG_LIMIT ? countOf(t(), logs().length) : undefined,
@@ -852,7 +904,7 @@ function Sent(props: { data: WebhookTesterData }) {
         sent: props.data.failed ? undefined : props.data.sentCount + sentHere(),
       })}
       detail={open() ? DETAIL_ROOM : undefined}
-      primary={open() ? undefined : { label: t().sendRequestTitle, icon: "send", onClick: () => setComposing(true) }}
+      primary={open() ? undefined : { label: t().sendRequestTitle, icon: "send", onClick: () => compose() }}
       end={
         <>
           {/* MOCKUP PORT: the "+ Filter" of the head; a set filter stands as a sentence in the list's statement */}
@@ -868,7 +920,7 @@ function Sent(props: { data: WebhookTesterData }) {
             </Canvas>
           </Inline>
           <SearchInput t={t()} value={state().search ?? ""} onSearch={search} />
-          <Button variant="primary" floats icon="send" onClick={() => setComposing(true)}>
+          <Button variant="primary" floats icon="send" onClick={() => compose()}>
             {t().sendRequestTitle}
           </Button>
         </>
@@ -897,15 +949,27 @@ function Sent(props: { data: WebhookTesterData }) {
               compact={open()}
               state={
                 failed() ? (
-                  <Failed text={t().loadFailed} onRetry={() => void queries.logs.state.retry()} />
+                  <Failed
+                    illustration={<Illustration name="error" />}
+                    text={t().loadFailed}
+                    onRetry={() => void queries.logs.state.retry()}
+                  />
                 ) : waiting() > 0 || logs().length > 0 ? undefined : state().search || state().filters.method ? (
                   <Empty
-                    icon="filter-off"
+                    illustration={<Illustration name="filter" />}
                     text={t().noMatches}
-                    action={{ label: t().resetFilters, icon: "filter-off", href: `${BASE}?mode=send` }}
+                    inlineAction={{
+                      label: t().resetFilters,
+                      href: `${BASE}?mode=send`,
+                      onNavigate: (navigation) => {
+                        navigation.replaceWith(undefined, { scroll: "manual" });
+                        setRequest(null);
+                        setState(query().parse("").state);
+                      },
+                    }}
                   />
                 ) : (
-                  <Empty icon="send" text={t().emptyOutgoing} />
+                  <Empty illustration={<Illustration name="welcome" />} text={t().emptyOutgoing} />
                 )
               }
               scrollKey="tools-webhooks-sent"
@@ -922,6 +986,15 @@ function Sent(props: { data: WebhookTesterData }) {
             log={openLog()}
             waiting={queries.logs.state.waiting()}
             title={openLog() ? hostOf(openLog()!) : t().requests}
+            action={
+              <Show when={editableRequest()}>
+                {(source) => (
+                  <Button icon="edit" onClick={() => compose(source())}>
+                    {t().editRequest}
+                  </Button>
+                )}
+              </Show>
+            }
             sign={{ icon: "send", color: openLog() ? methodColors[openLog()!.method] : undefined }}
             t={t()}
             times={times()}
@@ -935,10 +1008,14 @@ function Sent(props: { data: WebhookTesterData }) {
       <Dialog
         title={t().sendRequestTitle}
         open={composing()}
-        onOpenChange={setComposing}
+        onOpenChange={(open) => {
+          if (!open && !send.loading()) close();
+        }}
         foot={
           <>
-            <Button onClick={() => setComposing(false)}>{t().cancel}</Button>
+            <Button disabled={send.loading()} onClick={close}>
+              {t().cancel}
+            </Button>
             <Button variant="primary" icon="send" mutation={send} failed={false} action={() => void submit()}>
               {t().send}
             </Button>
@@ -946,6 +1023,9 @@ function Sent(props: { data: WebhookTesterData }) {
         }
       >
         <Text>{t().sendRequestSubtitle}</Text>
+        <Show when={revision()}>
+          <Text>{t().reviewRequest}</Text>
+        </Show>
         <Show when={sendError()}>
           {(reason) => (
             <Notice tone="bad" title={t().requestFailed}>
@@ -957,19 +1037,19 @@ function Sent(props: { data: WebhookTesterData }) {
           <Field label={t().methodLabel}>
             <Select
               options={[...METHODS]}
-              value={method()}
-              onChange={(value) => setMethod(METHODS.find((item) => item === value) ?? "POST")}
+              value={form().method}
+              onChange={(value) => change({ method: METHODS.find((item) => item === value) ?? "POST" })}
             />
           </Field>
           <Field label={t().targetUrlLabel} error={targetError()} required>
             <Input
               type="url"
               placeholder="https://example.com/webhook"
-              value={target()}
+              value={form().target}
               autocomplete="url"
               spellcheck={false}
               onInput={(value) => {
-                setTarget(value);
+                change({ target: value });
                 setTargetError(undefined);
               }}
             />
@@ -979,15 +1059,15 @@ function Sent(props: { data: WebhookTesterData }) {
           <Input
             multiline
             spellcheck={false}
-            value={headers()}
+            value={form().headers}
             onInput={(value) => {
-              setHeaders(value);
+              change({ headers: value });
               setHeadersError(undefined);
             }}
           />
         </Field>
-        <Field label={t().bodyLabel} hint={method() === "GET" ? t().bodyHint : undefined}>
-          <Input multiline spellcheck={false} value={body()} onInput={setBody} disabled={method() === "GET"} />
+        <Field label={t().bodyLabel} hint={form().method === "GET" ? t().bodyHint : undefined}>
+          <Input multiline spellcheck={false} value={form().body} onInput={(body) => change({ body })} disabled={form().method === "GET"} />
         </Field>
       </Dialog>
     </ToolsScreen>

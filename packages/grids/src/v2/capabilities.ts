@@ -15,7 +15,7 @@ import type { Row } from "../engine/base";
 import { v2Paths } from "../frontend/v2/paths";
 import { gridsActionReview } from "../integrity-review";
 import { baseCaller, listV2BaseManagers, lookupManagedV2Bases, managedV2Bases, requireBase } from "./access";
-import { getBase, openBase } from "./bases";
+import { getBase, openBase, openEngine } from "./bases";
 import { RecordFilterSchema } from "./record-filter";
 import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, recordPage, updateRecord } from "./records";
 
@@ -49,6 +49,64 @@ const runV2BaseRead = async (input: z.infer<typeof V2BaseReadInputSchema>, conte
   });
 };
 
+// These references name table incarnations, never legacy table IDs or reusable names.
+// Reading a link produces coordinates, not cell values. record.read checks access again.
+const DetailInput = z.object({ id: z.string().min(1).max(512).describe("Resource ID from the current view.") }).strict();
+const DetailData = z
+  .object({ base: z.uuid(), table: z.string(), record: z.string().optional(), view: CloudResourceReaderViewSchema })
+  .strict();
+const detailReader = (kind: "base-table" | "base-record") => ({
+  title: kind === "base-table" ? "Identify a Grids table" : "Identify a Grids record",
+  description:
+    kind === "base-table"
+      ? "Resolve a grids.base-table ref to its base and table name."
+      : "Resolve a grids.base-record ref to the base, table name and record number for record.read.",
+  input: DetailInput,
+  data: DetailData,
+  code: false as const,
+  openWorld: false,
+  run: async ({ id }: z.infer<typeof DetailInput>, context: CapabilityExecutionContext) => {
+    const missing = () => fail(err.notFound("Resource"));
+    const [baseId, tableId, record, ...extra] = id.split(":");
+    if (
+      !baseId ||
+      !tableId ||
+      !BaseId.safeParse(baseId).success ||
+      !BaseId.safeParse(tableId).success ||
+      extra.length ||
+      (kind === "base-record"
+        ? !record || !RecordId.safeParse(record).success || !Number.isSafeInteger(Number(record))
+        : record !== undefined)
+    )
+      return missing();
+    const access = await requireBase(baseId, callerOf(context), "read");
+    if (!access?.id) return missing();
+    const opened = await openEngine(access.id);
+    if (!opened.ok) return opened;
+    const engine = opened.data;
+    const [active] = await engine.store.query("SELECT name FROM grids_table_lifetimes WHERE id = ? AND last_audit_id IS NULL", [tableId]);
+    const table = engine.schema.tables.find((t) => t.name === active?.name);
+    if (!table || !TableName.safeParse(table.name).success) return missing();
+    if (record) {
+      // Check both identities in one snapshot, including after a concurrent schema change.
+      const [exists] = await engine.store.query(
+        `SELECT 1 FROM "${table.name}" WHERE id = ? AND EXISTS
+        (SELECT 1 FROM grids_table_lifetimes WHERE id = ? AND name = ? AND last_audit_id IS NULL)`,
+        [Number(record), tableId, table.name],
+      );
+      if (!exists) return missing();
+    }
+    const title = record ? `${table.label || table.name} #${record}` : table.label || table.name;
+    return ok({
+      data: { base: access.id, table: table.name, ...(record ? { record } : {}), view: { title, permission: access.permission } },
+      summary: title,
+      refs: [{ type: `grids.${kind}`, id, title }],
+      links: [
+        { rel: "open" as const, href: record ? v2Paths.record(access.id, table.name, record) : v2Paths.table(access.id, table.name) },
+      ],
+    });
+  },
+});
 export const v2CapabilityTypes = {
   base: {
     title: "Grids base",
@@ -63,9 +121,25 @@ export const v2CapabilityTypes = {
     },
     pages: ["/app/grids/:id"],
   },
+  "base-table": {
+    title: "Grids table",
+    description: "A table in a Grids base.",
+    icon: "ti ti-table",
+    reader: "base-table.read",
+    container: "base",
+  },
+  "base-record": {
+    title: "Grids record",
+    description: "A record in a Grids table.",
+    icon: "ti ti-list-details",
+    reader: "base-record.read",
+    container: "base-table",
+  },
 } as const;
 
 export const v2CapabilityQueries = {
+  "base-table.read": detailReader("base-table"),
+  "base-record.read": detailReader("base-record"),
   "base.context": {
     title: "Current Grids base",
     description: "Table names and row counts in this base. Read individual rows with records.list.",

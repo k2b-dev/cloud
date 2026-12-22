@@ -6,6 +6,7 @@ import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../ui/test/browser";
 import type { RemoteContentAllowRule } from "../../service/remote-content";
 import type {} from "./MailMessageBody.browser-harness";
+import { context as mailboxContext } from "./mailbox-settings.test-fixture";
 
 // The external-images row must keep one 48px height through every state, keep the focus, and open its menu as a
 // sheet on phones. That needs real layout and the shipped styles, so the real message body runs in a browser.
@@ -102,6 +103,10 @@ const server = Bun.serve({
   async fetch(request) {
     const { pathname } = new URL(request.url);
     if (pathname === "/harness.js") return new Response(harness, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
+    if (pathname === "/api/mail/mailboxes/Box001/settings-context") {
+      const context = mailboxContext("read");
+      return Response.json({ ...context, mailbox: { ...context.mailbox, id: "Box001" } });
+    }
     if (pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     if (pathname === "/tabler.css") return new Response(iconsCss, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     if (pathname === "/tabler.woff2") return new Response(iconFont, { headers: { "Content-Type": "font/woff2" } });
@@ -572,13 +577,27 @@ describe("Mail external images row", () => {
     }
   }, 30_000);
 
-  test("Rules for external images opens the mailbox's rules dialog", async () => {
+  test("Rules for external images opens the mailbox's rules dialog and Enter saves only a finished address", async () => {
+    ruleCalls.length = 0;
     const page = await open(desktop);
     try {
       await page.getByRole("button", { name: "Weitere Optionen für externe Bilder" }).click();
       await page.getByRole("menuitem", { name: "Regeln für externe Bilder …" }).click();
-      await page.locator(".k2b-dialog[open]").waitFor();
-      expect(await page.locator(".k2b-dialog[open]").textContent()).toContain("Externe Bilder");
+      await page.getByRole("tab", { name: "Externe Bilder", selected: true }).waitFor();
+      expect(await page.getByRole("dialog").count()).toBe(1);
+      const input = page.getByPlaceholder("name@example.com");
+      await input.fill("partial@example.org");
+      await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+      await input.dispatchEvent("keydown", { key: "Enter", keyCode: 229 });
+      await settled(page);
+      expect(ruleCalls).toEqual([]);
+      await input.fill(SENDER);
+      const saved = page.waitForResponse(
+        (response) => response.url().endsWith("/remote-content-rules") && response.request().method() === "POST",
+      );
+      await input.press("Enter");
+      await saved;
+      expect(ruleCalls).toEqual([`create sender ${SENDER}`]);
     } finally {
       await page.context().close();
     }

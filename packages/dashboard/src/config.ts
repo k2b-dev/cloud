@@ -14,6 +14,7 @@ export const app = defineApp({
   },
   appearance: { accent: "#2563eb", background: { from: "#2563eb", to: "#60a5fa", angle: 135 } },
   basePath: "/app/dashboard",
+  pageSwap: ["/app/dashboard"],
   baseUrl: "http://app-dashboard:3000",
   // `section: "hidden"` keeps the dashboard out of the rail (users land here
   // via `/` → `/app/dashboard`).

@@ -213,15 +213,42 @@ describe("changing the profile picture in a browser", () => {
     try {
       const drawn = await tab.evaluate(
         ({ config }) => {
-          const art = (
-            window as unknown as { avatarArt: { renderAvatarSvg: (c: unknown) => string; robotAvatarFromSeed: (s: string) => unknown } }
-          ).avatarArt;
+          const art = window.avatarArt;
           return { svg: art.renderAvatarSvg(config), robots: ["agent-0", "Ünïcødé 🤖"].map((seed) => art.robotAvatarFromSeed(seed)) };
         },
         { config: mara },
       );
       expect(drawn.svg).toBe(renderAvatarSvg(mara));
       expect(drawn.robots).toEqual([robotAvatarFromSeed("agent-0"), robotAvatarFromSeed("Ünïcødé 🤖")]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("keeps the agent editor square and limited to photo and robot parts", async () => {
+    const { context, tab } = await open(desktop, "en", initials());
+    const t = profilePictureMessages.resolve(["en"]).t;
+    try {
+      const robot = robotAvatarFromSeed("agent-0");
+      const result = tab.evaluate(async (built) => {
+        const art = window.avatarArt;
+        const state = { kind: "built" as const, built, hasPhoto: false, photo: null, avatarHash: null };
+        return art.openProfilePictureDialog({
+          name: "Agent",
+          subject: "agent",
+          load: async () => state,
+          save: async (change) => ({ ...state, built: "built" in change ? change.built : built }),
+          deletePhoto: async () => state,
+        });
+      }, robot);
+      const dialog = tab.locator("dialog[open]");
+      await dialog.getByRole("tab", { name: t.antenna }).click();
+      expect(await dialog.getByRole("radiogroup", { name: t.ways }).getByRole("radio").count()).toBe(2);
+      expect(await dialog.getByRole("img", { name: t.preview }).getAttribute("data-shape")).toBe("square");
+      expect(await dialog.getByRole("radiogroup", { name: t.templates }).count()).toBe(0);
+      await dialog.getByRole("radio", { name: t.option({ part: "antenna", id: "dish" }) }).click();
+      await dialog.getByRole("button", { name: t.save }).click();
+      expect((await result)?.built).toEqual({ ...robot, antenna: "dish" });
     } finally {
       await context.close();
     }
@@ -236,8 +263,11 @@ describe("changing the profile picture in a browser", () => {
         try {
           const dialog = await openDialog(tab, lang);
           const ways = dialog.getByRole("radiogroup", { name: t.ways });
-          expect(await ways.getByRole("radio", { name: new RegExp(t.avatar) }).getAttribute("aria-checked")).toBe("true");
-          expect(await ways.getByRole("radio", { name: new RegExp(t.initials) }).textContent()).toContain(t.active);
+          expect(await ways.getByRole("radio", { name: new RegExp(t.avatar) }).isChecked()).toBe(true);
+          const initial = ways.getByRole("radio", { name: t.initials, exact: true });
+          expect(
+            await initial.evaluate((radio) => document.getElementById(radio.getAttribute("aria-describedby") ?? "")?.textContent),
+          ).toBe(t.active);
           await dialog.getByText(t.visiblePerson).waitFor();
           const frame = async () =>
             dialog.evaluate((element) => {
@@ -253,15 +283,26 @@ describe("changing the profile picture in a browser", () => {
           await settled(tab);
           const before = await frame();
           if (view === phone) expect([before.width, before.height]).toEqual([view.width, view.height]);
-          else expect([before.width, before.height]).toEqual([1080, 700]);
+          else expect([before.width, before.height]).toEqual([812, 688]);
           await shoot(tab, `${view.name}-${lang}-1-first-draft`);
+          const names = await ways.locator("label").evaluateAll((labels) =>
+            labels.map((label) => {
+              const range = document.createRange();
+              const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+              range.selectNodeContents(walker.nextNode()!);
+              return { lines: range.getClientRects().length, top: Math.round(range.getBoundingClientRect().top) };
+            }),
+          );
+          expect(names.map(({ lines }) => lines)).toEqual([1, 1, 1]);
+          expect(new Set(names.map(({ top }) => top)).size).toBe(1);
+          const background = await dialog.getByRole("radiogroup", { name: t.background }).boundingBox();
+          const footer = await dialog.locator(".k2b-panel-dialog__footer").boundingBox();
+          expect(background!.y + background!.height).toBeLessThan(footer!.y);
 
           await dialog.getByRole("tab", { name: t.hair }).click();
           const hairstyles = dialog.getByRole("radiogroup", { name: t.hairstyle });
           // Fail directly if the harness no longer starts on the draft that exposed this regression.
-          expect(await hairstyles.getByRole("radio", { name: t.option({ part: "hair", id: "afro" }) }).getAttribute("aria-checked")).toBe(
-            "true",
-          );
+          expect(await hairstyles.getByRole("radio", { name: t.option({ part: "hair", id: "afro" }) }).isChecked()).toBe(true);
           expect(
             await dialog
               .getByRole("radiogroup", { name: t.hairColor })
@@ -270,9 +311,7 @@ describe("changing the profile picture in a browser", () => {
           ).toBe("true");
           await hairstyles.getByRole("radio", { name: t.option({ part: "hair", id: "curly" }) }).click();
           await hairstyles.getByRole("radio", { name: t.option({ part: "hair", id: "curly" }) }).press("ArrowRight");
-          expect(await hairstyles.getByRole("radio", { name: t.option({ part: "hair", id: "afro" }) }).getAttribute("aria-checked")).toBe(
-            "true",
-          );
+          expect(await hairstyles.getByRole("radio", { name: t.option({ part: "hair", id: "afro" }) }).isChecked()).toBe(true);
           await dialog
             .getByRole("radiogroup", { name: t.hairColor })
             .getByRole("radio", { name: t.option({ part: "hairColor", id: "red" }) })
@@ -301,6 +340,73 @@ describe("changing the profile picture in a browser", () => {
         } finally {
           await context.close();
         }
+      }
+    }
+  }, 180_000);
+
+  test("edits a template, uncovers a hairstyle, and saves the restored headwear and colours", async () => {
+    const t = profilePictureMessages.resolve(["de"]).t;
+    for (const view of [desktop, phone]) {
+      const api = initials();
+      const { context, tab } = await open(view, "de", api);
+      try {
+        const dialog = await openDialog(tab, "de");
+        const choose = (group: string, part: string, id: string) =>
+          dialog
+            .getByRole("radiogroup", { name: group, exact: true })
+            .getByRole("radio", { name: t.option({ part, id }), exact: true })
+            .click();
+        const feature = (name: string) => dialog.getByRole("tab", { name, exact: true }).click();
+        const template = dialog.getByRole("radio", { name: t.template({ number: 1 }) });
+        await template.click();
+        await feature(t.eyes);
+        await choose(t.eyes, "eyes", "almond");
+        await feature(t.mouth);
+        await choose(t.mouth, "mouth", "beam");
+        await feature(t.beard);
+        await choose(t.beard, "beard", "full");
+        await feature(t.extra);
+        await choose(t.headwear, "head", "hijab");
+        await shoot(tab, view.name + "-scarf");
+        await choose(t.headwear, "head", "cap");
+        const cap = t.option({ part: "head", id: "cap" });
+        await choose(cap, "headColor", "jade");
+        await choose(t.shirt, "shirt", "navy");
+        await choose(t.background, "bg", "lilac");
+        await tab.evaluate(() => {
+          document.documentElement.className = "dark";
+        });
+        await settled(tab);
+        await shoot(tab, view.name + "-cap-dark");
+        expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+        await feature(t.hair);
+        await choose(t.hairstyle, "hair", "short");
+        expect(await dialog.getByRole("radiogroup", { name: cap }).count()).toBe(0);
+        await dialog.getByRole("button", { name: t.undo }).click();
+        await dialog.getByRole("radiogroup", { name: cap }).waitFor();
+        await dialog.getByRole("button", { name: t.reset }).click();
+        await dialog.getByText(t.visiblePerson).waitFor();
+        await dialog.getByRole("button", { name: t.undo }).click();
+        await reloadAfter(tab, "de", () => dialog.getByRole("button", { name: t.save }).click());
+        expect(api.puts).toEqual([
+          {
+            built: {
+              ...mara,
+              hair: "short",
+              hairColor: "dark",
+              eyes: "almond",
+              mouth: "beam",
+              beard: "full",
+              head: "cap",
+              headColor: "jade",
+              shirt: "navy",
+              bg: "lilac",
+              extra: "none",
+            },
+          },
+        ]);
+      } finally {
+        await context.close();
       }
     }
   }, 180_000);
@@ -339,6 +445,41 @@ describe("changing the profile picture in a browser", () => {
       }
     }
   }, 60_000);
+
+  test("crops a dropped photo, keeps the crop while switching, and uploads just the prepared image", async () => {
+    const api = initials();
+    const t = profilePictureMessages.resolve(["en"]).t;
+    const { context, tab } = await open(desktop, "en", api);
+    try {
+      const dialog = await openDialog(tab, "en");
+      const ways = dialog.getByRole("radiogroup", { name: t.ways });
+      await ways.getByRole("radio", { name: new RegExp(t.photo) }).click();
+      await dialog.getByText(t.photoDrop).evaluate((target) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 180;
+        canvas.height = 120;
+        const context = canvas.getContext("2d")!;
+        context.fillStyle = "red";
+        context.fillRect(0, 0, 180, 120);
+        const bytes = Uint8Array.from(atob(canvas.toDataURL().split(",")[1]!), (c) => c.charCodeAt(0));
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([bytes], "portrait.png", { type: "image/png" }));
+        for (const type of ["dragenter", "dragover", "drop"])
+          target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+      });
+      const selection = dialog.locator(".k2b-image-cropper__selection");
+      await selection.press("ArrowRight");
+      const crop = await selection.getAttribute("style");
+      await ways.getByRole("radio", { name: new RegExp(t.initials) }).click();
+      await ways.getByRole("radio", { name: new RegExp(t.photo) }).click();
+      expect(await selection.getAttribute("style")).toBe(crop);
+      await shoot(tab, "desktop-crop");
+      await reloadAfter(tab, "en", () => dialog.getByRole("button", { name: t.save }).click());
+      expect(api.puts).toEqual([{ dataUrl: expect.stringMatching(/^data:image\/(png|jpeg|webp);base64,/) }]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
 
   test("keeps every kind mounted, so a photo's crop or a draft survives a look at another kind", async () => {
     const t = profilePictureMessages.resolve(["en"]).t;
@@ -387,13 +528,13 @@ describe("changing the profile picture in a browser", () => {
       await settled(tab);
       const box = await save.boundingBox();
       await save.click();
-      await dialog.getByText(t.saving).waitFor();
+      await dialog.getByRole("button", { name: t.saving }).waitFor();
       expect(await save.boundingBox()).toEqual(box);
       await shoot(tab, "desktop-de-3-saving");
       release();
       await dialog.getByText(t.saveFailed).waitFor();
       expect(await save.boundingBox()).toEqual(box);
-      expect(await dialog.getByRole("radio", { name: t.option({ part: "glasses", id: "sun" }) }).getAttribute("aria-checked")).toBe("true");
+      expect(await dialog.getByRole("radio", { name: t.option({ part: "glasses", id: "sun" }) }).isChecked()).toBe(true);
       await shoot(tab, "desktop-de-4-save-failed");
       await reloadAfter(tab, "de", () => dialog.getByRole("button", { name: t.retry }).click());
       expect(api.pages).toBe(2);
@@ -436,6 +577,7 @@ describe("changing the profile picture in a browser", () => {
       await dialog.getByText(t.photoHidden).waitFor();
       await shoot(tab, "phone-de-6-photo-stored");
       await dialog.getByRole("button", { name: t.photoDelete }).click();
+      await tab.getByRole("dialog").filter({ hasText: t.deleteQuestion }).getByRole("button", { name: t.photoDelete }).click();
       await dialog.getByText(t.photoDrop).waitFor();
       expect(api.deletes).toBe(1);
       // Without a photo there is nothing to show: saving stays off until one is chosen.
@@ -443,6 +585,8 @@ describe("changing the profile picture in a browser", () => {
       await dialog.getByRole("radio", { name: new RegExp(t.initials) }).click();
       await dialog.getByText(t.initialsInfo).waitFor();
       await shoot(tab, "phone-de-7-initials");
+      await reloadAfter(tab, "de", () => dialog.getByRole("button", { name: t.save }).click());
+      expect(api.puts).toEqual([{ use: "initials" }]);
     } finally {
       await context.close();
     }
@@ -462,6 +606,7 @@ describe("changing the profile picture in a browser", () => {
     try {
       const dialog = await openDialog(tab, "en");
       await dialog.getByRole("button", { name: t.photoDelete }).click();
+      await tab.getByRole("dialog").filter({ hasText: t.deleteQuestion }).getByRole("button", { name: t.photoDelete }).click();
       await waitUntil(() => api.deletes === 1, "the deletion to start");
       // Closing and saving wait for the deletion; nothing else can change meanwhile.
       await tab.keyboard.press("Escape");

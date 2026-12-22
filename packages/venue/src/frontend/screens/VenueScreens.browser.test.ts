@@ -220,24 +220,35 @@ const detail = (tab: Page) => tab.locator('[data-k2-part="Pane"][data-detail]');
 const shiftInUrl = (tab: Page) => new URL(tab.url()).searchParams.get("shift");
 
 describe("Venue on v2", () => {
-  test("creating a venue stays busy after document navigation starts", async () => {
+  test("creating a venue blocks duplicate writes until success and closes the form before leaving", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/app/venue");
+    const creation = Promise.withResolvers<void>();
     try {
+      await tab.route("**/api/venue/venues", async (route) => {
+        await creation.promise;
+        await route.fallback();
+      });
       // A no-content destination keeps this document present after navigation started.
       await tab.route("**/app/venue/New001", (route) => route.fulfill({ status: 204 }));
       await tab.getByRole("button", { name: "Neuer Standort" }).click();
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Neues Café");
       const button = dialog.getByRole("button", { name: "Erstellen", exact: true });
-      const navigation = tab.waitForResponse("**/app/venue/New001");
-      await button.click({ noWaitAfter: true });
-      await navigation;
+      const submitted = tab.waitForRequest("**/api/venue/venues");
+      await button.click();
+      await submitted;
       expect(await button.getAttribute("aria-busy")).toBe("true");
       expect(await dialog.getByRole("button", { name: "Abbrechen" }).isDisabled()).toBe(true);
       await button.dispatchEvent("click");
+      const navigation = tab.waitForResponse("**/app/venue/New001");
+      creation.resolve();
+      await navigation;
+      await dialog.waitFor({ state: "hidden" });
+      await tab.getByText("Standort erstellt", { exact: true }).first().waitFor();
       expect(writes(calls)).toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {
+      creation.resolve();
       await context.close();
     }
   }, 60_000);
@@ -589,7 +600,12 @@ describe("Venue on v2", () => {
       await tab.goto(`${origin}/app/venue?q=nichts`);
       await tab.waitForSelector('body[data-ready="true"]');
       await tab.getByText("Keine passenden Standorte").waitFor({ state: "visible" });
-      expect(await tab.getByRole("link", { name: "Suche löschen" }).getAttribute("href")).toBe("/app/venue");
+      const reset = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])').getByRole("link", { name: "Suche löschen" });
+      expect(await reset.getAttribute("href")).toBe("/app/venue");
+      const visits = await tab.evaluate(() => history.length);
+      await reset.press("Enter");
+      await tab.waitForURL((url) => !url.searchParams.has("q"));
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -597,7 +613,8 @@ describe("Venue on v2", () => {
     const quiet = await open(desktop, "/app/venue", { variant: "noshifts" });
     try {
       await quiet.tab.getByText("Keine Schicht in den nächsten 14 Tagen").waitFor({ state: "visible" });
-      expect(await quiet.tab.getByRole("link", { name: "Zum Schichtplan" }).getAttribute("href")).toBe("/app/venue/Cafe01/shifts");
+      const calendar = quiet.tab.locator('.k2-state:has(> .k2-ill[data-name="calendar"])');
+      expect(await calendar.getByRole("link", { name: "Zum Schichtplan" }).getAttribute("href")).toBe("/app/venue/Cafe01/shifts");
       expect(quiet.errors).toEqual([]);
     } finally {
       await quiet.context.close();
@@ -605,7 +622,10 @@ describe("Venue on v2", () => {
     const first = await open(desktop, "/app/venue", { variant: "empty" });
     try {
       await first.tab.getByText("Noch keine Standorte").waitFor({ state: "visible" });
-      await first.tab.getByRole("button", { name: "Neuer Standort" }).click();
+      await first.tab
+        .locator('.k2-state:has(> .k2-ill[data-name="welcome"])')
+        .getByRole("button", { name: "einen Standort erstellen" })
+        .click();
       await first.tab.getByRole("dialog").waitFor({ state: "visible" });
       expect(first.errors).toEqual([]);
     } finally {

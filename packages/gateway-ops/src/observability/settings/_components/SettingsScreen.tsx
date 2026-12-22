@@ -1,6 +1,23 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Chip, confirm, Empty, Failed, List, Menu, type NavProps, Pane, RecordHead, Row, Text, useToast } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Chip,
+  confirm,
+  Empty,
+  Failed,
+  Illustration,
+  List,
+  Menu,
+  type NavProps,
+  Pane,
+  RecordHead,
+  Row,
+  Text,
+  useToast,
+} from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import { type HealthApp, type HealthWebhook, responseErrorMessage } from "../../../frontend/health-webhook-queries";
@@ -62,7 +79,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
       toast(await responseErrorMessage(response, g().deleteWebhookFailed), { status: "bad" });
       return;
     }
-    location.assign(ALERTS_PATH);
+    void swapPage(ALERTS_PATH);
   };
   const appsOf = (webhook: HealthWebhook) =>
     webhook.scopeKind === "include"
@@ -96,10 +113,19 @@ export default function SettingsScreen(props: SettingsScreenProps) {
         <Pane label={t().alerts} width={{ min: 300, default: 380 }}>
           <Show
             when={props.webhooks}
-            fallback={<Failed text={`${t().loadFailed} ${t().loadFailedKeep}`} onRetry={() => location.reload()} />}
+            fallback={
+              <Failed
+                illustration={<Illustration name="error" />}
+                text={`${t().loadFailed} ${t().loadFailedKeep}`}
+                onRetry={() => void refreshCurrentPath()}
+              />
+            }
           >
             {(webhooks) => (
-              <Show when={webhooks().length > 0} fallback={<Empty icon="webhook" text={t().noWebhooksDetail} action={add()} />}>
+              <Show
+                when={webhooks().length > 0}
+                fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noWebhooksDetail} inlineAction={add()} />}
+              >
                 <List label={t().alerts}>
                   <For each={webhooks()}>
                     {(webhook) => (
@@ -185,9 +211,9 @@ export default function SettingsScreen(props: SettingsScreenProps) {
               when={props.open === "new" || selected()}
               fallback={
                 <Empty
-                  icon="webhook-off"
+                  illustration={<Illustration name="missing" />}
                   text={`${t().webhookGone}. ${t().webhookGoneDetail}`}
-                  action={{ label: t().alerts, href: ALERTS_PATH }}
+                  inlineAction={{ label: t().alerts, href: ALERTS_PATH }}
                 />
               }
             >

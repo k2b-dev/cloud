@@ -46,11 +46,10 @@ setting is needed.
 
 ## Bounded personal-chat inference
 
-Deploy Core and the platform chat worker together. Startup adds
-`code.chat_turn_budgets` and the `ai_chat_you` policy row. Include the reservation
-table in the Code backup: it survives deletion of the corresponding chat or
-Code. The worker requires Core's `beforeChatTurn` admission callback for
-Code-attributed chat turns; a missing callback refuses execution.
+Deploy Core and the platform chat worker together. The worker requires Core's
+`beforeChatTurn` callback for Code-attributed chat turns. Keep the existing
+Code daily balances, historical turn receipts and `ai.inference_calls` in the
+same database backup. See the [runtime upgrade](/en/docs/operations/build-and-deploy#ai-runtime-upgrade-to-nessi-5).
 
 When adding `ai_chat_you` to an existing installation, startup copies the global
 `ai` requirement and its `admin`/`never` group overrides. Existing rules remain
@@ -60,37 +59,17 @@ queries and inference writes remain available. Startup replaces invalid indexes
 left by interrupted builds and leaves active builds alone. A failed build logs
 a warning and is retried at the next migration; it does not abort startup.
 
-The worker reserves a whole priced turn before its first model request, using
-the actual model profile. It locks owner and Code daily counters in that order,
-the same as synchronous generation. Suspended and resumed turns keep their
-reservation. Ordinary rounds, background compaction and attributed tool inference all
-settle against it; the daily ledger excludes covered turns to avoid double
-charging. The terminal callback releases unused funds, and the runtime sweep
-recovers a missed callback. A failed call without response bytes uses zero or
-its recorded estimate instead of retaining a whole unknown-usage reservation.
-Successful calls without measured usage remain fail-closed: estimated or missing
-usage retains the reservation. With USD 0.68 reserved, two such turns cannot fit
-the USD 1 day; the two-briefing example requires measured provider usage. Unpriced and zero-priced models require the ordinary
-`ai` policy; a priced profile without a known context window cannot start.
-Admission also checks the maximum before queuing a new send. With the unchanged
-USD 1 defaults, a 128k-context model priced at USD 2.50/10 per million and capped
-at 4,096 output tokens per call reserves USD 0.68: 192,000 input tokens plus
-32,000 tokens of input estimation margin, and 12,000 output tokens across the
-turn. After a typical briefing costs USD 0.28, another turn can reserve its
-maximum that day. A maximum above either daily limit returns
-`code_ai_turn_exceeds_daily_budget`, independently of the person's chat quota.
-Choose a less expensive profile or configure daily budgets that fit its maximum.
+Core checks the Code and owner balances before queuing and again when the
+worker takes a turn. Cloud checks them before each model request, including
+repairs, retries, tool calls and compaction. Each attempt uses the reference
+prices saved when it started. Running calls can exceed the remaining balance.
+The next request stops once the known spending reaches the limit.
 
-An existing synchronous generate/decide call may reserve the owner's remaining
-day allowance. A chat that starts while it is reserved fails visibly and
-terminally; it is not silently retried after release. Sequence generation before
-sending when both belong to the same run. The next scheduled run may send again.
-
-Settled reservations follow the existing thirty-day Code ledger retention;
-open reservations and active turns are retained. The migration also adds an
-unfiltered inference turn index, so tool accounting never scans the full ledger
-under its shared admission lock.
-See [Code policy](/en/docs/platform/code-policy#ai-in-a-personal-chat).
+A personal Code chat needs a priced profile and a known context window.
+The worker installs technical limits for the turn. Resuming a turn preserves
+its model, context window and output ceiling. Daily allowances apply across
+turns, including retries. See
+[Code policy](/en/docs/platform/code-policy#ai-in-a-personal-chat).
 
 ## Pages with the owner's data
 
@@ -129,9 +108,9 @@ environment fallback. They complement the
 | `core.code.calls_per_run` | 200 bridge calls | 1–1,000 |
 | `core.code.calls_per_second` | 60 per Code | 1–1,000 |
 | `core.code.database_bytes` | 100 MiB per Code | 1 byte–1 GiB; reserved, no Code database in this release |
-| `core.code.ai_budget_usd` | USD 1 reference cost per generate/decide attempt | 0–100; zero disables generate/decide |
-| `core.code.ai_daily_budget_usd` | USD 1 reference cost per Code per day | 0–100; zero disables AI |
-| `core.code.ai_owner_daily_budget_usd` | USD 1 reference cost per owner per day | 0–100; zero disables AI |
+| `core.code.ai_budget_usd` | 1 accounting unit per run attempt for generation and decisions | 0–100, zero disables generate/decide |
+| `core.code.ai_daily_budget_usd` | 1 accounting unit per Code per day | 0–100, zero disables AI |
+| `core.code.ai_owner_daily_budget_usd` | 1 accounting unit per owner per day | 0–100, zero disables AI |
 | `core.code.concurrency_per_code` | 1 active attempt | 1–100 |
 | `core.code.concurrency_per_owner` | 10 active attempts | 1–1,000 |
 
@@ -185,52 +164,38 @@ Code-started chat turns also consume the daily per-Code and per-owner budgets;
 they do not use the generate/decide per-attempt limit. All three settings are
 installation-wide. Zero disables the corresponding AI path.
 
-Code enforces the per-attempt AI reference budget on `core.ai.generate` and `core.ai.decide` calls,
-alongside the effective group policy for **AI**. Zero refuses before model
-invocation with `code_ai_budget_limit`. The run detail names the exhausted AI
-budget in its notice instead of the general policy message. Each admitted call reserves the smallest remaining allowance across the attempt,
-Code day and owner day atomically; parallel calls cannot spend it again.
-Within an attempt, another AI call is refused with `code_ai_budget_reserved`; wait for the first call before retrying. With the default limits, the full-remainder reservation also allows only one AI call at a time across an owner's Code: concurrent attempts receive a daily-limit refusal until it settles. Calls are not queued. After the
-call, Core accounts the returned model's reference prices and input/output usage,
-and releases the unused reservation. Measured cost can exceed the remainder of
-an already started call; further AI calls are refused once the budget is reached.
-Only one call can be in flight; decision input and output are bounded by the
-selected model's context window. This setting controls admission, rather than
-truncating an admitted model response.
-Known refusals before model execution release the reservation; unknown outcomes
-keep it spent, including an interrupted attempt whose call cannot be settled.
-Models without reference prices do not add cost, like explicitly free models.
-Successful catalog/history reads add no model cost. Zero still blocks all
-`core.ai.*` calls from Code. A new attempt starts its own attempt budget; the daily aggregates remain spent,
-including across automatic retries, new versions and manual reruns. Text and
-structured generation (`core.ai.generate`) use the same reservation path as
-`core.ai.decide`. Generation accounts measured or estimated usage from every provider attempt, including failed structured-output repairs. A quota refusal before any provider attempt costs zero. Missing usage keeps the reservation spent; a terminal failure alone does not prove zero usage.
+The settings keep their historical `_usd` keys and configured numbers.
+They now use the installation's accounting unit. Check their values when
+upgrading. No exchange rate is applied.
 
-Days follow the installation's `app.timezone` (UTC when unset). Settlement
-always uses the admission day, including when a call finishes after midnight.
-The owner aggregate covers all Code of the exact person, resource or
-application; another author or a recreated Code does not reset that owner's
-budget. Deleting run history does not release daily spend. Daily counters are
-kept for the same 30-day history window as finished Code runs and belong in the
-Core database backup.
+Each `core.ai.generate` or `core.ai.decide` request checks the current
+attempt, Code day and owner day. An exhausted attempt returns
+`code_ai_budget_limit`. The two daily limits return `code_ai_daily_budget_limit`
+and `code_ai_owner_daily_budget_limit` respectively. The run detail names the
+limit. A new generation gets a fresh attempt allowance. Starting another
+version, repeating a run or deleting run history cannot reset daily spend.
 
-A Code read (`core.code.read`) reports the Code's day as `code.ai`:
-`spentUsd` is the settled and reserved reference cost of the installation
-calendar day, by the same arithmetic as admission, and `limitUsd` is
-`core.code.ai_daily_budget_usd`. `spentUsd` is null while a priced call has no
-known cost, because admission then refuses the Code's chat runs. The Code page
-shows it under **Quota** as “AI today”, to readers as well as editors.
+Cloud checks known reference charges before dispatch. With 0.02 left, an
+attempt that costs 0.05 can finish and the next attempt stops. Other calls
+already running can also finish. Technical limits, permissions, and user
+allowances still apply. Read-only catalog and history operations incur no
+model cost.
 
-`code_ai_daily_budget_limit` means the Code's daily allowance is spent or
-reserved; `code_ai_owner_daily_budget_limit` means the same for its owner.
-The run detail names the limit in DE/EN. Wait for running calls to settle or
-the next installation calendar day, or review the configured limit. Do not
-rerun repeatedly: a new attempt cannot reset these counters. As with the
-existing attempt budget, this is reference-cost admission, not a hard provider
-billing cap: measured cost of already admitted inference can exceed its
-reservation. Unpriced models add no reference cost.
-Person/service-account AI allowance still applies.
-Gustav chat and direct `cld` capability calls do not use the Code run budget.
+Each provider attempt records its own usage, including failed repairs and
+partial output on cancellation. A refusal before dispatch costs zero. An
+unmeasured attempt stays unknown when there is no estimate. It does not
+consume the remaining balance. Prices and the provider's separate reported
+charge are described in [AI usage](/en/docs/ai/usage-and-feedback).
+
+Days follow `app.timezone`, with UTC as the default. Each call belongs to the
+day it starts, including when it finishes after midnight. An owner's
+allowance covers all Code of that person, resource, or application.
+
+`core.code.read` returns the Code's day as `code.ai` with `spent`, `limit`
+and `unit`. Replace reads of `spentUsd` and `limitUsd` with these fields.
+`spent` is null when a final cost is unknown. The Code page displays the
+day under **Quota**. Direct Gustav chat and direct CLI calls have their own
+allowance checks outside Code.
 
 ## Inspect policy pause work
 
@@ -285,13 +250,10 @@ setting or database migration is required.
 
 SDK tools use the same per-call authorization, approval and durable call log as
 direct Code. File viewer calls and owning-app source reads consume the existing
-call limit. Model steps and vision fallback reserve their worst-case priced
-cost from the admitted AI reservation before contacting a provider; the final
-settlement includes every model used. Unknown usage keeps the reservation
-spent. The existing run deadline bounds the entire loop. Policy changes and
-version approvals are checked before subsequent model steps. Owning applications
-recheck resource grants on actual tool and source-file calls.
-
+call limit. Each model step and vision fallback checks known spending before
+dispatch. The run deadline bounds the entire loop. Policy changes and version
+approvals are checked before subsequent model steps. Owning applications
+recheck resource grants on tool and source-file calls.
 
 SDK execution calls use the existing 240-second long-call transport window,
 separate from the runner's short bootstrap and heartbeat timeout. The run's
@@ -299,9 +261,3 @@ abort signal still cancels the request, and ordinary capability deadlines
 continue to apply (45 seconds per query). A model loop must fit that query
 window as well as its remaining run time; use a faster model, fewer steps or
 separate explicit Code calls when it cannot.
-
-Model loops reserve each priced provider step against the model's full configured
-context window and bounded output. Token estimates, especially image estimates,
-are not spending ceilings. Choose a priced model with a configured context window
-and a Code allowance that covers that worst case. Settlement uses actual usage;
-unknown usage keeps the reservation spent.

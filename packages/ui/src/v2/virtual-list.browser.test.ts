@@ -2487,6 +2487,31 @@ for (const width of [1440, 390])
     );
   });
 
+test("a focused checkbox in the second phone row stays in place while scrolling to the next batch", async () => {
+  await withPage(
+    { mode: "table", initial: 50, total: 80, paging: true, selectable: true },
+    async (page) => {
+      const box = page.locator('.k2-table-phone [data-virtual-index="1"] input[type="checkbox"]');
+      await box.check();
+      await box.focus();
+      await settled(page);
+      await box.evaluate((input) => input.addEventListener("blur", () => input.setAttribute("data-blurred", "")));
+      await scroll(page, 100000);
+      expect(await scroller(page).evaluate((element) => element.scrollTop)).toBeGreaterThan(1500);
+      expect(await box.getAttribute("data-blurred")).toBeNull();
+      expect(await box.evaluate((element) => document.activeElement === element)).toBe(true);
+      await page.waitForFunction(() => window.__virtual.calls === 1);
+      await page.evaluate(() => window.__virtual.release());
+      await scroll(page, 100000);
+      await page.locator(".k2-table-phone").getByText("Entry 79", { exact: true }).waitFor();
+      expect(await box.isChecked()).toBe(true);
+    },
+    390,
+    false,
+    true,
+  );
+});
+
 test("tree root paging uses the query slice on the phone", async () => {
   await withPage(
     { mode: "tree", initial: 50, total: 80, paging: true },

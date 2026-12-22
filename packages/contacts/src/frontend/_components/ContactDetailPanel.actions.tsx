@@ -1,5 +1,5 @@
 import type { GeoAvailabilityData } from "@k2b/cloud/contracts/geo";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { announce, dialogCore, panelDialogOptions, prompts, type ToastHandle, toast, useLocale } from "@k2b/ui";
 import { type Accessor, createEffect, createMemo, onCleanup, type Setter } from "solid-js";
@@ -82,7 +82,7 @@ export const createContactDetailActions = (config: {
       return await response.json();
     },
     onSuccess: (moved) => {
-      if (!disposed) navigateTo(contactOutcomeHref(moved, "moved"));
+      if (!disposed) void swapPage(contactOutcomeHref(moved, "moved"));
     },
     onError: (error, intent) => {
       if (intent) reportFailure(error, () => moveMutation.mutate(intent));

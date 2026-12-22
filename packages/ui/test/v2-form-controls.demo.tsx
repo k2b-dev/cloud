@@ -33,7 +33,7 @@ import {
 declare global {
   interface Window {
     __deeds?: string[];
-    /** While set, reading a picked image waits for this promise (a slow conversion). */
+    /** While set, reading a picked image or saving a tag waits for this promise. */
     __k2Gate?: Promise<void>;
   }
 }
@@ -45,11 +45,16 @@ const did = (deed: string) => {
 export function Demo() {
   const [session, setSession] = createSignal("7 Tage");
   const [tags, setTags] = createSignal(["werkstatt.example"]);
+  const [labels, setLabels] = createSignal(["Archiv"]);
+  const [savingLabels, setSavingLabels] = createSignal(false);
+  const [labelError, setLabelError] = createSignal<string>();
   const [image, setImage] = createSignal<string | null>(null);
   const [dim, setDim] = createSignal(30);
   const [accent, setAccent] = createSignal("#b45309");
   const [banner, setBanner] = createSignal<string | null>(null);
   const [zoom, setZoom] = createSignal(30);
+  const [original, setOriginal] = createSignal(20);
+  const [locked, setLocked] = createSignal(false);
   const [notify, setNotify] = createSignal<string[]>(["mail"]);
   const [people, setPeople] = createSignal(["Anna Berg", "Jonas Wolf"]);
   return (
@@ -135,6 +140,30 @@ export function Demo() {
                 did(`tags:${values.join(",")}`);
               }}
               placeholder="z. B. firma.example"
+            />
+          </Field>
+          <Field name="labels" label="Schlagwörter" error={labelError()}>
+            <TagsInput
+              value={labels()}
+              suggestions={["Frühling", "Jahresende"]}
+              disabled={savingLabels()}
+              onDone={() => did("labels:done")}
+              onChange={async (values) => {
+                did(`labels:${values.join(",")}`);
+                setLabelError(undefined);
+                if (window.__k2Gate) {
+                  setSavingLabels(true);
+                  try {
+                    await window.__k2Gate;
+                  } catch {
+                    setLabelError("Schlagwort nicht gespeichert.");
+                    return;
+                  } finally {
+                    setSavingLabels(false);
+                  }
+                }
+                setLabels(values.map((value) => value.replace(/\s+/gu, " ").normalize("NFC")));
+              }}
             />
           </Field>
           <Field name="logo" label="Logo">
@@ -254,14 +283,14 @@ export function Demo() {
               <TagsInput type="email" value={["anna.berg@werkstatt.example"]} />
             </Field>
             <Field name="cc" label="Kopie">
-              <TagsInput type="email" max={3} />
+              <TagsInput type="email" max={3} onDone={() => did("cc:done")} />
             </Field>
             {/* addresses with suggestions to pick from while typing */}
             <Field name="bcc" label="Weitere Empfänger">
               <TagsInput type="email" suggestions={["lea@werkstatt.example", "tom@werkstatt.example"]} />
             </Field>
             <Field name="locked" label="Gesperrte Server">
-              <TagsInput value={["mx9.example"]} disabled />
+              <TagsInput value={["mx9.example"]} disabled onDone={() => did("locked:done")} />
             </Field>
             <Field name="banner" label="Banner" required>
               <ImageInput
@@ -274,10 +303,20 @@ export function Demo() {
               />
             </Field>
             <Field name="level" label="Stufe" hint="Wie stark abgedunkelt wird.">
-              <Slider value={30} step={10} />
+              <Slider value={30} step={10} resetValue={0} onCommit={(value) => did(`level:${value}`)} />
             </Field>
             <Field name="zoom" label="Zoom">
-              <Slider value={zoom()} onChange={setZoom} step={10} />
+              <Slider
+                value={zoom()}
+                onChange={(value) => {
+                  setZoom(value);
+                  did(`zoom:${value}`);
+                }}
+                onCommit={(value) => did(`saved:${value}`)}
+                step={10}
+                resetValue={original()}
+                disabled={locked()}
+              />
             </Field>
             <Field name="tone" label="Ton">
               <ColorInput value="#000000" />
@@ -285,6 +324,15 @@ export function Demo() {
           </Band>
         </form>
         <Section title="Fragen">
+          <Button
+            onClick={() => {
+              setOriginal(80);
+              setZoom(60);
+            }}
+          >
+            Foto wechseln
+          </Button>
+          <Button onClick={() => setLocked(!locked())}>Zoom sperren</Button>
           <Disclosure title="Was passiert mit laufenden Sitzungen?">
             <Text type="body">Sie gelten bis zu ihrem Ende weiter.</Text>
           </Disclosure>

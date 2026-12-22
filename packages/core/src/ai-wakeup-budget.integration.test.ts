@@ -5,12 +5,7 @@ import { coreSettings } from "@k2b/cloud/services";
 import { aiModelFixture } from "../../../scripts/fixtures/code-platform";
 import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 import { checkWakeupChatBudget } from "./ai-chat-budget";
-import {
-  CodeChatBudgetError,
-  checkAutomationChatBudget,
-  reserveCodeChatTurnBudget,
-  settleCodeChatTurnBudget,
-} from "./code/chat-turn-budget";
+import { CodeChatBudgetError, checkAutomationChatBudget, installCodeChatBudget } from "./code/chat-turn-budget";
 import { CODE_AI_DEFAULT_DAILY_BUDGET_USD, CODE_SETTINGS, codeSettings } from "./code/settings";
 
 const owner = "5c000000-0000-4000-8000-000000000001";
@@ -27,7 +22,7 @@ suiteFor(
   "database",
   "valkey",
   "nats",
-)("alarms reuse automation day and turn reservations", () => {
+)("alarms reuse automation day and turn limits", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   let budgetSettings: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
   let globalSettings: ReturnType<typeof spyOn<typeof coreSettings, "get">>;
@@ -57,7 +52,7 @@ suiteFor(
     expect(new AiWakeupBudgetError("code_ai_budget_unknown").code).toBe("code_ai_budget_unknown");
   });
 
-  test("alarms share the Code owner's day: a waiting turn checks but a worker reserves", async () => {
+  test("alarms share the Code owner's day: a waiting turn and a worker see the same confirmed costs", async () => {
     const chat = await aiConversations.createConversation({ ownerUserId: owner });
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: chat.id,
@@ -68,20 +63,16 @@ suiteFor(
     const admission = { turnId: turn.id, codeId: "wakeup:alarm", ownerUserId: owner, profile };
     await sql.begin((db) => checkAutomationChatBudget(admission, db, limits, at));
     expect(await sql`SELECT 1 FROM code.chat_turn_budgets WHERE turn_id=${turn.id}::uuid`).toHaveLength(0);
-    await sql.begin((db) => reserveCodeChatTurnBudget(admission, db, limits, at));
-    const [reserved] = await sql<{ reserved: string }[]>`SELECT reserved::text FROM code.chat_turn_budgets WHERE turn_id=${turn.id}::uuid`;
-    expect(Number(reserved?.reserved)).toBe(0.68);
-    // A Code and a second alarm both see the same already-reserved owner counter.
-    for (const codeId of ["c_another", "wakeup:another"])
-      await expect(sql.begin((db) => checkAutomationChatBudget({ ...admission, codeId }, db, limits, at))).rejects.toBeInstanceOf(
+    await sql.begin((db) => installCodeChatBudget(admission, db, limits, at));
+    await sql.begin((db) => installCodeChatBudget(admission, db, limits, at));
+    await sql.begin((db) => checkAutomationChatBudget({ ...admission, codeId: "c_another" }, db, limits, at));
+    expect(await sql`SELECT 1 FROM code.ai_daily_budget`).toHaveLength(0);
+    await sql`INSERT INTO ai.inference_calls(id,request_id,user_id,model_profile_id,provider_model,turn_id,kind,task,started_at,finished_at,lease_expires_at,code_id,automation_owner,cost,status)
+      VALUES(gen_random_uuid(),'alarm/1',${owner}::uuid,'alarm','alarm',${turn.id}::uuid,'chat','chat',${at},${at},${at},${admission.codeId},json_build_array('person',${owner}::text)::text,2,'ok')`;
+    for (const id of ["c_another", "wakeup:another"])
+      await expect(sql.begin((db) => checkAutomationChatBudget({ ...admission, codeId: id }, db, limits, at))).rejects.toBeInstanceOf(
         CodeChatBudgetError,
       );
-    // A worker retry reuses its own reservation, instead of spending twice.
-    await sql.begin((db) => reserveCodeChatTurnBudget(admission, db, limits, at));
-    expect(await sql`SELECT 1 FROM code.chat_turn_budgets WHERE turn_id=${turn.id}::uuid`).toHaveLength(1);
-    await sql`UPDATE ai.turns SET status='completed' WHERE id=${turn.id}::uuid`;
-    await sql.begin((db) => settleCodeChatTurnBudget(turn.id, db));
-    // No provider was called: finalization releases the whole reservation through the normal settlement.
-    await sql.begin((db) => checkAutomationChatBudget({ ...admission, codeId: "c_another" }, db, limits, at));
+    await sql.begin((db) => checkAutomationChatBudget(admission, db, limits, new Date("2026-11-19T12:00:00Z")));
   });
 });

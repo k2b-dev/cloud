@@ -1,5 +1,5 @@
 import { SaxesParser } from "saxes";
-import type { CamtParseOptions, CamtXmlElement } from "./camt-types";
+import type { CamtLimits, CamtXmlElement } from "./camt-types";
 import type { FinanceIssue } from "./common";
 
 export const camtNamespace = "urn:iso:std:iso:20022:tech:xsd:camt.052.001.08";
@@ -11,7 +11,7 @@ export class CamtReadError extends Error {
 export type CamtLocation = { path: (string | number)[]; line: number; column: number };
 
 /** Strict XML parsing, with no DTD/entity resolution and bounded tree construction. */
-export function readCamtXml(xml: string, options: CamtParseOptions = {}) {
+export function readCamtXml(xml: string, options: CamtLimits = {}) {
   const limits = { maxCharacters: 10 * 1024 * 1024, maxElements: 250_000, maxDepth: 64, ...options };
   for (const [key, value] of Object.entries(limits)) {
     if (!Number.isSafeInteger(value) || value < 1)

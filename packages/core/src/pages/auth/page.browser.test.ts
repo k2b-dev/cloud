@@ -303,6 +303,46 @@ const venuePolicy = {
 };
 
 describe("sign-in page in a browser", () => {
+  test("switching credentials and waiting for a passkey keep one line above the form", async () => {
+    policy = venuePolicy;
+    for (const locale of ["de", "en"] as const) {
+      const t = authMessages.resolve([locale]).t;
+      for (const view of [{ ...phone, width: 320 }, phone, desktop]) {
+        const tops = new Set<number>();
+        for (const query of [forms.login, forms.password, forms.app, "?redirectTo=%2Fme%2Fsecurity%3Freauthenticate%3D1"]) {
+          const tab = await open(view, query, { locale });
+          try {
+            await settled(tab);
+            const states = await tab.locator("main .cv-lede").evaluate((lede, waiting) => {
+              const next = lede.nextElementSibling!;
+              const measure = () => {
+                const text = document.createRange();
+                text.selectNodeContents(lede);
+                const box = text.getBoundingClientRect();
+                const bounds = lede.getBoundingClientRect();
+                return {
+                  oneLine: text.getClientRects().length === 1,
+                  fits: box.left >= bounds.left - 0.5 && box.right <= bounds.right + 0.5,
+                  top: next.getBoundingClientRect().top,
+                };
+              };
+              const before = measure();
+              lede.textContent = waiting;
+              return [before, measure()];
+            }, t.passkeyLede);
+            for (const state of states) {
+              expect(state.oneLine && state.fits, `${locale} ${view.width} ${query}`).toBe(true);
+              tops.add(state.top);
+            }
+          } finally {
+            await tab.close();
+          }
+        }
+        expect([...tops], `${locale} ${view.width}`).toHaveLength(1);
+      }
+    }
+  }, 120_000);
+
   for (const [view, theme] of [
     [desktop, "light"],
     [desktop, "dark"],

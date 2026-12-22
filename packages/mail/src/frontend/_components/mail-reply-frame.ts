@@ -1,6 +1,7 @@
 import type { DropdownItem } from "@k2b/ui";
 import type { MenuChoiceItem, MenuEntry, MenuItem } from "@k2b/ui/v2";
 import type { Accessor, JSX } from "solid-js";
+import type { MailTextEditorActions } from "./MailTextEditor";
 
 /**
  * Another presentation of the reply box's open draft, chosen by its host (the Mail v2). The composer keeps every
@@ -11,9 +12,23 @@ import type { Accessor, JSX } from "solid-js";
 export type MailReplyFrame = {
   /** Capture the conversation and revision when entering note mode, before someone else edits it. */
   summaryWriter?: () => ((body: string) => Promise<void>) | undefined;
-  noteActions?: (actions: { disabled: Accessor<boolean>; busy: Accessor<boolean>; save: () => void; summarize: () => void }) => JSX.Element;
+  summary?: Accessor<boolean>;
+  teamOnly?: Accessor<string>;
+  summaryLabel?: Accessor<string>;
+  summaryPlaceholder?: Accessor<string>;
+  reveal?: () => void;
+  fold?: () => void;
+  noteActions?: (actions: {
+    disabled: Accessor<boolean>;
+    busy: Accessor<boolean>;
+    format: MailTextEditorActions["format"];
+    discard: () => void;
+    save: () => void;
+    summarize: () => void;
+  }) => JSX.Element;
   render: (parts: MailReplyFrameParts) => JSX.Element;
   modes?: (state: {
+    method: MailReplyFrameChoice;
     mailLabel: Accessor<string>;
     mailIcon: Accessor<string>;
     note: Accessor<boolean>;
@@ -76,11 +91,19 @@ export type MailReplyFrameParts = {
   mode: MailReplyFrameChoice & { icon: () => string };
   /** The To field: the recipients as removable chips, typed addresses and suggestions. */
   to: JSX.Element;
+  recipients: Accessor<string>;
+  copies: Accessor<number>;
+  resume: () => void;
+  preview: () => void;
+  previewLabel: () => string;
+  fields: (hide: (field: string, run: () => void) => JSX.Element) => JSX.Element;
   /** The sender the reply goes out from; its menu when more than one verified sender can send. */
-  sender: () => { text: string; choice: MailReplyFrameChoice | null } | null;
+  sender: () => { text: string; address: string; choice: MailReplyFrameChoice | null } | null;
   /** Someone else writing along in a shared draft. */
   peers: JSX.Element;
   ccShown: Accessor<boolean>;
+  bccShown: Accessor<boolean>;
+  showBcc: () => void;
   showCc: () => void;
   /** The lines above the text: a suggestion, one-time lines, Cc and Bcc, the subject, and why the draft waits. */
   top: JSX.Element;
@@ -103,6 +126,7 @@ export type MailReplyFrameParts = {
    * "Write large": the same draft moves into a maximized window with the conversation and preview beside it; making it
    * smaller brings it back here with the caret where it stood. The frame shows it at the end of its head.
    */
+  detach: () => void;
   writeLarge: { label: () => string; disabled: () => boolean; run: () => void };
   /** What happens to the text right now (saving, saved, offline, uploading), at its fixed place; a phone shows the symbol. */
   status: JSX.Element;

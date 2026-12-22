@@ -5,6 +5,7 @@ import type { BaseCaller } from "../../../v2/access";
 import { baseCaller } from "../../../v2/access";
 import { gridsLive } from "../../../v2/live";
 import { recordView } from "../../../v2/record-views";
+import { gridsPageContext, tableIdentity } from "../../../v2/resource-context";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
 import { startBaseCode } from "../code/code-nav";
@@ -52,11 +53,19 @@ export default ssr<AuthContext>(async (c) => {
   const title = view.data.record
     ? recordTitle(table, view.data.record, titles, view.data.titleField)
     : t.newRecordTitle({ record: table.recordName });
+  const tableId = tableIdentity(view.data.base, view.data.table.name);
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={belowTable(base.id, table, `${title} · ${table.name}`)}>
+    <Layout
+      context={gridsPageContext(base.id, tableId, view.data.record?.id)}
+      c={c}
+      fullWidth
+      ui="v2"
+      title={belowTable(base.id, table, `${title} · ${table.name}`)}
+    >
       <RecordScreen
         base={base}
         table={table}
+        tableId={tableId}
         record={view.data.record}
         start={start}
         titles={view.data.titles}

@@ -59,6 +59,23 @@ render(
         ]}
       />
       <Chart kind="sparkline" class="trend-spark" style={{ height: "30px", width: "160px" }} data={[3, 5, 4, 8, 9]} />
+      <Chart.Heatmap
+        class="heat"
+        style={{ height: "175px" }}
+        data={[
+          { x: "9–12", y: "Fri", value: 3 },
+          { x: "12–15", y: "Fri", value: 300 },
+        ]}
+      />
+      <Chart.Treemap
+        class="inventory"
+        style={{ height: "220px" }}
+        groups={["Computers", "Displays"]}
+        data={[
+          { label: "Laptops", group: "Computers", value: 24000 },
+          { label: "Monitors", group: "Displays", value: 13000 },
+        ]}
+      />
       {/* 28 weekly dates drawn once at 480 px and stretched, as a server drawing in a narrow and a wide box. */}
       {(["time-narrow", "time-wide"] as const).map((name) => (
         <div class="k2b-chart" style={{ height: "220px", width: name === "time-narrow" ? "300px" : "900px" }}>

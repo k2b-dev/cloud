@@ -1,6 +1,5 @@
-import { Dropdown, type DropdownSection, prompts, useLocale } from "@k2b/ui";
+import { Dropdown, type DropdownSection, useLocale } from "@k2b/ui";
 import { createMemo, Show } from "solid-js";
-import { registerMailtoHandler } from "./mail-compose-route";
 import { createMailRefresh } from "./mail-refresh";
 import { mailSidebarMessages } from "./mail-sidebar-messages";
 
@@ -13,7 +12,6 @@ export type MailboxMenuOptions = {
   canAdmin: boolean;
   /** The person sees only the conversations assigned to them; every entry here needs mailbox-wide access. */
   assignedOnly: boolean;
-  managementOpening: "health" | "links" | "remote-content" | "subscriptions" | null;
   settingsOpening: boolean;
   detailsOpening: boolean;
   onOpenDetails: () => void;
@@ -21,7 +19,7 @@ export type MailboxMenuOptions = {
   onOpenSharedLinks: () => void;
   onOpenRemoteContent: () => void;
   onOpenSubscriptions: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: "browser") => void;
 };
 
 type MailboxMenuItem = DropdownSection["items"][number] & { id: string };
@@ -35,19 +33,6 @@ export function createMailboxMenu(options: () => MailboxMenuOptions) {
   const locale = useLocale();
   const messages = createMemo(() => mailSidebarMessages.resolve([locale()]).t);
   const refresh = createMailRefresh(options, messages);
-
-  const registerEmailLinks = async () => {
-    const result = registerMailtoHandler(navigator, window.location.origin);
-    if (result.kind === "requested") {
-      await prompts.alert(messages().browserHandlerInstructions, { title: messages().checkBrowser });
-      return;
-    }
-    if (result.kind === "unsupported") {
-      await prompts.alert(messages().handlerUnsupported, { title: messages().emailLinksUnsupported });
-      return;
-    }
-    await prompts.error(messages().emailLinkRegistrationFailed, { title: messages().couldNotRegisterEmailLinks });
-  };
 
   const sections = (): MailboxMenuSection[] => {
     const current = options();
@@ -70,7 +55,7 @@ export function createMailboxMenu(options: () => MailboxMenuOptions) {
                 { id: "health", label: t.mailboxHealth, icon: "ti ti-heartbeat", action: current.onOpenHealth },
               ]
             : []),
-          { id: "settings", label: t.settings, icon: "ti ti-settings", action: current.onOpenSettings },
+          { id: "settings", label: t.settings, icon: "ti ti-settings", action: () => current.onOpenSettings() },
         ],
       },
       {
@@ -92,14 +77,14 @@ export function createMailboxMenu(options: () => MailboxMenuOptions) {
       },
       {
         sectionLabel: t.thisBrowser,
-        items: [{ id: "email-links", label: t.emailLinkSetup, icon: "ti ti-link", action: () => void registerEmailLinks() }],
+        items: [{ id: "email-links", label: t.emailLinkSetup, icon: "ti ti-link", action: () => current.onOpenSettings("browser") }],
       },
     ];
   };
   /** A dialog's code can still be loading: the trigger keeps its place and focus and shows progress. */
   const busy = () => {
     const current = options();
-    return current.managementOpening !== null || current.settingsOpening || current.detailsOpening || refresh.busy;
+    return current.settingsOpening || current.detailsOpening || refresh.busy;
   };
   return { sections, busy, refresh };
 }

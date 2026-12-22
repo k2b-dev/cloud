@@ -1,4 +1,4 @@
-import { isComposingKey } from "@k2b/stdlib/browser";
+import { onResizeEscape, resizeKey } from "../internal/resize-key";
 import { suppressTextSelection } from "../internal/text-selection";
 
 export type ResizeSeparatorOptions = {
@@ -35,7 +35,9 @@ export function attachResizeSeparator(element: HTMLElement, options: ResizeSepar
     direction();
   };
   syncCue();
-  let drag: { id: number; start: number; value: number; current: number; armed: boolean; releaseSelection: () => void } | undefined;
+  let drag:
+    | { id: number; start: number; value: number; current: number; armed: boolean; releaseSelection: () => void; stopEscape: () => void }
+    | undefined;
   const resize = (raw: number) => {
     const value = clamp(raw);
     setAria(value);
@@ -47,6 +49,7 @@ export function attachResizeSeparator(element: HTMLElement, options: ResizeSepar
     const ended = drag;
     drag = undefined;
     element.removeAttribute("data-active");
+    ended.stopEscape();
     ended.releaseSelection();
     if (element.hasPointerCapture?.(ended.id)) element.releasePointerCapture(ended.id);
     options.onDragChange?.(false);
@@ -66,6 +69,7 @@ export function attachResizeSeparator(element: HTMLElement, options: ResizeSepar
       current: options.value(),
       armed: false,
       releaseSelection: suppressTextSelection(event.pointerId),
+      stopEscape: onResizeEscape(element.ownerDocument, cancel),
     };
     element.setPointerCapture?.(event.pointerId);
     element.dataset.active = "true";
@@ -93,21 +97,16 @@ export function attachResizeSeparator(element: HTMLElement, options: ResizeSepar
     if (!drag) options.onReset?.();
   };
   const key = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || isComposingKey(event) || event.altKey || event.ctrlKey || event.metaKey || drag) return;
-    if (event.key === "Enter" && options.onReset) {
+    const key = resizeKey(event, vertical());
+    if (key === undefined || key === "Escape" || drag) return;
+    if (key === "Enter") {
+      if (!options.onReset) return;
       event.preventDefault();
       reset();
       return;
     }
-    const decrease = vertical() ? "ArrowLeft" : "ArrowUp";
-    const increase = vertical() ? "ArrowRight" : "ArrowDown";
     const step = event.shiftKey ? (options.largeStep ?? (options.step ?? 1) * 4) : (options.step ?? 1);
-    let value: number;
-    if (event.key === "Home") value = options.min;
-    else if (event.key === "End") value = options.max;
-    else if (event.key === decrease || event.key === increase)
-      value = options.value() + (event.key === increase ? 1 : -1) * direction() * step;
-    else return;
+    const value = key === "Home" ? options.min : key === "End" ? options.max : options.value() + key * direction() * step;
     event.preventDefault();
     const resized = resize(value);
     options.onResizeEnd?.(resized);

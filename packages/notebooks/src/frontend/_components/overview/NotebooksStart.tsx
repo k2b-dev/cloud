@@ -1,3 +1,4 @@
+import { listenPopState, replaceUrl } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { Pane, Text, type TilePreview, Tiles, Workspace } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount } from "solid-js";
@@ -59,15 +60,10 @@ export default function NotebooksStart(props: {
   const [creating, setCreating] = createSignal<NewNotebookSource | null>(sourceOf(props.open));
   // whether this page put the dialog into the history: then closing it goes back, so back never reopens it
   let pushed = false;
-  const open = (id: string) => {
-    setCreating(sourceOf(id));
-    window.history.pushState(window.history.state, "", startUrl(id));
-    pushed = true;
-  };
   const close = () => {
     setCreating(null);
     if (pushed) window.history.back();
-    else window.history.replaceState(window.history.state, "", startUrl(null));
+    else replaceUrl(startUrl(null));
     pushed = false;
   };
   onMount(() => {
@@ -75,8 +71,8 @@ export default function NotebooksStart(props: {
       pushed = false;
       setCreating(sourceOf(new URL(window.location.href).searchParams.get("new")));
     };
-    window.addEventListener("popstate", follow);
-    onCleanup(() => window.removeEventListener("popstate", follow));
+    const stopFollowing = listenPopState(follow);
+    onCleanup(() => stopFollowing());
   });
   const ways = () => [
     { id: BLANK, name: t().blankNotebook, icon: "plus", pageCount: props.blankPageCount, preview: props.blankPreview },
@@ -107,7 +103,11 @@ export default function NotebooksStart(props: {
               // a template without a table or page text still shows its sign there, so all cards keep one shape
               preview: way.preview ?? { icon: way.icon },
               href: `/app/notebooks?new=${encodeURIComponent(way.id)}`,
-              onNavigate: () => open(way.id),
+              onNavigate: ({ push }) => {
+                push(startUrl(way.id).href, { scroll: "manual" });
+                pushed = true;
+                setCreating(sourceOf(way.id));
+              },
             }))}
           />
         </Pane>
@@ -117,7 +117,8 @@ export default function NotebooksStart(props: {
         source={creating()}
         onClose={close}
         onLeave={() => {
-          window.history.replaceState(window.history.state, "", startUrl(null));
+          setCreating(null);
+          replaceUrl(startUrl(null));
           pushed = false;
         }}
       />

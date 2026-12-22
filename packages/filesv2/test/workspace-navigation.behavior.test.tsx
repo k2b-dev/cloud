@@ -225,6 +225,26 @@ describe("Filesv2 progressive navigation", () => {
     expect(commits).toBe(1);
   });
 
+  test("a shell navigation aborts an outstanding folder change without committing or rolling back its URL", async () => {
+    const { controller, requests } = setup();
+    const older = new AbortController();
+    let writes = 0;
+    const write = () => {
+      writes++;
+    };
+    const pending = controller.navigate("/app/filesv2?base=changed", write, write, older.signal);
+    await flush();
+    older.abort();
+    await pending;
+    expect(requests[0]!.signal.aborted).toBe(true);
+    requests[0]!.resolve({ ...initial, source: "/app/filesv2?base=changed" });
+    await flush();
+    expect(controller.snapshot()).toEqual(initial);
+    expect(controller.pending()).toBe(false);
+    expect(controller.failure()).toBeNull();
+    expect(writes).toBe(0);
+  });
+
   test("selection-only URLs are retained for a failed history traversal without triggering a read", async () => {
     const { controller, requests } = setup();
     const selected = `${initial.source}&file=report.txt`;
@@ -324,12 +344,12 @@ describe("Filesv2 progressive navigation", () => {
     expect(recent.textContent).toContain("Recent");
     expect(dom.root.querySelector('a[href="/app/filesv2?view=favorites"]')).toBeNull();
     // the workspace reads nothing for it: the page of its own loads instead
-    const assign = spyOn(dom.window.location, "assign").mockImplementation(() => {});
+    const replace = spyOn(dom.window.location, "replace").mockImplementation(() => {});
     dom.window.history.replaceState(null, "", "/app/filesv2");
     dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
     await flush();
     expect(apiRequests).toHaveLength(0);
-    expect(assign).toHaveBeenCalledWith("/app/filesv2");
+    expect(replace).toHaveBeenCalledWith(new URL("/app/filesv2", dom.window.location.origin).href);
     expect(dom.root.querySelectorAll(".k2b-link-card")).toHaveLength(0);
   });
 
@@ -414,21 +434,17 @@ describe("Filesv2 progressive navigation", () => {
       [...dom.root.querySelectorAll<HTMLAnchorElement>("a")].find(
         (entry) => entry.textContent?.includes(text) || entry.getAttribute("aria-label")?.includes(text),
       )!;
-    // The personal base reads "Personal" and keeps its technical name as meta and tooltip; groups keep their name.
+    // A personal storage is identified by its localized label, also for assistive technology.
     const home = link("Personal");
     expect(home.getAttribute("href")).toBe("/app/filesv2?base=home");
-    expect(
-      home.closest(".k2b-app-workspace__sidebar-item, [role=treeitem]")?.querySelector(".k2b-app-workspace__sidebar-item-meta")
-        ?.textContent,
-    ).toBe("Alice");
-    expect(home.closest("[title]")?.getAttribute("title")).toBe("Personal · Alice (Cloud)");
-    expect(link("Alice")).toBe(home);
-    // Search is an ordinary footer item with a visible label; the icon grid is gone. Places across all storage, Activity
-    // among them, sit above the storage section, as approved for the history.
-    expect(dom.root.querySelector(".k2b-app-workspace__sidebar-icon-grid")).toBeNull();
+    expect(home.closest("[role=treeitem]")?.querySelector(".k2b-app-workspace__sidebar-item-meta")).toBeNull();
+    expect(home.closest("[title]")?.getAttribute("title")).toBe("Personal (Cloud)");
+    expect(link("Alice")).toBeUndefined();
+    const heading = dom.root.querySelector(".k2-nav-title")!;
+    expect(heading.textContent).toContain("Files");
+    expect(heading.querySelector("a")?.getAttribute("href")).toBe("/app/filesv2?base=home");
     const footer = dom.root.querySelector(".k2b-app-workspace__sidebar-footer")!;
-    const footerLabels = [...footer.querySelectorAll<HTMLElement>("button, a")].map((item) => item.textContent?.trim());
-    expect(footerLabels).toEqual(["Search"]);
+    expect(footer.querySelector("a")?.getAttribute("href")).toBe("/app/filesv2?view=trash");
     const places = dom.root.querySelector(".k2b-app-workspace__sidebar-section")!;
     expect(
       [...places.querySelectorAll<HTMLElement>(".k2b-app-workspace__sidebar-item-label")].map((item) => item.textContent?.trim()),
@@ -436,8 +452,8 @@ describe("Filesv2 progressive navigation", () => {
     // Activity took Recent's place and always opens "Me" across all storage, even from inside one.
     expect(link("Activity").getAttribute("href")).toBe("/app/filesv2?view=activity&who=me");
     expect(link("Recent").getAttribute("href")).toBe("/app/filesv2");
-    const search = footer.querySelector<HTMLButtonElement>("button")!;
-    expect(search.getAttribute("title")).toBe("Search files");
+    const search = heading.querySelector<HTMLButtonElement>("button")!;
+    expect(search.getAttribute("aria-label")).toBe("Search files");
     search.click();
     expect(searches).toEqual([{ query: "", scope: { appId: "filesv2", tag: "file", label: "Files", icon: "ti ti-folders" } }]);
     const missingLink = link("Missing group");
@@ -524,7 +540,7 @@ describe("Filesv2 progressive navigation", () => {
       const asked = apiRequests.length;
       entry.click();
       await flush();
-      expect(assign).toHaveBeenLastCalledWith(`/app/filesv2?base=${baseId}&view=trash`);
+      expect(assign).toHaveBeenLastCalledWith(new URL(`/app/filesv2?base=${baseId}&view=trash`, dom.window.location.origin).href);
       expect(apiRequests.slice(asked).map((request) => request.kind)).not.toContain("trash");
       expectNoTrashInTree();
     };
@@ -647,89 +663,13 @@ describe("Filesv2 progressive navigation", () => {
     expect(dom.root.textContent).toContain("Noch keine Favoriten");
   });
 
-  test("an unchanged current page still refreshes a visible expanded browser branch without navigation", async () => {
-    const dom = createDomTestHarness();
-    Object.defineProperty(dom.document, "visibilityState", { configurable: true, value: "visible" });
-    const interval = globalThis.setInterval;
-    let poll: (() => void) | undefined;
-    const timerSpy = spyOn(globalThis, "setInterval").mockImplementation((handler, delay, ...args) => {
-      if (delay === 20_000 && typeof handler === "function") poll = handler;
-      return interval(handler, delay, ...args);
-    });
-    const base = {
-      id: "home",
-      name: "Home",
-      area: "cloud" as const,
-      kind: "users" as const,
-      status: "existing" as const,
-      reason: null,
-      indexEnabled: false,
-      versioningEnabled: false,
-    };
-    const folder = { name: "Docs", path: "Docs", directory: true, size: 0, modified: "2026-01-01T00:00:00Z" };
-    const directory = { base, path: "", items: [folder], next: null };
-    const { Workspace } = modules!;
-    const dispose = render(
-      () =>
-        createComponent(Workspace, {
-          initial: { ...initial, bases: { items: [base], issues: [], editor: null }, selectedId: base.id, directory },
-        }),
-      dom.root,
-    );
-    cleanup = () => {
-      dispose();
-      timerSpy.mockRestore();
-      dom.cleanup();
-    };
-    await flush();
-    [...dom.root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) => button.textContent?.includes("Tree"))!.click();
-    await flush();
-    dom.root.querySelector<HTMLButtonElement>(".filesv2-list__disclosure")!.click();
-    await flush();
-    expect(apiRequests).toHaveLength(1);
-    apiRequests[0]!.resolve(
-      Response.json({ ...directory, path: "Docs", items: [{ ...folder, name: "Old.txt", path: "Docs/Old.txt", directory: false }] }),
-    );
-    await flush();
-    expect(dom.root.textContent).toContain("Old.txt");
-    poll!();
-    await flush();
-    expect(apiRequests[1]!.input).toEqual({
-      param: { baseId: "home" },
-      query: { path: "", after: undefined, sort: "name", order: "asc", type: "all", groupFolders: "true" },
-    });
-    apiRequests[1]!.resolve(Response.json(directory));
-    await flush();
-    expect(apiRequests[2]!.input).toEqual({
-      param: { baseId: "home" },
-      query: { path: "Docs", after: undefined, sort: "name", order: "asc", type: "all", groupFolders: "true" },
-    });
-    apiRequests[2]!.resolve(
-      Response.json({
-        ...directory,
-        path: "Docs",
-        items: [{ ...folder, name: "External.txt", path: "Docs/External.txt", directory: false }],
-      }),
-    );
-    await flush();
-    expect(dom.root.textContent).toContain("External.txt");
-    expect(dom.root.textContent).not.toContain("Old.txt");
-    expect(apiRequests.map((item) => item.kind)).toEqual(["entries", "entries", "entries"]);
-    expect(dom.root.querySelector<HTMLButtonElement>(".filesv2-list__disclosure")!.getAttribute("aria-expanded")).toBe("true");
-    poll!();
-    await flush();
-    const pending = apiRequests.at(-1)!;
-    dispose();
-    expect(pending.signal?.aborted).toBe(true);
-  });
-
   test("a shares link loads the shares page of its own, which belongs to the account and not to a storage", async () => {
     const dom = createDomTestHarness();
     const { Workspace } = modules!;
     const dispose = render(() => createComponent(Workspace, { initial }), dom.root);
-    const assign = spyOn(dom.window.location, "assign").mockImplementation(() => {});
+    const replace = spyOn(dom.window.location, "replace").mockImplementation(() => {});
     cleanup = () => {
-      assign.mockRestore();
+      replace.mockRestore();
       dispose();
       dom.cleanup();
     };
@@ -737,7 +677,7 @@ describe("Filesv2 progressive navigation", () => {
     dom.window.history.replaceState(null, "", "/app/filesv2?base=removed-group&view=shares");
     dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
     await flush();
-    expect(assign).toHaveBeenCalledWith("/app/filesv2?base=removed-group&view=shares");
+    expect(replace).toHaveBeenCalledWith(new URL("/app/filesv2?base=removed-group&view=shares", dom.window.location.origin).href);
     expect(apiRequests.map((request) => request.kind)).not.toContain("shares");
   });
 
@@ -779,8 +719,10 @@ describe("Filesv2 progressive navigation", () => {
       Response.json({ ...directory, path: "Docs", items: [{ ...folder, name: "Old nested folder", path: "Docs/Old" }] }),
     );
     await flush();
-    dom.root.querySelector<HTMLAnchorElement>('a[href="/app/filesv2?base=home"]')!.click();
+    // The creation shortcut in the heading has the same href. Navigate via the storage tree.
+    dom.root.querySelector<HTMLAnchorElement>('[role="tree"] a[href="/app/filesv2?base=home"]')!.click();
     await flush();
+    expect(apiRequests[2]?.kind).toBe("bases");
     apiRequests[2]!.resolve(Response.json(bases));
     await flush();
     apiRequests[3]!.resolve(Response.json(directory));

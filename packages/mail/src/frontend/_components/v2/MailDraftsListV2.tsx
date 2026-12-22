@@ -93,13 +93,23 @@ export default function MailDraftsListV2(props: {
 
   return (
     <>
-      <Show when={!props.error} fallback={<Failed text={`${t().draftsUnavailable}. ${props.error}`} onRetry={props.onRetry} />}>
+      <Show
+        when={!props.error}
+        fallback={
+          <Failed
+            illustration={<Illustration name="error" />}
+            title={t().draftsUnavailable}
+            text={props.error ?? ""}
+            onRetry={props.onRetry}
+          />
+        }
+      >
         <Show
           when={items().length > 0}
           fallback={
             props.query ? (
               <Empty
-                illustration={<Illustration name="folder" />}
+                illustration={<Illustration name="search" />}
                 title={props.text.noResultsFor({ query: props.query })}
                 text={props.text.noResultsQuery}
               />

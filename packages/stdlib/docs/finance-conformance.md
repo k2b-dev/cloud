@@ -5,6 +5,17 @@ The VAT category extension below requires version 0.26.0. Version 0.24.0 does no
 have the header APIs or the strengthened validation from the original audit.
 No Cloud files were changed.
 
+## Service periods on individual invoice lines
+
+On 21 December 2026, `bun run test:finance-conformance` passed 183 cases
+with the pinned CII schemas and EN16931 validation 1.3.16 on Saxon-HE 10.9
+and Java 21. The five new valid invoices cover two separate sale dates,
+one-sided periods and date ranges across all four document types. An
+independent XML check verifies both sale dates and the separate header
+period. Two additional controls pass XSD but fail the expected business
+rules for an empty line period (BR-CO-20) and reversed dates (BR-30).
+See [invoice line periods](./einvoice.md#invoice-line-periods-bg-26).
+
 ## Explicit payment rounding extension (0.31.0)
 
 Verified on 21 October 2026 with the pinned profile XSDs and official EN16931
@@ -185,7 +196,7 @@ attachments and compare existing XML bytes against a 0.31.1 fixture.
    calculation contracts. Incoming extraction supports their declared data.
 3. Add camt.053/.054 or other .052 versions only against real bank examples and
    their versioned schemas. A namespace rename is not an implementation.
-4. UBL, more ZUGFeRD profiles, SEPA addresses/instant/direct debit,
+4. UBL generation, more ZUGFeRD profiles, SEPA addresses/instant/direct debit,
    additional DATEV categories and PDF/A generation are separate product slices.
    No bookkeeping framework or automatic banking actions are introduced.
 

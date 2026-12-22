@@ -167,7 +167,7 @@ test("a missing class offers Choose model at its row, which opens the class", as
   // the open class offers its model choice where its value stands (the link carries no fixture locale, so no words)
   await chooser().waitFor();
   // a class with a model offers no such way: its model stands there
-  expect(await classRow("Fast").getByRole("link", { name: "Choose model" }).count()).toBe(0);
+  expect(await classRow("Light").getByRole("link", { name: "Choose model" }).count()).toBe(0);
   expect(errors).toEqual([]);
 });
 
@@ -180,7 +180,7 @@ test("every class shows its model with provider, effort, price and its calls and
     .evaluateAll((cells) => cells.map((cell) => cell.textContent?.trim() ?? ""));
   expect(heads).toEqual(["Class or tool", "Model", "Effort", "Price per 1M tokens", "Calls 14 days", "Cost 14 days"]);
   const figures = {
-    Fast: ["3,412", "€1.92"],
+    Light: ["3,412", "€1.92"],
     Balanced: ["12,880", "€18.40"],
     Thorough: ["1,204", "€9.75"],
     Maximum: ["86", "€0.71"],
@@ -194,15 +194,15 @@ test("every class shows its model with provider, effort, price and its calls and
   // the effort is a value inside the row, in lower case as the mockup writes it
   expect(await classRow("Balanced").locator("td").nth(2).innerText()).toBe("medium");
   // "Model · Provider" is one value with the provider quiet
-  expect(await classRow("Fast").locator("td").nth(1).innerText()).toMatch(/^Mistral Small( · \S+)? · Cortecs$/);
+  expect(await classRow("Light").locator("td").nth(1).innerText()).toMatch(/^Mistral Small( · \S+)? · Cortecs$/);
   // tools record no class: their figures stay empty, never a made-up zero
-  const vision = await classRow("Image tool")
+  const vision = await classRow("Image fallback")
     .locator("td")
     .evaluateAll((list) => list.map((cell) => cell.textContent?.trim() ?? ""));
   expect([vision[4], vision[5]]).toEqual(["–", "–"]);
   // figures line up: tabular digits in the number columns
   expect(
-    await classRow("Fast")
+    await classRow("Light")
       .locator("td")
       .nth(5)
       .evaluate((cell) => getComputedStyle(cell).fontVariantNumeric),
@@ -214,7 +214,7 @@ test("an accounting unit that cannot be read shows no amounts, and Try again rea
   await goto("sec=classes&state=unitfail");
   await main().getByText("Calls and costs could not be read.").waitFor();
   const fastCells = () =>
-    classRow("Fast")
+    classRow("Light")
       .locator("td")
       .evaluateAll((list) => list.map((cell) => cell.textContent?.trim() ?? ""));
   const cells = await fastCells();
@@ -382,7 +382,7 @@ test("provider conflicts render, merge and discard without reading a cleared acc
   expect(requests[1]).toEqual(expect.objectContaining({ revision: 4, label: "My connection", baseUrl: provider.baseUrl }));
 });
 
-test.each([false, true])("model merges forward hidden cache prices for server normalization (lower input=%s)", async (lowerInput) => {
+test.each([false, true])("model merges forward cache prices for server normalization (lower input=%s)", async (lowerInput) => {
   const model = catalog.models[0]!;
   const theirs = {
     ...model,
@@ -606,9 +606,11 @@ test("detail failures, missing models and no selection have distinct recovery st
   expect(await page.getByText("AI settings could not be loaded", { exact: false }).filter({ visible: true }).count()).toBe(0);
   expect(await page.getByRole("textbox", { name: /^Display name/ }).inputValue()).toBe("GPT-OSS");
   await goto("sec=providers&p=cortecs&m=missing&state=detailempty");
-  await page.getByText("This model no longer exists", { exact: true }).filter({ visible: true }).first().waitFor();
+  const missing = main().getByText("This model no longer exists. Back to models", { exact: true });
+  await missing.waitFor();
+  expect(await missing.getByRole("link", { name: "Back to models" }).getAttribute("href")).toBe("/admin/ai?sec=providers&p=cortecs");
   await goto("sec=providers&p=cortecs");
-  expect(await page.getByText("This model no longer exists", { exact: true }).count()).toBe(0);
+  expect(await main().getByText("This model no longer exists.", { exact: false }).count()).toBe(0);
 });
 
 for (const kind of ["provider", "models", "variant", "delete"] as const) {
@@ -867,6 +869,47 @@ test("manual decision models require context and retain the draft after a reject
   expect(await dialog.getByLabel("Enter a model ID manually").inputValue()).toBe("cloudflare/clef");
 });
 
+test.each([390, 1440])("audio prices use seconds and leave the token fields out at %s", async (width) => {
+  const requests: unknown[] = [];
+  await page.route("**/api/admin/core/ai/models/whisper", async (route) => {
+    requests.push(route.request().postDataJSON());
+    await json(route, { message: "Fixture refused audio price" }, 400);
+  });
+  await goto("sec=providers&p=rechenzentrum&m=whisper", width);
+  await flip(main(), "Off");
+  const input = main().getByRole("spinbutton", { name: "Audio second", exact: true });
+  expect(await button("Save").first().isDisabled()).toBeTrue();
+  expect(await main().getByRole("spinbutton", { name: "Input", exact: true }).count()).toBe(0);
+  await input.fill("0.000018");
+  await save();
+  await page.getByText("Fixture refused audio price", { exact: true }).waitFor();
+  expect(requests).toEqual([expect.objectContaining({ pricing: { audioPerSecond: 0.000018 } })]);
+  expect(await input.inputValue()).toBe("0.000018");
+  expect(errors).toEqual([]);
+});
+
+test("model pricing distinguishes explicit free reads and separately priced cache writes", async () => {
+  const model = catalog.models[0]!;
+  const requests: unknown[] = [];
+  await page.route(`**/api/admin/core/ai/models/${model.id}`, async (route) => {
+    requests.push(route.request().postDataJSON());
+    await json(route, { message: "Fixture refused cache prices" }, 400);
+  });
+  await goto(`sec=providers&p=cortecs&m=${model.id}`, 390);
+  await main()
+    .getByRole("spinbutton", { name: /^Cache reads/ })
+    .fill("0");
+  await main()
+    .getByRole("spinbutton", { name: /^Cache writes/ })
+    .fill("0.125");
+  await save();
+  await page.getByText("Fixture refused cache prices", { exact: true }).waitFor();
+  expect(requests).toEqual([
+    expect.objectContaining({ pricing: { ...model.pricing, cacheReadPerMillion: 0, cacheWritePerMillion: 0.125 } }),
+  ]);
+  expect(errors).toEqual([]);
+});
+
 test("editing a decision model preserves vision and token prices while clearing chat parameters", async () => {
   const model = catalog.models[0]!;
   const requests: unknown[] = [];
@@ -929,7 +972,7 @@ for (const state of ["normal", "brake-unavailable"]) {
     await page.route("**/api/admin/core/ai-quotas/background", (route) => {
       reads += 1;
       if (reads === 1) return json(route, { message: "unavailable" }, 503);
-      release = () => json(route, { used: 12.4, reserved: 0, unknown: 0, stoppedAt: null });
+      release = () => json(route, { used: 12.4, unknown: 0, stoppedAt: null });
       started();
     });
     try {
@@ -961,7 +1004,7 @@ for (const state of ["normal", "brake-unavailable"]) {
         expect(await facts.innerText()).toBe(text);
       } else {
         await section.locator('[data-k2-part="Facts"][aria-busy="true"]').waitFor();
-        expect(await facts.locator("dt").count()).toBe(3);
+        expect(await facts.locator("dt").count()).toBe(2);
       }
       await release();
       release = async () => {};
@@ -974,14 +1017,14 @@ for (const state of ["normal", "brake-unavailable"]) {
   });
 }
 
-test("the brake keeps SSR success and failure until requested, then loads in its three Facts rows", async () => {
+test("the brake keeps SSR success and failure until requested, then loads in its two Facts rows", async () => {
   for (const width of [1440, 390])
     for (const state of ["normal", "brake-unavailable"]) {
       let reads = 0;
       let release = async () => {};
       await page.route("**/api/admin/core/ai-quotas/background", (route) => {
         reads += 1;
-        release = () => json(route, { used: 12.4, reserved: 0, unknown: 0, stoppedAt: null });
+        release = () => json(route, { used: 12.4, unknown: 0, stoppedAt: null });
       });
       try {
         await goto(`sec=budgets&rule=brake&state=${state}`, width);
@@ -996,7 +1039,7 @@ test("the brake keeps SSR success and failure until requested, then loads in its
         else await section.locator('[data-k2-part="Failed"]').getByRole("button").click();
         await section.locator('[data-k2-part="Facts"][aria-busy="true"]').waitFor();
         expect(reads).toBe(1);
-        expect(await facts.locator("dt").count()).toBe(3);
+        expect(await facts.locator("dt").count()).toBe(2);
         if (before !== undefined) expect(Math.abs((await facts.boundingBox())!.height - before)).toBeLessThanOrEqual(1);
         await release();
         await section.locator('[data-k2-part="Facts"]:not([aria-busy])').waitFor();
@@ -1013,7 +1056,7 @@ for (const status of [403, 409, 500])
     await goto("sec=budgets&rule=brake&state=worst");
     await button("Release brake").click();
     await main()
-      .getByText(status === 403 ? /do not have permission/ : status === 409 ? /unknown costs still prevent/ : /Please try again/)
+      .getByText(status === 403 ? /do not have permission/ : status === 409 ? /usage is still above/ : /Please try again/)
       .first()
       .waitFor();
     expect(errors).toEqual([]);

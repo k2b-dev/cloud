@@ -45,7 +45,7 @@ const close = (page: Page) => page.context().close();
 const openCommentsOnPhone = async (page: Page) => {
   await page.locator(".cm-content").focus();
   await settle(page);
-  await page.getByRole("button", { name: "Mehr", exact: true }).click();
+  await page.getByRole("button", { name: "Einfügen", exact: true }).click();
   await page.getByRole("menuitem", { name: /^Kommentare/ }).click();
 };
 /** Boxes of the marked passages, by comment, and of the first letter of the note. */
@@ -134,6 +134,11 @@ describe("inline comments", () => {
         expect(await layout(empty), `${width}`).toBe(expected);
         expect(await columnLeft(full), `${width}`).toBe(await columnLeft(empty));
         if (expected === "wide" || expected === "shift") {
+          expect(await full.locator(".nb-margin-contents").count()).toBe(0);
+          const jump = empty.locator(".nb-margin-contents").getByRole("button", { name: /Vorstand/ });
+          await jump.click();
+          expect(await empty.locator(".cm-content").evaluate((el) => el === document.activeElement)).toBe(true);
+          await settle(full);
           const margin = await full.evaluate(() => {
             const content = document.querySelector(".cm-content")!.getBoundingClientRect();
             const aside = document.querySelector(".notebook-comments")!.getBoundingClientRect();

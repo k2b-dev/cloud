@@ -24,7 +24,6 @@ import {
   prompts,
   RangePicker,
   Select,
-  SettingsModal,
   Slider,
   StatCell,
   StatGrid,
@@ -39,6 +38,7 @@ import {
   WidgetStat,
   WidgetStatus,
 } from "@k2b/ui";
+import { createSettings, openDialog, SettingsDialog } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 
 const demoFileSource: FileSource = {
@@ -275,20 +275,28 @@ export default function Demo() {
           </Section>
 
           <Section id="settings" title="Settings">
-            <SettingsModal title="Application settings">
-              <SettingsModal.Tab id="general" title="General" icon="ti ti-settings">
-                <p>General package settings.</p>
-              </SettingsModal.Tab>
-              <SettingsModal.Tab
-                id="security"
-                title="Security"
-                description="Destructive options stay clearly separated."
-                icon="ti ti-lock"
-                tone="danger"
-              >
-                <Button variant="danger">Delete local fixture data</Button>
-              </SettingsModal.Tab>
-            </SettingsModal>
+            <Button
+              onClick={() =>
+                void openDialog<void>((close) => (
+                  <SettingsDialog
+                    title="Application settings"
+                    settings={createSettings()}
+                    onClose={close}
+                    tabs={[
+                      { id: "general", label: "General", icon: "settings", content: () => <p>General package settings.</p> },
+                      {
+                        id: "security",
+                        label: "Security",
+                        icon: "lock",
+                        content: () => <p>Destructive options stay clearly separated.</p>,
+                      },
+                    ]}
+                  />
+                ))
+              }
+            >
+              Open application settings
+            </Button>
           </Section>
 
           <Section id="widgets" title="Widgets">

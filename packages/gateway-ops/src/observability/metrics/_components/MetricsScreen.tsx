@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -13,6 +14,7 @@ import {
   Facts,
   Field,
   FilterBar,
+  Illustration,
   Input,
   List,
   type NavProps,
@@ -66,11 +68,7 @@ export default function MetricsScreen(props: MetricsScreenProps) {
   const locale = useLocale();
   const t = () => gatewayOpsMessages.resolve([locale()]).t;
   const query = createMemo(() => metricsQuery(locale(), props.sources, props.state.filters.source));
-  const go = (next: MetricsState, replace = false) => {
-    const href = metricsHref(query(), next);
-    if (replace) location.replace(href);
-    else location.assign(href);
-  };
+  const go = (next: MetricsState) => void swapPage(metricsHref(query(), next), { replace: true });
   const search = (text: string) => go({ ...props.state, search: text.trim() || undefined });
   const filtered = () => query().serialize(props.state).size > 0;
   const [tokenDialogOpen, setTokenDialogOpen] = createSignal(false);
@@ -86,6 +84,8 @@ export default function MetricsScreen(props: MetricsScreenProps) {
         status={
           <>
             <FilterBar
+              history="manual"
+              statements="below"
               search={
                 <ListSearch
                   label={t().searchMetricsLabel}
@@ -96,7 +96,7 @@ export default function MetricsScreen(props: MetricsScreenProps) {
               }
               query={query()}
               state={props.state}
-              onChange={(next) => go({ ...props.state, filters: next.filters, search: next.search }, true)}
+              onChange={(next) => go({ ...props.state, filters: next.filters, search: next.search })}
               icons={{ source: "database", type: "chart-dots" }}
             />
             <StatusRow
@@ -127,7 +127,16 @@ export default function MetricsScreen(props: MetricsScreenProps) {
           )}
         </For>
         <Section icon="key" title={t().bearerTokens} count={tokens().length} summary={t().bearerTokensDescription}>
-          <Show when={tokens().length > 0} fallback={<Empty icon="key" text={t().noMetricsTokens} action={create} />}>
+          <Show
+            when={tokens().length > 0}
+            fallback={
+              <Empty
+                illustration={<Illustration name="welcome" />}
+                text={t().noMetricsTokens}
+                inlineAction={{ label: create.label, onClick: create.onClick }}
+              />
+            }
+          >
             <List label={t().bearerTokens}>
               <For each={tokens()}>{(token) => <TokenRow token={token} onRevoked={(id) => setRevoked(new Set([...revoked(), id]))} />}</For>
             </List>
@@ -140,9 +149,13 @@ export default function MetricsScreen(props: MetricsScreenProps) {
           empty={
             filtered()
               ? {
-                  icon: "filter-off",
+                  illustration: <Illustration name="filter" />,
                   text: t().noMatchingMetrics,
-                  action: { label: t().clear, icon: "filter-off", href: "/admin/observability/metrics" },
+                  inlineAction: {
+                    label: t().clear,
+                    href: "/admin/observability/metrics",
+                    onNavigate: ({ href }) => swapPage(href, { replace: true }),
+                  },
                 }
               : { icon: "chart-bar-off", text: t().noMatchingMetrics }
           }
@@ -259,7 +272,7 @@ function CreateTokenDialog(props: { open: boolean; onOpenChange: (open: boolean)
   };
   const close = (open: boolean) => {
     props.onOpenChange(open);
-    if (!open && token()) location.reload();
+    if (!open && token()) void refreshCurrentPath();
   };
   return (
     <Show

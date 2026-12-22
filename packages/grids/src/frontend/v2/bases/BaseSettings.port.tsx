@@ -2,7 +2,7 @@ import { AccessList } from "@k2b/cloud/access/v2";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { icons as iconCatalogue } from "@k2b/cloud/shared";
 import { text } from "@k2b/stdlib";
-import { Button, Input, Menu, useLocale } from "@k2b/ui/v2";
+import { Button, IconInput, Input, useLocale } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
 import type { BaseSettingsTab } from "../paths";
@@ -16,9 +16,7 @@ export type BaseSettingsDrawingProps = {
   tab: BaseSettingsTab;
   /** Who manages the base changes it; the others read the same page. */
   manages: boolean;
-  /** The identity as it stands in the form now; `savedIcon` keeps the row of icons in its order while one is chosen. */
   identity: BaseIdentity;
-  savedIcon: string;
   onChange: (key: keyof BaseIdentity, value: string) => void;
   /** What the base holds and its own budget; `null` while it cannot be read. */
   storage: { used: number; limit: number | null; files: number } | null;
@@ -39,9 +37,8 @@ export type BaseSettingsDrawingProps = {
   onReleaseHold: (hold: NamedHold) => void;
 };
 
-/** The icons beside the current one, as the mockup shows them (its package is "archive" in Cloud's catalogue); the rest are behind "…". */
-const COMMON_ICONS = ["archive", "receipt", "calendar", "users", "database", "tool"];
-const ROW_ICONS = 5;
+// Only offer signs accepted by the Grids API, with the shared picker's search and keyboard controls.
+const baseIcons = iconCatalogue.ICON_OPTIONS.map(({ id, ...option }) => ({ ...option, value: id.replace(/^ti ti-/, "") }));
 const YEAR = 365;
 
 /**
@@ -52,15 +49,6 @@ const YEAR = 365;
 export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
   const locale = useLocale();
   const t = () => basesMessages.resolve([locale()]).t;
-  /** Cloud's icon catalogue, the set the server accepts; it keeps the Tabler name without "ti ti-". */
-  const catalogue = iconCatalogue.ICON_OPTIONS.map((option) => ({ value: option.id.replace(/^ti ti-/, ""), label: option.label }));
-  // the stored icon first and the common ones after it; an icon chosen behind "…" takes the last place
-  const rowIcons = () => {
-    const row = [...new Set([props.savedIcon, ...COMMON_ICONS])].slice(0, ROW_ICONS);
-    return row.includes(props.identity.icon) ? row : [...row.slice(0, ROW_ICONS - 1), props.identity.icon];
-  };
-  const iconLabel = (icon: string) => catalogue.find((entry) => entry.value === icon)?.label ?? icon;
-  const tone = (color: string) => (BASE_COLORS.find((entry) => entry === color) ? `bs-c-${color}` : "");
   const bytes = (value: number) => text.pprintBytes(value, { mode: "si", locale: locale() });
   const period = (days: number) => (days % YEAR === 0 ? t().periodYears({ years: days / YEAR }) : t().periodDays({ days }));
   const yearOf = (at: string) => new Intl.DateTimeFormat("en", { year: "numeric", timeZone: props.timeZone }).format(new Date(at));
@@ -124,32 +112,17 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
           )}
           {row(
             t().icon,
-            <span class="bs-icons" role="group" aria-label={t().icon}>
-              <For each={rowIcons()}>
-                {(icon) => (
-                  <button
-                    type="button"
-                    class={`bs-mark ${icon === props.identity.icon ? tone(props.identity.color) : ""}`}
-                    aria-pressed={icon === props.identity.icon}
-                    aria-label={t().iconChoice({ icon: iconLabel(icon) })}
-                    title={iconLabel(icon)}
-                    disabled={!props.manages}
-                    onClick={() => props.onChange("icon", icon)}
-                  >
-                    <i class={`ti ti-${icon}`} aria-hidden="true" />
-                  </button>
-                )}
-              </For>
-              <Show when={props.manages}>
-                <Menu
-                  label={t().moreIcons}
-                  items={catalogue.map((entry) => ({
-                    label: entry.label,
-                    icon: entry.value,
-                    onClick: () => props.onChange("icon", entry.value),
-                  }))}
-                />
-              </Show>
+            <span class="bs-inp">
+              <IconInput
+                label={t().icon}
+                value={props.identity.icon}
+                options={baseIcons}
+                clearable={false}
+                disabled={!props.manages}
+                onChange={(icon) => {
+                  if (icon) props.onChange("icon", icon);
+                }}
+              />
             </span>,
           )}
           {row(

@@ -1,5 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { personColor } from "@k2b/ui";
 import {
   Avatar,
@@ -205,7 +205,9 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       title: t().filterState,
       choice: location().status ?? "",
       onChoose: (value) =>
-        navigateTo(href({ status: (value || undefined) as InventoryState | undefined, after: undefined, open: undefined })),
+        void swapPage(href({ status: (value || undefined) as InventoryState | undefined, after: undefined, open: undefined }), {
+          replace: true,
+        }),
       items: [{ label: t().allStates, value: "" }, ...STATES.map((state) => ({ label: stateWord(state), value: state }))],
     },
   ];
@@ -263,7 +265,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                   title: t().area,
                   choice: location().area,
                   onChoose: (value) =>
-                    navigateTo(href({ area: value as "cloud" | "freeipa", after: undefined, open: undefined, pane: undefined })),
+                    void swapPage(href({ area: value as "cloud" | "freeipa", after: undefined, open: undefined, pane: undefined })),
                   items: [
                     { label: t().cloud, value: "cloud" },
                     { label: t().freeipa, value: "freeipa" },
@@ -282,7 +284,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
               send={{
                 action: "/admin/filesv2",
                 params: [...new URLSearchParams(href({ q: undefined, after: undefined, open: undefined }).split("?")[1] ?? "")],
-                onSearch: (text) => navigateTo(href({ q: text.trim() || undefined, after: undefined, open: undefined })),
+                onSearch: (text) =>
+                  void swapPage(href({ q: text.trim() || undefined, after: undefined, open: undefined }), { replace: true }),
               }}
             />
           </Show>

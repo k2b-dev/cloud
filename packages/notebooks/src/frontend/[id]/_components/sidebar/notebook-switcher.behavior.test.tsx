@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import * as navigation from "@k2b/ssr/nav";
 import { createComponent, createRoot } from "solid-js";
 import { isServer, render } from "solid-js/web";
@@ -19,8 +19,8 @@ describe("notebooks container switcher loader", () => {
   const success = () => ({ ok: true, json: async () => payload });
   type Reply = ReturnType<typeof success>;
   let reply: () => Promise<Reply> = async () => success();
-  const navigateTo = mock((_href: string) => {});
-  mock.module("@k2b/ssr/nav", () => ({ ...navigation, navigateTo }));
+  const swapPage = mock(async (_href: string) => {});
+  mock.module("@k2b/ssr/nav", () => ({ ...navigation, swapPage }));
   const post = mock(async (_input: unknown) => ({ ok: true, json: async () => ({ id: "Created01" }) }));
   const get = mock((_input: { query: Record<string, string> }) => reply());
   mock.module("@/api/client", () => ({ apiClient: { index: { $get: get, $post: post } } }));
@@ -42,7 +42,7 @@ describe("notebooks container switcher loader", () => {
     dom = createDomTestHarness();
     get.mockClear();
     post.mockClear();
-    navigateTo.mockClear();
+    swapPage.mockClear();
     openDialog.mockClear();
     reply = async () => success();
   });

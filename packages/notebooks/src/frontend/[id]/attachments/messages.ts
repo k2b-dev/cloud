@@ -6,10 +6,20 @@ export const attachmentsPageMessages = i18n.define({
   messages: {
     en: {
       /** The head field's placeholder: short, so it is never cut; its name stays "Search attachments". */
-      search: "Search",
+      search: "Search files or notes",
+      all: "All",
+      images: "Images",
+      sheets: "Spreadsheets",
+      noMatches: "No matching attachments",
+      unlinked: "No linked note",
     },
     de: {
-      search: "Suchen",
+      search: "Datei oder Notiz suchen",
+      all: "Alle",
+      images: "Bilder",
+      sheets: "Tabellen",
+      noMatches: "Keine passenden Anhänge",
+      unlinked: "Keine verknüpfte Notiz",
     },
   },
 });

@@ -80,7 +80,7 @@ text. `status === 403` means forbidden, while `status === 404` means missing.
 | `code_admission_refused` | A schedule tick was refused by policy or approval | As above |
 | `code_not_active` | A newer version became active before the run started | Nothing; the new version handles later work |
 | `code_wall_clock_limit`, `code_call_limit`, `code_rate_limited` | A run budget is spent | Bound the work ([Data](data.md)) |
-| `code_ai_budget_limit`, `code_ai_budget_reserved`, `code_ai_daily_budget_limit`, `code_ai_owner_daily_budget_limit` | An AI budget is spent or busy | Wait for the next day or fewer AI calls; a rerun does not reset the daily budget ([AI](ai.md)) |
+| `code_ai_budget_limit`, `code_ai_daily_budget_limit`, `code_ai_owner_daily_budget_limit` | The attempt, Code, or owner reached its AI limit | Check the limit and reduce calls. Rerunning cannot reset a daily budget ([AI](ai.md)). |
 | `code_http_origin_undeclared`, `code_http_redirect_limit` | An undeclared origin or more than 20 redirects | Declare the origin; use the final URL |
 | `code_html_value`, `code_page_limit` | A value in `html` is an object, a date or a promise, or the page has more than 128 KiB of HTML | Format values as text first and `await` data; keep the page smaller ([Pages](pages.md)) |
 | `code_file_invalid`, `code_file_size_limit`, `code_file_size_mismatch`, `code_file_spent` | A FileRef from another run, expired, changed, too large, incomplete or already used | Read a fresh reference in this run right before the import or AI call ([FileRef](file-ref.md)) |

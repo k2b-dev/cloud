@@ -79,12 +79,6 @@ const portableSections = [
       ),
       page("choice-chips", "ChoiceChips", "ti ti-circle-dot", "A labeled row of quick single choices that scrolls instead of wrapping."),
       page("choice-list", "ChoiceList", "ti ti-list", "Visible radio choices as cards with explanations or compact framed rows."),
-      page(
-        "choice-tiles",
-        "ChoiceTiles",
-        "ti ti-layout-grid",
-        "A labeled single choice of tiles with a preview, for picking how something looks.",
-      ),
       page("color-choices", "ColorChoices", "ti ti-palette", "A labeled single choice from a fixed palette of named colour swatches."),
       page("icon-choices", "IconChoices", "ti ti-icons", "A labeled single choice from a few named icons."),
       page(
@@ -247,7 +241,7 @@ const portableSections = [
       ),
       page("panes", "Panes", "ti ti-columns", "Controlled serializable tabs and nested split layouts."),
       page("overview", "AppOverview", "ti ti-home", "Application landing page with primary and supporting panels."),
-      page("settings-modal", "Settings", "ti ti-settings", "Accessible settings tabs, fields, and save state."),
+      page("settings", "Settings", "ti ti-settings", "Settings pages, fields, ordered collections, and save state."),
       page("table-of-contents", "TableOfContents", "ti ti-list", "Native section links with a container or window scroll spy."),
       page("navigation", "Navigation", "ti ti-list", "Serializable navigation with native links and owner-local actions."),
       page("bottom-sheet", "BottomSheet", "ti ti-layout-bottombar", "Bottom-edge dialogs using the shared modal lifecycle."),
@@ -305,7 +299,7 @@ const portableSections = [
         "ti ti-layout-rows",
         "One topic per card on a page, flat in a panel: named tones, a restricted marker, parts, states, and label-value fields.",
       ),
-      page("empty-states", "Empty states", "ti ti-box-off", "Compact and panel placeholders plus route-level not-found states."),
+      page("empty-states", "Empty states", "ti ti-box-off", "Illustrated empty states, inline recovery, loading and missing pages."),
       page(
         "cards",
         "Cards and identity",
@@ -377,7 +371,6 @@ const portableSections = [
       page("label-chip", "LabelChip", "ti ti-tag", "Control names inside running text."),
       page("match-text", "MatchText", "ti ti-highlight", "Search matches marked in a result's name or path."),
       page("steps", "Steps", "ti ti-list-numbers", "Ordered instructions with accent numbers."),
-      page("progress-path", "ProgressPath", "ti ti-route", "The stages of one thing in order, each with a word and a day."),
       page("charts", "Charts", "ti ti-chart-line", "Typed responsive charts and interactive state timelines."),
       page("money", "Money", "ti ti-coin", "Amounts that show their direction, turquoise in and violet out, and balance rows."),
       page("tables", "DataTable", "ti ti-table", "Basic records and professional panels with search, filters, actions, and pagination."),
@@ -403,12 +396,6 @@ const portableSections = [
         "LoadMore",
         "ti ti-arrow-bar-to-down",
         "The edge of a list that loads more by itself, with a button, the busy state, and Try again in one steady row.",
-      ),
-      page(
-        "activity-list",
-        "ActivityList",
-        "ti ti-history",
-        "What happened to an object as a timeline with day dividers, bundles, a card with All N, and a filter by kind.",
       ),
       page(
         "message-rows",

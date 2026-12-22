@@ -26,6 +26,7 @@ export type SqlConsoleProps = {
 export default function SqlConsole(props: SqlConsoleProps) {
   const locale = useLocale();
   const t = () => sqlMessages.resolve([locale()]).t;
+  const [sidebar, setSidebar] = createSignal(280);
   const [phoneSide, setPhoneSide] = createSignal<Side | null>(null);
   const ask = () => {
     const assistant = props.data.assistant;
@@ -45,7 +46,16 @@ export default function SqlConsole(props: SqlConsoleProps) {
     >
       <Pane label={t().title} scrollKey={`grids-v2-sql-${props.data.baseId}`}>
         <Canvas label={t().title} height="fill">
-          <SqlWorkspace data={props.data} phoneSide={phoneSide()} onPhoneSide={setPhoneSide} onAsk={ask} />
+          <div class="sq" data-port="" style={{ "--sq-sidebar": `${sidebar()}px` }}>
+            <SqlWorkspace
+              data={props.data}
+              sidebar={sidebar()}
+              onSidebarChange={setSidebar}
+              phoneSide={phoneSide()}
+              onPhoneSide={setPhoneSide}
+              onAsk={ask}
+            />
+          </div>
         </Canvas>
       </Pane>
     </GridsV2Frame>

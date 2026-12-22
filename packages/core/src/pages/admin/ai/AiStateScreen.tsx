@@ -1,4 +1,5 @@
-import { Empty, Failed, type NavProps, useLocale } from "@k2b/ui/v2";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { Empty, Failed, Illustration, type NavProps, useLocale } from "@k2b/ui/v2";
 import AreaFrame from "../_area/AreaFrame";
 import type { AiAreaSection } from "./area";
 import { aiAreaLink, aiSectionLabel } from "./frame";
@@ -14,9 +15,17 @@ export default function AiStateScreen(props: { nav: NavProps; section: AiAreaSec
   return (
     <AreaFrame nav={props.nav} area={aiAreaLink(locale())} title={aiSectionLabel(locale(), props.section)}>
       {props.kind === "noPermission" ? (
-        <Empty icon="lock" text={`${t().nopermTitle}. ${t().nopermSub}`} action={{ label: t().toStart, href: "/" }} />
+        <Empty
+          illustration={<Illustration name="lock" />}
+          text={`${t().nopermTitle}. ${t().nopermSub}`}
+          inlineAction={{ label: t().toStart, href: "/" }}
+        />
       ) : (
-        <Failed text={`${t().loadFailTitle}. ${t().loadFailSub}`} onRetry={() => window.location.reload()} />
+        <Failed
+          illustration={<Illustration name="error" />}
+          text={`${t().loadFailTitle}. ${t().loadFailSub}`}
+          onRetry={() => void refreshCurrentPath()}
+        />
       )}
     </AreaFrame>
   );

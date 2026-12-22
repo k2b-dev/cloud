@@ -1,4 +1,5 @@
 import { AccessEditor } from "@k2b/cloud/access/v2";
+import type { DateContext } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
 import {
@@ -18,17 +19,22 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
-import type { ConfigurableFolderRole, FolderDisplay, Mailbox } from "../../contracts";
+import type { ConfigurableFolderRole, FolderDisplay, Mailbox, SenderIdentity } from "../../contracts";
 import type { MailboxSettingsContext } from "../../settings-context";
 import { readApiError } from "./api-response";
+import MailAttachmentLinksSettings from "./MailAttachmentLinksSettings";
 import { codeSummaryText, MailboxDeleteDialog, type MailboxDeleteOutcome } from "./MailboxDeleteDialog";
+import { createMailboxOverview, MailBrowserSettings, MailboxOverview } from "./MailboxOverview";
+import MailboxStatus from "./MailboxStatus";
 import MailCalendarSettings from "./MailCalendarSettings";
 import MailComposeSettings from "./MailComposeSettings";
 import { MailConnectionSettings } from "./MailConnectionSettings";
 import MailFolderSettings from "./MailFolderSettings";
 import { MailIdentitySettings } from "./MailIdentitySettings";
 import MailOrganizationSettings from "./MailOrganizationSettings";
+import MailImageSettings from "./MailRemoteContentRulesDialog";
 import { readMailUserPreferences, writeMailUserPreferences } from "./MailSettingsStore";
+import MailSubscriptions from "./MailSubscriptionDialog";
 import { mailSettingsMessages } from "./mail-settings-messages";
 import { mailboxAccessLevels, mailboxAccessScope } from "./mailbox-access-levels";
 
@@ -41,27 +47,44 @@ const normalizeInitialTab = (tab: string | undefined, canWrite: boolean, canAdmi
   };
   const requested = aliases[tab ?? ""] ?? tab;
   const allowed = new Set([
+    "details",
+    "subscriptions",
+    "images",
+    "browser",
     "reading",
     "organization",
     ...(canWrite ? ["writing"] : []),
-    ...(canAdmin ? ["mailbox", "identities", "delivery", "folders", "access", "danger", ...(hasCalendar ? ["calendar"] : [])] : []),
+    ...(canAdmin
+      ? ["status", "links", "mailbox", "identities", "delivery", "folders", "access", "danger", ...(hasCalendar ? ["calendar"] : [])]
+      : []),
   ]);
   if (requested && allowed.has(requested)) return requested;
   return canAdmin ? "mailbox" : canWrite ? "writing" : "reading";
 };
 
-export default function MailboxSettings(props: {
-  context: MailboxSettingsContext;
+export type MailboxSettingsSource = {
   initialTab?: string;
-  currentUserEmail: string | null;
-  reloading: boolean;
-  reloadError?: string;
-  onReload: () => Promise<void>;
-  onContextChange: (update: (context: MailboxSettingsContext) => MailboxSettingsContext) => void;
-  onWorkspaceChange: () => void;
-  onClose: () => void;
-  onDeleted: () => void;
-}) {
+  initialListKey?: string;
+  liveCursor?: string | null;
+  dateConfig?: DateContext;
+  identities?: readonly SenderIdentity[];
+  folderCount?: number;
+};
+
+export default function MailboxSettings(
+  props: MailboxSettingsSource & {
+    overview?: ReturnType<typeof createMailboxOverview>;
+    context: MailboxSettingsContext;
+    currentUserEmail: string | null;
+    reloading: boolean;
+    reloadError?: string;
+    onReload: () => Promise<void>;
+    onContextChange: (update: (context: MailboxSettingsContext) => MailboxSettingsContext) => void;
+    onWorkspaceChange: (source?: "status") => void;
+    onClose: () => void;
+    onDeleted: () => void;
+  },
+) {
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const canWrite = () => props.context.permission === "write" || props.context.permission === "admin";
@@ -475,6 +498,16 @@ export default function MailboxSettings(props: {
       </Button>
     </>
   );
+  const dates = () => props.dateConfig ?? { locale: locale() };
+  let overview = props.overview;
+  const details = () => {
+    overview ??= createMailboxOverview({
+      mailboxId,
+      folderCount: props.folderCount ?? props.context.admin?.folders.length,
+      identities: props.context.compose?.identities ?? props.identities,
+    });
+    return <MailboxOverview mailbox={props.context.mailbox} canAdmin={canAdmin()} dateConfig={dates()} details={overview} />;
+  };
   return (
     <SettingsDialog
       notice={
@@ -486,13 +519,64 @@ export default function MailboxSettings(props: {
       }
       settings={settings}
       title={messages().mailboxSettings}
-      icon="mail"
       meta={props.context.mailbox.name}
       initialTab={normalizeInitialTab(props.initialTab, canWrite(), canAdmin(), props.context.integrations.spacesCalendar)}
       onClose={props.onClose}
       busy={props.reloading}
       unsaved={Object.values(childDirtyStates()).some(Boolean)}
       tabs={[
+        { id: "details", icon: "info-circle", label: messages().mailbox, content: details },
+        ...(canAdmin() && props.context.admin
+          ? [
+              {
+                id: "status",
+                icon: "heartbeat",
+                label: messages().statusTab,
+                content: () => (
+                  <MailboxStatus
+                    context={props.context}
+                    dateConfig={dates()}
+                    onReload={props.onReload}
+                    onWorkspaceChange={() => props.onWorkspaceChange("status")}
+                  />
+                ),
+              },
+            ]
+          : []),
+        {
+          id: "subscriptions",
+          icon: "news",
+          label: messages().mailingLists,
+          content: () => (
+            <MailSubscriptions
+              mailboxId={mailboxId}
+              canWrite={canWrite()}
+              initialListKey={props.initialListKey ?? null}
+              liveCursor={props.liveCursor ?? null}
+            />
+          ),
+        },
+        { id: "images", icon: "photo-shield", label: messages().remoteImages, content: () => <MailImageSettings mailboxId={mailboxId} /> },
+        ...(canAdmin() && props.context.admin
+          ? [
+              {
+                id: "links",
+                icon: "link",
+                label: messages().sharedLinks,
+                heading: messages().publicLinksHeading,
+                content: () => (
+                  <MailAttachmentLinksSettings mailboxId={mailboxId} dateConfig={dates()} onRevoke={() => void overview?.refresh()} />
+                ),
+              },
+            ]
+          : []),
+        {
+          id: "browser",
+          icon: "browser",
+          label: messages().emailLinksTab,
+          heading: messages().emailLinksHeading,
+          content: MailBrowserSettings,
+        },
         { id: "reading", icon: "book", group: messages().personal, label: messages().reading, content: reading },
         ...(canWrite() && props.context.compose
           ? [{ id: "writing", icon: "pencil", group: messages().personal, label: messages().writing, content: writing }]

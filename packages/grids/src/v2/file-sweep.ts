@@ -5,6 +5,7 @@ import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { FILE_STAGING_IDLE_MS, FILE_SWEEP_ACTOR, FileMaintenanceBudgetError } from "../engine/files";
 import { type BaseStore, GridsDbError } from "../engine/store";
+import { migrateRetainedFiles, sweepAttachmentAreas } from "./attachment-maintenance";
 import { fileSweepBasePage, fileSweepStart } from "./bases";
 import { sweepFileUploads } from "./file-capabilities";
 import { getMaxFileSizeBytes } from "./file-limits";
@@ -77,7 +78,9 @@ export async function sweepV2Files(context: SweepContext, now = new Date(), slot
       for (const entry of page) {
         context.signal.throwIfAborted();
         try {
-          await sweepBaseFiles(await host.open(entry.object, context.signal), context, input);
+          const store = await host.open(entry.object, context.signal);
+          if (entry.migrate) await migrateRetainedFiles(host, entry.id, context);
+          await sweepBaseFiles(store, context, input);
         } catch (error) {
           context.signal.throwIfAborted();
           log.warn("Grids attachment cleanup failed; the next scheduled pass tries this base again", {
@@ -92,6 +95,8 @@ export async function sweepV2Files(context: SweepContext, now = new Date(), slot
       if (after === range.through) break;
     }
   }
+  context.signal.throwIfAborted();
+  await sweepAttachmentAreas(host, new Date(input.olderThan), context);
 }
 
 export const startV2FileSweep = (): Promise<void> =>

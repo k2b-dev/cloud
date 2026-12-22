@@ -35,6 +35,7 @@ describe("Mail attachment preview", () => {
 
   test("opens every attachment in the Lightbox with the document title, quiet facts, Copy text and one download", async () => {
     const dom = createDomTestHarness();
+    dom.document.body.style.setProperty("--k2b-surface", "white");
     globalThis.fetch = Object.assign(
       (input: RequestInfo | URL) => {
         const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -51,8 +52,8 @@ describe("Mail attachment preview", () => {
       () => createComponent(MailMessageAttachments, { mailboxId: "Box001", messageId: "Msg001", attachments }),
       dom.root,
     );
-    const lightbox = () => dom.document.querySelector<HTMLDialogElement>("dialog.k2b-lightbox")!;
-    const actions = () => [...lightbox().querySelectorAll(".k2b-lightbox__action")].map((button) => button.textContent);
+    const lightbox = () => dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox")!;
+    const actions = () => [...lightbox().querySelectorAll(".k2-lightbox-wide button")].map((button) => button.textContent);
     const step = async () => {
       lightbox().querySelector<HTMLButtonElement>('button[aria-label="Next file"]')!.click();
       await settle();
@@ -67,7 +68,7 @@ describe("Mail attachment preview", () => {
       await settle();
       // The leading heading becomes the name and leaves the document; the file name moves into the facts.
       expect(lightbox().getAttribute("aria-label")).toBe("Summer party 2026");
-      const facts = lightbox().querySelector(".k2b-lightbox__name span")?.textContent;
+      const facts = lightbox().querySelector(".k2-lightbox-name span")?.textContent;
       expect(facts).toContain("Summer_party.md");
       expect(facts).toContain("519 B");
       expect(facts).not.toContain("text/plain");
@@ -80,10 +81,11 @@ describe("Mail attachment preview", () => {
       expect(lightbox().querySelector(".k2b-content-file-view__overlay a")).toBeNull();
       expect(actions()).toEqual(["Save to…"]);
       // All four attachments are in the strip; the next one is the plain text.
-      expect(lightbox().querySelectorAll(".k2b-thumbnail-strip__thumb")).toHaveLength(4);
+      expect(lightbox()?.querySelectorAll(".k2-lightbox-thumb")).toHaveLength(3);
+      expect(lightbox()?.querySelector(".k2-lightbox-strip")?.textContent).toContain("1 / 4");
       await step();
       expect(lightbox().getAttribute("aria-label")).toBe("Packing_list.txt");
-      expect(lightbox().querySelector(".k2b-lightbox__name span")?.textContent ?? "").not.toContain("Packing_list.txt");
+      expect(lightbox().querySelector(".k2-lightbox-name span")?.textContent ?? "").not.toContain("Packing_list.txt");
       // Plain text has no code box with its own copy header; Copy text sits in the action pill and copies the text.
       expect(lightbox().querySelector(".k2b-content-code-display__header")).toBeNull();
       expect(actions()).toEqual(["Copy text", "Save to…"]);
@@ -92,7 +94,7 @@ describe("Mail attachment preview", () => {
         configurable: true,
         value: { writeText: (text: string) => (copied.push(text), Promise.resolve()) },
       });
-      lightbox().querySelector<HTMLButtonElement>('.k2b-lightbox__action[aria-label="Copy text"]')!.click();
+      lightbox().querySelector<HTMLButtonElement>(".k2-lightbox-wide button")!.click();
       expect(copied).toEqual(["Packing list\n- Pavilion\n"]);
 
       // A table's raw view has no code box either, so Copy text stays in the pill.
@@ -106,7 +108,7 @@ describe("Mail attachment preview", () => {
       expect(actions()).toEqual(["Copy text", "Save to…"]);
       lightbox().querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
       await settle();
-      expect(dom.document.querySelector("dialog.k2b-lightbox")).toBeNull();
+      expect(dom.document.querySelector("dialog.k2-lightbox")).toBeNull();
     } finally {
       dispose();
       dom.cleanup();
@@ -115,6 +117,7 @@ describe("Mail attachment preview", () => {
 
   test("a tapped tile shows that it is opening in the same box until the viewer arrives, and ignores a second tap", async () => {
     const dom = createDomTestHarness();
+    dom.document.body.style.setProperty("--k2b-surface", "white");
     const opened = Promise.withResolvers<void>();
     const asked: string[] = [];
     const { default: MailMessageAttachments } = await import("./MailMessageAttachments");
@@ -155,6 +158,7 @@ describe("Mail attachment preview", () => {
 
   test("offers each attachment and all of them to an app that stores files, reading them from their download route", async () => {
     const dom = createDomTestHarness();
+    dom.document.body.style.setProperty("--k2b-surface", "white");
     const requested: string[] = [];
     globalThis.fetch = Object.assign(
       (input: RequestInfo | URL) => {

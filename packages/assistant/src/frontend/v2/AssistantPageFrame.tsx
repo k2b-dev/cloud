@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { Show } from "solid-js";
 import { assistantProjectHref } from "../assistant-navigation";
 import type { AssistantWorkspaceParts } from "../assistant-workspace";
@@ -64,7 +64,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
           createProject: async () => {
             // Loaded when someone creates a project: the form stays out of the workspace bundle.
             const project = await createProjectForm(w.locale(), (module) => module.openAssistantCreateProjectDialog());
-            if (project) navigateTo(assistantProjectHref(w.basePath, project.id));
+            if (project) void swapPage(assistantProjectHref(w.basePath, project.id));
           },
           editConversation: deeds.edit,
           archiveConversation: deeds.archive,
@@ -73,7 +73,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
           openPreferences: () => w.openPrefs("personalization"),
           onConversationUpdated: w.updateConversation,
         }}
-        openContext={(title) => w.openChatContext(title)}
+        openContext={w.openChatContext}
         openChat={() => (w.mainView() || w.activeProject() ? null : (w.activeConversation() ?? null))}
         // No floating New chat: Code has its own main action ("Anlegen" in Gustav's plum, mockup code-projekte v21), a Project its
         // composer, which starts its new chat (look rules).

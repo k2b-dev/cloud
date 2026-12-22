@@ -1,6 +1,23 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Chip, Facts, FilterBar, List, type NavProps, Notice, Pane, Row, Section, StatusRow, Table, Text } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Chip,
+  Facts,
+  FilterBar,
+  Illustration,
+  List,
+  type NavProps,
+  Notice,
+  Pane,
+  Row,
+  Section,
+  StatusRow,
+  Table,
+  Text,
+} from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { InfrastructureTabs } from "../../_components/InfrastructureTabs";
 import { ListSearch } from "../../_components/ListSearch";
@@ -81,8 +98,9 @@ export default function NatsScreen(props: NatsScreenProps) {
     natsQuery(locale(), props.facets, { app: props.state.filters.app, namespace: props.state.filters.namespace }),
   );
   // A filter reloads the page from the server, which filters the bounded account scan; the bar wrote the address.
-  const change = (next: NatsListState) => location.replace(listHref(PATH, query().serialize(next)));
-  const search = (text: string) => location.assign(listHref(PATH, query().serialize({ ...props.state, search: text.trim() || undefined })));
+  const change = (next: NatsListState) => void swapPage(listHref(PATH, query().serialize(next)), { replace: true });
+  const search = (text: string) =>
+    void swapPage(listHref(PATH, query().serialize({ ...props.state, search: text.trim() || undefined })), { replace: true });
   const changed = () => query().serialize(props.state).size > 0;
 
   return (
@@ -103,6 +121,8 @@ export default function NatsScreen(props: NatsScreenProps) {
           status={
             <>
               <FilterBar
+                history="manual"
+                statements="below"
                 search={<ListSearch label={t().resourceFilter} href={listHref(PATH, query().serialize(props.state))} onSearch={search} />}
                 query={query()}
                 state={props.state}
@@ -177,7 +197,11 @@ export default function NatsScreen(props: NatsScreenProps) {
               open={(row) => ({ href: row.href })}
               empty={
                 changed()
-                  ? { icon: "filter-off", text: t().noMatches, action: { label: t().clearFilters, icon: "filter-off", href: PATH } }
+                  ? {
+                      illustration: <Illustration name="filter" />,
+                      text: t().noMatches,
+                      inlineAction: { label: t().clearFilters, href: PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
+                    }
                   : { icon: "database-off", text: t().empty }
               }
               phone={(row) => ({

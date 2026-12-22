@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
-import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { hoverInPlace, launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
 import { tablePage } from "../../../engine/page";
 import { applySchema } from "../../../engine/schema-change";
@@ -42,7 +42,7 @@ beforeAll(async () => {
 
 const TABLE = "/app/grids/werkstatt/rechnungen";
 /**
- * The rows a table keeps in the page (VirtualTableBody): those in view (900 px over rows of 44, 844 over 58 on the
+ * The rows a table keeps in the page (Table): those in view (900 px over rows of 40, 844 over 56 on the
  * phone), four on either side and a focused one, never the hundreds it holds.
  */
 const WINDOW = 40;
@@ -52,26 +52,34 @@ const BLUE = "light-dark(#2563eb, #60a5fa)";
 const EMERALD = "light-dark(#047857, #34d399)";
 /** Text as a person reads it: the narrow spaces of numbers and units as plain spaces. */
 const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[\u00A0\u202F]/g, " ");
-const table = (tab: Page) => tab.locator("table.gv-tbl");
-const rows = (tab: Page) => table(tab).locator("tbody tr:not(.gv-grp, .gv-more, .k2-virtual-gap)");
-/**
- * How many rows the table holds, its group heads too, also those outside its window (VirtualTableBody): the place of
- * its last row once the view scrolled to the end.
- */
+const table = (tab: Page) => tab.locator("table.k2-table");
+const rows = (tab: Page) =>
+  tab.locator(
+    "table.k2-table:visible tbody tr[data-virtual-index]:not([data-group],[aria-hidden=true],[data-more]), .k2-table-phone:visible .k2-row",
+  );
+const loaded = (tab: Page, count: number) =>
+  tab.waitForFunction((next) => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === next, count);
+async function scrollPage(tab: Page, expected: number) {
+  // The page count is published before the virtualizer measures its new scroll range.
+  await settled(tab);
+  await tab.locator(".k2-table-scroll:visible, .k2-table-phone:visible").evaluate((element) => {
+    const scroll = element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!;
+    scroll.scrollTop = scroll.scrollHeight;
+  });
+  await loaded(tab, expected);
+  await settled(tab);
+}
+/** Follow a delayed scroll until the last real row stands. Include group heads, excluding the placeholder tail. */
 const held = async (tab: Page) => {
   await settled(tab);
-  // Restoration and measured row heights can move the end after a scroll. Follow it until the final row stands,
-  // then read its index in that same browser task, without sampling an earlier window between two calls.
   const end = await tab.waitForFunction(() => {
-    const element = document.querySelector<HTMLTableElement>("table.gv-tbl");
+    const element = document.querySelector<HTMLTableElement>("table.k2-table");
     if (!element) return 0;
-    let scroller = element.parentElement;
-    while (scroller && !(/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight))
-      scroller = scroller.parentElement;
-    const view = scroller ?? document.documentElement;
-    view.scrollTop = view.scrollHeight;
+    const scroller = element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!;
+    scroller.scrollTop = scroller.scrollHeight;
     const last = element.tBodies[0]?.lastElementChild;
-    return last instanceof HTMLElement && last.matches("tr[data-virtual-index]") ? Number(last.dataset.virtualIndex) + 1 : 0;
+    const index = last instanceof HTMLElement && last.matches("tr[data-virtual-index]") ? Number(last.dataset.virtualIndex) + 1 : 0;
+    return index === Number(element.getAttribute("aria-rowcount")) - 1 ? index : 0;
   });
   try {
     return await end.jsonValue();
@@ -85,11 +93,11 @@ const held = async (tab: Page) => {
  */
 const heads = (tab: Page) =>
   table(tab).evaluate((element) => {
-    const scroller = element.closest(".k2-scroll")!;
+    const scroller = element.closest(".k2-table-scroll, .k2-scroll")!;
     const head = element.querySelector("thead th")!;
     return {
       stuck: Math.round(head.getBoundingClientRect().top) === Math.round(scroller.getBoundingClientRect().top),
-      cut: [...element.querySelectorAll<HTMLElement>(".gv-cust-nm, tbody td")]
+      cut: [...element.querySelectorAll<HTMLElement>("tbody .k2-cell-lines, tbody td:not([data-row-action])")]
         .filter((value) => value.scrollWidth > value.clientWidth)
         .map((value) => value.innerText),
     };
@@ -97,8 +105,8 @@ const heads = (tab: Page) =>
 /** The pane's scroller: its offset, and the place of the first row whose top is in view. */
 const place = (tab: Page) =>
   table(tab).evaluate((element) => {
-    const scroller = element.closest<HTMLElement>(".k2-scroll")!;
-    const top = scroller.getBoundingClientRect().top + 34;
+    const scroller = element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!;
+    const top = scroller.getBoundingClientRect().top + (scroller.querySelector("thead")?.getBoundingClientRect().height ?? 0);
     const first = [...element.querySelectorAll<HTMLElement>("[data-virtual-index]")].find(
       (row) => row.getBoundingClientRect().top >= top - 1,
     );
@@ -108,7 +116,7 @@ const place = (tab: Page) =>
 const still = (tab: Page) =>
   tab.waitForFunction(
     () => {
-      const scroller = document.querySelector<HTMLElement>(".gv-tbl")?.closest<HTMLElement>(".k2-scroll");
+      const scroller = document.querySelector<HTMLElement>(".k2-table")?.closest<HTMLElement>(".k2-table-scroll, .k2-scroll");
       if (!scroller) return false;
       const now = String(scroller.scrollTop);
       const same = scroller.dataset.testTop === now;
@@ -121,9 +129,9 @@ const still = (tab: Page) =>
 /** Waits until a drawn row stands at the top of the pane's view, under the sticky column head. */
 const covered = (tab: Page) =>
   tab.waitForFunction(() => {
-    const scroller = document.querySelector<HTMLElement>(".gv-tbl")?.closest<HTMLElement>(".k2-scroll");
+    const scroller = document.querySelector<HTMLElement>(".k2-table")?.closest<HTMLElement>(".k2-table-scroll, .k2-scroll");
     if (!scroller) return false;
-    const top = scroller.getBoundingClientRect().top + 34;
+    const top = scroller.getBoundingClientRect().top + (scroller.querySelector("thead")?.getBoundingClientRect().height ?? 0);
     return [...scroller.querySelectorAll<HTMLElement>("[data-virtual-index]")].some((row) => {
       const box = row.getBoundingClientRect();
       return box.top <= top + 1 && box.bottom > top;
@@ -163,14 +171,368 @@ const shellOf = (address: string) => {
 const open = (address: string, view = wide, engine = werkstatt.engine, calls?: { method: string; path: string; body: unknown }[]) =>
   openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls), shellOf(address));
 
+const CUSTOMERS = "/app/grids/werkstatt/kunden";
+const editing = (tab: Page) => tab.locator(".k2-table-edit");
+const pencil = (row: Locator, field: string) => row.locator(`td[data-edit-column="${field}"] .k2-cell-edit`);
+const editor = (tab: Page) => editing(tab).getByRole("textbox");
+
+async function changeName() {
+  const { engine } = await werkstattEngine();
+  const id = await engine.insert({ id: "account:anna" }, "kunden", { name: "Kranich", stammkunde: false });
+  const calls: { method: string; path: string; body: unknown }[] = [];
+  const screen = await open(CUSTOMERS, wide, engine, calls);
+  return { ...screen, id, engine, calls, path: `/api/grids/bases/werkstatt/tables/kunden/records/${id}` };
+}
+
+describe("Editing a Grids cell", () => {
+  test("validation and an explicit refusal preserve a name until a confirmed retry", async () => {
+    const { context, tab, id, engine, calls, path, errors } = await changeName();
+    try {
+      const row = tab.getByRole("row", { name: /Kranich/ });
+      await pencil(row, "name").dblclick();
+      await editor(tab).fill("");
+      await tab.keyboard.press("Enter");
+      await editing(tab).getByRole("alert").waitFor();
+      expect(calls).toEqual([]);
+      await editor(tab).fill("?");
+      await tab.keyboard.press("Enter");
+      await editing(tab)
+        .getByText(/mehr als ein Fragezeichen/)
+        .waitFor();
+      expect(await editor(tab).isEditable()).toBe(true);
+      await tab.route("**" + path, (route) => route.fulfill({ status: 409, json: { code: "BASE_RESTORING" } }), { times: 1 });
+      await editor(tab).fill("Kranich Neu");
+      await tab.keyboard.press("Enter");
+      await editing(tab).getByRole("button", { name: "Erneut versuchen" }).click();
+      await editing(tab).waitFor({ state: "detached" });
+      expect(calls.map((entry) => entry.body)).toEqual([
+        { revision: 0, values: { name: "?" } },
+        { revision: 0, values: { name: "Kranich Neu" } },
+      ]);
+      expect(await engine.get("kunden", id)).toMatchObject({ name: "Kranich Neu", revision: 1 });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a successful edit followed by a failed refresh retries only the read", async () => {
+    const { context, tab, id, engine, calls, errors } = await changeName();
+    try {
+      await tab.route("**/kunden/records/query", (route) => route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } }), { times: 1 });
+      await pencil(tab.getByRole("row", { name: /Kranich/ }), "name").press("F2");
+      await editor(tab).fill("Kranich Nord");
+      await tab.keyboard.press("Enter");
+      await editing(tab).waitFor({ state: "detached" });
+      const failure = tab.getByRole("alert");
+      const retry = failure.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(await failure.innerText()).toContain("Gespeichert, aber die Liste konnte nicht aktualisiert werden.");
+      expect(
+        await tab
+          .getByRole("row", { name: /Kranich/ })
+          .filter({ visible: true })
+          .count(),
+      ).toBe(0);
+      await retry.click();
+      const row = tab.getByRole("row", { name: /Kranich Nord/ });
+      await pencil(row, "name").waitFor({ state: "attached" });
+      expect(calls.map((entry) => entry.method)).toEqual(["PATCH"]);
+      expect(await engine.get("kunden", id)).toMatchObject({ name: "Kranich Nord", revision: 1 });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an ambiguous response blocks a second write and a fresh read recovers the committed record", async () => {
+    const { context, tab, id, engine, path, errors } = await changeName();
+    try {
+      let attempts = 0;
+      await tab.route("**" + path, async (route) => {
+        attempts++;
+        await engine.update({ id: "account:anna" }, "kunden", id, { name: "Kranich bestätigt" }, { expectRevision: 0 });
+        return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+      });
+      await pencil(tab.getByRole("row", { name: /Kranich/ }), "name").press("F2");
+      await editor(tab).fill("Kranich bestätigt");
+      await tab.keyboard.press("Enter");
+      await editing(tab).getByRole("button", { name: "Entwurf kopieren" }).waitFor();
+      expect(await editor(tab).isEditable()).toBe(false);
+      expect(await editing(tab).getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      await tab.keyboard.press("Enter");
+      await tab.keyboard.press("Escape");
+      const updated = tab.getByRole("row", { name: /Kranich bestätigt/ });
+      await pencil(updated, "name").press("Enter");
+      expect(await editor(tab).inputValue()).toBe("Kranich bestätigt");
+      expect(await editor(tab).isEditable()).toBe(true);
+      await tab.keyboard.press("Escape");
+      expect(attempts).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("money is written in exact cents and empty optional numbers stay distinct from zero", async () => {
+    const { engine } = await werkstattEngine();
+    const anna = { id: "account:anna" };
+    const schema = engine.schema;
+    await applySchema(
+      engine,
+      anna,
+      {
+        ...schema,
+        tables: [
+          ...schema.tables,
+          {
+            name: "angebote",
+            label: "Angebote",
+            record: "Angebot",
+            fields: [
+              { name: "name", label: "Name", type: "text", required: true },
+              { name: "betrag", label: "Betrag", type: "money", currency: "EUR", required: true },
+              { name: "menge", label: "Menge", type: "decimal", scale: 3, unit: "kg" },
+              { name: "anzahl", label: "Anzahl", type: "integer" },
+            ],
+            rules: {},
+          },
+        ],
+      },
+      { expectVersion: schema.version, backupName: "vor Angeboten" },
+    );
+    const id = await engine.insert(anna, "angebote", { name: "Kranich", betrag: 145066, menge: 125, anzahl: 3 });
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const { context, tab, errors } = await open("/app/grids/werkstatt/angebote", wide, engine, calls);
+    try {
+      const row = tab.getByRole("row", { name: /Kranich/ });
+      const enter = async (value: string) => {
+        await editor(tab).fill(value);
+        await tab.keyboard.press("Enter");
+      };
+      await pencil(row, "betrag").press("F2");
+      for (const invalid of ["", "12,345", "90071992547409,92"]) {
+        await enter(invalid);
+        await editing(tab).getByRole("alert").waitFor();
+        expect(calls).toEqual([]);
+      }
+      await enter("90071992547409,91");
+      await editing(tab).waitFor({ state: "detached" });
+      expect(await engine.get("angebote", id)).toMatchObject({ betrag: Number.MAX_SAFE_INTEGER });
+      await pencil(row, "betrag").press("F2");
+      expect((await editor(tab).inputValue()).replace(/[.\s]/g, "")).toBe("90071992547409,91");
+      await enter("1466,89");
+      await editing(tab).waitFor({ state: "detached" });
+      await pencil(row, "menge").press("F2");
+      await enter("");
+      await editing(tab).waitFor({ state: "detached" });
+      await pencil(row, "anzahl").press("F2");
+      await enter("1,2");
+      await editing(tab).getByRole("alert").waitFor();
+      await enter("0");
+      await editing(tab).waitFor({ state: "detached" });
+      expect(calls.map((entry) => entry.body)).toEqual([
+        { revision: 0, values: { betrag: Number.MAX_SAFE_INTEGER } },
+        { revision: 1, values: { betrag: 146689 } },
+        { revision: 2, values: { menge: null } },
+        { revision: 3, values: { anzahl: 0 } },
+      ]);
+      expect(await engine.get("angebote", id)).toMatchObject({ betrag: 146689, menge: null, anzahl: 0, revision: 4 });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a day is saved in calendar notation, with no change to other fields or totals", async () => {
+    const own = await werkstattEngine();
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const { context, tab, errors } = await open(TABLE + "?state=draft", wide, own.engine, calls);
+    try {
+      const row = tab.getByRole("row", { name: /Mia Lindqvist/ });
+      const before = await row.boundingBox();
+      await pencil(row, "datum").press("Enter");
+      const days = editing(tab).getByRole("grid");
+      await days.waitFor();
+      await tab.keyboard.press("ArrowRight");
+      await tab.keyboard.press("Enter");
+      await days.waitFor({ state: "hidden" });
+      await editing(tab).locator(".k2-cell-actions").getByRole("button", { name: "Speichern" }).click();
+      await editing(tab).waitFor({ state: "detached" });
+      await settled(tab);
+      expect(calls.map((call) => call.body)).toEqual([{ revision: 0, values: { datum: "2026-12-01" } }]);
+      expect(await row.innerText()).toContain("01.12.");
+      expect(await row.boundingBox()).toEqual(before);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a choice moves the row between server groups and updates the counts", async () => {
+    const own = await werkstattEngine();
+    const id = await own.engine.insert({ id: "account:anna" }, "kunden", { name: "Kranich", stammkunde: false });
+    const { context, tab, errors } = await open(CUSTOMERS + "?group=stammkunde", wide, own.engine);
+    try {
+      const row = tab.getByRole("row", { name: /Kranich/ });
+      const counts = table(tab).locator(".k2-group-row-count");
+      expect(await counts.allInnerTexts()).toEqual(["7", "4"]);
+      await pencil(row, "stammkunde").press("Enter");
+      await editing(tab).getByRole("option", { name: "Ja", exact: true }).click();
+      await editing(tab).locator(".k2-cell-actions").getByRole("button", { name: "Speichern" }).click();
+      await editing(tab).waitFor({ state: "detached" });
+      await settled(tab);
+      expect(await counts.allInnerTexts()).toEqual(["6", "5"]);
+      expect(await own.engine.get("kunden", id)).toMatchObject({ stammkunde: true, revision: 1 });
+      expect(await pencil(row, "stammkunde").evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a phone edits a field on the visible row and respects the initial filter when a record leaves it", async () => {
+    const { engine } = await werkstattEngine();
+    const id = await engine.insert({ id: "account:anna" }, "kunden", { name: "Kranich", stammkunde: false });
+    const { context, tab, errors } = await open(CUSTOMERS + "?name=Kranich", phone, engine);
+    try {
+      await tab.getByRole("button", { name: "Zeile bearbeiten" }).tap();
+      await editor(tab).fill("Lerche");
+      await shoot(tab, "inline-name-390");
+      await editing(tab).locator(".k2-cell-actions").getByRole("button", { name: "Speichern" }).tap();
+      await editing(tab).waitFor({ state: "detached" });
+      await tab.getByText("Keine Kunden für diese Filter").waitFor();
+      await tab.getByText(/nicht mehr in dieser Liste/).waitFor();
+      expect(await engine.get("kunden", id)).toMatchObject({ name: "Lerche", revision: 1 });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a reader and a finalised record never expose an editor, including by keyboard", async () => {
+    for (const [address, reason] of [
+      [CUSTOMERS + "?as=read", "Bearbeiten-Rechte"],
+      [TABLE + "?state=final", "finalisiert"],
+    ] as const) {
+      const { context, tab, errors } = await open(address);
+      try {
+        const first = tab.getByRole("row").nth(1);
+        await first.waitFor();
+        expect(await first.locator(".k2-cell-edit").count()).toBe(0);
+        const lock = first.getByRole("button", { name: "Schreibgeschützt", exact: true }).first();
+        await lock.waitFor({ state: "visible" });
+        expect(await lock.getAttribute("aria-description")).toContain(reason);
+        await first.hover();
+        expect(await first.getByRole("button", { name: /Löschen/ }).count()).toBe(0);
+        expect(await first.getByRole("link").first().getAttribute("href")).toContain("/app/grids/werkstatt/");
+        await first.getByRole("link").first().press("F2");
+        await settled(tab);
+        expect(await editing(tab).count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a stale write shows the new value once, preserves the draft and reads a new revision before editing again", async () => {
+    const { context, tab, id, engine, calls, path, errors } = await changeName();
+    try {
+      await pencil(tab.getByRole("row", { name: /Kranich/ }), "name").press("F2");
+      await editor(tab).fill("Kranich Nord");
+      await engine.update({ id: "account:ben" }, "kunden", id, { name: "Kranich West" }, { expectRevision: 0 });
+      await tab.keyboard.press("Enter");
+      await editing(tab)
+        .getByText(/Kranich West/)
+        .first()
+        .waitFor();
+      expect((await editing(tab).innerText()).match(/Kranich West/g)).toHaveLength(1);
+      expect(await editor(tab).inputValue()).toBe("Kranich Nord");
+      expect(await editor(tab).isEditable()).toBe(false);
+      await editing(tab).getByRole("button", { name: "Entwurf kopieren" }).waitFor({ state: "visible" });
+      await tab.keyboard.press("Enter");
+      await tab.keyboard.press("Escape");
+      expect(calls).toEqual([{ method: "PATCH", path, body: { revision: 0, values: { name: "Kranich Nord" } } }]);
+      await pencil(tab.getByRole("row", { name: /Kranich West/ }), "name").press("Enter");
+      expect(await editor(tab).inputValue()).toBe("Kranich West");
+      await editor(tab).fill("Kranich Süd");
+      await tab.keyboard.press("Enter");
+      await editing(tab).waitFor({ state: "detached" });
+      expect(calls[1]).toEqual({ method: "PATCH", path, body: { revision: 1, values: { name: "Kranich Süd" } } });
+      expect(await engine.get("kunden", id)).toMatchObject({ name: "Kranich Süd", stammkunde: false, revision: 2 });
+      await tab.getByRole("row", { name: /Kranich Süd/ }).waitFor({ state: "visible" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const status of [403, 404]) {
+    test(`losing ${status === 403 ? "write" : "read"} access during an edit prevents any second write`, async () => {
+      const { context, tab, path, errors } = await changeName();
+      try {
+        let attempts = 0;
+        await tab.route("**" + path, (route) => {
+          attempts++;
+          return route.fulfill({ status, json: { code: status === 403 ? "FORBIDDEN" : "NOT_FOUND" } });
+        });
+        if (status === 404)
+          await tab.route("**/kunden/records/query", (route) => route.fulfill({ status: 404, json: { code: "NOT_FOUND" } }));
+        await pencil(tab.getByRole("row", { name: /Kranich/ }), "name").press("Enter");
+        await editor(tab).fill("privater Entwurf");
+        await tab.keyboard.press("Enter");
+        if (status === 403) {
+          await editing(tab)
+            .getByText(/Bearbeiten-Rechte/)
+            .waitFor();
+          expect(await editor(tab).isEditable()).toBe(false);
+          expect(await editor(tab).inputValue()).toBe("privater Entwurf");
+          await editing(tab).getByRole("button", { name: "Entwurf kopieren" }).waitFor({ state: "visible" });
+          await tab.keyboard.press("Enter");
+          await tab.keyboard.press("Escape");
+          await editing(tab).waitFor({ state: "detached" });
+          const row = tab.getByRole("row", { name: /Kranich/ });
+          const lock = row.getByRole("button", { name: "Schreibgeschützt", exact: true }).first();
+          await lock.waitFor({ state: "visible" });
+          await settled(tab);
+          expect(await lock.getAttribute("aria-description")).toContain("Bearbeiten-Rechte");
+          expect(await lock.evaluate((el) => el === document.activeElement)).toBe(true);
+          expect(await row.getByRole("link").first().getAttribute("href")).toContain("/app/grids/werkstatt/");
+          expect(await tab.getByRole("button", { name: /Löschen:/ }).count()).toBe(0);
+        } else {
+          await tab.getByRole("row", { name: /Kranich/ }).waitFor({ state: "detached" });
+          expect(await editing(tab).count()).toBe(0);
+          expect(await tab.getByText("Kranich", { exact: true }).count()).toBe(0);
+          await tab.getByRole("button", { name: "Erneut versuchen" }).first().waitFor();
+        }
+        expect(await tab.locator(".k2-cell-edit").count()).toBe(0);
+        expect(attempts).toBe(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+});
+
 describe("Tabelle", () => {
   test("counting the held rows waits for the end window after a delayed scroll event", async () => {
     const { context, tab, errors } = await open(ALLE);
     let reading: Promise<number> | undefined;
     try {
+      // Deliver the final page first. A held scroll now delays the switch of virtual rows alone,
+      // and the placeholder for loading more can never masquerade as the last record.
+      await scrollPage(tab, 200);
+      await scrollPage(tab, 214);
+      await tab.locator(".k2-table-scroll").evaluate((element) => {
+        element.scrollTop = 0;
+      });
+      await table(tab).locator('tbody tr[data-virtual-index="1"]').waitFor();
+      await settled(tab);
       // Hold delivery of the scroll, as a busy browser can, while layout and its frames still settle.
       await table(tab).evaluate((element) => {
-        const scroller = element.closest<HTMLElement>(".k2-scroll")!;
+        const scroller = element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!;
         const hold = (event: Event) => {
           if (event.target !== scroller) return;
           event.stopImmediatePropagation();
@@ -189,12 +551,14 @@ describe("Tabelle", () => {
         return count;
       });
       await tab.waitForFunction(
-        () => document.querySelector<HTMLElement>(".gv-tbl")?.closest<HTMLElement>(".k2-scroll")?.dataset.testScrollHeld === "true",
+        () =>
+          document.querySelector<HTMLElement>(".k2-table")?.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")?.dataset.testScrollHeld ===
+          "true",
       );
       await settled(tab);
       expect(finished).toBe(false);
       await tab.evaluate(() => window.__gridsReleaseEndScroll?.());
-      expect(await reading).toBe(102);
+      expect(await reading).toBe(216);
       expect(errors).toEqual([]);
     } finally {
       try {
@@ -209,19 +573,17 @@ describe("Tabelle", () => {
   test("groups the records by state with the groups' counts and sums, and pages the rest from the records API", async () => {
     const { context, tab, errors } = await open(ALLE);
     try {
-      const text = await words(table(tab));
-      expect(text).toContain("Nicht finalisiert\t");
-      expect(text).toContain("3 · Netto 1.139,17 €");
-      expect(text).toContain("211 · Netto 40.598,55 € · USt 7.713,85 € · Brutto 48.312,40 €");
-      // the engine numbers the invoices as it finalises them, oldest first
-      expect(text).toContain("RE-2026-00211");
-      // 100 records under their two group heads, then the next pages after the last row shown
-      expect(await held(tab)).toBe(102);
-      await tab.getByRole("button", { name: "114 weitere" }).click();
-      await tab.getByRole("button", { name: "14 weitere" }).waitFor();
-      expect(await held(tab)).toBe(202);
-      await tab.getByRole("button", { name: "14 weitere" }).click();
-      await tab.getByRole("button", { name: "14 weitere" }).waitFor({ state: "detached" });
+      const heads = table(tab).locator("tr[data-group]");
+      const first = await words(heads.nth(0));
+      expect(first).toContain("Nicht finalisiert");
+      expect(await heads.nth(0).locator(".k2-group-row-count").innerText()).toBe("3");
+      expect(first).toContain("Netto 1.139,17 €");
+      expect(await heads.nth(1).locator(".k2-group-row-count").innerText()).toBe("211");
+      expect(await words(heads.nth(1))).toContain("Netto 40.598,55 € · USt 7.713,85 € · Brutto 48.312,40 €");
+      expect(await words(table(tab))).toContain("RE-2026-00211");
+      await loaded(tab, 100);
+      await scrollPage(tab, 200);
+      await scrollPage(tab, 214);
       expect(await held(tab)).toBe(216);
       expect(errors).toEqual([]);
     } finally {
@@ -229,15 +591,15 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
-  test("a filter lives in the address; a box selects a row and the count stays the table's, as in the mockup; reset loads all again", async () => {
+  test("a filter lives in the address and the active tab keeps the result count through selection and reset", async () => {
     const { context, tab, errors } = await open(`${TABLE}?state=draft`);
     try {
       expect(await rows(tab).count()).toBe(3);
-      expect(await words(tab.locator(".gv-count"))).toContain("3 von 214");
+      expect(await words(tab.locator(".k2-tabs-nav .k2-tab-count:visible"))).toBe("3 von 214");
       await tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check();
       await settled(tab);
-      expect(await words(tab.locator(".gv-count"))).toContain("3 von 214");
-      // the selected row keeps open and "…" at its end, as the mockup draws it
+      expect(await words(tab.locator(".k2-tabs-nav .k2-tab-count:visible"))).toBe("3 von 214");
+      // the selected row keeps its separate record link at the end
       await tab.mouse.move(0, 0);
       await tab.getByRole("link", { name: "Öffnen: Mia Lindqvist" }).waitFor({ state: "visible" });
       await shoot(tab, "table-filtered-light-1440");
@@ -249,7 +611,7 @@ describe("Tabelle", () => {
     try {
       await empty.tab.getByText("Keine Rechnungen für diese Filter").waitFor();
       await empty.tab.getByRole("link", { name: "Filter zurücksetzen" }).click();
-      await empty.tab.getByRole("button", { name: "114 weitere" }).waitFor();
+      await loaded(empty.tab, 100);
       expect(new URL(empty.tab.url()).search).toBe("");
       expect(empty.errors).toEqual([]);
     } finally {
@@ -257,11 +619,13 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
-  test("a search in the address filters nothing: the page shows no search field, so nothing filters out of sight", async () => {
-    const { context, tab, errors } = await open(`${TABLE}?q=gibt-es-nicht`);
+  test("a table without searchable fields ignores q so it never filters out of sight", async () => {
+    const { context, tab, errors } = await open("/app/grids/werkstatt/notizen?q=gibt-es-nicht");
     try {
-      expect(await held(tab)).toBe(100);
-      expect(await words(tab.locator(".gv-count"))).not.toContain(" von ");
+      await loaded(tab, 3);
+      expect(await tab.locator('input[name="q"]').count()).toBe(0);
+      expect(await rows(tab).count()).toBe(3);
+      expect(await tab.locator(".k2-fbar-results").count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -290,12 +654,16 @@ describe("Tabelle", () => {
     const { context, tab, errors } = await open(`${TABLE}?state=draft`, wide, own.engine, calls);
     try {
       await tab.getByRole("row", { name: /Mia Lindqvist/ }).hover();
-      await tab.getByRole("button", { name: "Aktionen für Mia Lindqvist" }).click();
-      await tab.getByRole("menuitem", { name: "Löschen" }).click();
+      const actions = tab.getByRole("row", { name: /Mia Lindqvist/ });
+      expect(await actions.locator("td:nth-last-child(-n+2) :is(a,button)").count()).toBe(2);
+      expect(await actions.getByRole("link", { name: "Öffnen: Mia Lindqvist" }).count()).toBe(1);
+      await actions.getByRole("button", { name: "Löschen: Mia Lindqvist" }).click();
       await tab.getByRole("button", { name: "Löschen", exact: true }).last().click();
       await tab.getByText("Mia Lindqvist gelöscht").waitFor();
       await tab.waitForFunction(
-        () => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more, .k2-virtual-gap)").length === 2,
+        () =>
+          document.querySelectorAll("table.k2-table tbody tr[data-virtual-index]:not([data-group],[aria-hidden=true],[data-more])")
+            .length === 2,
       );
       expect(calls).toEqual([
         { method: "DELETE", path: `/api/grids/bases/werkstatt/tables/rechnungen/records/${own.ids.get("re-mia")}`, body: null },
@@ -305,6 +673,44 @@ describe("Tabelle", () => {
       await context.close();
     }
   }, 60_000);
+
+  for (const status of [403, 404]) {
+    test(`losing ${status === 403 ? "write" : "read"} access during deletion also removes the affected controls`, async () => {
+      const { context, tab, path, errors } = await changeName();
+      try {
+        let attempts = 0;
+        await tab.route("**" + path + "?*", (route) => {
+          attempts++;
+          return route.fulfill({ status, json: { code: status === 403 ? "FORBIDDEN" : "NOT_FOUND" } });
+        });
+        if (status === 404)
+          await tab.route("**/kunden/records/query", (route) => route.fulfill({ status: 404, json: { code: "NOT_FOUND" } }));
+        const row = tab.getByRole("row", { name: /Kranich/ });
+        await row.hover();
+        await row.getByRole("button", { name: /Löschen: Kranich/ }).click();
+        await tab.getByRole("button", { name: "Löschen", exact: true }).last().click();
+        await row.getByRole("button", { name: /Löschen:/ }).waitFor({ state: "detached" });
+        expect(attempts).toBe(1);
+        expect(await tab.locator(".k2-cell-edit").count()).toBe(0);
+        if (status === 403) {
+          await row.waitFor({ state: "visible" });
+          expect(await row.getByRole("checkbox").count()).toBe(0);
+        } else {
+          const retry = tab.getByRole("button", { name: "Erneut versuchen" }).first();
+          await retry.waitFor();
+          expect(await tab.getByRole("tab").count()).toBe(0);
+          expect(await tab.getByText("Kranich", { exact: true }).count()).toBe(0);
+          await tab.unroute("**/kunden/records/query");
+          await retry.click();
+          await row.waitFor();
+          expect(await row.getByRole("button", { name: /Löschen:/ }).count()).toBe(1);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
 
   test("selecting while the page resizes keeps hiding writes outside resize delivery", async () => {
     const { context, tab, errors } = await openV2(wide, `${TABLE}?state=draft`, async (tab) => {
@@ -369,17 +775,17 @@ describe("Tabelle", () => {
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         if (view === phone) {
           expect(
-            await tab.locator(".gv-pamt").evaluateAll((amounts) =>
+            await tab.locator(".k2-table-phone .k2-row-time").evaluateAll((amounts) =>
               amounts.every((amount) => {
                 const box = amount.getBoundingClientRect();
                 return box.right <= innerWidth - 16 && amount.scrollWidth <= amount.clientWidth;
               }),
             ),
           ).toBe(true);
-          expect(await table(tab).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+          expect(await tab.locator(".k2-table-phone").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
         }
         await shoot(tab, `table-worst-light-${view.name}`);
-        expect(await held(tab)).toBe(102);
+        await loaded(tab, 100);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -391,8 +797,8 @@ describe("Tabelle", () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open("/app/grids/werkstatt/notizen", view);
       try {
-        const links = await table(tab)
-          .locator("a.gv-cust")
+        const links = await tab
+          .locator('.k2-table:visible tbody a[href*="/notizen/"]:not([aria-label]), .k2-table-phone:visible a[href*="/notizen/"]')
           .evaluateAll((all) => all.map((link) => link.getAttribute("href")));
         expect(links).toEqual([3, 2, 1].map((id) => `/app/grids/werkstatt/notizen/${id}`));
         await tab
@@ -407,20 +813,20 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
-  test("a record's face leads its one line at 24 px on a wide screen and its two lines at 32 px on the phone", async () => {
+  test("a record leads with its face on the desktop and a selection box on the phone", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(ALLE, view);
       try {
         await rows(tab).first().waitFor();
-        // the face in sight in each record's first cell: one per record, of one size
-        const sizes = await tab
-          .locator(".gv-c-lead .k2-av")
-          .evaluateAll((faces) => [
-            ...new Set(
-              faces.filter((face) => face.getClientRects().length > 0).map((face) => Math.round(face.getBoundingClientRect().width)),
-            ),
-          ]);
-        expect({ view: view.name, sizes }).toEqual({ view: view.name, sizes: [view === phone ? 32 : 24] });
+        if (view === phone) {
+          await rows(tab).first().getByRole("checkbox").waitFor({ state: "visible" });
+          await rows(tab).first().locator(".k2-row-time").waitFor({ state: "visible" });
+        } else {
+          const sizes = await rows(tab)
+            .locator(".k2-av")
+            .evaluateAll((faces) => [...new Set(faces.map((face) => Math.round(face.getBoundingClientRect().width)))]);
+          expect(sizes).toEqual([20]);
+        }
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -457,7 +863,7 @@ describe("Tabelle", () => {
   test("Ja/Nein groups by its value, with each group's head", async () => {
     const { context, tab, errors } = await open("/app/grids/werkstatt/kunden?group=stammkunde");
     try {
-      const heads = await table(tab).locator("tr.gv-grp").allInnerTexts();
+      const heads = await table(tab).locator("tr[data-group]").allInnerTexts();
       expect(heads.map((head) => head.replace(/\s+/g, " ").trim())).toEqual(["Nein 6", "Ja 4"]);
       expect(errors).toEqual([]);
     } finally {
@@ -503,7 +909,7 @@ describe("Tabelle", () => {
       try {
         if (view === phone) {
           // the phone row is the name and two quiet values in words, as the mockup draws it: no chip in that line
-          await tab.locator(".gv-pmeta", { hasText: "Karte" }).first().waitFor();
+          await tab.locator(".k2-table-phone .k2-row-l2", { hasText: "Karte" }).first().waitFor();
           expect(await tab.locator("[data-k2-part=Chip]").filter({ visible: true }).count()).toBe(0);
         } else {
           await table(tab).locator("td [data-k2-part=Chip]").first().waitFor();
@@ -584,7 +990,7 @@ describe("Tabelle", () => {
     );
     const ids = new Map<string, number>();
     for (const option of options) ids.set(option, await own.engine.insert(anna, "zahlarten", { art: option }));
-    const lead = (tab: Page, option: string) => table(tab).locator("td.gv-c-lead a.gv-cust", { hasText: option });
+    const lead = (tab: Page, option: string) => tab.locator(".k2-table:visible td a, .k2-table-phone:visible .k2-row", { hasText: option });
 
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open("/app/grids/werkstatt/zahlarten", view, own.engine);
@@ -593,16 +999,20 @@ describe("Tabelle", () => {
         for (const [index, color] of BASE_COLORS.entries()) {
           const link = lead(tab, options[index]!);
           // the record link stays: the chip stands inside it
-          expect(await link.getAttribute("href")).toBe(`/app/grids/werkstatt/zahlarten/${ids.get(options[index]!)}`);
+          expect(await (view === wide ? link : link.getByRole("link")).getAttribute("href")).toBe(
+            `/app/grids/werkstatt/zahlarten/${ids.get(options[index]!)}`,
+          );
           const chip = link.locator("[data-k2-part=Chip]");
           expect(await chip.filter({ visible: true }).count()).toBe(1);
           // the chip is the row's mark: no face beside it in a second colour
           expect(await link.locator("[data-k2-part=Avatar]").count()).toBe(0);
           // a row of one line stands in the middle of its row, on the phone too
-          const [box, row] = await Promise.all([chip.boundingBox(), link.locator("xpath=ancestor::td[1]").boundingBox()]);
+          const [box, row] = await Promise.all([
+            chip.boundingBox(),
+            (view === wide ? link.locator("xpath=ancestor::td[1]") : link.locator(".k2-row-title")).boundingBox(),
+          ]);
           expect(box !== null && row !== null && Math.abs(box.y + box.height / 2 - (row.y + row.height / 2)) <= 1).toBe(true);
-          // ...and keeps the row's measure: 58 px on the phone, as every other row
-          if (view === phone) expect(row?.height).toBe(58);
+          if (view === phone) expect((await link.boundingBox())?.height).toBe(56);
           expect(await chip.evaluate((element) => (element as HTMLElement).style.getPropertyValue("--k2-c"))).toBe(optionColor(color));
         }
         await shoot(tab, `table-option-colors-lead-light-${view.name}`);
@@ -639,18 +1049,18 @@ describe("Tabelle", () => {
     const { context, tab, errors } = await open(TABLE);
     try {
       const row = (number: string) => rows(tab).filter({ hasText: `RE-2026-${number}` });
-      const cancelling = row(reversal).locator(".gv-state");
-      expect(await cancelling.evaluate((state) => [...state.childNodes].map((node) => node.textContent?.trim()))).toEqual([
-        "Storno zu",
-        original,
-      ]);
-      const cancelled = row(original).locator(".gv-state[data-void]");
-      expect(await cancelled.evaluate((state) => [...state.children].map((node) => node.textContent))).toEqual([
-        "Storniert",
-        `durch ${reversal}`,
-      ]);
-      // its amounts stand quiet, as the mockup draws them; the link to the original has no column of its own
-      expect(await row(original).locator("td.gv-num:not([data-muted])").count()).toBe(0);
+      const cancelling = row(reversal).getByRole("cell", { name: `Storno zu ${original}` });
+      await cancelling.waitFor();
+      const cancelled = row(original).getByRole("cell", { name: `Storniert durch ${reversal}` });
+      await cancelled.waitFor();
+      await settled(tab);
+      expect(await cancelled.locator("s").innerText()).toBe("Storniert");
+      expect(await cancelled.locator("s").evaluate((state) => getComputedStyle(state).textDecorationLine)).toBe("line-through");
+      // The cancelled amounts use the same quiet ink as the cancelled state.
+      const muted = await cancelled.locator("s").evaluate((state) => getComputedStyle(state).color);
+      const amounts = row(original).locator('td[data-align="end"]:visible [data-k2-part="Text"]');
+      expect(await amounts.count()).toBeGreaterThan(0);
+      expect(await amounts.evaluateAll((nodes, ink) => nodes.every((node) => getComputedStyle(node).color === ink), muted)).toBe(true);
       expect(await table(tab).locator("thead").innerText()).not.toContain("Storno zu");
       expect(errors).toEqual([]);
     } finally {
@@ -665,18 +1075,16 @@ describe("Tabelle", () => {
         if (view === wide) {
           // as the mockup draws it: the first draft selected, the deeds of the next under the pointer
           await tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check();
-          await tab
-            .getByRole("row", { name: /Campus-Café Nord/ })
-            .first()
-            .hover();
-          // the row's deeds stand inside the screen at 1440, "…" included
+          await hoverInPlace(tab.getByRole("row", { name: /Campus-Café Nord/ }).first());
+          // both actions fit at 1440
           await settled(tab);
-          const deeds = await tab.getByRole("button", { name: "Aktionen für Mia Lindqvist" }).boundingBox();
-          expect(deeds !== null && deeds.x + deeds.width <= 1440 - 16).toBe(true);
+          const deeds = await tab.getByRole("button", { name: "Löschen: Mia Lindqvist" }).boundingBox();
+          expect(deeds !== null && deeds.x + deeds.width <= 1440 - 8).toBe(true);
+          expect(await tab.locator(".k2-table-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
         }
         await shoot(tab, `table-light-${view.name}`);
         await expectClean(tab);
-        expect(await axeViolations(tab)).toEqual([]);
+        expect(await axeViolations(tab, "[data-k2-workspace]")).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -684,47 +1092,141 @@ describe("Tabelle", () => {
     }
   }, 120_000);
 
-  test("back to an address with a search reads no search, as the page shows no search field", async () => {
-    // the server's first picture takes no `q` (a view's state, `resolveView`); back must not take it either
-    const { context, tab, errors } = await open(`${TABLE}?state=draft&q=gibt-es-nicht`);
+  test("sorting keeps the visible rows, selection and focused heading until the ordered page arrives", async () => {
+    const { context, tab, errors } = await open(CUSTOMERS);
+    const release = Promise.withResolvers<void>();
     try {
-      const asked: unknown[] = [];
-      tab.on("request", (request) => {
-        if (request.method() === "POST" && request.url().endsWith("/query")) asked.push(request.postDataJSON());
+      const link = table(tab).locator("thead th").filter({ hasText: "Name" }).getByRole("link").first();
+      await link.waitFor();
+      const first = rows(tab).first().getByRole("checkbox");
+      await first.check();
+      const selected = await first.getAttribute("aria-label");
+      const before = await rows(tab).allTextContents();
+      const original = tab.url();
+      const next = new URL((await link.getAttribute("href"))!, original);
+      await tab.route("**/kunden/records/query", async (route) => {
+        await release.promise;
+        if (!tab.isClosed()) await route.fallback();
       });
-      expect(await rows(tab).count()).toBe(3);
-      await tab.getByRole("button", { name: /^Filter .* entfernen$/ }).click();
-      await tab.getByRole("button", { name: "114 weitere" }).waitFor();
+      const request = tab.waitForRequest("**/kunden/records/query");
+      const direction = () => link.evaluate((node) => node.closest("th")?.getAttribute("aria-sort"));
+      const confirmed = await direction();
+      await link.press("Enter");
+      await request;
+      await table(tab).locator('thead a[aria-busy="true"][data-sorting]').waitFor();
+      await settled(tab);
+      expect(await direction()).toBe(confirmed);
+      expect(await rows(tab).allTextContents()).toEqual(before);
+      expect(await first.isChecked()).toBe(true);
+      expect(await link.evaluate((node) => document.activeElement === node)).toBe(true);
+      expect(tab.url()).toBe(original);
+      release.resolve();
+      await tab.waitForURL(next.href);
+      expect(await rows(tab).allTextContents()).not.toEqual(before);
+      expect(await direction()).not.toBe(confirmed);
+      expect(await link.getAttribute("aria-busy")).toBeNull();
+      expect(await tab.getByRole("checkbox", { name: selected!, exact: true }).isChecked()).toBe(true);
+      expect(await link.evaluate((node) => document.activeElement === node)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      release.resolve();
+      await context.close();
+    }
+  }, 60_000);
+
+  test("visible table search follows the address and clears selection only when the set of records changes", async () => {
+    const { engine } = await werkstattEngine();
+    await engine.insert({ id: "account:anna" }, "kunden", { name: "Kranich" });
+    const { context, tab, errors } = await open(CUSTOMERS + "?q=Kranich", wide, engine);
+    try {
+      const field = tab.locator('input[name="q"]:visible');
+      const check = () => tab.getByRole("checkbox", { name: "Kranich auswählen" });
+      await field.waitFor();
+      expect(await field.inputValue()).toBe("Kranich");
+      expect(await rows(tab).count()).toBe(1);
+      expect(await words(tab.locator(".k2-tabs-nav .k2-tab-count:visible"))).toContain("1 von");
+      expect(await tab.locator(".k2-fbar-results").count()).toBe(0);
+      await check().check();
+      await table(tab).locator("thead th").filter({ hasText: "Name" }).getByRole("link").first().click();
+      await tab.waitForFunction(() => new URLSearchParams(location.search).has("sort"));
+      expect(await check().isChecked()).toBe(true);
+      const length = await tab.evaluate(() => {
+        history.pushState({ ...history.state }, "", location.href);
+        return history.length;
+      });
+      const calls: unknown[] = [];
+      tab.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/query")) calls.push(request.postDataJSON());
+      });
+      await field.fill("");
+      await field.press("Enter");
+      await tab.waitForFunction(() => !new URLSearchParams(location.search).has("q"));
+      expect(await tab.evaluate(() => history.length)).toBe(length);
+      expect(await rows(tab).count()).toBeGreaterThan(1);
+      expect(await check().isChecked()).toBe(false);
       await tab.goBack();
-      await tab.waitForFunction(
-        () => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more, .k2-virtual-gap)").length === 3,
-      );
-      expect(new URLSearchParams(new URL(tab.url()).search).get("q")).toBe("gibt-es-nicht");
-      expect(asked.length).toBeGreaterThan(0);
-      for (const body of asked) expect(body).not.toHaveProperty("search");
+      await loaded(tab, 1);
+      expect(await field.inputValue()).toBe("Kranich");
+      expect(await rows(tab).count()).toBe(1);
+      expect(calls.at(-1)).toMatchObject({ search: "Kranich" });
+      await field.fill("nichtvorhandenerkundentext");
+      await field.press("Enter");
+      await tab.getByText("Keine Kunden für diese Filter").waitFor();
+      await tab.getByRole("link", { name: "Filter zurücksetzen" }).click();
+      await tab.waitForFunction(() => !new URLSearchParams(location.search).has("q"));
+      expect(await field.inputValue()).toBe("");
+      expect(await rows(tab).count()).toBeGreaterThan(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  test("N weitere asks for the page after the last row shown, by its keyset cursor, and keeps only the rows in view", async () => {
+  test("a failed search leaves the previous address and retries just that search", async () => {
+    const { context, tab, errors } = await open(CUSTOMERS);
+    try {
+      const field = tab.locator('input[name="q"]:visible');
+      await field.waitFor();
+      const before = tab.url();
+      const calls: unknown[] = [];
+      await tab.route("**/kunden/records/query", async (route) => {
+        calls.push(route.request().postDataJSON());
+        if (calls.length > 1) return route.fallback();
+        return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+      });
+      await field.fill("Mia");
+      await field.press("Enter");
+      const retry = tab.getByRole("button", { name: "Erneut versuchen" }).first();
+      await retry.waitFor();
+      expect(tab.url()).toBe(before);
+      await retry.click();
+      await tab.waitForFunction(() => new URLSearchParams(location.search).get("q") === "Mia");
+      expect(calls).toHaveLength(2);
+      for (const body of calls) expect(body).toMatchObject({ search: "Mia" });
+      expect(await field.inputValue()).toBe("Mia");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("scrolling asks for the page after the last row shown, by its keyset cursor, and keeps only the rows in view", async () => {
     const { context, tab, errors } = await open(ALLE);
     try {
       const asked: Record<string, unknown>[] = [];
       tab.on("request", (request) => {
         if (request.method() === "POST" && request.url().endsWith("/query")) asked.push(request.postDataJSON());
       });
-      await tab.getByRole("button", { name: "114 weitere" }).click();
-      await tab.getByRole("button", { name: "14 weitere" }).waitFor();
+      await scrollPage(tab, 200);
       // the last row shown was a finalised invoice: the next page continues its group after it, never at an offset
       expect(asked).toHaveLength(1);
       expect(asked[0]).not.toHaveProperty("offset");
       expect(asked[0]?.after).toMatchObject({ groupField: "state", group: "final" });
       expect(typeof (asked[0]?.after as { id?: unknown } | undefined)?.id).toBe("number");
       expect(await rows(tab).count()).toBeLessThanOrEqual(WINDOW);
-      // the end of the list: the rows of the second page and "14 weitere" after them
-      expect(await held(tab)).toBe(202);
+      // the tail reaches the last 14 records without a button
+      await scrollPage(tab, 214);
+      expect(await held(tab)).toBe(216);
       // scrolled to the end: the column heads hold at the pane's top, and no name of a customer ends in "…"
       expect(await heads(tab)).toEqual({ stuck: true, cut: [] });
       await shoot(tab, "table-more-light-1440");
@@ -737,9 +1239,9 @@ describe("Tabelle", () => {
     try {
       expect(await heads(big)).toEqual({ stuck: true, cut: [] });
       await shoot(big, "table-light-1920");
-      await big.getByRole("button", { name: "114 weitere" }).click();
-      await big.getByRole("button", { name: "14 weitere" }).waitFor();
-      expect(await held(big)).toBe(202);
+      await scrollPage(big, 200);
+      await scrollPage(big, 214);
+      expect(await held(big)).toBe(216);
       expect(await heads(big)).toEqual({ stuck: true, cut: [] });
       await shoot(big, "table-more-light-1920");
       expect(bigErrors).toEqual([]);
@@ -758,9 +1260,8 @@ describe("Tabelle", () => {
     try {
       const href = await rows(tab).first().locator("a[href*='/kunden/']").first().getAttribute("href");
       await own.engine.delete({ id: "account:anna" }, "kunden", Number(href!.split("/").at(-1)));
-      await tab.getByRole("button", { name: "101 weitere" }).click();
-      await tab.getByRole("button", { name: "1 weitere" }).click();
-      await tab.getByRole("button", { name: / weitere$/ }).waitFor({ state: "detached" });
+      await scrollPage(tab, 200);
+      await scrollPage(tab, 201);
       // the deleted row stays shown until the table reads again; the last customer is reached
       expect(await held(tab)).toBe(201);
       expect(errors).toEqual([]);
@@ -772,12 +1273,11 @@ describe("Tabelle", () => {
   test("reload and Back after three pages read the rows again in one request and come back to the place", async () => {
     const { context, tab, errors } = await open(ALLE);
     try {
-      await tab.getByRole("button", { name: "114 weitere" }).click();
-      await tab.getByRole("button", { name: "14 weitere" }).click();
-      await tab.getByRole("button", { name: / weitere$/ }).waitFor({ state: "detached" });
+      await scrollPage(tab, 200);
+      await scrollPage(tab, 214);
       // a place in the second page, far past the server's first
       await table(tab).evaluate((element) => {
-        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 150 * 44;
+        element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!.scrollTop = 150 * 40;
       });
       await settled(tab);
       const there = await place(tab);
@@ -802,7 +1302,8 @@ describe("Tabelle", () => {
           },
           { times: 1 },
         );
-        const restored = (offset: number) => document.querySelector(".gv-tbl")?.closest<HTMLElement>(".k2-scroll")?.scrollTop === offset;
+        const restored = (offset: number) =>
+          document.querySelector(".k2-table")?.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")?.scrollTop === offset;
         try {
           const reading = tab.waitForRequest("**/__grids-view**");
           await navigate();
@@ -825,7 +1326,7 @@ describe("Tabelle", () => {
       await comesBack(() => tab.reload());
       // Back from a record: as after the reload
       await table(tab).evaluate((element) => {
-        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 150 * 44;
+        element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!.scrollTop = 150 * 40;
       });
       await settled(tab);
       expect(await place(tab)).toEqual(there);
@@ -851,15 +1352,14 @@ describe("Tabelle", () => {
       await tab.waitForFunction(() => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === 100);
       // 1,100 rows loaded and the view past the first 1,000 of them: the place a reload comes back to
       for (let rows = 200; rows <= 1100; rows += 100) {
-        await tab.getByRole("button", { name: / weitere$/ }).click();
-        await tab.waitForFunction((count) => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === count, rows);
+        await scrollPage(tab, rows);
       }
       // near the place, then the last 100 px with the wheel, as a person scrolls: in Chromium the window can miss a lone
       // jump of the offset after pages were appended until the next scroll comes (an engine matter of its own)
       await table(tab).evaluate((element) => {
-        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 1050 * 44 - 100;
+        element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!.scrollTop = 1050 * 40 - 100;
       });
-      await table(tab).hover();
+      await tab.locator(".k2-table-scroll").hover();
       await tab.mouse.wheel(0, 100);
       // read the place once the scroll stands still (WebKit scrolls smoothly) and a drawn row stands at the top of the view
       await still(tab);
@@ -876,12 +1376,14 @@ describe("Tabelle", () => {
       });
       await tab.reload();
       // 2,400 of the 2,500 customers stand again: the 100 after them are still to load
-      await tab.getByRole("button", { name: "100 weitere" }).waitFor();
+      // The history entry already holds the desired count before any response arrives.
+      // Wait until those rows have actually extended the table.
+      await tab.waitForFunction(() => (document.querySelector(".k2-table-scroll")?.scrollHeight ?? 0) >= 2400 * 40);
       await covered(tab);
       expect(asked.map((body) => body.limit)).toEqual([1000, 1000, 300]);
       // the same place: the offset and the first row in view
       expect(await place(tab)).toEqual(there);
-      expect(await held(tab)).toBe(2400);
+      expect(await table(tab).getAttribute("aria-rowcount")).toBe("-1");
       expect(await tab.evaluate(() => (history.state as { gridsTable: { rows: number } }).gridsTable.rows)).toBe(2400);
       expect(errors).toEqual([]);
     } finally {
@@ -892,11 +1394,10 @@ describe("Tabelle", () => {
   test("a place still waiting for its rows gives way to a scroll of one's own, and the rows still load", async () => {
     const { context, tab, errors } = await open(ALLE);
     try {
-      await tab.getByRole("button", { name: "114 weitere" }).click();
-      await tab.getByRole("button", { name: "14 weitere" }).click();
-      await tab.getByRole("button", { name: / weitere$/ }).waitFor({ state: "detached" });
+      await scrollPage(tab, 200);
+      await scrollPage(tab, 214);
       await table(tab).evaluate((element) => {
-        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 150 * 44;
+        element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!.scrollTop = 150 * 40;
       });
       await settled(tab);
       // the rows a reload reads again wait until the test lets them through
@@ -911,14 +1412,14 @@ describe("Tabelle", () => {
       await tab.reload();
       await settled(tab);
       // a scroll of one's own while they wait
-      await table(tab).hover();
+      await tab.locator(".k2-table-scroll").hover();
       await tab.mouse.wheel(0, 1200);
       await settled(tab);
       const scrolled = (await place(tab)).offset;
       expect(scrolled).toBeGreaterThan(600);
       expect(scrolled).toBeLessThan(3000);
       release();
-      await tab.getByRole("button", { name: / weitere$/ }).waitFor({ state: "detached" });
+      await loaded(tab, 214);
       await settled(tab);
       // the rows came, and the view stayed where it was scrolled to
       expect(Math.abs((await place(tab)).offset - scrolled)).toBeLessThanOrEqual(2);
@@ -939,19 +1440,10 @@ describe("Tabelle", () => {
       try {
         // ten next pages: the first 1,100 customers, never more than a window of them in the page
         for (let next = 1; next <= 10; next++) {
-          const more = tab.getByRole("button", { name: / weitere$/ });
-          const label = (await more.innerText()).trim();
-          await more.click();
-          await tab.waitForFunction(
-            (before) =>
-              [...document.querySelectorAll("button")].some(
-                (button) => /weitere$/.test(button.textContent?.trim() ?? "") && button.textContent?.trim() !== before,
-              ),
-            label,
-          );
+          await scrollPage(tab, 100 * (next + 1));
           expect(await rows(tab).count()).toBeLessThanOrEqual(WINDOW);
         }
-        expect(await held(tab)).toBe(1100);
+        await loaded(tab, 1100);
         expect(await rows(tab).count()).toBeLessThanOrEqual(WINDOW);
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await shoot(tab, `table-1100-light-${view.name}`);

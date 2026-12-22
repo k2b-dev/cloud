@@ -92,20 +92,40 @@ export function mountBalanceFlowController(
           Number.parseFloat(getComputedStyle(viewport).getPropertyValue("--k2b-balance-peek")),
       ),
     );
-  const scrolled = () => {
-    if (!months.length || animation) return;
-    const nearest = months.reduce(
-      (best, _, i) => (Math.abs(targetScroll(i) - viewport.scrollLeft) < Math.abs(targetScroll(best) - viewport.scrollLeft) ? i : best),
-      0,
-    );
-    if (nearest !== period) update(nearest);
-  };
   const cancelMotion = () => {
     const previous = animation;
     animation = undefined;
     previous?.cancel();
     viewport.style.removeProperty("scroll-snap-type");
     root.removeAttribute("data-balance-scrolling");
+  };
+  // Switching between one and two months can make the browser snap to a
+  // different month before ResizeObserver runs. Both paths use the same choice.
+  let width = viewport.clientWidth;
+  const resized = () => {
+    const next = viewport.clientWidth;
+    if (!next || next === width || !months.length) return false;
+    width = next;
+    cancelMotion();
+    viewport.scrollLeft = targetScroll(period);
+    return true;
+  };
+  const scrolled = () => {
+    if (!months.length || animation || resized()) return;
+    // Several months can share the first snap point. A scroll event after a step
+    // or redraw must keep the chosen month there, including subpixel rounding.
+    const left = viewport.scrollLeft;
+    if (Math.abs(targetScroll(period) - left) < 1) return;
+    let nearest = 0;
+    let distance = Infinity;
+    for (const index of months.keys()) {
+      const gap = Math.abs(targetScroll(index) - left);
+      if (gap < distance) {
+        nearest = index;
+        distance = gap;
+      }
+    }
+    if (nearest !== period) update(nearest);
   };
   const move = (delta: number) => {
     const next = period + delta,
@@ -152,6 +172,8 @@ export function mountBalanceFlowController(
         update(next);
       });
   };
+  const resize = new ResizeObserver(resized);
+  resize.observe(viewport);
   viewport.addEventListener("scroll", scrolled, { passive: true });
   const interrupt = () => {
     cancelMotion();
@@ -203,6 +225,7 @@ export function mountBalanceFlowController(
     root.removeEventListener("keydown", key, true);
     cleanups.forEach((fn) => fn());
     cancelMotion();
+    resize.disconnect();
     viewport.removeEventListener("scroll", scrolled);
     viewport.removeEventListener("pointerdown", interrupt);
     viewport.removeEventListener("wheel", interrupt);

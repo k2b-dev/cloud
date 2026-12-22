@@ -77,3 +77,31 @@ test("accepted submission recognizes restored content without discarding newer t
   expect(sameComposerSubmission({ ...sent, files: [new File(["other"], "note.txt")] }, sent)).toBe(false);
   expect(sameComposerSubmission({ message: "Sent text" }, sent)).toBe(false);
 });
+
+test("the first text pins the current view until cleared, never silently attaching a new one", async () => {
+  const { editDraftView } = await import("./composer-session");
+  const draft = newComposerSession();
+  const here = (id: string) => ({
+    v: 1 as const,
+    seq: 7,
+    pageId: "11111111-1111-4111-8111-111111111111",
+    app: "mail",
+    scope: { type: "mail.mailbox", id: "Box001" },
+    open: [{ type: "mail.conversation", id }],
+  });
+  editDraftView(draft, " ", here("A"));
+  expect(draft.view).toBeUndefined();
+  editDraftView(draft, "Reply", here("A"));
+  editDraftView(draft, "Reply to this", here("B"));
+  expect(draft.view).toEqual({ app: "mail", scope: here("A").scope, open: here("A").open });
+  draft.view = null;
+  editDraftView(draft, "Please reply", here("B"));
+  expect(draft.view).toBeNull();
+  editDraftView(draft, "", here("B"));
+  editDraftView(draft, "Next", here("B"));
+  expect(draft.view).toMatchObject({ open: here("B").open });
+  editDraftView(draft, "", null);
+  editDraftView(draft, "New", null);
+  editDraftView(draft, "New question", here("C"));
+  expect(draft.view).toBeNull();
+});

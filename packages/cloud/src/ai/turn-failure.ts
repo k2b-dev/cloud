@@ -33,11 +33,7 @@ export type AiTurnFailureReason = Omit<AiTurnFailureInfo, "detail">;
 
 // Matched by their codes, so this module stays free of the quota and accounting stores.
 const QUOTA_CODES: ReadonlySet<unknown> = new Set(["quota_exhausted", "quota_usage_unknown"]);
-const BACKGROUND_BUDGET_CODES: ReadonlySet<unknown> = new Set([
-  "ai_background_cost_stop",
-  "ai_background_budget_reserved",
-  "ai_background_budget_insufficient",
-]);
+const BACKGROUND_BUDGET_CODES: ReadonlySet<unknown> = new Set(["ai_background_cost_stop"]);
 
 const isSettingsError = (error: unknown): boolean =>
   Boolean(error && typeof error === "object" && "aiError" in error && error.aiError && typeof error.aiError === "object");
@@ -47,7 +43,6 @@ export const aiTurnReasonFromThrown = (error: unknown): AiTurnFailureReason => {
   if (error instanceof AiTurnFailure)
     return { error: { code: error.code, ...(error.code.startsWith("host_") && error.userMessage ? { message: error.userMessage } : {}) } };
   const code = error instanceof Error && "code" in error ? error.code : null;
-  // A quota whose usage could not be measured blocks the next turn like a used-up one, until it resets.
   if (QUOTA_CODES.has(code)) return { error: { code: "quota_exhausted" } };
   // Background AI that its budget stops keeps Cloud's own explanation, as a blocked mandate does.
   if (error instanceof Error && BACKGROUND_BUDGET_CODES.has(code)) return { error: { code: "not_allowed" }, message: error.message };

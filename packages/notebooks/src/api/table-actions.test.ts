@@ -14,9 +14,20 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_API_TEST !== "1") {
       stdout: "pipe",
       stderr: "pipe",
     });
-    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-    expect({ code, output: code === 0 ? "passed" : `${stdout}\n${stderr}` }).toEqual({ code: 0, output: "passed" });
-  });
+    try {
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      expect({ code, output: code === 0 ? "passed" : `${stdout}\n${stderr}` }).toEqual({ code: 0, output: "passed" });
+    } finally {
+      if (child.exitCode === null) {
+        child.kill();
+        await child.exited;
+      }
+    }
+  }, 30_000);
 } else {
   await import("../frontend/[id]/_components/detail/ssr-test-plugin");
   useUnitClients();

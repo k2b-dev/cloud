@@ -46,7 +46,7 @@ for (const width of [1440, 1024, 390])
   test(`${width} px: each tile carries its copy button and its "…" at its end, inside its 44 px`, async () => {
     await withPage(width, async (page) => {
       const tiles = await page.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>(".k2-tiles > .k2-tile")].map((tile) => {
+        [...document.querySelectorAll<HTMLElement>(".k2-tiles:not([data-variant]) > .k2-tile")].map((tile) => {
           const box = tile.getBoundingClientRect();
           const end = tile.querySelector<HTMLElement>(".k2-tile-end")!.getBoundingClientRect();
           const name = tile.querySelector<HTMLElement>(".k2-tile-name")!.getBoundingClientRect();
@@ -72,3 +72,25 @@ for (const width of [1440, 1024, 390])
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
+
+test("media shortcuts keep their own link, pressed and disabled states above an onOpen button", () =>
+  withPage(390, async (page) => {
+    const pictures = page.getByRole("list", { name: "Bilder" });
+    const details = pictures.getByRole("link", { name: "Details zum Hof" });
+    expect(await details.getAttribute("href")).toBe("#hof");
+    await details.click();
+    expect(new URL(page.url()).hash).toBe("#hof");
+    const pin = pictures.getByRole("button", { name: "Halle anheften" });
+    expect(await pin.getAttribute("aria-pressed")).toBe("false");
+    await pin.press("Space");
+    expect(await pin.getAttribute("aria-pressed")).toBe("true");
+    expect(await pin.evaluate((element) => element === document.activeElement)).toBe(true);
+    const disabled = pictures.getByRole("button", { name: "Lager anheften" });
+    expect(await disabled.isDisabled()).toBe(true);
+    await settled(page);
+    const box = (await disabled.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    expect(await page.evaluate(() => window.__k2TilePressed)).toEqual([]);
+    await pictures.getByRole("button", { name: "Lager", exact: true }).click();
+    expect(await page.evaluate(() => window.__k2TilePressed)).toEqual(["Lager"]);
+  }));

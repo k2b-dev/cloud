@@ -5,9 +5,17 @@ import { codePageFixture } from "./code-page.fixture";
 import { RUN_LEDGER_NOW, runLedgerFixture } from "./run-ledger.fixture";
 
 const query = new URLSearchParams(window.location.search);
-const data = query.has("list") ? codePageFixture("runs-list") : runLedgerFixture(query.has("failed"));
+const data = query.has("versions")
+  ? codePageFixture("versions-list")
+  : query.has("list")
+    ? codePageFixture("runs-list")
+    : runLedgerFixture(query.has("failed"));
 if (data.state.kind === "ready") {
   data.state.code.title = "Belege erfassen";
+  if (query.has("versions")) {
+    data.state.versions = data.state.versions.map((version) => ({ ...version, number: version.number + 2 }));
+    data.state.moreVersions = true;
+  }
   if (query.has("list")) {
     for (const [index, run] of (data.state.runs?.items ?? []).entries()) {
       const words = data.state.words?.runs[run.id];

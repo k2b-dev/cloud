@@ -143,7 +143,7 @@ export function PublicEntries(props: {
   failure?: JSX.Element;
   filled: boolean;
   rows: JSX.Element;
-  empty: string;
+  empty: JSX.Element;
   status?: string;
 }) {
   return (
@@ -173,7 +173,7 @@ export function PublicEntries(props: {
                 </span>
               )}
             </Show>
-            <Show when={props.filled || props.loading} fallback={<p class="fp-empty">{props.empty}</p>}>
+            <Show when={props.filled || props.loading} fallback={props.empty}>
               <div class="fp-rows">{props.rows}</div>
             </Show>
           </>

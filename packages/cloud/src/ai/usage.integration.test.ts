@@ -1,11 +1,12 @@
 import { beforeAll, expect, test } from "bun:test";
-import { nessi, type Provider } from "@k2b/nessi";
+import { estimateCost, nessi, type Provider } from "@k2b/nessi";
 import { z } from "zod";
 import { databaseSuite, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { streamAnswer } from "./answer-stream.test-fixture";
 import { type AiCallContext, beginAiCall, finishAiCall } from "./inference-calls";
 import { migrateCloudAi } from "./migrate";
+import { modelPricing } from "./provider-pricing";
 import { inferenceProvider } from "./quota-provider";
 import { createAiShortId } from "./short-id";
 import { aiConversations } from "./store";
@@ -49,11 +50,18 @@ const fixture = async () => {
   const call = async (input: number | undefined, output: number | undefined, context: Partial<AiCallContext> = {}, profile = model) => {
     const value = await beginAiCall(
       profile,
-      { kind: "background", task: prefix, userId: user!.id, appId: "usage-test", ...context },
+      { requestId: crypto.randomUUID(), kind: "background", task: prefix, userId: user!.id, appId: "usage-test", ...context },
       input ?? 0,
       output,
     );
-    await finishAiCall(value.id, input === undefined || output === undefined ? undefined : { input, output }, "ok");
+    const pricing = modelPricing(profile);
+    await finishAiCall(
+      value.id,
+      input === undefined || output === undefined
+        ? undefined
+        : { input, output, cost: pricing && estimateCost(pricing, { input, output }) },
+      "ok",
+    );
     return value.id;
   };
   const report = (options: Parameters<typeof aiUsage.report>[1] = {}) => aiUsage.report("24h", { modelId: prefix, ...options });
@@ -184,7 +192,12 @@ suite("AI usage inference accounting", () => {
   test("keeps redacted call errors, cancellation and request milestones on the run detail", async () => {
     const f = await fixture();
     try {
-      const failed = await beginAiCall(f.model, { kind: "background", task: "timings", userId: f.userId }, 10, 2);
+      const failed = await beginAiCall(
+        f.model,
+        { requestId: crypto.randomUUID(), kind: "background", task: "timings", userId: f.userId },
+        10,
+        2,
+      );
       const requestStartedAt = Date.now() - 1_500;
       await finishAiCall(failed.id, undefined, "failed", {
         error: `SSE stream first byte timeout after 60000ms.\n${"x".repeat(1_000)}`,
@@ -192,12 +205,30 @@ suite("AI usage inference accounting", () => {
         headersMs: 120.4,
         firstByteMs: 800,
       });
-      const aborted = await beginAiCall(f.model, { kind: "background", task: "timings", userId: f.userId }, 10, 2);
-      await finishAiCall(aborted.id, { input: 10, output: 1, estimated: true }, "aborted", {
-        cancelled: true,
-        requestStartedAt,
-        firstBlockMs: 900,
-      });
+      const aborted = await beginAiCall(
+        f.model,
+        { requestId: crypto.randomUUID(), kind: "background", task: "timings", userId: f.userId },
+        10,
+        2,
+      );
+      await finishAiCall(
+        aborted.id,
+        {
+          input: 10,
+          output: 1,
+          cacheRead: 3,
+          cacheWrite: 2,
+          reportedCost: { amount: 0, currency: "USD" },
+          estimated: true,
+          cost: estimateCost(modelPricing(f.model)!, { input: 10, output: 1 }),
+        },
+        "aborted",
+        {
+          cancelled: true,
+          requestStartedAt,
+          firstBlockMs: 900,
+        },
+      );
       const detail = await aiUsage.detail("background", failed.id);
       expect(detail).toMatchObject({
         status: "failed",
@@ -213,6 +244,9 @@ suite("AI usage inference accounting", () => {
       expect(Math.abs(new Date(detail!.requestStartedAt!).getTime() - requestStartedAt)).toBeLessThan(1_000);
       expect(await aiUsage.detail("background", aborted.id)).toMatchObject({
         status: "aborted",
+        cacheRead: 3,
+        cacheWrite: 2,
+        reportedCost: { amount: 0, currency: "USD" },
         error: null,
         errorCode: null,
         cancelled: true,
@@ -232,8 +266,17 @@ suite("AI usage inference accounting", () => {
       await f.call(100, 20, { task: "mixed" }, { ...f.model, pricing: undefined });
       const unknown = await f.call(undefined, undefined, { task: "unknown" });
       await f.call(undefined, undefined, { task: "free" }, { ...f.model, pricing: { inputPerMillion: 0, outputPerMillion: 0 } });
-      const estimate = await beginAiCall(f.model, { kind: "background", task: "estimate", userId: f.userId }, 10, 2);
-      await finishAiCall(estimate.id, { input: 10, output: 2, estimated: true }, "failed");
+      const estimate = await beginAiCall(
+        f.model,
+        { requestId: crypto.randomUUID(), kind: "background", task: "estimate", userId: f.userId },
+        10,
+        2,
+      );
+      await finishAiCall(
+        estimate.id,
+        { input: 10, output: 2, estimated: true, cost: estimateCost(modelPricing(f.model)!, { input: 10, output: 2 }) },
+        "failed",
+      );
       f.model.pricing = { inputPerMillion: 2000, outputPerMillion: 4000 };
       await f.call(100, 20, { task: "mixed" });
       const report = await f.report();

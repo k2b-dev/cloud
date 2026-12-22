@@ -7,7 +7,6 @@ const workspaceRoot = resolve(mailRoot, "../..");
 // These existing suites have explicit opt-ins rather than the shared infrastructure gate.
 // Keep them in the integration entry point; their own guards decide whether to run.
 const optInSuites = [
-  "src/service/performance.integration.test.ts",
   "src/service/connectors/connector-conformance.integration.test.ts",
   "src/service/connectors/jmap-conformance.integration.test.ts",
 ];

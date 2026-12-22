@@ -75,7 +75,7 @@ for (const view of [wide, phone]) {
             element.dataset.retained = "true";
           });
         await activity
-          .locator(".xp-tli")
+          .locator('[data-timeline] [data-k2-part="Digest.Entry"]')
           .first()
           .evaluate((element) => {
             element.dataset.retained = "true";
@@ -104,7 +104,8 @@ for (const view of [wide, phone]) {
           expect(activityBox?.width).toBe(heading?.width);
         }
         const rows = await work.locator(".xp-it[data-retained]").boundingBox();
-        const activityRow = view === wide ? await activity.locator(".xp-tli[data-retained]").boundingBox() : null;
+        const activityRow =
+          view === wide ? await activity.locator('[data-timeline] [data-k2-part="Digest.Entry"][data-retained]').boundingBox() : null;
         phase = "hold";
         await strip.getByRole("button", { name: "Retry", exact: true }).click();
         if (view === wide) await activity.locator(selector).getByRole("button", { name: "Retry", exact: true }).click();
@@ -112,10 +113,10 @@ for (const view of [wide, phone]) {
         expect(await strip.boundingBox()).toEqual(box);
         expect(await strip.getAttribute("data-retained")).toBe("true");
         expect(await work.locator(".xp-it[data-retained]").boundingBox()).toEqual(rows);
-        expect(await activity.locator(".xp-tli[data-retained]").count()).toBe(1);
+        expect(await activity.locator('[data-timeline] [data-k2-part="Digest.Entry"][data-retained]').count()).toBe(1);
         if (view === wide) {
           expect(await activity.locator(selector).boundingBox()).toEqual(activityBox);
-          expect(await activity.locator(".xp-tli[data-retained]").boundingBox()).toEqual(activityRow);
+          expect(await activity.locator('[data-timeline] [data-k2-part="Digest.Entry"][data-retained]').boundingBox()).toEqual(activityRow);
           expect(await activity.locator("[data-k2-part=Loading]").count()).toBe(laterPage ? 1 : 0);
         }
         expect(await work.locator('.xp-tm > [data-k2-part="Loading.Text"]').count()).toBe(laterPage ? loadedRows : 0);
@@ -142,7 +143,20 @@ for (const view of [wide, phone]) {
         answer = resolve;
       });
       const history = {
-        data: [{ row: { id: "Hist01", at: "2026-10-15T07:00:00.000Z", icon: "ti ti-check", sentence: "Robin completed the task" } }],
+        data: [
+          {
+            actor: { kind: "user", displayName: "Robin", id: null, avatarHash: null },
+            row: {
+              id: "Hist01",
+              at: "2026-10-15T07:00:00.000Z",
+              icon: "ti ti-check",
+              sentence: "Robin completed the task",
+              summary: "Completed task",
+              by: "Robin",
+              count: 2,
+            },
+          },
+        ],
         nextCursor: null,
       };
       const { context, tab, errors } = await sections.open(view, "/app/spaces/Space1?view=calendar&cv=day&cd=2026-10-15", {
@@ -176,11 +190,22 @@ for (const view of [wide, phone]) {
       try {
         const content = tab
           .locator(
-            kind === "history" ? ".it-hist" : kind === "comments" ? ".it-cmt" : kind === "wormholes" ? "[data-k2-part=Row]" : ".sp-cal",
+            kind === "history"
+              ? '.it-sec [data-k2-part="Digest.Entry"]'
+              : kind === "comments"
+                ? ".it-cmt"
+                : kind === "wormholes"
+                  ? "[data-k2-part=Row]"
+                  : ".sp-cal",
           )
           .first();
-        if (kind === "history") await tab.getByRole("button", { name: "Show history", exact: true }).click();
+        if (kind === "history") await tab.getByRole("button", { name: "History", exact: true }).click();
         await content.waitFor();
+        if (kind === "history") {
+          expect(await content.locator("time").evaluate((time) => time.parentElement?.textContent)).toContain("Robin");
+          expect(await content.innerText()).toContain("Completed task");
+          expect(await content.innerText()).toContain("×2");
+        }
         await content.evaluate((element) => {
           element.dataset.retained = "true";
         });
@@ -194,7 +219,15 @@ for (const view of [wide, phone]) {
         expect(await strip.getAttribute("data-title")).toBeNull();
         if (kind !== "calendar") {
           // a band across its column
-          const column = await tab.locator(kind === "wormholes" ? ".sp-content" : ".it-sh").boundingBox();
+          const column = await tab
+            .locator(
+              kind === "wormholes"
+                ? ".sp-content"
+                : kind === "history"
+                  ? '.it-sec[aria-label="History"]'
+                  : '.it-sec[aria-label="Comments"]',
+            )
+            .boundingBox();
           expect(box?.x).toBe(column?.x);
           expect(box?.width).toBe(column?.width);
         }

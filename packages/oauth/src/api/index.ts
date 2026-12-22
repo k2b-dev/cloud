@@ -261,5 +261,6 @@ const app = new Hono<AuthContext>()
     },
   );
 
+export const openApiRoutes = new Hono<AuthContext>().route("/admin/clients", app);
 export default app;
 export type ApiType = typeof app;

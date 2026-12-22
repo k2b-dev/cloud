@@ -1,5 +1,4 @@
 import type { ViewTab } from "@k2b/ui";
-import { onCleanup, onMount } from "solid-js";
 import type { ConversationView } from "../../contracts";
 import { MAIL_EVENTS_VIEW } from "../../mail-events-route";
 import type { ConversationViewCounts } from "../../service/messages";
@@ -82,22 +81,3 @@ export const mailboxEventsEntry = (input: { mailboxId: string; assignedOnly: boo
         href: `/app/mail/${input.mailboxId}?view=${MAIL_EVENTS_VIEW}`,
         ...(input.badge ? { badge: input.badge } : {}),
       };
-
-/**
- * Tabs are document links, so a modified click, a new tab, and a page before hydration open the URL. A plain click on
- * a tab, in the strip or under More, opens the view in place instead.
- */
-export function openViewTabsInPlace(items: () => readonly ViewTab[], open: (href: string) => void) {
-  onMount(() => {
-    const onClick = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      const href = anchor?.getAttribute("href");
-      if (!href || !items().some((item) => item.href === href)) return;
-      event.preventDefault();
-      open(href);
-    };
-    document.addEventListener("click", onClick);
-    onCleanup(() => document.removeEventListener("click", onClick));
-  });
-}

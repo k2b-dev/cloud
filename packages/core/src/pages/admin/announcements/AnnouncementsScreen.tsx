@@ -1,7 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import type { AnnouncementEntry } from "@k2b/cloud/contracts";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -24,7 +24,6 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
-import { leavePage } from "../../leave-page";
 import { useClearCache } from "../_area/clear-cache";
 import StateWord from "../_area/StateWord";
 import { adminMessages } from "../messages";
@@ -186,7 +185,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
             );
         if (!response.ok) throw new Error(await message(response, current ? t().updateFailed : t().createFailed));
         toast(current ? t().updated : t().created, { status: "ok" });
-        return leavePage(() => navigateTo(ANNOUNCEMENTS_PATH));
+        return swapPage(ANNOUNCEMENTS_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof Error ? failure.message : t().updateFailed);
@@ -210,7 +209,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
         );
         if (!response.ok) throw new Error(await message(response, t().deleteFailed));
         toast(t().deleted, { status: "ok" });
-        return leavePage(() => navigateTo(ANNOUNCEMENTS_PATH));
+        return swapPage(ANNOUNCEMENTS_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof Error ? failure.message : t().deleteFailed);

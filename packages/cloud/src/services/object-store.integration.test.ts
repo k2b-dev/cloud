@@ -64,6 +64,19 @@ suite("platform object store against S3", () => {
       expect(await document.exists()).toBe(false);
     });
 
+    test("S3 serves exactly the requested ranges, including the last byte", async () => {
+      inApp(`range-${suffix}`);
+      const file = tracked("parts/reset.bin");
+      await file.write(new Uint8Array([0, 7, 42, 127, 255]));
+      const read = (start: number, endExclusive: number) =>
+        new Response(file.stream({ range: { start, endExclusive }, maxBytes: endExclusive - start })).bytes();
+      expect(await read(0, 1)).toEqual(new Uint8Array([0]));
+      expect(await read(1, 4)).toEqual(new Uint8Array([7, 42, 127]));
+      expect(await read(4, 5)).toEqual(new Uint8Array([255]));
+      await expect(read(4, 6)).rejects.toThrow();
+      await expect(read(5, 6)).rejects.toThrow();
+    });
+
     test("isolates two apps, both visibility parts, metadata, copying, listing, and signed requests", async () => {
       inApp(appB);
       const victim = tracked("secret.txt");

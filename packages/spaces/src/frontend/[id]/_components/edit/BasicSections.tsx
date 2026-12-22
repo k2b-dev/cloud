@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { i18n } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
@@ -298,7 +298,7 @@ export function DangerSection(props: { spaceId: string; spaceName: string; delet
     },
     onSuccess: () => {
       toast(m.spaceDeleted, { status: "ok" });
-      navigateTo("/app/spaces");
+      void swapPage("/app/spaces");
     },
     onError: (error) => toast(error.message, { status: "bad" }),
   });

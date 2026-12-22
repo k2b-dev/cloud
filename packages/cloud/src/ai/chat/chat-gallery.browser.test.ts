@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { hoverInPlace, launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
 import { startChatGallery } from "./chat-gallery.browser-fixture";
 
 // The Gustav chat's details are measured in a real browser: sizes, corners, and baselines depend on fonts and layout.
@@ -280,28 +280,8 @@ for (const width of [1440, 390])
       const denied = steps.last();
       expect(await denied.locator(".k2b-chat-activity__meta").innerText()).toBe("Kein Zugriff");
       expect(await denied.locator(".k2b-chat-activity__meta").getAttribute("data-tone")).toBe("warning");
-      // Its card says why and what followed; opening and closing it moves no row.
-      const rows = () =>
-        page.locator(".ai-turn-work .k2b-chat-activity__row").evaluateAll((nodes) =>
-          nodes.map((node) => {
-            const rect = node.getBoundingClientRect();
-            return [rect.top, rect.left, rect.width, rect.height];
-          }),
-        );
-      const before = await rows();
-      // A resting pointer opens the card of a step without actions.
-      await hoverInPlace(denied.getByRole("button", { name: /^Details: / }));
-      const card = page.locator(".k2b-hover-card:popover-open");
-      await card.waitFor();
-      const said = (await card.innerText()).replace(/\s+/g, " ");
-      expect(said).toContain("Folge: Ohne dieses Ergebnis weitergearbeitet.");
-      // The outcome stands once, in the card's second line.
-      expect(said.split("Kein Zugriff").length - 1).toBe(1);
-      expect(await rows()).toEqual(before);
-      await page.keyboard.press("Escape");
-      await card.waitFor({ state: "detached" }).catch(() => undefined);
-      expect(await page.locator(".k2b-hover-card:popover-open").count()).toBe(0);
-      expect(await rows()).toEqual(before);
+      expect(await denied.getByRole("button", { name: /^Details: / }).count()).toBe(0);
+      expect(await denied.innerText()).not.toContain("Ohne dieses Ergebnis");
       expect(await page.locator(".ai-turn-steps").innerText()).not.toContain("FORBIDDEN");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     } finally {

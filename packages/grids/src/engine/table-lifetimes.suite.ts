@@ -298,7 +298,8 @@ export function tableLifetimesSuite(host: Host) {
           const rows = await query(sql, params);
           if (first) {
             first = false;
-            rows[0]![installed] = 0;
+            // The file layout column is the version itself. An uninstalled one reads as NULL.
+            rows[0]![installed] = installed === "files" ? null : 0;
           }
           return rows;
         });

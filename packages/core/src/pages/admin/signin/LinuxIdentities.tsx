@@ -1,12 +1,13 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { type LinuxIdentityConfiguration, LinuxIdentityConfigurationSchema } from "@k2b/cloud/contracts";
 import type { linuxIdentities, PosixCandidate } from "@k2b/cloud/services";
+import { createNavigation } from "@k2b/ssr/nav";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Check, Dialog, Failed, Field, FilterBar, Input, Notice, Section, StatusRow, Table, Text, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { linuxErrorText, linuxMessages } from "../settings/_components/linux-messages";
-import { type LinuxState, linuxHref, linuxQuery } from "./linux-query";
+import { type LinuxState, linuxHref, linuxQuery, parseLinuxAddress } from "./linux-query";
 
 export type LinuxOverview = Awaited<ReturnType<typeof linuxIdentities.overview>>;
 
@@ -50,8 +51,22 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
 
   const source = () => linuxHref(querySpec(), state(), after());
   const initialSource = linuxHref(querySpec(), props.state, props.after);
+  const navigation = createNavigation({
+    source: () => ({ state: state(), after: after() }),
+    setSource: (next) => {
+      setState(next.state);
+      setAfter(next.after);
+      setSelected([]);
+      setReadIntent("replace");
+    },
+    href: (next) => linuxHref(querySpec(), next.state, next.after),
+    ready: (): boolean => currentSource(),
+    error: (): Error | null => snapshot.error(),
+  });
+  navigation.follow((url) => parseLinuxAddress(querySpec(), url.searchParams));
   const snapshot = query.create({
     source,
+    enabled: () => !navigation.failed(),
     initial: { source: initialSource, data: { source: initialSource, overview: props.initial } },
     load: async (current, { abortSignal, cause }) => {
       if (cause.type === "source") setReadIntent("replace");
@@ -67,7 +82,7 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
   const currentSource = () => snapshot.data()?.source === source();
   const loading = () => snapshot.loading() || snapshot.refreshing();
   const loadError = snapshot.error;
-  const sourceError = () => (currentSource() ? null : loadError());
+  const sourceError = () => navigation.failed()?.error ?? (currentSource() ? null : loadError());
   const load = (quiet = false) => {
     setReadIntent(quiet ? "confirm" : "replace");
     return snapshot.refresh();
@@ -164,13 +179,7 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     )
       await prepare(ids);
   };
-  /** A new filter or page loads in place; the bar or the link already wrote the address. */
-  const show = (next: LinuxState, cursor: string | null = null) => {
-    setState(next);
-    setAfter(cursor);
-    setSelected([]);
-    if (cursor !== props.after || next !== props.state) history.replaceState(history.state, "", linuxHref(querySpec(), next, cursor));
-  };
+  const show = (next: LinuxState, cursor: string | null = null) => navigation.navigate({ state: next, after: cursor }, { replace: true });
   const eligible = (row: PosixCandidate) => row.state === "ready";
   const errors = () =>
     [saveError(), prepareError(), currentSource() ? loadError() : null].filter((error): error is Error => error !== null);
@@ -212,7 +221,7 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     eligible,
     errors,
     busy,
-    refresh: () => void load(),
+    refresh: () => (navigation.failed() ? navigation.failed()?.retry() : void load()),
   };
 }
 
@@ -226,6 +235,7 @@ export function LinuxStatus(props: { linux: Linux }) {
   return (
     <Show when={linux.config().enabled}>
       <FilterBar
+        history="manual"
         query={linux.query()}
         state={linux.state()}
         onChange={(next) => linux.show(next)}

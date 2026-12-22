@@ -35,7 +35,7 @@ export const PropsTable = (props: { doc: PropsDoc }) => (
       <span class="ui-props__fill" />
       <span class="ui-props__chip">generated</span>
     </div>
-    <div class="ui-props__scroll">
+    <div class="ui-props__scroll" role="group" aria-label={`${props.doc.title} props`} tabIndex={0}>
       <table>
         <thead>
           <tr>

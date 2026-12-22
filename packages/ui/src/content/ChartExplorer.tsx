@@ -9,6 +9,7 @@ import { useUiMessages } from "../intl/messages";
 import { DescriptionList } from "../surfaces/DescriptionList";
 import { Paper } from "../surfaces/Paper";
 import { ChartSnapshotView } from "./ChartSnapshotView";
+import { ChartState } from "./ChartState";
 import type { ChartCursor } from "./chart-cursor";
 import { type ChartExplorerData, type ChartExplorerRow, validateChartExplorerData } from "./chart-explorer";
 import { useChartMessages } from "./chart-messages";
@@ -254,18 +255,6 @@ export function ChartExplorer<T extends ChartExplorerRow>(props: ChartExplorerPr
       ...rows().map((row) => props.columns.map((c) => tsvCell(c.value(row))).join("\t")),
     ].join("\n");
   const tableView = () => view() === "table" && data().rows.length > 0 && state() !== "loading" && state() !== "error";
-  const retryButton = (variant: "secondary" | "text") => (
-    <Show when={props.onRetry}>
-      {(retry) => (
-        <Button variant={variant} size="sm" onClick={() => retry()()}>
-          <Show when={variant === "secondary"}>
-            <i class="ti ti-refresh" aria-hidden="true" />
-          </Show>
-          {messages().tryAgain}
-        </Button>
-      )}
-    </Show>
-  );
   // The first frame owns its reserve, even when requests omit or replace its
   // snapshot. With no initial geometry, keep the standard frame after loading.
   const firstChart = snapshot();
@@ -322,7 +311,13 @@ export function ChartExplorer<T extends ChartExplorerRow>(props: ChartExplorerPr
                       .join(" · ")}
                     {props.onRetry ? " · " : ""}
                   </span>
-                  {retryButton("text")}
+                  <Show when={props.onRetry}>
+                    {(retry) => (
+                      <Button variant="text" size="sm" onClick={() => retry()()}>
+                        {messages().tryAgain}
+                      </Button>
+                    )}
+                  </Show>
                 </Show>
               </Show>
             </div>
@@ -377,30 +372,13 @@ export function ChartExplorer<T extends ChartExplorerRow>(props: ChartExplorerPr
             <Show
               when={state() === "loading"}
               fallback={
-                <Show
-                  when={state() === "error"}
-                  fallback={
-                    <Show when={state() === "empty"} fallback={<div class="k2b-chart__empty">{props.empty ?? messages().noData}</div>}>
-                      <div class="k2b-chart-explorer__state" data-state="empty">
-                        <span class="k2b-chart-explorer__state-icon" aria-hidden="true">
-                          <i class="ti ti-chart-bar-off" />
-                        </span>
-                        <p>{props.empty ?? messages().noData}</p>
-                      </div>
-                    </Show>
-                  }
-                >
-                  <div class="k2b-chart-explorer__state" data-state="error" role="alert">
-                    <span class="k2b-chart-explorer__state-icon" aria-hidden="true">
-                      <i class="ti ti-alert-circle" />
-                    </span>
-                    <p>
-                      {chartMessages().chartLoadFailed}
-                      <br />
-                      {props.request?.reason ?? chartMessages().chartLoadFailedKept}
-                    </p>
-                    {retryButton("secondary")}
-                  </div>
+                <Show when={props.request} fallback={<div class="k2b-chart__empty">{props.empty ?? messages().noData}</div>}>
+                  <ChartState
+                    failed={state() === "error"}
+                    reason={props.request?.reason ?? chartMessages().chartLoadFailedKept}
+                    onRetry={props.onRetry}
+                    empty={props.empty}
+                  />
                 </Show>
               }
             >

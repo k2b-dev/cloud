@@ -53,10 +53,11 @@ test("every built-in tool has a name in English and German", () => {
       "view_image",
       "memory",
       "search_tools",
-      "suggest_next_message",
+      "current_view",
     ]),
   );
-  for (const retired of ["code_import", "code_action", "code_open", "code_present"]) expect(names).not.toContain(retired);
+  for (const retired of ["code_import", "code_action", "code_open", "code_present", "suggest_next_message"])
+    expect(names).not.toContain(retired);
   const missing = names.filter((name) => !aiBuiltinToolName(name, "en") || !aiBuiltinToolName(name, "de"));
   expect(missing).toEqual([]);
 });
@@ -74,6 +75,8 @@ test("shows built-in tools by their localized name and other tools by their name
   expect(displayToolName("code_check", "de")).toBe("Prüft");
   expect(displayToolName("code_review", "en")).toBe("Reads the review feedback");
   expect(displayToolName("code_review", "de")).toBe("Liest die Rückmeldung");
+  expect(displayToolName("current_view", "de-AT")).toBe("Seitenkontext abrufen");
+  expect(displayToolName("current_view", "en")).toBe("Get page context");
   expect(displayToolName("view_image", "de-AT")).toBe("Bild ansehen");
   expect(displayToolName("suggest_next_message", "en")).toBe("Suggest next message");
   expect(displayToolName("suggest_next_message", "de")).toBe("Nächste Nachricht vorschlagen");

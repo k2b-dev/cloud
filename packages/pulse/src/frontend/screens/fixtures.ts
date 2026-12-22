@@ -16,10 +16,8 @@ import {
   type SourceFigures,
 } from "../../contracts";
 import type { BaseAttention } from "../../service/base-attention";
-import type { SavedQuery } from "../../service/saved-queries";
 import type { BaseStoreStatus } from "../../store/admin-contracts";
 import { SOURCES_PAGE } from "../workspace/source-page";
-import type { QueryAuthor } from "./SavedQueries";
 import type { SourcesScreenProps } from "./SourcesScreen";
 
 /** Invented data for the v2 screens' tests and previews: no real names, hosts or values. */
@@ -523,112 +521,15 @@ export const fixtureAlerts: BaseAttention["alerts"] = [
   },
 ];
 
-export const fixtureQueries: SavedQuery[] = [
-  {
-    id: "q1Ab2Cd3",
-    baseId: "b7Kq2mX9",
-    name: "CPU je Stunde, letzter Tag",
-    sql: "-- Last of every host\nSELECT toStartOfMinute(ts) AS time, host, avg(value) AS cpu\nFROM samples\nWHERE name = :metric\nGROUP BY time, host",
-    params: { metric: "node_cpu" },
-    revision: 3,
-    createdBy: "00000000-0000-4000-8000-0000000000a1",
-    updatedBy: "00000000-0000-4000-8000-0000000000a1",
-    createdAt: "2026-10-01T08:00:00.000Z",
-    updatedAt: "2026-11-24T16:20:00.000Z",
-  },
-  {
-    id: "q4Ef5Gh6",
-    baseId: "b7Kq2mX9",
-    name: "Bestellungen pro Tag",
-    sql: "SELECT toDate(ts) AS day, count() FROM events WHERE kind = 'order.created' GROUP BY day",
-    params: {},
-    revision: 1,
-    createdBy: "00000000-0000-4000-8000-0000000000a2",
-    updatedBy: "00000000-0000-4000-8000-0000000000a2",
-    createdAt: "2026-10-01T08:00:00.000Z",
-    updatedAt: "2026-11-20T09:00:00.000Z",
-  },
-  {
-    id: "q7Ij8Kl9",
-    baseId: "b7Kq2mX9",
-    name: "Freier Speicher je Laufwerk",
-    sql: "SELECT host, device, min(value) AS free FROM samples WHERE name = 'node_filesystem_avail_bytes' GROUP BY host, device",
-    params: {},
-    revision: 4,
-    createdBy: "00000000-0000-4000-8000-0000000000a3",
-    updatedBy: "00000000-0000-4000-8000-0000000000a3",
-    createdAt: "2026-10-01T08:00:00.000Z",
-    updatedAt: "2026-11-19T14:05:00.000Z",
-  },
-  {
-    id: "q2Mn3Op4",
-    baseId: "b7Kq2mX9",
-    name: "Druckerfehler der Woche",
-    sql: "SELECT toDate(ts) AS day, attributes['printer'] AS printer, count() FROM events WHERE kind = 'printer.error' GROUP BY day, printer",
-    params: {},
-    revision: 2,
-    createdBy: "00000000-0000-4000-8000-0000000000a1",
-    updatedBy: "00000000-0000-4000-8000-0000000000a1",
-    createdAt: "2026-10-01T08:00:00.000Z",
-    updatedAt: "2026-11-18T08:30:00.000Z",
-  },
-  {
-    id: "q5Qr6St7",
-    baseId: "b7Kq2mX9",
-    name: "Antwortzeit p95 Webshop",
-    sql: "SELECT toStartOfHour(ts) AS hour, quantile(0.95)(value) AS p95 FROM samples WHERE name = 'http_request_duration_seconds' GROUP BY hour",
-    params: {},
-    revision: 6,
-    createdBy: "00000000-0000-4000-8000-0000000000a4",
-    updatedBy: "00000000-0000-4000-8000-0000000000a4",
-    createdAt: "2026-10-01T08:00:00.000Z",
-    updatedAt: "2026-11-15T11:45:00.000Z",
-  },
-  {
-    id: "q8Uv9Wx1",
-    baseId: "b7Kq2mX9",
-    name: "Netzwerk-Durchsatz je Switch",
-    sql: "SELECT toStartOfMinute(ts) AS time, host, rate(value) AS bytes FROM samples WHERE name = 'node_network_receive_bytes_total' GROUP BY time, host",
-    params: {},
-    revision: 1,
-    createdBy: "00000000-0000-4000-8000-0000000000a2",
-    updatedBy: "00000000-0000-4000-8000-0000000000a2",
-    createdAt: "2026-10-01T08:00:00.000Z",
-    updatedAt: "2026-11-12T10:10:00.000Z",
-  },
-  {
-    id: "q3Yz4Ab5",
-    baseId: "b7Kq2mX9",
-    name: "Temperatur Serverraum",
-    sql: "SELECT toStartOfFiveMinutes(ts) AS time, avg(value) AS celsius FROM samples WHERE name = 'room_temperature' GROUP BY time",
-    params: {},
-    revision: 2,
-    createdBy: "00000000-0000-4000-8000-0000000000a3",
-    updatedBy: "00000000-0000-4000-8000-0000000000a3",
-    createdAt: "2026-10-01T08:00:00.000Z",
-    updatedAt: "2026-11-08T07:55:00.000Z",
-  },
-  {
-    id: "q6Cd7Ef8",
-    baseId: "b7Kq2mX9",
-    name: "Anmeldungen je Stunde",
-    sql: "SELECT toStartOfHour(ts) AS hour, count() FROM events WHERE kind = 'user.login' GROUP BY hour",
-    params: {},
-    revision: 1,
-    createdBy: "00000000-0000-4000-8000-0000000000a4",
-    updatedBy: "00000000-0000-4000-8000-0000000000a4",
-    createdAt: "2026-10-01T08:00:00.000Z",
-    updatedAt: "2026-11-02T16:40:00.000Z",
-  },
-];
-
-/** The people who changed the fixture queries, by id, as the page names them. */
-export const fixtureAuthors: Record<string, QueryAuthor> = Object.fromEntries(
-  ["Jana Petersen", "Jonas Wolf", "Mira Aydın", "Ole Brandt"].map((name, index) => {
-    const id = `00000000-0000-4000-8000-0000000000a${index + 1}`;
-    return [id, { principal: { type: "user" as const, userId: id }, displayName: name }];
-  }),
-);
+// The first render and a background refresh must agree, including the selected source.
+export const sourcesForVariant = (variant: string) =>
+  variant === "huge"
+    ? manySources(1000)
+    : variant === "worst"
+      ? [...worstSources, ...fixtureSources]
+      : variant === "empty"
+        ? []
+        : fixtureSources;
 
 /** Worst-case sources for break-ui: long and unbreakable names and endpoints, non-Latin text, emoji, huge counts. */
 export const worstSources: PulseSource[] = [

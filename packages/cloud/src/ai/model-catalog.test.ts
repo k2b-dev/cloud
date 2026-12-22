@@ -194,9 +194,8 @@ test("variant prices inherit the model cache price unless overridden, dropping c
     cacheReadPerMillion: 0.2,
   });
   expect(
-    flattenAiModelVariant(provider, priced, { ...variant, pricing: { ...variant.pricing!, cacheReadPerMillion: 0.1 } }).pricing
-      ?.cacheReadPerMillion,
-  ).toBe(0.1);
+    flattenAiModelVariant(provider, priced, { ...variant, pricing: { ...variant.pricing!, cacheReadPerMillion: 0.1 } }).pricing,
+  ).toMatchObject({ cacheReadPerMillion: 0.1 });
   expect(flattenAiModelVariant(provider, priced, { ...variant, pricing: { inputPerMillion: 0.05, outputPerMillion: 3 } }).pricing).toEqual({
     inputPerMillion: 0.05,
     outputPerMillion: 3,

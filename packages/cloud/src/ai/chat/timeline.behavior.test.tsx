@@ -549,6 +549,48 @@ const renderTimeline = async (
   }
 });
 
+(isServer ? test.skip : test)("an idle timeline starts the next turn at send time, even before a snapshot arrives", async () => {
+  jest.useFakeTimers();
+  setSystemTime(new Date("2026-12-17T14:00:00.000Z"));
+  const dom = createDomTestHarness();
+  const [state, setState] = createStore(emptyProjection());
+  const dispose = await renderTimeline(dom, { messages: () => visibleMessages(state), activeTurn: () => state.activeTurn });
+  const start = (turnId: string) => {
+    const event: AiWireEvent = {
+      v: 1,
+      conversationId: "chat",
+      turnId,
+      attempt: 1,
+      seq: 1,
+      type: "turn_started",
+      modelId: "model",
+      providerModel: "model",
+      blocks: [],
+    };
+    setState(reconcile(reduceProjection(unwrap(state), event), { key: "id", merge: true }));
+  };
+  const clock = () => dom.root.querySelector(".ai-turn-work .k2b-chat-activity__duration")?.textContent?.trim();
+  try {
+    setSystemTime(new Date("2026-12-17T14:54:00.000Z"));
+    start("first");
+    jest.advanceTimersByTime(5_000);
+    expect(clock()).toBe("5 s");
+    setState("activeTurn", null);
+    setSystemTime(new Date("2026-12-17T15:48:00.000Z"));
+    start("next");
+    jest.advanceTimersByTime(2_000);
+    expect(clock()).toBe("2 s");
+    // A snapshot can report an earlier start and a completed wait for a person.
+    setState("activeTurn", { createdAt: "2026-12-17T15:47:45.000Z", actionWaitMs: 4000 });
+    expect(clock()).toBe("13 s");
+  } finally {
+    dispose();
+    dom.cleanup();
+    jest.useRealTimers();
+    setSystemTime();
+  }
+});
+
 (isServer ? test.skip : test)("the work line says that the stream reconnects and how long a long step runs", async () => {
   jest.useFakeTimers();
   const dom = createDomTestHarness();

@@ -28,7 +28,8 @@ const change = (
   id: String(id),
   day,
   time,
-  actor: { label: actor ?? "System", userId: actor ? `44444444-4444-4444-8444-${String(id).padStart(12, "0")}` : null, provider: "Lokal" },
+  at: new Date(`2026-11-${day === "Heute" ? "20" : "19"}T${time}:00+01:00`).toISOString(),
+  actor: { label: actor ?? "System", userId: actor ? `44444444-4444-4444-8444-${String(id).padStart(12, "0")}` : null },
   action: { label: action, code: "accounts.example" },
   target: {
     label: target,

@@ -6,6 +6,7 @@ import {
   type Column,
   Failed,
   FilterBar,
+  Illustration,
   Inline,
   Mark,
   Notice,
@@ -67,7 +68,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
   const t = useAccountsMessages();
   const words = useNotificationMessages();
   const list = useListMessages();
-  const { showChanges } = usePageSwap();
+  const { showChanges, openPage } = usePageSwap();
   const query = createMemo(() => batchesQuery(locale()));
   const [state, setState] = createSignal<BatchesState>(props.state);
   const [ignored, setIgnored] = createSignal(props.ignored);
@@ -77,15 +78,10 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
   const href = (extra: { page?: number; creating?: boolean } = {}) =>
     batchesHref(query(), state(), { page: extra.page ?? props.page, creating: extra.creating ?? props.creating });
 
-  /** The bar wrote the address; a new filter starts at page 1, and the server shows the list for it. */
+  // The arriving page owns the new address. A cancelled request keeps the existing entry.
   const change = (next: BatchesState) => {
     setState(next);
-    const params = new URLSearchParams(location.search);
-    if (params.has("page")) {
-      params.delete("page");
-      history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
-    }
-    void showChanges();
+    void openPage(batchesHref(query(), next, { page: 1, creating: props.creating }), { replace: true });
   };
   const newHref = () => href({ page: 1, creating: true });
   const newNotification = () => (props.creating ? undefined : { label: t().newNotification, icon: "plus", href: newHref() });
@@ -125,6 +121,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
             <div class="acp acp-fill" data-scroll-preserve="accounts-notifications">
               <div class="acp-tool">
                 <FilterBar
+                  history="manual"
                   query={query()}
                   state={state()}
                   onChange={change}
@@ -155,7 +152,12 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                 )}
               </Show>
               {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
-              <Show when={props.rows} fallback={<Failed text={words().loadFailed} onRetry={() => void showChanges()} />}>
+              <Show
+                when={props.rows}
+                fallback={
+                  <Failed illustration={<Illustration name="error" />} text={words().loadFailed} onRetry={() => void showChanges()} />
+                }
+              >
                 {(rows) => (
                   <Table
                     label={t().notifications}
@@ -166,14 +168,18 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                     empty={
                       changed()
                         ? {
-                            icon: "filter-off",
+                            illustration: <Illustration name="filter" />,
                             text: words().noMatches,
-                            action: { label: list().resetFilters, icon: "filter-off", href: listHref },
+                            inlineAction: {
+                              label: list().resetFilters,
+                              href: listHref,
+                              onNavigate: ({ href }) => openPage(href, { replace: true }),
+                            },
                           }
                         : {
-                            icon: "mail-share",
+                            illustration: <Illustration name="welcome" />,
                             text: t().noNotificationBatches,
-                            action: { label: t().newNotification, icon: "plus", href: newHref() },
+                            inlineAction: { label: t().newNotification, href: newHref() },
                           }
                     }
                     phone={(row) => ({

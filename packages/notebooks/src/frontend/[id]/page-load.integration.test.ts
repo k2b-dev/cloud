@@ -26,9 +26,10 @@ const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
  * reuse the notebook grant and read the selected note's Yjs state again.
  */
 const NOTE_PAGE_STATEMENTS = 26;
+const BOOK_PAGE_STATEMENTS = 15;
 
 suite("the notebook page's SSR load", () => {
-  test("a note opens with a fixed number of statements, the note read once, whatever the notebook holds", async () => {
+  test("Write reads the note once and Book skips the workspace sidebar", async () => {
     const notebook = identity();
     const userId = crypto.randomUUID();
     const accessId = crypto.randomUUID();
@@ -91,6 +92,19 @@ suite("the notebook page's SSR load", () => {
         expect(reads).toHaveBeenCalledTimes(1);
         // on a change the list itself shows what the page now sends
         expect(statements.length === NOTE_PAGE_STATEMENTS ? [] : statements).toEqual([]);
+
+        // Even a link carrying the workspace's filter loads only Book's navigation.
+        const book = `${path}?mode=book&view=favorites`;
+        expect((await app.request(book, { headers })).status).toBe(200);
+        const reading = await meter.during(async () => {
+          const response = await app.request(book, { headers });
+          expect(response.status).toBe(200);
+          const html = await response.text();
+          expect(html).toContain(open!.title);
+          expect(html).toContain(linked!.title);
+          expect(html).toContain(`/attachments/${cover}/content`);
+        });
+        expect(reading.length === BOOK_PAGE_STATEMENTS ? [] : reading).toEqual([]);
       } finally {
         reads.mockRestore();
         await meter.close();

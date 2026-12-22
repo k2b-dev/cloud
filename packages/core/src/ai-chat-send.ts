@@ -31,7 +31,7 @@ import { chatWriteAuthority, ownedActiveChat, sendsToItself } from "./ai-code-ch
 import { checkCodeChatRunBudget } from "./code/ai-budget";
 import { resolveCodeChatDestination } from "./code/chat-binding";
 import { codeChatBudgetMessages } from "./code/chat-budget-messages";
-import { assertCodeChatTurnFits, CodeChatBudgetError } from "./code/chat-turn-budget";
+import { assertCodeChatContext, CodeChatBudgetError } from "./code/chat-turn-budget";
 import { codeSettings } from "./code/settings";
 
 export const aiChatSendInput = z.strictObject({
@@ -256,7 +256,7 @@ export const aiChatSendAction = {
           personalAiModelPolicy,
           state,
         );
-        assertCodeChatTurnFits(selectAiModelProfile(state, personalAiModelPolicy, selected), limits);
+        assertCodeChatContext(selectAiModelProfile(state, personalAiModelPolicy, selected));
       }
       const admitted = await sql.begin(async (db) => {
         await db`SELECT pg_advisory_xact_lock(hashtextextended(${`ai.chat.send:${keyHash}`},0))`;

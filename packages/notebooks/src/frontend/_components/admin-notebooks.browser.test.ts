@@ -122,7 +122,7 @@ const open = async (path: string, width = 1440) => {
 
 // the ported list (styles/admin.port.css): one row per notebook, its cells in role order
 const row = (page: Page, name: string) => page.locator(".nb-ad-row", { hasText: name });
-const cell = (page: Page, name: string, index: number) => row(page, name).locator('[role="cell"]').nth(index);
+const cell = (page: Page, name: string, index: number) => row(page, name).locator("td").nth(index);
 
 for (const width of [1440, 1024, 390]) {
   test(`${width}: the notebooks are a clean v2 admin screen whose views name what needs a look`, async () => {
@@ -145,7 +145,7 @@ for (const width of [1440, 1024, 390]) {
       // every notebook carries its mark, also in the phone's rows
       expect(await page.locator(".nb-ad-row .nb-ad-mark").filter({ visible: true }).count()).toBeGreaterThanOrEqual(8);
       if (width > 600) {
-        expect(await page.locator(".nb-ad-row").count()).toBe(24);
+        expect(await page.getByRole("table").getAttribute("aria-rowcount")).toBe("25");
         expect(await page.getByRole("columnheader").allTextContents()).toEqual([
           "Notizbuch",
           "Zugriff",
@@ -198,7 +198,24 @@ test("a notebook opens beside the list from its row, with its changes, access, w
     expect(await detail.locator("dt").allTextContents()).toEqual(expect.arrayContaining(["Notizen", "Änderungen", "Zuletzt"]));
     await detail.getByRole("region", { name: "Zugriff" }).getByText("Ada Renz").waitFor({ state: "visible" });
     await detail.getByRole("region", { name: "Wer schreibt" }).getByText("42 Änderungen").waitFor({ state: "visible" });
-    await detail.getByRole("region", { name: "Verlauf" }).getByText("Wareneingang", { exact: false }).first().waitFor({ state: "visible" });
+    const history = detail.getByRole("region", { name: "Verlauf" });
+    await history.getByText("Wareneingang", { exact: false }).first().waitFor({ state: "visible" });
+    const events = history.locator(".k2-event[data-timeline]");
+    expect(await events.count()).toBe(5);
+    expect(await history.locator(".k2-event[data-connected]").count()).toBe(4);
+    expect(await events.first().locator(".k2-row-l1 strong").textContent()).toBe("Wareneingang");
+    expect(await events.first().locator(".k2-row-l1").textContent()).toContain("Bearbeitet");
+    expect(await events.first().locator(".k2-row-l2").textContent()).toContain("Ada Renz");
+    expect(await events.first().locator("time[datetime]").count()).toBe(1);
+    expect(
+      await events
+        .first()
+        .locator(".k2-av")
+        .evaluate((face) => {
+          const bounds = face.getBoundingClientRect();
+          return [bounds.width, bounds.left - face.closest('[data-k2-part="Pane"]')!.getBoundingClientRect().left];
+        }),
+    ).toEqual([17, 12]);
     // the list keeps its width beside it, and the open row is marked
     expect(
       await page.locator('[data-k2-part="Pane"]:not([data-detail])').evaluate((pane) => pane.getBoundingClientRect().width),
@@ -281,11 +298,108 @@ test("a network that fails says so in fixed words, for the access and for deleti
   }
 }, 60_000);
 
-test("more notebooks than one page holds go on with Weiter", async () => {
-  const page = await open("/admin/notebooks?pages=2");
+for (const width of [1440, 390]) {
+  test(`${width}: a failed continuation keeps the window and retries the same filtered page, including its detail links`, async () => {
+    const page = await open("/admin/notebooks?pages=2&view=quiet&search=Archiv", width);
+    try {
+      const queries: string[] = [];
+      await page.route("**/api/notebooks/admin/activity?*", async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        queries.push([params.get("page"), params.get("view"), params.get("search")].join("/"));
+        if (queries.length === 1) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+        const items = Array.from({ length: 25 }, (_, i) => ({
+          id: "nb" + String(99 + i).padStart(4, "0"),
+          name: "Archiv " + (99 + i),
+          icon: null,
+          permissionCount: 0,
+          noteCount: 0,
+          lastActivityAt: null,
+          changes: 0,
+          access: [],
+        }));
+        return route.fulfill({ json: { page: 2, items, total: 124, hasMore: false } });
+      });
+      const list = page.locator(".nb-admin").first();
+      const bottom = () =>
+        list.evaluate((node) => {
+          node.scrollTop = node.scrollHeight;
+        });
+      expect(await page.locator(".nb-ad-row").count()).toBeLessThan(80);
+      expect(queries).toEqual([]);
+      await bottom();
+      const retry = page.locator('[data-k2-part="Failed"] button');
+      await retry.waitFor({ timeout: 5000 });
+      expect(await row(page, "Archiv 99").count()).toBe(1);
+      await retry.click();
+      await retry.waitFor({ state: "detached" });
+      await bottom();
+      const last = row(page, "Archiv 123").locator("a");
+      await last.waitFor({ timeout: 5000 });
+      expect(await last.getAttribute("href")).toBe("/admin/notebooks?view=quiet&search=Archiv&page=2&open=nb0123");
+      expect(await row(page, "Archiv 123").getAttribute("aria-rowindex")).toBe("125");
+      expect(queries).toEqual(["2/quiet/Archiv", "2/quiet/Archiv"]);
+      await list.evaluate((node) => {
+        node.scrollTop = 0;
+      });
+      await row(page, "Archiv 0").waitFor({ timeout: 5000 });
+      expect(await last.count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+}
+
+test("losing access while scrolling hides the notebooks and the open detail", async () => {
+  const page = await open("/admin/notebooks?pages=2&open=nb0000");
   try {
-    await page.getByText("Seite 1 von 2").waitFor({ state: "visible" });
-    expect(await page.getByRole("link", { name: "Weiter" }).getAttribute("href")).toBe("/admin/notebooks?page=2");
+    await page.route("**/api/notebooks/admin/activity?*", (route) => route.fulfill({ status: 403, json: {} }));
+    const detail = page.locator('[data-k2-part="Pane"][data-detail]');
+    await detail.waitFor();
+    // A user scroll interrupts the initial jump to the selected notebook, even during restoration.
+    await page.locator(".nb-admin").first().hover();
+    const denied = page.waitForResponse(
+      (response) => response.url().includes("/api/notebooks/admin/activity?") && response.status() === 403,
+    );
+    await page.mouse.wheel(0, 6000);
+    await denied;
+    await page.getByText("Kein Zugriff auf die Notizbuch-Verwaltung.").waitFor();
+    expect(await detail.count()).toBe(0);
+    expect(await page.locator(".nb-ad-row").count()).toBe(0);
+    expect(await page.locator('[data-k2-part="Failed"] button').isEnabled()).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a link to page two starts at that page and scrolling up reaches the first notebook", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  errors.push(pageErrors(page));
+  try {
+    const queries: string[] = [];
+    await page.route("**/api/notebooks/admin/activity?*", (route) => {
+      queries.push(new URL(route.request().url()).searchParams.toString());
+      const items = Array.from({ length: 100 }, (_, i) => ({
+        id: "nb" + String(i).padStart(4, "0"),
+        name: "Archiv " + i,
+        icon: null,
+        permissionCount: 0,
+        noteCount: 0,
+        lastActivityAt: null,
+        changes: 0,
+        access: [],
+      }));
+      return route.fulfill({ json: { page: 1, items, total: 124, hasMore: true } });
+    });
+    await page.goto(new URL("/admin/notebooks?pages=2&page=2&search=Archiv", server.url).href);
+    const list = page.locator(".nb-admin").first();
+    await page.waitForFunction(() => (document.querySelector(".nb-admin")?.scrollTop ?? 0) > 4000);
+    expect(await row(page, "Archiv 100").count()).toBe(1);
+    await list.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    await row(page, "Archiv 0").waitFor({ timeout: 5000 });
+    expect(await row(page, "Archiv 0").locator("a").getAttribute("href")).toBe("/admin/notebooks?search=Archiv&open=nb0000");
+    expect(queries).toEqual(["page=1&search=Archiv"]);
   } finally {
     await page.close();
   }

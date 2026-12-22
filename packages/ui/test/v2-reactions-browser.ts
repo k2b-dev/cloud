@@ -1,46 +1,15 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { transformAsync } from "@babel/core";
-import typescript from "@babel/preset-typescript";
-import solid from "babel-preset-solid";
 import type { Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "./browser";
 import { ownerlessGuard } from "./ownerless-guard";
-import { bundleV2Entry } from "./v2-bundle";
+import { bundleV2Entry, splitV2Entry } from "./v2-bundle";
 import type {} from "./v2-reactions.fixture";
 
 /** Production-style chunks, but Solid's strict hydration checks, for the reaction tests and visual review. */
 export const reactionsBrowser = async () => {
-  const entry = resolve(import.meta.dir, "v2-reactions.client.tsx");
-  const build = await Bun.build({
-    entrypoints: [entry],
-    target: "browser",
-    format: "esm",
-    conditions: ["browser", "development"],
-    splitting: true,
-    metafile: true,
-    naming: { entry: "[name].js", chunk: "[name]-[hash].js" },
-    plugins: [
-      {
-        name: "reactions-solid",
-        setup(builder) {
-          builder.onLoad({ filter: /\.(tsx|jsx)$/ }, async ({ path }) => {
-            const result = await transformAsync(await Bun.file(path).text(), {
-              filename: path,
-              babelrc: false,
-              configFile: false,
-              presets: [typescript, [solid, { generate: "dom", hydratable: true }]],
-            });
-            if (!result?.code) throw new Error(`Could not transform ${path}`);
-            return { contents: result.code, loader: "js" };
-          });
-        },
-      },
-    ],
-  });
-  if (!build.success || !build.metafile) throw new AggregateError(build.logs, "reactions bundle failed");
-  const outputs = new Map(Object.entries(build.metafile.outputs).map(([path, output]) => [basename(path), output]));
+  const { outputs, scripts } = await splitV2Entry("v2-reactions.client.tsx");
   const closure = new Set(["v2-reactions.client.js"]);
   for (const name of closure)
     for (const edge of outputs.get(name)?.imports ?? []) if (edge.kind === "import-statement") closure.add(basename(edge.path));
@@ -48,7 +17,6 @@ export const reactionsBrowser = async () => {
   const picker = [...outputs].find(([, output]) => Object.keys(output.inputs).some((path) => path.endsWith("v2/emoji-picker.tsx")));
   if (!picker) throw new Error("emoji picker has no chunk");
   if (!data) throw new Error("emoji data has no chunk");
-  const scripts = new Map(await Promise.all(build.outputs.map(async (output) => [basename(output.path), await output.text()] as const)));
   const directory = mkdtempSync(join(tmpdir(), "k2-reactions-ssr-"));
   const serverFile = join(directory, "server.js");
   await Bun.write(serverFile, await bundleV2Entry("v2-reactions.server.tsx", "ssr"));

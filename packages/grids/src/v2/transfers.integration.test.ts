@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn } from "bun:test";
 import * as scratchFs from "node:fs/promises";
-import { tmpdir } from "node:os";
+import * as os from "node:os";
 import { join, resolve } from "node:path";
 import { bindProcessSync, getProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
@@ -26,6 +26,7 @@ import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess, revokeBaseAccess } from "./access";
 import { testCaller, testIdentity } from "./access.test-fixture";
 import { createBase, deleteBase, openBase } from "./bases";
+import { clearTestObjects, configureTestObjects } from "./file-objects.test-fixture";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, TransferSchema } from "./transfer-contracts";
 import { checkTransferFile } from "./transfer-file";
@@ -46,6 +47,7 @@ import {
 } from "./transfers";
 
 const transferTest = testFor("database", "valkey", "rsql", "nats");
+const attachmentTest = testFor("s3", "database", "valkey", "rsql", "nats");
 const router = new Hono().route("/api/grids/transfers", v2TransfersApi);
 const actor = (user: User): BaseCaller => testIdentity({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } });
 const person = (id: string, name: string): User => ({
@@ -91,13 +93,19 @@ describe("Grids v2 transfers", () => {
   const caller = actor(anna);
   const created: string[] = [];
   const previousAppDir = process.env.APP_DIR;
+  let scratchDir: string | undefined;
+  let restoreTemp: (() => void) | undefined;
 
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql || !testInfra.valkey || !testInfra.nats) return;
     database = await useMigratedDatabase("grids_v2_transfers");
+    scratchDir = await scratchFs.mkdtemp(join(os.tmpdir(), "transfer-suite-"));
+    const temp = spyOn(os, "tmpdir").mockReturnValue(scratchDir);
+    restoreTemp = () => temp.mockRestore();
     process.env.APP_DIR = resolve(import.meta.dir, "../..");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
+    await configureTestObjects();
     createAppEventTestHarness("grids", gridsCapabilities);
     const url = new URL(requireInfraUrl("rsql"));
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
@@ -116,8 +124,11 @@ describe("Grids v2 transfers", () => {
   });
   afterAll(async () => {
     await stopV2Transfers();
+    restoreTemp?.();
+    if (scratchDir) await scratchFs.rm(scratchDir, { recursive: true, force: true });
     if (database) for (const id of created) await deleteBase(id, caller).catch(() => undefined);
     await stopSync?.();
+    if (database) await clearTestObjects(created);
     clearProcessApplicationId();
     if (previousAppDir === undefined) delete process.env.APP_DIR;
     else process.env.APP_DIR = previousAppDir;
@@ -224,14 +235,14 @@ describe("Grids v2 transfers", () => {
     }
   });
 
-  transferTest(
+  attachmentTest(
     "exports and imports a real rsql snapshot once, with sums, history and search intact",
     async () => {
       const source = await fixture();
       const attachment = new Uint8Array([1, 2, 3]);
       const sha256 = new Bun.CryptoHasher("sha256").update(attachment).digest("hex");
       const fileActor = { id: `account:${anna.id}` };
-      await source.base.stageFileChunk(fileActor, { sha256, n: 0, bytes: attachment, maxBytes: attachment.byteLength });
+      await source.base.stageFile(fileActor, { sha256, bytes: attachment, maxBytes: attachment.byteLength });
       await source.base.publishFile(fileActor, {
         uploadId: (await source.base.readFileUpload(sha256))!.uploadId,
         sha256,
@@ -286,9 +297,11 @@ describe("Grids v2 transfers", () => {
       if (!opened.ok) throw new Error(opened.error.message);
       expect((await opened.data.get("sale", 1))?.total).toBe(1550);
       expect(await opened.data.store.query("SELECT size FROM grids_files WHERE sha256 = ?", [sha256])).toEqual([{ size: 3 }]);
-      expect(await opened.data.store.query("SELECT hex(data) AS bytes FROM grids_file_chunks WHERE sha256 = ?", [sha256])).toEqual([
-        { bytes: "010203" },
-      ]);
+      expect(await opened.data.store.query("SELECT name FROM sqlite_schema WHERE name='grids_file_chunks'")).toEqual([]);
+      expect(await opened.data.readFileChunk(sha256, 0)).toEqual(attachment);
+      const oldId = (await source.base.readFile(sha256))!.objectId;
+      expect(oldId).toBeString();
+      expect((await opened.data.readFile(sha256))!.objectId).not.toBe(oldId);
       expect(await opened.data.store.query("SELECT count(*) AS n FROM grids_audit")).toEqual([{ n: 1 }]);
       expect(await opened.data.store.query("SELECT count(*) AS n FROM sale_search WHERE sale_search MATCH ?", ["sound"])).toEqual([
         { n: 1 },
@@ -955,7 +968,7 @@ describe("Grids v2 transfers", () => {
     });
 
   transferTest("a recovery tick removes crash leftovers after a quick restart", async () => {
-    const path = join(tmpdir(), `grids-transfer-${testUuid()}-input.sqlite`);
+    const path = join(os.tmpdir(), `grids-transfer-${testUuid()}-input.sqlite`);
     await scratchFs.writeFile(path, "orphan", { mode: 0o600 });
     const old = new Date("2000-01-01T00:00:00Z");
     await scratchFs.utimes(path, old, old);

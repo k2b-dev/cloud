@@ -1,4 +1,6 @@
+import { publishPageContext } from "@k2b/cloud/browser/panel";
 import { registerSearchNavigation } from "@k2b/cloud/browser/search";
+import { navigate as commitHistory, listenPopState, onBeforeLeave, replaceUrl, swapPage, trackNavigation } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { Button, NoticeCard, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
@@ -7,7 +9,10 @@ import { withPresentationMode } from "../../../../lib/presentation-url";
 import { formatQueryPages, parseQueryPages, QUERY_PAGES_PARAM } from "../../../../lib/query-blocks";
 import { attachmentFromContentUrl } from "../../../lib/editor/attachment-url";
 import { followNoteLinks } from "../../../lib/editor/link-preview";
+import { stayOnNotebookPage } from "../../../lib/soft-navigation";
 import { notebookWorkspaceMessages } from "../../messages";
+import { MarginContents } from "../detail/MarginContents";
+import type { TocItem } from "../detail/toc";
 import { followFullWidth } from "../full-width";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { followBookReadingPosition, restoreBookPosition } from "./book-reading-position";
@@ -22,7 +27,7 @@ import {
 } from "./book-state";
 import { bookMessages } from "./messages";
 
-type Props = { notebookId: string; initial: BookMetadata };
+type Props = { notebookId: string; initial: Pick<BookMetadata, "href" | "selectedNoteId"> };
 type ScrollPosition = { top: number; left: number; windowX: number; windowY: number };
 type PendingNavigation = { href: string; hash: string; kind: "push" | "pop"; scroll?: ScrollPosition; settled?: (error?: Error) => void };
 const SCROLL_KEY = "notebooksBookScroll";
@@ -34,15 +39,28 @@ export default function BookController(props: Props) {
   const workspaceText = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const initialHref = withPresentationMode(props.initial.href, "book");
   const [source, setSource] = createSignal(initialHref);
-  const initial: { source: string; snapshot: BookSnapshot } = {
-    source: initialHref,
-    snapshot: { ...props.initial, href: initialHref, html: null },
-  };
+  // The initial article already stands in the document. Only a response to a later request has a snapshot to apply.
+  const initial: { source: string; snapshot: BookSnapshot | null } = { source: initialHref, snapshot: null };
+  const [shownNote, setShownNote] = createSignal(props.initial.selectedNoteId);
+  publishPageContext(() => {
+    const id = shownNote();
+    return { open: id ? [{ type: "notebooks.note", id }] : [] };
+  });
   let pending: PendingNavigation | undefined;
   let lastApplied = initial;
   let article: HTMLElement | null = null;
   let scrollContainer: HTMLElement | null = null;
   let mounted = false;
+  const [sections, setSections] = createSignal<TocItem[]>([]);
+  // Use only the server-rendered heading IDs. Diagrams and embedded query results have their own structure.
+  const readSections = () =>
+    setSections(
+      Array.from(article?.querySelectorAll(":scope > :is(h2,h3,h4,h5,h6)[id]") ?? [], (heading) => ({
+        id: heading.id,
+        text: heading.textContent ?? "",
+        level: Number(heading.tagName[1]),
+      })),
+    );
   /** What the islands were last told, for one that mounts after it. */
   let shown: BookMetadata | undefined;
 
@@ -56,10 +74,11 @@ export default function BookController(props: Props) {
       );
       if (!response.ok) {
         if ([401, 403, 404].includes(response.status) && !abortSignal.aborted && !pending?.settled) {
+          setShownNote(null);
           article?.removeAttribute("data-print-region");
           document.getElementById("notebook-book-history-warning")?.removeAttribute("data-print-region");
           article?.replaceChildren();
-          window.location.assign(pending?.href ?? window.location.href);
+          void swapPage(pending?.href ?? window.location.href);
         }
         throw new Error(t().loadFailed);
       }
@@ -96,7 +115,7 @@ export default function BookController(props: Props) {
 
   createEffect(() => {
     const loaded = workspace.data();
-    if (!mounted || !article || !loaded || loaded === lastApplied || loaded.source !== source()) return;
+    if (!mounted || !article || !loaded?.snapshot || loaded === lastApplied || loaded.source !== source()) return;
     lastApplied = loaded;
     const { html, ...metadata } = loaded.snapshot;
     const navigating = pending;
@@ -146,9 +165,11 @@ export default function BookController(props: Props) {
     if (heading) heading.textContent = metadata.notebookName;
     document.title = metadata.title ? `${metadata.title} · ${metadata.notebookName}` : metadata.notebookName;
     pending = undefined;
-    if (navigating?.kind === "push") history.pushState({}, "", `${metadata.href}${navigating.hash}`);
+    if (navigating?.kind === "push") commitHistory(`${metadata.href}${navigating.hash}`, { scroll: "manual", viewTransition: false });
     shown = metadata;
+    setShownNote(metadata.selectedNoteId);
     window.dispatchEvent(new CustomEvent<BookMetadata>(BOOK_SNAPSHOT_EVENT, { detail: metadata }));
+    readSections();
     window.dispatchEvent(new CustomEvent(BOOK_CONTENT_EVENT));
     if (!navigating) scrollContainer?.scrollTo(scrollLeft, scrollTop);
     if (navigating) {
@@ -193,13 +214,14 @@ export default function BookController(props: Props) {
   onMount(() => {
     mounted = true;
     article = document.getElementById("notebook-book-content");
+    readSections();
     if (article) onCleanup(followNoteLinks(article, props.notebookId, locale()).destroy);
     scrollContainer = article?.closest<HTMLElement>(".notebook-book-main") ?? null;
     // Full width changes the article's width, which the reading position follows below; no second restore here.
     if (scrollContainer) followFullWidth(scrollContainer, () => null, workspaceText);
     const previousScrollRestoration = history.scrollRestoration;
     history.scrollRestoration = "manual";
-    history.replaceState(history.state, "", `${initialHref}${window.location.hash}`);
+    commitHistory(`${initialHref}${window.location.hash}`, { scroll: "manual", replace: true });
     // A reload (or a return to this entry by a new page load) comes back to where the reader was: the entry keeps its
     // scroll, and the server's article is there already, so the text does not move once more.
     const saved = (history.state as Record<string, unknown> | null)?.[SCROLL_KEY] as ScrollPosition | undefined;
@@ -208,9 +230,18 @@ export default function BookController(props: Props) {
       window.scrollTo(saved.windowX, saved.windowY);
     }
 
+    onBeforeLeave(() => {
+      if (!pending) return;
+      pending.settled?.();
+      pending = undefined;
+      setSource(lastApplied.source);
+    });
     const navigate = (url: URL, kind: "push" | "pop", scroll?: ScrollPosition, settled?: (error?: Error) => void) => {
       pending?.settled?.();
-      if (kind === "push") saveScroll();
+      if (kind === "push") {
+        stayOnNotebookPage(lastApplied.source + window.location.hash);
+        saveScroll();
+      }
       pending = { href: url.href, hash: url.hash, kind, scroll, settled };
       const next = `${url.pathname}${url.search}`;
       if (source() === next) void workspace.refresh();
@@ -262,7 +293,7 @@ export default function BookController(props: Props) {
         const value = formatQueryPages(pages);
         if (value) url.searchParams.set(QUERY_PAGES_PARAM, value);
         else url.searchParams.delete(QUERY_PAGES_PARAM);
-        history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+        replaceUrl(`${url.pathname}${url.search}${url.hash}`);
         pager.focus({ preventScroll: true });
         setSource(`${url.pathname}${url.search}`);
         return;
@@ -298,7 +329,7 @@ export default function BookController(props: Props) {
               void preview.openAttachmentById(attachment.notebookId, attachment.attachmentId, image?.alt || anchor.textContent || ""),
           )
           // Without the preview code, for example after a release replaced it, the link downloads the file as before.
-          .catch(() => window.location.assign(href))
+          .catch(() => void swapPage(href))
           .finally(() => {
             previewLoading = false;
           });
@@ -352,7 +383,8 @@ export default function BookController(props: Props) {
       const detail = (raw as CustomEvent<WorkspaceEventDetail>).detail;
       if (detail.event.notebookId !== props.notebookId) return;
       // A comment on the open note changes Book's comments entry; other comments and favorites change nothing here.
-      if (detail.event.type === "note.comments.changed" && detail.event.noteId === workspace.data()?.snapshot.selectedNoteId) {
+      const selectedNoteId = shown ? shown.selectedNoteId : props.initial.selectedNoteId;
+      if (detail.event.type === "note.comments.changed" && detail.event.noteId === selectedNoteId) {
         detail.cover(workspace.invalidate());
       } else if (detail.event.type === "note.comments.changed" || detail.event.type === "note.favorite.changed") {
         detail.cover(Promise.resolve());
@@ -370,7 +402,7 @@ export default function BookController(props: Props) {
     );
     document.addEventListener("click", onClick, true);
     document.addEventListener("submit", onSubmit);
-    window.addEventListener("popstate", onPopState);
+    const stopHistory = listenPopState(({ event }) => onPopState(event));
     window.addEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
     // The entry keeps the position at most every 150 ms (browsers limit history writes; WebKit throws after about 100
     // in a row), and once more when the page goes.
@@ -390,7 +422,7 @@ export default function BookController(props: Props) {
       pending = undefined;
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("submit", onSubmit);
-      window.removeEventListener("popstate", onPopState);
+      stopHistory();
       window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
       stopFollowing();
       window.clearTimeout(saving);
@@ -401,21 +433,25 @@ export default function BookController(props: Props) {
     });
   });
 
+  trackNavigation(() => (workspace.loading() || workspace.refreshing()) && !!pending);
   createEffect(() => {
     const loading = workspace.loading() || workspace.refreshing();
     article?.setAttribute("aria-busy", String(loading));
   });
 
   return (
-    <div aria-live="polite">
-      <Show when={workspace.error()}>
-        <NoticeCard tone="warning">
-          <span>{t().loadFailed}</span>
-          <Button variant="ghost" size="xs" onClick={() => void workspace.refresh()} loading={workspace.refreshing()}>
-            {t().retry}
-          </Button>
-        </NoticeCard>
-      </Show>
-    </div>
+    <>
+      <MarginContents items={sections()} />
+      <div aria-live="polite">
+        <Show when={workspace.error()}>
+          <NoticeCard tone="warning">
+            <span>{t().loadFailed}</span>
+            <Button variant="ghost" size="xs" onClick={() => void workspace.refresh()} loading={workspace.refreshing()}>
+              {t().retry}
+            </Button>
+          </NoticeCard>
+        </Show>
+      </div>
+    </>
   );
 }

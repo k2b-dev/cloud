@@ -22,6 +22,7 @@ import {
   unlockPublicAttachmentLink,
 } from "./attachment-links";
 import type { MailRequestContext } from "./auth";
+import { getMailboxDetails } from "./mailbox-details";
 import { createMailbox } from "./mailboxes";
 import { storeReadableBlob } from "./message-blobs";
 import { createPolicy, deletePolicy } from "./security";
@@ -213,6 +214,12 @@ suite("public attachment links", () => {
       input: {},
     });
     expect(denied.ok).toBe(false);
+    expect((await listPublicAttachmentLinks(writerContext, mailboxId)).ok).toBe(false);
+    expect((await revokePublicAttachmentLink({ context: writerContext, mailboxId, linkId: first.data.link.id })).ok).toBe(false);
+    const writer = await getMailboxDetails(writerContext, mailboxId);
+    expect(writer.ok && writer.data.activeLinks).toBeUndefined();
+    const before = await getMailboxDetails(adminContext, mailboxId);
+    expect(before.ok && before.data.activeLinks).toBe(3);
 
     const token = first.data.url.split("/").at(-1)!;
     const [stored] = await sql<{ token_hash: string; password_hash: string | null }[]>`
@@ -243,6 +250,51 @@ suite("public attachment links", () => {
     expect(malformed.ok).toBe(false);
     const revoked = await revokePublicAttachmentLink({ context: adminContext, mailboxId, linkId: first.data.link.id });
     expect(revoked.ok && revoked.data.revokedAt).toBeTruthy();
+    const after = await getMailboxDetails(adminContext, mailboxId);
+    expect(after.ok && after.data.activeLinks).toBe(2);
+    expect((await getPublicAttachmentLinkPresentation(second.data.url.split("/").at(-1)!)).ok).toBe(true);
+  });
+
+  test("a draft link shares its file until revocation or removal, without deleting the draft", async () => {
+    const [identity] = await sql<{ id: string }[]>`
+      INSERT INTO mail.sender_identities (short_id, mailbox_id, from_address, label)
+      VALUES (${newShortId()}, ${mailboxId}::uuid, 'draft@example.test', 'Draft')
+      RETURNING id
+    `;
+    const [draft] = await sql<{ id: string }[]>`
+      INSERT INTO mail.drafts (short_id, mailbox_id, sender_identity_id, author_kind, last_editor_kind)
+      VALUES (${newShortId()}, ${mailboxId}::uuid, ${identity!.id}::uuid, 'system', 'system')
+      RETURNING id
+    `;
+    const [attachment] = await sql<{ id: string }[]>`
+      INSERT INTO mail.draft_attachments (short_id, draft_id, blob_id, filename, content_type, byte_length, content_hash, position)
+      SELECT ${newShortId()}, ${draft!.id}::uuid, id, 'draft.txt', 'text/plain', byte_length, content_hash, 0
+      FROM mail.message_part_blobs WHERE id = ${blobIds[0]}::uuid
+      RETURNING id
+    `;
+    const share = () =>
+      createPublicAttachmentLink({
+        context: adminContext,
+        mailboxId,
+        sourceKind: "draft",
+        sourceId: draft!.id,
+        attachmentId: attachment!.id,
+        input: {},
+      });
+    const first = await share();
+    if (!first.ok) throw new Error(first.error.message);
+    const token = first.data.url.split("/").at(-1)!;
+    expect((await unlockPublicAttachmentLink(token)).ok).toBe(true);
+    expect((await revokePublicAttachmentLink({ context: adminContext, mailboxId, linkId: first.data.link.id })).ok).toBe(true);
+    expect((await unlockPublicAttachmentLink(token)).ok).toBe(false);
+    const second = await share();
+    if (!second.ok) throw new Error(second.error.message);
+    const before = await getMailboxDetails(adminContext, mailboxId);
+    await sql`UPDATE mail.draft_attachments SET removed_at = now() WHERE id = ${attachment!.id}::uuid`;
+    expect((await unlockPublicAttachmentLink(second.data.url.split("/").at(-1)!)).ok).toBe(false);
+    const after = await getMailboxDetails(adminContext, mailboxId);
+    if (!before.ok || !after.ok) throw new Error("Missing mailbox details");
+    expect(after.data.activeLinks).toBe(before.data.activeLinks! - 1);
   });
 
   test("allows only one first claim at a one-download limit", async () => {

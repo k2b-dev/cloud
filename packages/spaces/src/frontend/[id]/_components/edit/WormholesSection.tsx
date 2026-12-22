@@ -8,6 +8,7 @@ import {
   Empty,
   Failed,
   Field,
+  Illustration,
   Loading,
   type LookupLoad,
   Menu,
@@ -306,13 +307,17 @@ export function WormholesSection(props: {
         </Notice>
       </Show>
       <Show when={destinationsQuery.data() === undefined && !destinationsQuery.loading() && destinationsFailed()}>
-        <Failed text={`${m.destinationsUnavailable}. ${m.destinationsUnavailableDescription}`} onRetry={retryDestinations} />
+        <Failed
+          illustration={<Illustration name="error" />}
+          text={`${m.destinationsUnavailable}. ${m.destinationsUnavailableDescription}`}
+          onRetry={retryDestinations}
+        />
       </Show>
       <Show when={!destinationsQuery.loading() && destinationsQuery.data() !== undefined && destinations().length === 0}>
         {/* A card on the column's edge, where its facts and its empty state start too. */}
         <Notice tone="note">{m.noWormholeDestination}</Notice>
       </Show>
-      <Show when={wormholes().length > 0} fallback={<Empty icon="arrow-bounce" text={m.noWormholes} />}>
+      <Show when={wormholes().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={m.noWormholes} />}>
         <For each={wormholes()}>
           {(wormhole, index) => {
             const removal = removals(wormhole.id);

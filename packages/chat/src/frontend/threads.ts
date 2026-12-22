@@ -98,3 +98,7 @@ export const byActivity = (threads: readonly Thread[]) =>
   [...threads].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt) || a.id.localeCompare(b.id));
 export const systemThreadRows = (list: ThreadList | null, selected: ThreadView | null) =>
   byActivity(list?.items ?? []).filter((thread, index) => index < 4 || thread.unread > 0 || thread.id === selected);
+
+/** The icon of a view, the same in the list, the head, the badges, and the phone's thread page. */
+export const viewIcon = (view: ThreadView, threads?: ThreadList | null) =>
+  view === "all" ? "ti ti-list-details" : view === "general" ? "ti ti-messages" : threadIcon(threadOf(threads ?? null, view));

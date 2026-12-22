@@ -76,10 +76,10 @@ as **AI / KI**, using the caller's allowance and Code's execution budgets.
 Use it for summaries, draft text or validated extraction. Put source data in
 `input` and trusted instructions in `prompt`.
 
-Only `generate` and `decide` reserve the synchronous Code AI attempt allowance.
+Only `generate` and `decide` use the synchronous Code AI attempt allowance.
 Skill, catalog and chat history reads remain available when that allowance
-is zero or reserved by another inference call, subject to ordinary permissions,
-policy and capability call limits. [Chat turns](/en/docs/platform/code-sdk#write-to-your-gustav-chat)
+is exhausted, subject to permissions, policy, and capability call limits.
+[Chat turns](/en/docs/platform/code-sdk#write-to-your-gustav-chat)
 use their own daily Code and interactive allowance checks.
 
 <!-- gate-1a-generation -->
@@ -178,9 +178,9 @@ selections accept at most 20 distinct one-based pages. An AI call loads at
 most 16 files: images and PDFs up to 10 MiB each, other documents up to 20 MiB,
 with 40 MiB source and visual byte budgets. `read_file` returns UTF-8 chunks
 of at most 64 KiB. Viewer calls and source reads consume the existing Code
-call budget; all model turns and fallback descriptions share the Code AI
-reservation and deadline, including the ordinary 45-second capability query
-window. File contents and tool results are untrusted data.
+call budget. Each model turn and fallback description checks the current
+AI allowance. They share the run deadline and the 45-second capability
+query window. File contents and tool results are untrusted data.
 
 JSON output supports lists with a required `maxItems`, bounded by the
 100,000-byte output limit. Items may be scalars or strict objects of scalar

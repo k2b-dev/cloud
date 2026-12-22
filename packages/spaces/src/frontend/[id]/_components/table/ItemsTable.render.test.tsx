@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { SpaceItem } from "@/contracts";
+import { selectHtml } from "../../../../../../../tests/fixtures/select-html";
 import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(join(tmpdir(), "spaces-items-table-render-tests-"));
@@ -14,6 +15,14 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
 const { default: ItemsTable } = await import("./ItemsTable");
 const { LocaleProvider } = await import("@k2b/ui");
+const { tableOrder } = await import("@k2b/ui/v2");
+const { spaceTableQuery } = await import("../filter/query");
+const query = spaceTableQuery("en", { columns: [], tags: [] });
+const { by: sortBy } = tableOrder({
+  query,
+  state: () => query.reset(),
+  href: (next) => `/app/spaces/Space1?${query.serialize(next)}`,
+});
 
 const task = (overrides: Partial<SpaceItem> = {}): SpaceItem => ({
   id: "Item01",
@@ -44,7 +53,7 @@ const task = (overrides: Partial<SpaceItem> = {}): SpaceItem => ({
   ...overrides,
 });
 
-test("states are quiet words; the kind is the title's sign in the Space's colour", () => {
+test("states are quiet words; the kind is the title's sign in the Space's colour", async () => {
   const html = renderToString(() =>
     createComponent(LocaleProvider, {
       locale: "en",
@@ -56,16 +65,14 @@ test("states are quiet words; the kind is the title's sign in the Space's colour
             task({ id: "Item03", columnId: "Done02", title: "Cancel the alternative booking", completedAt: "2026-08-21T10:00:00.000Z" }),
             task({ id: "Item04", columnId: "Open02", title: "Send the agenda", completedAt: "2026-08-21T10:00:00.000Z" }),
           ],
-          currentUserId: "33333333-3333-4333-8333-333333333333",
-          spaceId: "Space1",
           columns: [
             { id: "Open01", spaceId: "Space1", name: "In progress", color: "#3b82f6", rank: "1024", isDone: false },
             { id: "Done01", spaceId: "Space1", name: "Erledigt", color: null, rank: "2048", isDone: true },
             { id: "Done02", spaceId: "Space1", name: "Verworfen", color: "#ef4444", rank: "3072", isDone: true },
             { id: "Open02", spaceId: "Space1", name: "Backlog", color: null, rank: "4096", isDone: false },
           ],
-          tags: [],
           baseUrl: "/app/spaces/Space1",
+          sortBy,
           dateConfig: { timeZone: "Europe/Berlin" },
           color: "#6366f1",
         });
@@ -82,6 +89,9 @@ test("states are quiet words; the kind is the title's sign in the Space's colour
   expect(html.match(/data-k2-part="Mark"/g)?.length).toBeGreaterThanOrEqual(4);
   expect(html).toContain("#6366f1");
   expect(html).not.toContain(">Kind<");
+  expect(await selectHtml(html, "thead a.k2-th-sort")).toHaveLength(6);
+  const [sort] = await selectHtml(html, 'th[aria-sort="ascending"] a');
+  expect(sort?.attributes.href).toBe("/app/spaces/Space1?sort=deadline.desc");
 });
 
 const renderTable = (item: SpaceItem, dateConfig?: { timeZone: string }) =>
@@ -91,11 +101,9 @@ const renderTable = (item: SpaceItem, dateConfig?: { timeZone: string }) =>
       get children() {
         return createComponent(ItemsTable, {
           items: [item],
-          spaceId: "Space1",
           columns: [],
-          tags: [],
-          currentUserId: "33333333-3333-4333-8333-333333333333",
           baseUrl: "/app/spaces/Space1",
+          sortBy,
           dateConfig,
         });
       },

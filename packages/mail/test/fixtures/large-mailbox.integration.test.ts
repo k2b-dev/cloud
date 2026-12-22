@@ -17,7 +17,7 @@ import { anchor, planLargeMailbox, seedLargeMailbox } from "./large-mailbox";
  * A warm mailbox page reads both grant scopes together. One statement names all of a page's
  * assignees, none on a page without any (#6133). A new statement needs a reason in its PR.
  */
-const PAGE_LOAD_STATEMENTS = 37;
+const PAGE_LOAD_STATEMENTS = 32;
 const suite = suiteFor("database", "nats", "valkey");
 const mailboxIds: string[] = [],
   accessIds: string[] = [],
@@ -294,8 +294,13 @@ suite("large mailbox fixture persistence", () => {
 
         // Includes folder resolution, authorization and the complete 50-row list projection.
         // Pin the service path independently of the browser fixture and transport middleware. One of them names the
-        // rows' assignees, for all rows at once (#6133).
-        expect(statements).toHaveLength(19);
+        // rows' assignees, for all rows at once (#6133). The sidebar alone counts drafts.
+        expect(statements.some((statement) => /COUNT\(\*\)::int AS total FROM mail\.drafts/i.test(statement))).toBe(false);
+        // This is a local read. No folder, saved view or conversation needs a transport binding.
+        expect(
+          statements.filter((query) => query.includes("AS binding_id") || query.includes("m.health_reason, m.sync_enabled, rr.id")),
+        ).toEqual([]);
+        expect(statements).toHaveLength(13);
       }
     } finally {
       await meter.close();

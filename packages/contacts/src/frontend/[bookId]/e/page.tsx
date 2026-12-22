@@ -1,5 +1,5 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor } from "@k2b/cloud/server";
+import { expectUserBackedActor, hasPermission } from "@k2b/cloud/server";
 import { ssr } from "../../../config";
 import { contactPermissions } from "../../../permissions";
 import { contactsService } from "../../../service";
@@ -22,5 +22,5 @@ export default ssr<AuthContext>(async (c) => {
   const { book } = bookResult.data;
 
   const publicBook = (await projectBooks([book]))[0]!;
-  return c.redirect(`/app/contacts/${publicBook.id}`, 302);
+  return c.redirect(`/app/contacts/${publicBook.id}${hasPermission(bookResult.data.permission, "write") ? "?new=1" : ""}`, 302);
 });

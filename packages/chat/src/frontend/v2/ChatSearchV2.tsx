@@ -1,4 +1,4 @@
-import { Empty, Failed, List, Loading, Notice, type OnNavigate, Row, Section, useLocale } from "@k2b/ui/v2";
+import { Empty, Failed, Illustration, List, Loading, Notice, type OnNavigate, Row, Section, useLocale } from "@k2b/ui/v2";
 import { For, type JSX, Match, Show, Switch } from "solid-js";
 import { chatMessages } from "../../messages";
 import type { ChatSearchState } from "../chat-search-state";
@@ -35,13 +35,13 @@ export default function ChatSearchV2(props: {
   return (
     <Switch>
       <Match when={props.search.status() === "failed"}>
-        <Failed text={t().searchFailed} onRetry={() => props.search.retry()} />
+        <Failed illustration={<Illustration name="error" />} text={t().searchFailed} onRetry={() => props.search.retry()} />
       </Match>
       <Match when={answer() === null}>
         <Loading rows={4} lines={2} />
       </Match>
       <Match when={items().length === 0}>
-        <Empty icon="search" text={t().searchNoResults({ q: answer()?.q ?? "" })} />
+        <Empty illustration={<Illustration name="search" />} text={t().searchNoResults({ q: answer()?.q ?? "" })} />
       </Match>
       <Match when={true}>
         <Section title={v2().searchResults} count={items().length}>

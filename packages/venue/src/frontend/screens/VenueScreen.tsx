@@ -1,5 +1,5 @@
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
-import { documentNavigate, listenPopState, navigate, navigateTo } from "@k2b/ssr/nav";
+import { listenPopState, navigate, swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { cookies } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
@@ -13,10 +13,10 @@ import {
   Dialog,
   Empty,
   FilterBar,
+  Illustration,
   Inline,
   Input,
   List,
-  ListOrder,
   Menu,
   Nav,
   Notice,
@@ -250,7 +250,7 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
     // A first visit on a phone switches once to the phone month; later visits keep the view this browser used last.
     if (props.initialCalendarViewSource === "default" && phoneMedia.matches && calendarView() !== "mobile-month") {
       cookies.writeCookie(CALENDAR_VIEW_COOKIE, "mobile-month");
-      documentNavigate(calendarHref("mobile-month", calendarDate(), selectedShiftId()), { replace: true });
+      void swapPage(calendarHref("mobile-month", calendarDate(), selectedShiftId()), { replace: true });
       return;
     }
     cookies.writeCookie(CALENDAR_VIEW_COOKIE, calendarView());
@@ -338,7 +338,7 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
         sidebarLabel={words().views}
         detail={selection() ? 380 : undefined}
         primary={canWrite(venue()) && (view() === "shifts" || view() === "my-shifts") ? signup : undefined}
-        // one head per view: the feedback carries its search and page link in its filter bar, the public page has
+        // one head per view: feedback has its search and filters, the public page has
         // its own heads in the editor and the preview, so neither keeps an empty bar above them
         head={
           view() === "feedback" || view() === "public"
@@ -458,7 +458,14 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
             />
             <Show
               when={dashboard().myUpcomingShifts.length > 0}
-              fallback={<Empty icon="calendar-off" text={t().noUpcomingShifts} action={canWrite(venue()) ? signup : undefined} />}
+              fallback={
+                <Empty
+                  illustration={<Illustration name="calendar" />}
+                  title={canWrite(venue()) ? t().noUpcomingShifts : undefined}
+                  text={canWrite(venue()) ? t().joinShift : t().noUpcomingShifts}
+                  inlineAction={canWrite(venue()) ? { label: t().joinShiftAction, onClick: signup.onClick } : undefined}
+                />
+              }
             >
               {/* identity B: one line per shift (mark · name · when · who works along · state only when someone is
                   missing); the row opens the shift in the schedule, where leaving stands in its head */}
@@ -582,7 +589,7 @@ function SetupSteps(props: VenueWorkspaceProps) {
   return (
     <Show
       when={props.dashboard.venue.permission === "admin" && steps().some((step) => !step.done)}
-      fallback={<Empty icon="calendar-off" text={t().noShiftsPlanned} />}
+      fallback={<Empty illustration={<Illustration name="calendar" />} text={t().noShiftsPlanned} />}
     >
       <Section icon="list-check" title={t().setupTitle} summary={t().setupDescription}>
         <List label={t().setupTitle}>
@@ -625,6 +632,7 @@ function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
   const state = () => list().state;
   const buckets = () => props.dashboard.feedback?.buckets ?? [];
   const average = () => props.dashboard.feedback?.averageRating ?? null;
+  const clearSearchHref = () => feedbackHref(venue().id, query(), { ...state(), search: undefined });
   const labels = createMemo(() => buckets().map((bucket) => formatDateKey(bucket.date, locale())));
   const ratingData = createMemo(() =>
     buckets()
@@ -654,9 +662,10 @@ function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
     <Pane
       label={t().feedback}
       scrollKey={`venue-feedback-${venue().id}`}
-      // the filter bar is the list's one status row: filters, what they found, and the order at its end
       status={
         <FilterBar
+          history="manual"
+          statements="below"
           search={
             <Input
               type="search"
@@ -669,34 +678,23 @@ function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
                 action: feedbackHref(venue().id, query(), query().reset()),
                 params: query().serialize(state()),
                 clearOnEscape: true,
-                onSearch: (text) => navigateTo(feedbackHref(venue().id, query(), { ...state(), search: text.trim() || undefined })),
+                onSearch: (text) =>
+                  void swapPage(feedbackHref(venue().id, query(), { ...state(), search: text.trim() || undefined }), { replace: true }),
               }}
             />
           }
           resultsState={props.refreshing ? "loading" : undefined}
           query={query()}
           state={state()}
-          onChange={(next) => navigateTo(feedbackHref(venue().id, query(), next))}
+          onChange={(next) => void swapPage(feedbackHref(venue().id, query(), next), { replace: true })}
           results={t().feedbackEntriesRange({
             from: 1,
             to: props.dashboard.feedbackEntries.length,
             total: props.dashboard.feedbackEntriesPage?.total ?? 0,
           })}
-          end={
-            <>
-              <ListOrder query={query()} state={state()} onChange={() => undefined} />
-              <Show when={venue().feedbackEnabled}>
-                <Button icon="external-link" href={`/app/venue/public/${venue().id}/feedback`}>
-                  {t().feedbackPage}
-                </Button>
-              </Show>
-            </>
-          }
         />
       }
     >
-      {/* identity B: one hero, the average in the venue's colour with its course over the days beside it, and the
-          exceptions under it; the filter bar names the range and the count once, nothing here repeats them */}
       <Band label={t().averageRating}>
         <Canvas label={t().averageRating}>
           <VenueHeroDrawing
@@ -737,12 +735,20 @@ function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
             ]}
           />
         </Canvas>
+        <Show when={venue().feedbackEnabled}>
+          <Button variant="text" icon="external-link" href={`/app/venue/public/${venue().id}/feedback`}>
+            {t().feedbackPage}
+          </Button>
+        </Show>
       </Band>
       <Table
         label={t().feedback}
         rows={props.dashboard.feedbackEntries}
         empty={{
-          icon: "message-off",
+          illustration: <Illustration name={props.initialFeedbackSearch ? "search" : comments() ? "filter" : "calendar"} />,
+          inlineAction: props.initialFeedbackSearch
+            ? { label: t().clearSearch, href: clearSearchHref(), onNavigate: () => swapPage(clearSearchHref(), { replace: true }) }
+            : undefined,
           text: props.initialFeedbackSearch
             ? t().noMatchingFeedback({ search: props.initialFeedbackSearch })
             : comments()
@@ -765,7 +771,7 @@ function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
           },
         ]}
       />
-      {/* the filter bar says the range already; paging stands only when there is more than one page */}
+      {/* Show the range with the page controls. */}
       <Show when={pages() > 1 ? page() : null}>
         {(current) => {
           const from = () => (current().page - 1) * current().pageSize + 1;

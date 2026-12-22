@@ -27,7 +27,7 @@ export const platformMessages = i18n.define({
       shrinkPanel: "Shrink panel",
       panelConsentTitle: ({ app }: { app: string }) => `May ${app} see where you are?`,
       panelConsentBody: ({ app }: { app: string }) =>
-        `${app} only learns which place you are at. It can read only what you may read yourself. You can change this in the ⋯ menu at any time.`,
+        `${app} receives references to your current workspace and open items. Your access rights still apply. You can change this in the ⋯ menu at any time.`,
       panelConsentAllow: "Allow",
       panelConsentDeny: "Don't share",
       panelMenu: "Panel menu",
@@ -141,7 +141,7 @@ export const platformMessages = i18n.define({
       shrinkPanel: "Panel verkleinern",
       panelConsentTitle: ({ app }: { app: string }) => `Darf ${app} sehen, welche Seite gerade geöffnet ist?`,
       panelConsentBody: ({ app }: { app: string }) =>
-        `${app} erfährt nur, welche Seite gerade geöffnet ist. Es gelten die Leserechte des angemeldeten Kontos. Die Freigabe lässt sich jederzeit im Menü ⋯ ändern.`,
+        `${app} erhält Verweise auf den aktuellen Bereich und die geöffneten Einträge. Deine Zugriffsrechte gelten weiterhin. Die Freigabe lässt sich jederzeit im Menü ⋯ ändern.`,
       panelConsentAllow: "Erlauben",
       panelConsentDeny: "Nicht teilen",
       panelMenu: "Panel-Menü",

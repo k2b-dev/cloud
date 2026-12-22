@@ -91,13 +91,16 @@ const defaults = {
 };
 const settle = (page: Page) =>
   page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-const tabBoxes = (page: Page) =>
-  page.getByRole("tab").evaluateAll((tabs) =>
-    tabs.map((tab) => {
-      const { x, y, width, height } = tab.getBoundingClientRect();
-      return { x, y, width, height };
-    }),
-  );
+const sectionBoxes = (page: Page) =>
+  page
+    .getByRole("navigation", { name: "Sections" })
+    .getByRole("button")
+    .evaluateAll((sections) =>
+      sections.map((section) => {
+        const { x, y, width, height } = section.getBoundingClientRect();
+        return { x, y, width, height };
+      }),
+    );
 const selectedColors = (page: Page) =>
   page.evaluate(() => {
     // color-mix() serializes as color(srgb …); a canvas turns every color into rgb().
@@ -109,14 +112,14 @@ const selectedColors = (page: Page) =>
       const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
       return [r!, g!, b!] as const;
     };
-    const tab = getComputedStyle(document.querySelector('dialog [role="tab"][aria-selected="true"]')!);
+    const section = getComputedStyle(document.querySelector("dialog nav [data-active] > button")!);
     const row = document.querySelector('dialog tr[data-selected="true"]')!;
     // The surface under the row, read in the row's own scope.
     const probe = row.querySelector("td")!.appendChild(document.createElement("span"));
     probe.style.background = "var(--k2b-surface)";
     const surface = rgbOf(getComputedStyle(probe).backgroundColor);
     probe.remove();
-    return { ink: tab.color, selectedNav: tab.backgroundColor, row: rgbOf(getComputedStyle(row).backgroundColor), surface };
+    return { ink: section.color, selectedNav: section.backgroundColor, row: rgbOf(getComputedStyle(row).backgroundColor), surface };
   });
 const channels = (hex: string) => [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16));
 const assertAppColors = async (page: Page, theme: "light" | "dark") => {
@@ -139,7 +142,7 @@ for (const viewport of [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
 ]) {
-  test(`portalled settings and rows inherit app colors and preserve local scopes at ${viewport.width}px`, async () => {
+  test(`portalled navigation and rows inherit app colors and preserve local scopes at ${viewport.width}px`, async () => {
     const context = await browser.newContext({ viewport, reducedMotion: "reduce", colorScheme: "light" });
     try {
       const page = await context.newPage();
@@ -150,8 +153,9 @@ for (const viewport of [
       );
       await page.goto("http://localhost/dialog-app-colors");
       await page.addScriptTag({ content: harness });
-      await page.getByRole("button", { name: "Open app settings", exact: true }).click();
-      await page.locator("dialog[open] .k2b-settings").waitFor({ state: "visible" });
+      await page.getByRole("button", { name: "Open file browser", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText("General selection", { exact: true }).waitFor({ state: "visible" });
       const portal = await page.locator("dialog[open]").evaluate((dialog) => {
         const root = dialog.closest("[data-k2b-ui-portal]");
         return { canvas: dialog.closest(".cloud-app-canvas") !== null, underBody: root !== null && document.body.contains(root) };
@@ -172,13 +176,14 @@ for (const viewport of [
         }, theme);
         await settle(page);
         await assertAppColors(page, theme);
-        const before = await tabBoxes(page);
+        const before = await sectionBoxes(page);
         expect(before).toHaveLength(2);
-        const next = page.getByRole("tab", { name: theme === "light" ? "Files" : "General", exact: true });
-        await next.click();
+        const next = theme === "light" ? "Files" : "General";
+        await dialog.getByRole("button", { name: next, exact: true }).click();
+        await dialog.getByText(`${next} selection`, { exact: true }).waitFor({ state: "visible" });
         await settle(page);
-        expect(await next.getAttribute("aria-selected")).toBe("true");
-        expect(await tabBoxes(page)).toEqual(before);
+        expect(await dialog.locator("nav [data-active] > button").innerText()).toBe(next);
+        expect(await sectionBoxes(page)).toEqual(before);
         await assertAppColors(page, theme);
 
         const local = await page.locator("#local-accent").evaluate((element) => {

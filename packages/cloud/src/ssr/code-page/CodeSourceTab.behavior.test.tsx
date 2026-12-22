@@ -131,6 +131,25 @@ test.skipIf(isServer)("another file loads into the same field and its tab stays 
   }
 });
 
+test.skipIf(isServer)("leaving a file while it loads prevents its late reply from changing the address", async () => {
+  const { dom, pending, cleanup } = mount(() => "wait");
+  try {
+    const { navigate } = await import("@k2b/ssr/nav");
+    const file = [...dom.root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent?.includes("seite.tsx"));
+    file!.click();
+    await flush();
+    expect(pending.length).toBe(1);
+    navigate("/mail/m_info/code?tab=runs", { scroll: "manual", viewTransition: false });
+    for (const resolve of pending.splice(0)) resolve();
+    await flush();
+    expect(dom.window.location.search).toBe("?tab=runs");
+    expect(dom.root.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(dom.root.textContent).not.toContain("export default 1;");
+  } finally {
+    cleanup();
+  }
+});
+
 test.skipIf(isServer)("a failed load says nothing changes about the automation and tries again on request", async () => {
   let fail = true;
   const { dom, cleanup } = mount(() => (fail ? "fail" : "ok"));

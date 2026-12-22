@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { Provider, ProviderEvent } from "@k2b/nessi";
 import { complete } from "@k2b/nessi/ai";
-import type { AiCallDetails, AiCallStatus } from "./inference-calls";
+import type { AiCallDetails, AiCallStatus, AiCallUsage } from "./inference-calls";
 import { createAiProvider } from "./provider";
 import * as connections from "./provider-connections";
 import { type AiProviderRetry, retryTransientProviderErrors } from "./provider-retry";
@@ -212,27 +212,31 @@ describe("retries against an HTTP provider", () => {
     Response.json({ error: { message: "Rate limit reached" } }, { status, headers });
 
   const accounted = (baseURL = `http://localhost:${server.port}/v1`) => {
-    const booked: { usage?: { input: number; output: number; estimated?: boolean }; status: AiCallStatus; details?: AiCallDetails }[] = [];
+    const booked: { usage?: AiCallUsage; status: AiCallStatus; details?: AiCallDetails }[] = [];
     const raw = createAiProvider({ ...profile, baseURL }, "test");
+    const requestIds = new Set<string>();
     const quota = inferenceProvider(
       raw,
       profile,
       { kind: "chat", task: "chat" },
       {
-        begin: async () => ({ id: crypto.randomUUID(), maxOutputTokens: 100 }),
+        begin: async (_profile, { requestId }) => {
+          requestIds.add(requestId);
+          return { id: crypto.randomUUID(), maxOutputTokens: 100 };
+        },
         finish: async (_id, usage, status, details) => {
           booked.push({ usage, status, details });
         },
         heartbeat: async () => {},
       },
     );
-    return { booked, quota };
+    return { booked, quota, requestIds };
   };
 
   test("honors Retry-After and books the rejected attempt at zero, so the answer is charged once", async () => {
     requests = 0;
     responses = [rejected(429, { "retry-after-ms": "20" })];
-    const { booked, quota } = accounted();
+    const { booked, quota, requestIds } = accounted();
     const waits: { delayMs: number; settled: number }[] = [];
     const provider = retryTransientProviderErrors(quota, {
       deadline: null,
@@ -245,17 +249,18 @@ describe("retries against an HTTP provider", () => {
     expect(events.filter((event) => event.type === "issue")).toEqual([]);
     expect(events.some((event) => event.type === "block_delta" && event.delta === "Hello")).toBe(true);
     expect(requests).toBe(2);
-    // The rejected attempt is settled, and its reservation released, before the wait starts.
+    expect(requestIds.size).toBe(2);
+    // The rejected attempt settles before the wait starts.
     expect(waits).toEqual([{ delayMs: 20, settled: 1 }]);
     expect(booked.map(({ usage, status }) => ({ usage, status }))).toEqual([
-      { usage: { input: 0, output: 0 }, status: "failed" },
-      { usage: { input: 5, output: 3 }, status: "ok" },
+      { usage: { input: 0, output: 0, total: 0 }, status: "failed" },
+      { usage: { input: 5, output: 3, total: 8, cost: { currency: "EUR", amount: 0.000011 } }, status: "ok" },
     ]);
   });
 
   const prompt = { messages: [{ role: "user" as const, content: [{ type: "text" as const, text: "Summarize the quarterly report." }] }] };
 
-  test("a refused request is booked at zero, a server error that may follow processing keeps the estimate", async () => {
+  test("a refused request is booked at zero, an upstream failure without a measurement stays unknown", async () => {
     for (const [status, refused] of [
       [429, true],
       [401, true],
@@ -269,9 +274,9 @@ describe("retries against an HTTP provider", () => {
       const { booked, quota } = accounted();
       for await (const _ of quota.stream(prompt));
       await expect(complete(quota, prompt)).rejects.toThrow("AI provider request failed.");
-      const expected = refused ? { input: 0, output: 0 } : { input: expect.any(Number), output: 0, estimated: true };
+      const expected = refused ? { input: 0, output: 0, total: 0 } : undefined;
       expect({ status, usage: booked.map(({ usage }) => usage) }).toEqual({ status, usage: [expected, expected] });
-      if (!refused) expect(booked.every(({ usage }) => (usage?.input ?? 0) > 0)).toBe(true);
+      expect(booked.every(({ details }) => details?.notSent === refused)).toBe(true);
     }
   });
 
@@ -285,8 +290,8 @@ describe("retries against an HTTP provider", () => {
     expect(events).toContainEqual({ type: "issue", issue: expect.objectContaining({ kind: "provider_error", retryable: true }) });
     await expect(complete(quota, prompt)).rejects.toThrow("AI provider request failed.");
     expect(booked.map(({ usage }) => usage)).toEqual([
-      { input: 0, output: 0 },
-      { input: 0, output: 0 },
+      { input: 0, output: 0, total: 0 },
+      { input: 0, output: 0, total: 0 },
     ]);
   });
 

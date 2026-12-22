@@ -1,5 +1,4 @@
 import { sql } from "@k2b/cloud";
-import { discardConversationSummaries } from "./conversation-summary-lifecycle";
 
 type SqlClient = typeof sql;
 
@@ -21,10 +20,13 @@ export const pauseMailboxTransport = async (params: {
   code: "MAILBOX_DELETED" | "MAILBOX_RESTORED_PAUSED";
   message: string;
   db?: SqlClient;
-}): Promise<number> => {
+}): Promise<{ resources: number; claims: number }> => {
   const db = params.db ?? sql;
-  const resources = await db`
-    UPDATE mail.remote_resources
+  const resources = await db<{ cancelled: boolean }[]>`
+    WITH locked AS MATERIALIZED (
+      SELECT id, sync_run_id FROM mail.remote_resources WHERE mailbox_id = ${params.mailboxId}::uuid FOR UPDATE
+    )
+    UPDATE mail.remote_resources resource
     SET
       status = 'paused',
       sync_generation = sync_generation + 1,
@@ -32,15 +34,16 @@ export const pauseMailboxTransport = async (params: {
       last_error_code = ${params.code},
       last_error_message = ${params.message},
       updated_at = now()
-    WHERE mailbox_id = ${params.mailboxId}::uuid
+    FROM locked WHERE resource.id = locked.id
+    RETURNING locked.sync_run_id IS NOT NULL AS cancelled
   `;
-  return affectedRows(resources);
+  return { resources: resources.length, claims: resources.filter((row) => row.cancelled).length };
 };
 
 export const pauseDeletedMailboxExecution = async (mailboxId: string, db: SqlClient = sql): Promise<MailboxExecutionPauseSummary> => {
   const code = "MAILBOX_DELETED";
   const message = "Mailbox was deleted; execution remains paused after restore until an administrator resumes it";
-  const resources = await pauseMailboxTransport({ mailboxId, code, message, db });
+  const { resources, claims } = await pauseMailboxTransport({ mailboxId, code, message, db });
   const syncRuns = await db`
     UPDATE mail.sync_runs run
     SET state = 'cancelled', error_code = ${code}, error_message = ${message}, finished_at = now()
@@ -144,11 +147,10 @@ export const pauseDeletedMailboxExecution = async (mailboxId: string, db: SqlCli
       COUNT(*) FILTER (WHERE state = 'needs_attention')::int AS needs_attention
     FROM changed
   `;
-  await discardConversationSummaries(db, { mailboxId });
 
   return {
     resources,
-    syncRuns: affectedRows(syncRuns),
+    syncRuns: claims + affectedRows(syncRuns),
     commandsCancelled: commands?.cancelled ?? 0,
     commandsNeedAttention: commands?.needs_attention ?? 0,
     outboxCancelled: outbox?.cancelled ?? 0,

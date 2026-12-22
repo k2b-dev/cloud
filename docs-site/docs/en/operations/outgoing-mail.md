@@ -22,7 +22,7 @@ values now appear as their source, such as `=SUM(Amount)`, in previews and
 sent messages. This also applies to signatures and provider draft copies.
 Existing drafts need no migration. Already frozen send snapshots retain their
 stored HTML and text. Notebooks keeps formula calculation.
-See [Format outgoing messages](/en/apps/mail#format-outgoing-messages).
+See [Format outgoing messages](/en/apps/mail/guide#format-outgoing-messages).
 
 ## Shared drafts per mailbox
 

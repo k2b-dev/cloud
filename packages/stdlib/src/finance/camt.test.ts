@@ -75,6 +75,51 @@ describe("camt.052.001.08", () => {
     expect(issue(xml.replace("<NtryDtls>", '<NtryDtls xmlns="urn:evil">')).message).toContain("namespace");
   });
 
+  test("only the explicit balance report mode keeps the other balances and entries, with original positions per report", async () => {
+    const balance = xml.slice(xml.indexOf("<Bal>"), xml.indexOf("</Bal>") + 6);
+    const badDate = balance.replace("2026-09-13", "2026-02-30");
+    const badAmount = balance.replace("1000.00", "abc");
+    const next = xml.slice(xml.indexOf("<Rpt>"), xml.indexOf("</Rpt>") + 6).replace("account-report-1", "account-report-2");
+    const input = xml.replace(balance, badDate + balance + badAmount).replace("</Rpt>", "</Rpt>" + next);
+    expect(issue(input).message).toContain("date");
+    expect(issue(xml.replace(balance, badAmount)).message).toContain("decimal");
+    expect(camt.parse(input, { invalidBalances: "reject" }).ok).toBe(false);
+    expect((await validateCamtXml(input)).ok).toBe(false);
+    const original = parse().reports[0]!;
+    expect(original).not.toHaveProperty("balanceIssues");
+    const result = unwrap(camt.parse(input, { invalidBalances: "report" }));
+    const first = result.reports[0]!;
+    expect(first.entries).toEqual(original.entries);
+    expect(first.balances).toEqual(original.balances);
+    expect(first.balanceIssues?.map(({ index, path }) => [index, path.slice(-4)])).toEqual([
+      [0, ["Dt", 0, "Dt", 0]],
+      [2, ["Bal", 2, "Amt", 0]],
+    ]);
+    expect(first.balanceIssues?.[0]?.message).toContain("date");
+    expect(first.balanceIssues?.[1]?.message).toContain("decimal");
+    expect(first.balanceIssues?.[1]?.line).toBeGreaterThan(0);
+    expect(result.reports[1]).toEqual({ ...original, id: "account-report-2", balanceIssues: [] });
+    expect(JSON.stringify(result.document)).toContain("2026-02-30");
+  });
+
+  test("an invalid balance cannot hide an unreadable entry, report, XML document or limit violation", () => {
+    const options = { invalidBalances: "report" } as const;
+    const bad = xml.replace("1000.00", "abc");
+    const report = unwrap(camt.parse(bad, options)).reports[0]!;
+    expect(report.balances).toEqual([]);
+    expect(report.balanceIssues).toHaveLength(1);
+    for (const invalid of [
+      bad.replace("125.50", "abc"),
+      bad.replace("100.00", "abc"),
+      bad.replace("<Id>account-report-1</Id>", ""),
+      bad.replace("</Bal>", "</Other>"),
+      bad.replace("<Bal>", '<Bal xmlns="urn:other">'),
+    ]) {
+      expect(camt.parse(invalid, options).ok).toBe(false);
+    }
+    expect(camt.parse(bad, { ...options, maxElements: 3 }).ok).toBe(false);
+  });
+
   test("amounts never pass through Number, retain currencies and five decimal places", async () => {
     for (const amount of ["9007199254740993.01", "0", "0.00001", "+00012.30000", "100000000000000000.00"]) {
       const input = xml.replace("125.50</Amt>", `${amount}</Amt>`);

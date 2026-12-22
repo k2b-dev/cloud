@@ -1,9 +1,10 @@
 import { AppWorkspace, LocaleProvider, Navigation } from "@k2b/ui";
+import { Dialog, openDialog } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { apiClient } from "../../api/client";
 import type { SenderIdentity } from "../../contracts";
-import { openMailboxDetailsDialog } from "./MailboxDetailsDialog";
+import { MailboxDetails } from "./MailboxDetails";
 import { createMailboxMenu, MailboxMenuButton } from "./MailboxMenu";
 import MailSidebar from "./MailSidebar";
 import { mailboxMenuOptions, mailSidebarFixture, openMailboxFixture } from "./mail-sidebar.fixture";
@@ -46,13 +47,29 @@ window.mountMailboxDetails = (options) => {
     const response = await apiClient.mailboxes[":mailboxId"].details.$get({ param: { mailboxId: mailbox.id } });
     setDetailsOpening(false);
     if (!response.ok) throw new Error(`Details failed with ${response.status}`);
-    const result = await openMailboxDetailsDialog({
-      mailbox,
-      identities: options.identities,
-      folderCount: 12,
-      details: await response.json(),
-      dateConfig: { locale: options.locale, timeZone: "UTC" },
-    });
+    const details = await response.json();
+    const result = await openDialog<string | undefined>((close) => (
+      <Dialog
+        open
+        title={mailbox.name}
+        foot={null}
+        onOpenChange={(open) => {
+          if (!open) close(undefined);
+        }}
+      >
+        <MailboxDetails
+          mailbox={mailbox}
+          identities={options.identities}
+          folderCount={12}
+          details={details}
+          canAdmin={options.permission === "admin"}
+          dateConfig={{ locale: options.locale, timeZone: "UTC" }}
+          manageAccess={() => close("manage-access")}
+          manageLinks={() => {}}
+          showStatus={() => {}}
+        />
+      </Dialog>
+    ));
     window.detailsResults.push(result ?? null);
   };
   const Workspace = () => {

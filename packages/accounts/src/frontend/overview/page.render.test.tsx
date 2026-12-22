@@ -146,6 +146,8 @@ test("an administrator sees their account, the groups and the administration, li
   expect(activityLimits).toEqual([8]);
   expect(html).toContain("ada.renz");
   expect(html).toContain('href="/app/accounts/groups/33333333-3333-4333-8333-000000000001"');
+  expect(html.match(/data-k2-part="Digest.Entry"/g)).toHaveLength(2);
+  expect(html).toContain('datetime="2026-11-25T07:42:00.000Z"');
   expect(html).toContain("Today, 07:42");
   expect(html).toContain("Yesterday, 16:20");
   expect(html).toContain("Failed");

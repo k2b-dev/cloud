@@ -63,11 +63,12 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const document = (state: string) =>
+const document = (state: string, swap = false, refreshed = false) =>
   `<!doctype html><html lang="de" class="light" data-state="${state}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1">${assets.head}` +
   `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation${swap ? ' data-nav-shell="oauth" data-nav-scope="/admin/oauth"' : ""}>` +
+  `<div id="root" data-nav-root>${refreshed ? "<h1>Aktualisierte Clients</h1>" : ""}</div><script src="/harness.js"></script></body></html>`;
 
 type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
@@ -75,7 +76,7 @@ const tablet: View = { width: 1024, height: 800, touch: false };
 const phone: View = { width: 390, height: 844, touch: true };
 
 /** How the API answers: requests ("METHOD path") that fail, each only `times` often; `hold` keeps a create waiting. */
-type Answers = { failures?: { request: string; times: number }[]; hold?: Promise<void> };
+type Answers = { swap?: boolean; failures?: { request: string; times: number }[]; hold?: Promise<void> };
 
 const open = async (view: View, address: string, state = "normal", answers: Answers = {}) => {
   const context: BrowserContext = await browser.newContext({
@@ -96,7 +97,11 @@ const open = async (view: View, address: string, state = "normal", answers: Answ
   await context.route("**", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort("blockedbyclient");
-    if (url.pathname === "/admin/oauth") return route.fulfill({ contentType: "text/html; charset=utf-8", body: document(state) });
+    if (url.pathname === "/admin/oauth")
+      return route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: document(state, answers.swap, !route.request().isNavigationRequest()),
+      });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     if (await assets.serve(route, url)) return;
     const method = route.request().method();
@@ -148,8 +153,8 @@ const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
 
-/** The page after a deed sent it on: the harness renders again. */
-const reloaded = (tab: Page) => tab.waitForEvent("load");
+/** Only the in-place response contains this heading. A document load would mount the original screen again. */
+const refreshed = (tab: Page) => tab.getByRole("heading", { name: "Aktualisierte Clients" }).waitFor();
 
 const GRAFANA = "00000000-0000-4000-8000-000000000002";
 const PAPERLESS = "00000000-0000-4000-8000-000000000003";
@@ -179,6 +184,14 @@ describe("OAuth on v2", () => {
     for (const [name, state, search, view] of cases) {
       const { context, tab, errors } = await open(view, `/admin/oauth${search}`, state);
       try {
+        if (state === "empty") {
+          const image = search ? "search" : "welcome";
+          const empty = tab.locator(".k2-state").filter({ has: tab.locator('.k2-ill[data-name="' + image + '"]') });
+          const action = empty.locator(".k2-state-text .k2-state-inline");
+          await action.waitFor({ state: "visible" });
+          if (search) expect(await action.getAttribute("href")).toBe("/admin/oauth");
+          else expect(await action.innerText()).toBe("einen Client erstellen");
+        }
         const outline = await describeV2Page(tab, "#root");
         expect({ name, problems: outline.includes("Problems (") ? outline : "" }).toEqual({ name, problems: "" });
         const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
@@ -197,7 +210,7 @@ describe("OAuth on v2", () => {
   );
 
   test("a new client needs a name, sends the contract it sent before, then shows its secret once", async () => {
-    const { context, tab, errors, calls, bodies } = await open(desktop, "/admin/oauth");
+    const { context, tab, errors, calls, bodies } = await open(desktop, "/admin/oauth", "normal", { swap: true });
     try {
       await tab.getByRole("button", { name: "Neuer Client" }).first().click();
       const dialog = tab.getByRole("dialog");
@@ -230,7 +243,7 @@ describe("OAuth on v2", () => {
         allowDeviceGrant: false,
       });
       // the secret is not shown again: closing shows the list as it is now
-      await Promise.all([reloaded(tab), secret.getByRole("button", { name: "Schließen" }).first().click()]);
+      await Promise.all([refreshed(tab), secret.getByRole("button", { name: "Schließen" }).first().click()]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -440,12 +453,12 @@ describe("OAuth on v2", () => {
   }, 60_000);
 
   test("editing keeps every callback and the chosen users and groups, in one PUT", async () => {
-    const { context, tab, errors, calls, bodies } = await open(desktop, `/admin/oauth?client=${PAPERLESS}`);
+    const { context, tab, errors, calls, bodies } = await open(desktop, `/admin/oauth?client=${PAPERLESS}`, "normal", { swap: true });
     try {
       await tab.getByRole("button", { name: "Bearbeiten" }).click();
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("textbox", { name: "Beschreibung" }).fill("Belege und Rechnungen");
-      await Promise.all([reloaded(tab), dialog.getByRole("button", { name: "Speichern" }).click()]);
+      await Promise.all([refreshed(tab), dialog.getByRole("button", { name: "Speichern" }).click()]);
       expect(calls).toEqual([`PUT ${API}/${PAPERLESS}`]);
       expect(bodies[0]).toEqual({
         description: "Belege und Rechnungen",

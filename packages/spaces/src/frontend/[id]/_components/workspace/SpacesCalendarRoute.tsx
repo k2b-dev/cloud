@@ -1,7 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { dates as calendar } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Notice, Pane, pageAccent, useToast } from "@k2b/ui/v2";
+import { Canvas, Notice, Pane, pageAccent, usePhone, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
@@ -286,7 +286,21 @@ export default function SpacesCalendarRoute(props: Props) {
     };
   };
 
+  // The task pane and sidebar can leave the calendar narrow on an otherwise wide window.
+  const phone = usePhone();
+  let pane!: HTMLDivElement;
+  const [width, setWidth] = createSignal<number>();
+  const compact = createMemo(() => {
+    const available = width();
+    return available !== undefined && (phone() || available < 780);
+  });
   onMount(() => {
+    setWidth(pane.clientWidth);
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setWidth(entry.contentRect.width);
+    });
+    observer.observe(pane);
+    onCleanup(() => observer.disconnect());
     const unsubscribe = subscribeToDetailSelection(({ selectionId }) => setSelectedItemId(selectionId ?? ""));
     onCleanup(unsubscribe);
     if (firstPicture) void completeOrRetry();
@@ -343,7 +357,15 @@ export default function SpacesCalendarRoute(props: Props) {
       <Canvas label={t.calendar} height="fill">
         {/* the calendar takes the drawing's whole height: its days scroll inside it; the look is the port of the approved
             mockup v7 ("6 · Calendar"), in styles/calendar.port.css */}
-        <div class="sp-cal" data-port data-view={state().view} data-k2-accent={accent() ? "" : undefined} style={accent()}>
+        <div
+          ref={pane}
+          class="sp-cal"
+          data-port
+          data-compact={compact() ? "" : undefined}
+          data-view={state().view}
+          data-k2-accent={accent() ? "" : undefined}
+          style={accent()}
+        >
           <Calendar
             spaceId={props.spaceId}
             items={shown().items}
@@ -376,6 +398,7 @@ export default function SpacesCalendarRoute(props: Props) {
             controller={props.controller}
             toolbarContent={(toolbar) => (
               <CalendarToolbar
+                compact={compact()}
                 weekLabel={toolbar.weekLabel}
                 view={state().view}
                 date={new Date(state().date)}

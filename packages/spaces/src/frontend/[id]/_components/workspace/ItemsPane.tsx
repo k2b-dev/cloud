@@ -1,26 +1,26 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, FilterBar, ListOrder, Notice, Pane, Text, useToast } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { Bar, Button, Canvas, Empty, FilterBar, Illustration, ListOrder, Notice, Pane, Text, tableOrder, useToast } from "@k2b/ui/v2";
+import { createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { ItemListResult, SpaceDetail, SpaceItem } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { useSpaceMessages } from "../../messages";
 import { listStateOf, type SpaceListState, type SpaceTableState, spaceListQuery, spaceTableQuery, tableStateOf } from "../filter/query";
-import { type FilterState, hasActiveFilters, QueryParams } from "../filter/types";
+import { type FilterState, hasActiveFilters, parseFilterFromUrl, QueryParams } from "../filter/types";
 import ItemList from "../list/ItemList.port";
 import { createLeavingItems } from "../shared/leaving";
 import ItemsTable from "../table/ItemsTable";
 import { useSpacesRouteQuery } from "./route-query";
 import { WorkspaceSearch } from "./WorkspaceSearch";
-import { announceSpacesDetailPositions, subscribeToSpacesDetailStep } from "./workspace-events";
+import { subscribeToSpacesDetailStep } from "./workspace-events";
 
 type Props = {
-  /** The Space's head: the pane's toolbar joins it as one block. */
-  head: JSX.Element;
+  head: (count: () => number | undefined) => JSX.Element;
   space: SpaceDetail;
   currentView: "list" | "table";
   filter: FilterState;
   initialItemsResult: ItemListResult;
+  registerRows: (read: (target: URL) => ItemListResult | undefined) => void;
   itemLinkBaseUrl: string;
   selectedItemId: string;
   dateConfig?: DateContext;
@@ -56,6 +56,16 @@ export default function ItemsPane(props: Props) {
   const listBase = (): SpaceListState => ({ ...listQuery().reset(), ...viewOf() });
   const tableBase = (): SpaceTableState => ({ ...tableQuery().reset(), ...viewOf() });
   const result = () => view.current().itemsResult;
+  // The server pages a grouped list in a different order. Only ungrouped rows with the same
+  // filters, sort and page are identical to the table, and stale rows must be read again.
+  props.registerRows((target) => {
+    if (view.busy() || view.error() || view.source() !== view.current().source) return;
+    const from = filter();
+    const to = parseFilterFromUrl(target);
+    if ((isTable() ? to : from).groupBy !== "none") return;
+    if (JSON.stringify({ ...from, groupBy: "none" }) !== JSON.stringify({ ...to, groupBy: "none" })) return;
+    return result();
+  });
   const [selectedItemId, setSelectedItemId] = createSignal(props.selectedItemId);
   /** Rows a tick just took out of the list stay a moment, so the list does not empty under the pointer. */
   const leaving = createLeavingItems<SpaceItem>();
@@ -74,6 +84,25 @@ export default function ItemsPane(props: Props) {
     isTable() ? tableQuery().serialize(tableState(), window.location.search) : listQuery().serialize(listState(), window.location.search);
   const changeList = (next: SpaceListState) => view.open(hrefOf(listQuery().serialize(next, window.location.search)));
   const changeTable = (next: SpaceTableState) => view.open(hrefOf(tableQuery().serialize(next, window.location.search)));
+  const pendingSort = createMemo(() => {
+    if (!isTable() || !view.busy() || view.source() === view.current().source) return;
+    const shown = tableState().sort;
+    const next = tableStateOf(view.requestedFilter(), props.space, chosenView()).sort;
+    if (next.field !== shown.field || next.direction !== shown.direction) return next;
+  });
+  const loading = () => view.busy() && !pendingSort();
+  const order = tableOrder({
+    query: tableQuery(),
+    state: tableState,
+    pending: pendingSort,
+    href: (next) => {
+      const url = new URL(view.current().source, "http://spaces.local");
+      const params = tableQuery().serialize(next, url.searchParams);
+      params.delete(QueryParams.PAGE);
+      return url.pathname + (params.size ? "?" + params : "");
+    },
+    onChange: changeTable,
+  });
   const clearFilters = () => (isTable() ? changeTable(tableBase()) : changeList(listBase()));
   const icons = {
     type: "category",
@@ -104,14 +133,6 @@ export default function ItemsPane(props: Props) {
     onCleanup(() => document.removeEventListener("pointermove", postpone));
   });
 
-  // An open item's head says where it stands among the rows ("4 of 12"): once changed rows are drawn, it asks again.
-  createEffect(() => {
-    result();
-    leaving.held();
-    const frame = requestAnimationFrame(announceSpacesDetailPositions);
-    onCleanup(() => cancelAnimationFrame(frame));
-  });
-
   const empty = () => result().items.length === 0 && leaving.held().size === 0;
   const total = () => result().total;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
@@ -127,18 +148,17 @@ export default function ItemsPane(props: Props) {
 
   return (
     <Pane
-      head={props.head}
+      head={props.head(() => (loading() || view.error() ? undefined : total()))}
       label={props.currentView === "table" ? t.table : t.list}
       scrollKey={`spaces-${props.currentView}-${props.space.id}`}
-      // The one row under the head (rule 9): the filters, then the count, the order and the grouping at its end.
-      // k2b-ui gap: the bar has no loading mark yet; while a change loads, the rows stay until the new ones arrive.
       status={
-        // The list's order and grouping are its ListOrder (#4671): "Due ↑" and "By day" in words, as quiet as the
-        // count; the table's order stands alone.
+        // The list orders and groups by menu. The table sorts from the head, or from the view sheet on a phone.
         <Show
           when={isTable()}
           fallback={
             <FilterBar
+              statements="below"
+              history="manual"
               search={<WorkspaceSearch source={view.source()} open={view.open} />}
               resultsState={view.error() ? "error" : view.busy() ? "loading" : undefined}
               query={listQuery()}
@@ -147,20 +167,21 @@ export default function ItemsPane(props: Props) {
               base={listBase()}
               icons={icons}
               results={results()}
-              end={<ListOrder query={listQuery()} state={listState()} onChange={changeList} />}
+              end={<ListOrder history="manual" query={listQuery()} state={listState()} onChange={changeList} />}
             />
           }
         >
           <FilterBar
+            statements="below"
+            history="manual"
             search={<WorkspaceSearch source={view.source()} open={view.open} />}
-            resultsState={view.error() ? "error" : view.busy() ? "loading" : undefined}
+            resultsState={view.error() ? "error" : loading() ? "loading" : undefined}
             query={tableQuery()}
             state={tableState()}
             onChange={changeTable}
             base={tableBase()}
             icons={icons}
             results={results()}
-            end={<ListOrder query={tableQuery()} state={tableState()} onChange={changeTable} />}
           />
         </Show>
       }
@@ -179,7 +200,8 @@ export default function ItemsPane(props: Props) {
           fallback={
             hasActiveFilters(filter()) ? (
               <Empty
-                icon="filter-off"
+                illustration={<Illustration name="filter" />}
+                title={t.noMatchingItems}
                 text={t.noMatchingItemsDescription}
                 fill
                 inlineAction={{ label: t.resetActiveFilters, onClick: clearFilters }}
@@ -187,7 +209,12 @@ export default function ItemsPane(props: Props) {
             ) : (
               // The page's one "New task" (head, and the floating button on the phone) creates the first task; a second one
               // here would say the same twice (design review 26.11.).
-              <Empty fill icon="checkbox" text={props.canWrite ? t.noItemsWritableDescription : t.noItemsReadonlyDescription} />
+              <Empty
+                fill
+                illustration={<Illustration name="welcome" />}
+                title={t.noItems}
+                text={props.canWrite ? t.noItemsWritableDescription : t.noItemsReadonlyDescription}
+              />
             )
           }
         >
@@ -215,6 +242,7 @@ export default function ItemsPane(props: Props) {
           </Show>
           <Show when={props.currentView === "table"}>
             <ItemsTable
+              sortBy={order.by}
               items={result().items}
               columns={props.space.columns}
               selectedItemId={selectedItemId()}

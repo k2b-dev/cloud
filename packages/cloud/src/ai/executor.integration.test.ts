@@ -21,6 +21,7 @@ import type { RequestActor } from "../server";
 import { coreSettings } from "../services";
 import { approvals } from "../services/approvals";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
+import { panelContextConsent } from "../services/panel-context-consent";
 import { serviceAccounts } from "../services/service-accounts";
 import { createTestSession } from "../services/session/session.test-fixture";
 import { normalizeLocale } from "../shared/locale";
@@ -32,6 +33,7 @@ import { aiChatMessages } from "./chat/messages";
 import { aiTurnErrorText } from "./chat/turn-error";
 import { AUTOMATION_TURN_BUDGET, CODE_AUTHORING_TURN_BUDGET } from "./code-authoring-turn";
 import { DEFAULT_COMPACTION_PROMPT } from "./compaction";
+import { bindAiCurrentView } from "./current-view";
 import { __aiExecutorTest, AiTurnExecutor } from "./executor";
 import { aiFileStore } from "./files-store";
 import { isMalformedToolCallId } from "./malformed-tool-calls";
@@ -406,6 +408,7 @@ const collectWire = async (
         .latestCursor({ tenantId: conversationId })
         .catch(() => null)) ?? aiStreamTopic().cursorAt(0);
     for await (const received of aiStreamTopic().hub({ tenantId: conversationId }).subscribe({ after, signal: controller.signal })) {
+      if (received.data.type === "suggestion_saved") continue;
       events.push(received.data);
       if (until(received.data)) break;
     }
@@ -3666,6 +3669,105 @@ suite("AI executor integration", () => {
   });
 
   test.each([
+    { stillFull: false, outcome: "fits" },
+    { stillFull: true, outcome: "is still too long" },
+  ])("after reclaim a context overflow gets one retry and the shorter request $outcome", async ({ stillFull }) => {
+    const userId = await insertUser();
+    const { id: conversationId } = await aiConversations.createConversation({ ownerUserId: userId });
+    const requests: string[] = [];
+    const profile: AiModelProfile = {
+      ...mockProfile(),
+      contextWindow: 32_768,
+      pricing: { inputPerMillion: 1, outputPerMillion: 2 },
+    };
+    const validate: typeof validateAiTurnRequest = async (input) => {
+      const { settings } = await fakeValidateTurn(input);
+      return {
+        settings: { ...settings, profiles: [profile] },
+        resolved: { model: { id: profile.id }, profile, provider: createAiProvider(profile, "test") },
+      };
+    };
+    try {
+      const previous = await aiConversations.submitChatTurn({
+        conversationId,
+        modelId: MODEL_ID,
+        runConfig: { kind: "chat", input: "Old question", toolSource: { kind: "none" } },
+        userMessage: userMessage("Old question"),
+      });
+      await aiConversations.createSessionStore({ conversationId, turnId: previous.turn.id }).append({
+        role: "assistant",
+        content: [{ type: "text", text: "Old answer with details. ".repeat(100) }],
+        stopReason: "stop",
+      });
+      await aiConversations.completeTurn({ conversationId, turnId: previous.turn.id, status: "completed" });
+      await panelContextConsent.set(userId, "assistant", true, 0);
+      const currentView = await bindAiCurrentView(userId, { app: "mail", open: [{ type: "mail.conversation", id: "ThreadA" }] });
+      if (!currentView) throw new Error("Missing panel consent");
+      const input = "Draft a reply without sending it.";
+      const { turn } = await aiConversations.submitChatTurn({
+        conversationId,
+        modelId: MODEL_ID,
+        runConfig: { kind: "chat", assistantChat: true, input, currentView, locale: "en", toolSource: { kind: "none" } },
+        userMessage: userMessage(input),
+      });
+      const target = { conversationId, turnId: turn.id };
+      const claimFor = (leaseOwner: string) =>
+        aiConversations.claimTurn({ ...target, leaseOwner, leaseMs: 30_000, from: "queue", maxAttempts: 5, runBudgetMs: 60_000 });
+      expect(await claimFor("expired")).toBeTruthy();
+      await sql`UPDATE ai.turns SET lease_expires_at = now() - interval '1 second' WHERE id = ${turn.id}::uuid`;
+      const claim = await claimFor("replacement");
+      if (!claim) throw new Error("Missing replacement claim");
+      onCompletionRequest = (body) => {
+        requests.push(JSON.stringify(body));
+        if (requests.length === 1 || (stillFull && requests.length === 3))
+          rejectionQueue.push(() => Response.json({ error: { message: "Maximum context length exceeded" } }, { status: 400 }));
+      };
+      completionQueue = [textCompletion("Short handoff"), textCompletion("Draft only")];
+      await createExecutor("replacement", undefined, validate).run({ ...target, claim, signal: new AbortController().signal });
+
+      expect(requests).toHaveLength(3);
+      expect(requests[0]).toContain("Old answer with details");
+      expect(requests[1]).toContain(DEFAULT_COMPACTION_PROMPT);
+      expect(requests[1]).not.toContain(input);
+      expect(requests[2]).toContain("Short handoff");
+      expect(requests[2]).not.toContain("Old answer with details");
+      expect(requests[2]).toContain(input);
+      expect(requests.join("")).not.toContain("ThreadA");
+      expect(await aiConversations.getTurnRunConfig(target)).toMatchObject({ currentView });
+      expect(await aiConversations.getTurn(target)).toMatchObject({
+        attempt: 2,
+        status: stillFull ? "failed" : "completed",
+        error: stillFull ? aiTurnErrorText({ code: "context_full" }, "en") : null,
+      });
+      const restored = await aiConversations.createSessionStore(target).load();
+      expect(restored.filter((entry) => entry.kind === "summary")).toHaveLength(1);
+      expect(restored.filter((entry) => entry.message.role === "user").map((entry) => entry.message)).toEqual([userMessage(input)]);
+      expect(JSON.stringify(restored)).not.toContain("Old answer with details");
+      expect(JSON.stringify(restored).includes("Draft only")).toBe(!stillFull);
+      const calls = await sql<
+        { request_id: string | null; task: string; status: string; input: number | null; output: number | null; micros: number | null }[]
+      >`
+        SELECT request_id, task, status, input::int, output::int, (cost * 1000000)::int AS micros
+        FROM ai.inference_calls WHERE turn_id = ${turn.id}::uuid ORDER BY started_at`;
+      expect(new Set(calls.map((row) => row.request_id).filter(Boolean)).size).toBe(3);
+      const refused = { task: "chat", status: "failed", input: 0, output: 0, micros: 0 };
+      const paid = { status: "ok", input: 5, output: 3, micros: 11 };
+      expect(calls.map(({ request_id, ...call }) => call)).toEqual([
+        refused,
+        { task: "chat-compaction", ...paid },
+        stillFull ? refused : { task: "chat", ...paid },
+      ]);
+    } finally {
+      onCompletionRequest = null;
+      rejectionQueue = [];
+      completionQueue = [];
+      await sql`DELETE FROM ai.inference_calls WHERE conversation_id = ${conversationId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE id = ${conversationId}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+    }
+  });
+
+  test.each([
     { label: "manual compaction fails promptly without changing history", manual: true },
     { label: "forced automatic compaction fails promptly and the chat answer still completes", manual: false },
   ])("when the summarizing model stalls, $label", async ({ manual }) => {
@@ -4443,9 +4545,16 @@ suite("AI executor integration", () => {
       expect(logs.length).toBeGreaterThan(0);
       const calls = await sql`SELECT * FROM ai.inference_calls WHERE turn_id=${turn.id}::uuid`;
       expect(JSON.stringify({ logs, calls, logged })).not.toContain(marker);
-      // Model repair feedback stays in its authorized conversation, outside operational diagnostics.
+      // Repair feedback names the offending field and its type without copying its input.
       const history = await aiConversations.listMessages({ conversationId: conversation.id });
-      expect(history.some(({ message }) => message.role === "tool_result" && JSON.stringify(message.result).includes(marker))).toBe(true);
+      const feedback = history.flatMap(({ message }) => (message.role === "tool_result" ? [message.result] : []));
+      if (kind === "invalid-arguments") {
+        expect(JSON.stringify(feedback)).toContain("query:");
+        expect(JSON.stringify(feedback)).toContain("received object");
+        expect(JSON.stringify(feedback)).not.toContain(marker);
+      } else {
+        expect(JSON.stringify(feedback)).toContain(marker);
+      }
     } finally {
       warning.mockRestore();
       completionQueue = [];

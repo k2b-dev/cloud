@@ -53,7 +53,7 @@ suite("notebook figures and the editors of the notes list", () => {
     await record({ notebookId: other, actor: { kind: "user", id: users[0]! }, action: "notebook.created", occurredAt: hoursAgo(1) });
 
     // each note's editors: distinct people from its last changes, the last one first; comments name no editor. They
-    // come inside the list's page statement, so a page stays two statements: the page and its count.
+    // come inside the page statement. Both notes fit on the first page, so there is no separate count.
     let page!: Awaited<ReturnType<typeof listPages>>;
     const listMeter = await meterSql();
     try {
@@ -69,7 +69,7 @@ suite("notebook figures and the editors of the notes list", () => {
           limit: 10,
         });
       });
-      expect(statements).toHaveLength(2);
+      expect(statements).toHaveLength(1);
     } finally {
       await listMeter.close();
     }

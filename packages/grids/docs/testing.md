@@ -39,10 +39,11 @@ Every phase must pass without skipped tests. Every Grids test file runs in
 exactly one phase. The runner finds test files as `bun run test` does. Files that
 need a process of their own (page routes with a real session, file sweeps,
 transfers and destructive operations) are listed by name in
-`scripts/verification-phases.ts`. CI splits browser tests between the first two
-jobs. The first runs table, record, transfer and trash flows in `browser-data`.
-The second runs the remaining browser tests in `browser-workspace`. The third
-runs the separate file tests and `database-and-standard` for all other files.
+`scripts/verification-phases.ts`. CI puts table, record, transfer and trash flows on the first job
+in `browser-data`. The first job also runs `browser-navigation` in its own
+process so page modules use the navigation harness’s island registry. The
+second job runs the other workspace tests in `browser-workspace`. The third
+job runs the file and destruction tests and `database-and-standard`.
 The runner and the fast `bun test` subset both fail when a file would
 run in no phase or in more than one.
 

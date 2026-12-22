@@ -8,33 +8,84 @@ import type { AvatarConfig, PersonAvatar, RobotAvatar } from "../contracts/avata
  *
  * Raise `AVATAR_RENDERER_REVISION` whenever a drawing changes, so stored avatars get a new hash and caches refetch.
  */
-export const AVATAR_RENDERER_REVISION = 1;
+export const AVATAR_RENDERER_REVISION = 2;
 
 type Swatch = { id: string; color: string };
 
 /** Skin tones from light to very dark. */
 export const SKIN_TONE_COLORS: Record<PersonAvatar["skin"], string> = {
-  s1: "#f6dcc9",
-  s2: "#eec19d",
-  s3: "#d79f70",
-  s4: "#b67a4c",
-  s5: "#8b5a37",
-  s6: "#5c3a24",
+  s1: "#ffddbd",
+  s2: "#f2b485",
+  s3: "#da8c5c",
+  s4: "#b36c4b",
+  s5: "#8b513b",
+  s6: "#633827",
 };
 
 export const HAIR_COLORS: Record<PersonAvatar["hairColor"], string> = {
-  black: "#26201d",
-  dark: "#4b3024",
-  brown: "#83522f",
-  blond: "#dcaa52",
-  red: "#b9532d",
+  black: "#322535",
+  dark: "#57332b",
+  brown: "#84432c",
+  blond: "#edb852",
+  red: "#be592e",
   grey: "#9c9a98",
-  white: "#e9e6e0",
+  white: "#e4dfcf",
   blue: "#3f6fd6",
   pink: "#df749e",
+  purple: "#5a4495",
 };
 
-/** One choice sets the background and the matching clothing and headwear colour. */
+const PERSON_BACKGROUNDS: Record<PersonAvatar["bg"], string> = {
+  sky: "#a5d9f1",
+  mint: "#b9e8d2",
+  lilac: "#e1d6fc",
+  peach: "#ffcf9f",
+  rose: "#ffbfc0",
+  sand: "#f4e3a9",
+  stone: "#c9d5e0",
+  teal: "#8ddadf",
+};
+const SHIRT_COLORS: Record<NonNullable<PersonAvatar["shirt"]>, string> = {
+  blue: "#145ca5",
+  teal: "#177369",
+  red: "#bd452c",
+  purple: "#3d326e",
+  navy: "#303d52",
+  cream: "#fff4da",
+  berry: "#8c3555",
+};
+const HEAD_COLORS: Record<NonNullable<PersonAvatar["headColor"]>, string> = {
+  sapphire: "#38539a",
+  jade: "#18766e",
+  clay: "#a34b43",
+  plum: "#71417e",
+  navy: "#344459",
+  ochre: "#ce8b45",
+  denim: "#5080ae",
+  rose: "#b65d7b",
+};
+
+const COORDINATED_COLOURS = {
+  sky: { shirt: "blue", headColor: "sapphire" },
+  mint: { shirt: "teal", headColor: "jade" },
+  sand: { shirt: "cream", headColor: "ochre" },
+  rose: { shirt: "berry", headColor: "rose" },
+  lilac: { shirt: "purple", headColor: "plum" },
+  stone: { shirt: "navy", headColor: "navy" },
+  peach: { shirt: "red", headColor: "clay" },
+  teal: { shirt: "teal", headColor: "denim" },
+} as const;
+
+/** Earlier v1 portraits had coordinated colours. Resolve them without rewriting stored configs. */
+export function personClothes(config: PersonAvatar) {
+  const colours = COORDINATED_COLOURS[config.bg];
+  return { shirt: config.shirt ?? colours.shirt, headColor: config.headColor ?? colours.headColor };
+}
+
+export const avatarHairCovered = (config: AvatarConfig) =>
+  config.kind === "person" && (config.head === "hijab" || config.head === "turban" || config.head === "cap" || config.head === "beanie");
+
+/** The original palette still supplies robot backgrounds. */
 export const BACKGROUND_COLORS: Record<PersonAvatar["bg"], { background: string; accent: string }> = {
   sky: { background: "#d7e8fb", accent: "#2f6fd0" },
   mint: { background: "#d3efe1", accent: "#1d9268" },
@@ -62,6 +113,9 @@ export const avatarSwatches = {
   skin: Object.entries(SKIN_TONE_COLORS).map(([id, color]) => ({ id, color })) as Swatch[],
   hairColor: Object.entries(HAIR_COLORS).map(([id, color]) => ({ id, color })) as Swatch[],
   bg: Object.entries(BACKGROUND_COLORS).map(([id, colors]) => ({ id, color: colors.background })) as Swatch[],
+  personBg: Object.entries(PERSON_BACKGROUNDS).map(([id, color]) => ({ id, color })),
+  shirt: Object.entries(SHIRT_COLORS).map(([id, color]) => ({ id, color })),
+  headColor: Object.entries(HEAD_COLORS).map(([id, color]) => ({ id, color })),
   robotColor: Object.entries(ROBOT_BODY_COLORS).map(([id, color]) => ({ id, color })) as Swatch[],
 };
 
@@ -99,8 +153,8 @@ export const blendColor = (top: string, bottom: string, alpha: number): string =
   return `#${((1 << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0)).toString(16).slice(1)}`;
 };
 
-const INK = "#1a1311";
-const LIP = "#d99a8c";
+const INK = "#261e2b";
+const LIP = "#ffdebe";
 const SCLERA_ALPHA = 0.8;
 
 /**
@@ -113,210 +167,280 @@ export const personFaceColors = (skin: PersonAvatar["skin"]) => {
   return { skin: skinColor, ink: INK, line, sclera: blendColor("#ffffff", skinColor, SCLERA_ALPHA) };
 };
 
-/** The horizontal span of each mouth; the drawing uses these numbers, and the moustache is wider than every one. */
+/** The portrait artwork uses a 120-unit grid scaled to the shared 96 px canvas. */
+const path = (d: string, fill: string, evenOdd = false) => `<path d="${d}" fill="${fill}"${evenOdd ? ' fill-rule="evenodd"' : ""}/>`;
+const line = (d: string, stroke: string, width = 2) => `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}"/>`;
+const dot = (x: number, y: number, r: number, fill: string) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`;
+
 export const PERSON_MOUTH_SPANS: Record<PersonAvatar["mouth"], [number, number]> = {
-  smile: [41, 55],
-  grin: [40, 56],
-  neutral: [42, 54],
-  oh: [45, 51],
-  smirk: [42, 55],
+  smile: [52, 68],
+  grin: [51, 69],
+  neutral: [55, 65],
+  oh: [56, 64],
+  smirk: [53, 68],
+  soft: [55, 65],
+  beam: [51, 69],
 };
-const MOUSTACHE_LEFT = 36.5;
-const MOUSTACHE_RIGHT = 59.5;
-/** A curved moustache wider than the mouth; never a narrow block under the nose. */
-export const MOUSTACHE_PATH = `M${MOUSTACHE_LEFT} 59.5C${MOUSTACHE_LEFT + 3.5} 54.5 45 54.8 48 57C51 54.8 ${MOUSTACHE_RIGHT - 3.5} 54.5 ${MOUSTACHE_RIGHT} 59.5C${MOUSTACHE_RIGHT - 4.5} 60.6 51.5 59.6 48 58.8C44.5 59.6 ${MOUSTACHE_LEFT + 4.5} 60.6 ${MOUSTACHE_LEFT} 59.5Z`;
+export const MOUSTACHE_PATH = "M45 69C50 70 54 63 60 66C66 63 70 70 75 69Q71 73 64 69Q61 68 60 67Q54 70 50 71Q47 71 45 69";
 
-/** Front hair shapes. Every one is symmetric or soft; a hard side parting is not part of the shape set. */
-const HAIR_FRONT: Partial<Record<PersonAvatar["hair"], string>> = {
-  short: "M25 44C23 25 34 17 48 17S73 25 71 44C67 33 59 28 48 28S29 33 25 44Z",
-  buzz: "M26.5 38C27.5 24 36 19.5 48 19.5S68.5 24 69.5 38C65 30 57 27 48 27S31 30 26.5 38Z",
-  long: "M25 44C24 26 34 17 48 17S71 24 71.5 42C63 35 55 27 48 24C42 30 32 36 25 44Z",
-  bob: "M25 40C24 22 36 16 48 16S72 22 71 40C64 36 56 34 48 34S32 36 25 40Z",
-  bun: "M25 44C23 25 34 17 48 17S73 25 71 44C67 33 59 28 48 28S29 33 25 44Z",
-  locs: "M25 42C24 24 35 17 48 17S72 24 71 42C66 33 58 29 48 29S30 33 25 42Z",
-  afro: "M25 42C24 24 35 17 48 17S72 24 71 42C66 33 58 29 48 29S30 33 25 42Z",
-};
-const CURLS: [number, number][] = [
-  [27.7, 35.1],
-  [31.9, 27.8],
-  [39.1, 22.8],
-  [48, 21],
-  [56.9, 22.8],
-  [64.1, 27.8],
-  [68.3, 35.1],
-];
-
-const hasMoustache = (config: PersonAvatar) => config.beard === "moustache" || config.beard === "goatee" || config.beard === "full";
-
-/** The mouth, drawn from its span in `PERSON_MOUTH_SPANS`. */
 export const personMouthMarkup = (config: PersonAvatar): string => {
-  const { ink, line } = personFaceColors(config.skin);
+  const { ink, line: stroke } = personFaceColors(config.skin);
   const [left, right] = PERSON_MOUTH_SPANS[config.mouth];
-  const y = hasMoustache(config) ? 1.5 : 0;
-  const stroke = (d: string) => `<path d="${d}" fill="none" stroke="${line}" stroke-width="2.4" stroke-linecap="round"/>`;
-  if (config.mouth === "smile") return stroke(`M${left} ${60 + y}Q48 ${66 + y} ${right} ${60 + y}`);
-  if (config.mouth === "grin")
-    return `<path d="M${left} ${59 + y}H${right}Q${right - 1} ${68 + y} 48 ${68 + y}T${left} ${59 + y}Z" fill="${ink}"/><path d="M${left + 2} ${59.4 + y}H${right - 2}V${61.2 + y}Q48 ${62.2 + y} ${left + 2} ${61.2 + y}Z" fill="#ffffff"/>`;
-  if (config.mouth === "neutral") return stroke(`M${left} ${62 + y}H${right}`);
-  if (config.mouth === "oh")
-    return `<ellipse cx="48" cy="${62 + y}" rx="${(right - left) / 2}" ry="3.6" fill="${ink}" stroke="${line}" stroke-width="1.2"/>`;
-  return stroke(`M${left} ${62 + y}Q50 ${64 + y} ${right} ${59 + y}`);
-};
-
-/** Both eyes; open eyes sit on a light sclera, closed eyes are lines in the contrasting line colour. */
-export const personEyesMarkup = (config: PersonAvatar): string => {
-  const { ink, line, sclera } = personFaceColors(config.skin);
-  const scleraMark = (x: number) => `<ellipse cx="${x}" cy="47" rx="3.7" ry="4.3" fill="${sclera}"/>`;
-  const oval = (x: number) =>
-    `${scleraMark(x)}<ellipse cx="${x}" cy="47" rx="2.5" ry="3.4" fill="${ink}"/><circle cx="${x + 0.9}" cy="45.8" r=".9" fill="#ffffff"/>`;
-  const lid = (d: string) => `<path d="${d}" fill="none" stroke="${line}" stroke-width="2.3" stroke-linecap="round"/>`;
-  const happy = (x: number) => lid(`M${x - 4} 48.5Q${x} 44 ${x + 4} 48.5`);
-  const eye = (x: number) => {
-    if (config.eyes === "dots") return `${scleraMark(x)}<circle cx="${x}" cy="47" r="2.9" fill="${ink}"/>`;
-    if (config.eyes === "ovals") return oval(x);
-    if (config.eyes === "happy") return happy(x);
-    return lid(`M${x - 4} 46.5Q${x} 50.5 ${x + 4} 46.5`);
-  };
-  return config.eyes === "wink" ? oval(39) + happy(57) : eye(39) + eye(57);
-};
-
-/** Glasses. Sunglasses cover the eyes, so on dark skin their lenses get an outline in the contrasting line colour. */
-export const personGlassesMarkup = (config: PersonAvatar): string => {
-  const { ink, line } = personFaceColors(config.skin);
-  const frame = `fill="none" stroke="${ink}" stroke-width="2"`;
-  if (config.glasses === "round")
-    return `<circle cx="39" cy="47" r="6.4" ${frame}/><circle cx="57" cy="47" r="6.4" ${frame}/><path d="M45.4 46.5Q48 45 50.6 46.5M32.6 46L27 45M63.4 46L69 45" ${frame}/>`;
-  if (config.glasses === "square")
-    return `<rect x="31.5" y="41.8" width="15" height="10.8" rx="3" ${frame}/><rect x="49.5" y="41.8" width="15" height="10.8" rx="3" ${frame}/><path d="M46.5 46H49.5M31.5 45.5L27 45M64.5 45.5L69 45" ${frame}/>`;
-  if (config.glasses === "half")
-    return `<path d="M31.5 43.5Q39 40.5 46.5 43.5M49.5 43.5Q57 40.5 64.5 43.5" fill="none" stroke="${ink}" stroke-width="3"/><path d="M31.5 44Q32 53 39 53T46.5 44M49.5 44Q50 53 57 53T64.5 44M46.5 44.5H49.5" fill="none" stroke="${ink}" stroke-width="1.1" opacity=".7"/>`;
-  if (config.glasses === "sun") {
-    const outline = line === ink ? "" : ` stroke="${line}" stroke-width="1.4"`;
-    return `<path d="M31 43H47V47Q47 54 39 54T31 47ZM49 43H65V47Q65 54 57 54T49 47Z" fill="${ink}"${outline}/><path d="M47 44.5H49M31 44L27 44.5M65 44L69 44.5" ${frame}/>`;
+  switch (config.mouth) {
+    case "smile":
+      return line(`M${left} 71Q60 78 ${right} 71`, stroke, 2.3);
+    case "grin":
+      return (
+        path(`M${left} 70Q60 72 ${right} 70Q67 79 60 79Q53 79 51 70`, ink) +
+        path("M53 71Q60 73 67 71L66 73.3Q60 75 54 73.3Z", "#fffdf9") +
+        path("M56 77Q60 74 64 77Q60 80 56 77", "#e9807d")
+      );
+    case "soft":
+      return line(`M${left} 73Q60 75 ${right} 72`, stroke);
+    case "neutral":
+      return line(`M${left} 73H${right}`, stroke);
+    case "smirk":
+      return line(`M${left} 73Q64 76 ${right} 70`, stroke, 2.2) + line("M66 70L69 71", stroke, 1.6);
+    case "beam":
+      return `<path d="M${left} 70Q60 72 ${right} 70Q60 82 51 70" fill="#fffdf5" stroke="${ink}" stroke-width="1.55"/>`;
+    case "oh":
+      return (
+        `<ellipse cx="60" cy="74" rx="${(right - left) / 2}" ry="4" fill="${ink}" stroke="${stroke}" stroke-width="1"/>` +
+        path("M58 76Q60 73 62 76Q60 79 58 76", "#de7379")
+      );
   }
-  return "";
 };
 
-/** Fixed crops: the whole avatar, or the head for option thumbnails in a picker. */
-export const AVATAR_CROPS = { full: "0 0 96 96", personThumbnail: "12 2 72 72", robotThumbnail: "8 0 80 80" } as const;
-export type AvatarCrop = "full" | "thumbnail";
+export const personEyesMarkup = (config: PersonAvatar): string => {
+  const { ink, line: stroke, sclera } = personFaceColors(config.skin);
+  const eye = (x: number) => {
+    const happy = line(`M${x - 4} 56q4 -6 8 0`, stroke, 2.25);
+    switch (config.eyes) {
+      case "dots":
+        return dot(x, 55, 2.4, stroke);
+      case "ovals":
+        return (
+          `<ellipse cx="${x}" cy="55" rx="4.3" ry="5" fill="${sclera}"/><ellipse cx="${x}" cy="55" rx="2.8" ry="4" fill="${ink}"/>` +
+          dot(x + 1, 53.5, 1, "#ffffff")
+        );
+      case "happy":
+        return happy;
+      case "sparkle":
+        return dot(x, 55, 4, ink) + dot(x + 1.3, 53.6, 1.3, "#ffffff");
+      case "wink":
+        return x === 48 ? dot(x, 55, 2.4, stroke) : happy;
+      case "calm":
+        return line(`M${x - 4} 54q4 5 8 0`, stroke, 2.2);
+      case "almond":
+        return (
+          path(`M${x - 6} 55q6 -8 12 0q-6 7 -12 0`, "#fffaf3") +
+          dot(x, 54.7, 3, ink) +
+          dot(x + 0.8, 53.6, 0.9, "#ffffff") +
+          line(`M${x - 6} 55q6 -8 12 0`, ink, 1.4)
+        );
+      case "curious":
+        return line(`M${x - 4} 55q3 -6 8 -2`, stroke, 1.7) + dot(x + 1, 55, 2.6, stroke);
+    }
+  };
+  return eye(48) + eye(72);
+};
+
+export const personGlassesMarkup = (config: PersonAvatar): string => {
+  if (config.glasses === "none") return "";
+  const { ink, line: stroke } = personFaceColors(config.skin);
+  const frame = config.glasses === "red" ? "#a44728" : "#1c2a43";
+  const lenses = [48, 73]
+    .map((x) => {
+      switch (config.glasses) {
+        case "round":
+          return `<circle cx="${x}" cy="55" r="10.5"/>`;
+        case "half":
+          return line(`M${x - 10} 50q10 -4 20 0`, frame, 3) + line(`M${x - 10} 50q0 13 10 13t10 -13`, frame, 1.2);
+        case "sun":
+          return `<path d="M${x - 10} 48h20v7q0 9 -10 9t-10 -9Z" fill="${ink}" fill-opacity="1" stroke="${stroke}" stroke-width="1.4"/>`;
+        default:
+          return `<rect x="${x - 10}" y="48" width="20" height="15" rx="4"/>`;
+      }
+    })
+    .join("");
+  return `<g fill="#e1f8ff" fill-opacity=".12" stroke="${frame}" stroke-width="2.6">${lenses}<path fill="none" d="M58 54Q60 52 63 54M33 53L37 54M84 54L88 53"/></g>`;
+};
+
+/** The face, beard and opening in the scarf share one contour, including on a square chin. */
+const JAW: Record<PersonAvatar["face"], string> = {
+  oval: "C85 77 74 87 60 87C46 87 35 77 34 58",
+  round: "C86 73 75 84 60 84C45 84 34 73 34 58",
+  square: "L85 72Q84 86 69 86H51Q36 86 35 72L34 58",
+};
+
+function beardMarkup(config: PersonAvatar, hair: string, jaw: string) {
+  switch (config.beard) {
+    case "none":
+      return "";
+    case "stubble":
+      return (
+        path(`M34 58Q40 75 49 72Q60 67 71 72Q80 74 86 58${jaw}Z`, hair + "48") +
+        line(
+          "M42 75l.4 1M45 77l.3 1M48 80l.3 .8M52 81l.2 1M56 82v1M60 82v1M64 82v1M68 81l-.2 1M72 80l-.3 .8M75 77l-.3 1M78 75l-.4 1",
+          hair + "99",
+          1.05,
+        )
+      );
+    case "full":
+      return (
+        path(`M34 58Q39 70 48 68Q60 63 72 68Q81 70 86 58${jaw}Z M48 70Q60 66 72 70C72 84 48 84 48 70Z`, hair, true) +
+        line("M40 72Q42 77 47 79M72 80L75 77", "#ffffff22", 1.7)
+      );
+    case "moustache":
+      return path(MOUSTACHE_PATH, hair);
+    case "goatee":
+      return path("M48 72Q50 79 57 80L60 80L63 80Q70 79 72 72L70 85Q60 92 50 85Z", hair) + line("M56 85Q59 86 63 85", "#ffffff38", 1.5);
+  }
+}
+
+const HAIR_FRONT: Record<PersonAvatar["hair"], string> = {
+  none: "",
+  short:
+    "M32 59C26 51 24 31 37 25C40 14 55 18 64 12C70 9 73 12 70 17Q79 19 85 12C97 22 89 32 84 34Q94 39 85 57L81 55Q79 38 74 35Q62 44 43 37Q37 40 36 57Z",
+  long: "M30 62Q20 21 51 19Q76 8 88 34L91 64L81 55Q80 41 61 32Q53 45 34 48L35 61Z",
+  buzz: "M31 57Q25 37 34 27C57 10 92 19 86 55L82 57L78 37Q55 40 40 36L35 58Z",
+  curly: "M31 65Q13 41 34 32Q28 22 44 21Q54 10 62 20Q80 11 84 28Q100 30 88 54L82 54Q76 37 67 37Q62 43 55 37Q47 47 40 40L36 56Z",
+  bob: "M28 66Q19 27 44 21C63 10 90 23 90 47L89 67L81 61L77 43H60L57 34L54 43H39L34 63Z",
+  bun: "M31 53C29 27 42 17 60 17S91 27 89 53C83 40 74 33 60 33S37 40 31 53Z",
+  locs: "M30 52C27 26 43 16 60 16S93 26 90 52C82 40 72 35 60 35S38 40 30 52Z",
+  afro: "M30 52C27 26 43 16 60 16S93 26 90 52C82 40 72 35 60 35S38 40 30 52Z",
+};
+
+function hairBehind(style: PersonAvatar["hair"], hair: string) {
+  switch (style) {
+    case "long":
+      return path("M28 48Q26 80 20 91Q45 109 96 92L89 42Z", hair);
+    case "bob":
+      return path("M28 48L24 85Q60 95 96 85L89 42Z", hair);
+    case "curly":
+      return dot(35, 39, 14, hair) + dot(47, 25, 15, hair) + dot(63, 24, 16, hair) + dot(78, 33, 16, hair) + dot(86, 45, 11, hair);
+    case "afro":
+      return dot(60, 45, 39, hair);
+    case "bun":
+      return dot(60, 16, 11, hair);
+    case "locs":
+      return [23, 31, 39, 47, 55, 63, 71, 79, 87]
+        .map((x) => `<rect x="${x}" y="32" width="7.5" height="${x < 38 || x > 76 ? 72 : 55}" rx="4" fill="${hair}"/>`)
+        .join("");
+    default:
+      return "";
+  }
+}
+
+function headwear(config: PersonAvatar, cloth: string, jaw: string) {
+  const shade = mixColor(cloth, 0.18);
+  switch (config.head) {
+    case "none":
+      return "";
+    case "hijab":
+      return (
+        path(
+          `M18 103Q25 72 24 47Q28 14 60 14Q96 14 96 53Q94 77 106 101Q92 107 83 105Q85 114 87 122Q69 117 56 113Q37 108 18 103Z M34 58C35 41 45 39 61 29C74 34 86 42 86 58${jaw}Z`,
+          cloth,
+          true,
+        ) +
+        path("M60 87C75 87 85 74 86 59Q91 91 40 108L30 105Q55 98 60 87", "#17153635") +
+        path("M28 66Q32 95 83 105L86 119C52 110 24 94 28 66", "#15193231") +
+        line("M30 46Q32 31 46 22M47 98Q58 103 76 107", "#ffffff35", 2.4) +
+        path("M35 53Q40 30 61 27Q84 36 85 54Q78 38 61 32Q53 37 45 41Q38 45 35 53", "#16183f44")
+      );
+    case "cap":
+      return (
+        path("M28 41Q23 14 54 11Q88 5 92 39L84 41Q71 32 35 42Z", cloth) +
+        dot(59, 10, 3.8, cloth) +
+        line("M58 14Q45 18 43 36M61 14Q74 17 76 35", "#00000029", 1.7) +
+        path("M27 40Q46 25 85 33Q100 32 106 39Q104 46 91 45Q57 34 32 44Z", cloth) +
+        path("M27 40Q66 25 106 39Q104 46 91 45Q59 35 32 44Z", "#17133440") +
+        path("M56 22L61 19L66 22V27L61 30L56 27Z", "#ffffffce") +
+        line("M40 35Q68 28 91 34", "#ffffff48", 1.5)
+      );
+    case "beanie":
+      return (
+        path("M29 40C27 20 44 10 60 10S93 20 91 40Z", cloth) +
+        `<rect x="26" y="32" width="68" height="10" rx="5" fill="${shade}"/>` +
+        dot(60, 10, 6, shade)
+      );
+    case "turban":
+      return path("M28 47C22 23 43 9 60 10S98 23 92 47C84 38 72 32 60 37C48 32 36 38 28 47Z", cloth) + line("M36 24Q60 39 84 20", shade, 3);
+    case "kippa":
+      return path("M43 23Q60 3 77 23Q60 20 43 23Z", cloth);
+    case "phones":
+      return (
+        line("M28 56C24 3 96 3 92 56", shade, 4) +
+        `<rect x="22" y="48" width="12" height="20" rx="6" fill="${cloth}"/><rect x="86" y="48" width="12" height="20" rx="6" fill="${cloth}"/>`
+      );
+  }
+}
+
+const BROWS: Record<PersonAvatar["brows"], string> = {
+  none: "",
+  straight: "M42 43H52M68 43H78",
+  arched: "M42 44Q46 41 52 43M68 43Q74 40 79 44",
+  thick: "M42 44L52 42M68 42L78 44",
+  raised: "M42 42Q46 38 52 41M68 43H78",
+};
+
+export const AVATAR_CROPS = {
+  full: "0 0 96 96",
+  personThumbnail: "12 2 72 72",
+  robotThumbnail: "8 0 80 80",
+  eyes: "23.2 20 49.6 49.6",
+  mouth: "31.2 40 33.6 33.6",
+  beard: "23.2 31.2 49.6 49.6",
+  glasses: "17.6 12.8 60.8 60.8",
+} as const;
+export type AvatarCrop = "full" | "thumbnail" | "eyes" | "mouth" | "beard" | "glasses";
 
 const svg = (parts: string[], viewBox: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="96" height="96">${parts.join("")}</svg>`;
 
 export function renderPersonAvatar(config: PersonAvatar, crop: AvatarCrop = "full"): string {
-  const { skin: skinColor } = personFaceColors(config.skin);
-  const skinShade = mixColor(skinColor, 0.13);
+  const skin = SKIN_TONE_COLORS[config.skin];
   const hair = HAIR_COLORS[config.hairColor];
-  const hairBack = mixColor(hair, 0.12);
-  const { background, accent } = BACKGROUND_COLORS[config.bg];
-  const accentShade = mixColor(accent, 0.18);
-  const hidesHair = config.head === "hijab" || config.head === "turban";
-  const hidesFrontHair = hidesHair || config.head === "beanie";
-  const p: string[] = [`<rect width="96" height="96" fill="${background}"/>`];
-
-  if (!hidesHair) {
-    if (config.hair === "afro") p.push(`<circle cx="48" cy="37" r="31" fill="${hairBack}"/>`);
-    if (config.hair === "long") p.push(`<path d="M22 46C20 22 33 13 48 13S76 22 74 46L77 86C64 92 32 92 19 86Z" fill="${hairBack}"/>`);
-    if (config.hair === "bob")
-      p.push(`<path d="M21 46C19 22 33 13 48 13S77 22 75 46L76 68C70 72 65 71 63 66H33C31 71 26 72 20 68Z" fill="${hairBack}"/>`);
-    if (config.hair === "locs") {
-      for (let x = 20; x <= 72; x += 6.5)
-        p.push(`<rect x="${x}" y="26" width="6" height="${x < 30 || x > 64 ? 58 : 44}" rx="3" fill="${hairBack}"/>`);
-    }
-  }
-
-  p.push(`<path d="M12 98C14 83 28 76 48 76S82 83 84 98Z" fill="${accent}"/>`);
-  if (config.head === "hijab") {
-    p.push(`<path d="M17 96C12 64 17 15 48 13S84 64 79 96Z" fill="${accent}"/>`);
-  } else {
-    p.push(`<rect x="41" y="60" width="14" height="19" rx="4" fill="${skinShade}"/><path d="M40 76Q48 84 56 76" fill="${skinShade}"/>`);
-  }
-
-  const earX = config.face === "oval" ? 27 : config.face === "square" ? 26 : 25.5;
-  if (config.head !== "hijab") {
-    p.push(`<circle cx="${earX}" cy="48" r="5.2" fill="${skinColor}"/><circle cx="${96 - earX}" cy="48" r="5.2" fill="${skinColor}"/>`);
-  }
-  if (config.face === "square") p.push(`<rect x="26" y="21" width="44" height="50" rx="15" fill="${skinColor}"/>`);
-  else if (config.face === "oval") p.push(`<ellipse cx="48" cy="46" rx="21" ry="27" fill="${skinColor}"/>`);
-  else p.push(`<ellipse cx="48" cy="46" rx="22.5" ry="25" fill="${skinColor}"/>`);
-
-  if (config.extra === "blush")
-    p.push(`<circle cx="34" cy="56" r="4.5" fill="#f07a7a" opacity=".32"/><circle cx="62" cy="56" r="4.5" fill="#f07a7a" opacity=".32"/>`);
-  if (config.extra === "freckles") {
-    const freckle = mixColor(skinColor, 0.32);
-    for (const [x, y] of [
-      [33, 53],
-      [36, 55.5],
-      [31, 56],
-      [63, 53],
-      [60, 55.5],
-      [65, 56],
-    ])
-      p.push(`<circle cx="${x}" cy="${y}" r="1" fill="${freckle}"/>`);
-  }
-  if (config.extra === "mole") p.push(`<circle cx="60" cy="61" r="1.2" fill="${mixColor(skinColor, 0.45)}"/>`);
-  p.push(`<ellipse cx="48" cy="53.5" rx="2.6" ry="2" fill="${skinShade}"/>`);
-
-  if (config.beard === "stubble")
-    p.push(`<path d="M27 52C28 68 38 74 48 74S68 68 69 52C64 62 58 66 48 66S32 62 27 52Z" fill="${hair}" opacity=".3"/>`);
-  if (config.beard === "full")
+  const colours = personClothes(config);
+  const shirt = SHIRT_COLORS[colours.shirt];
+  const cloth = HEAD_COLORS[colours.headColor];
+  const jaw = JAW[config.face];
+  const scarf = config.head === "hijab";
+  const covered = avatarHairCovered(config);
+  const p = [
+    '<g transform="scale(.8)" stroke-linecap="round" stroke-linejoin="round">',
+    path("M0 0H120V120H0Z", PERSON_BACKGROUNDS[config.bg]),
+  ];
+  if (scarf)
     p.push(
-      `<path d="M25 47C25 68 36 78 48 78S71 68 71 47C68 56 64 60 60 58S52 56 48 56S40 56 36 58S28 56 25 47Z" fill="${hair}"/><ellipse cx="48" cy="61" rx="6.5" ry="3.4" fill="${skinColor}"/>`,
+      path("M10 114Q17 98 19 76C20 66 20 57 21 47C23 21 38 10 60 10C84 10 99 30 98 56Q98 88 111 112Q80 127 49 116Q22 110 10 114", cloth),
     );
-  if (config.beard === "goatee") p.push(`<path d="M42.5 64C43.5 71 52.5 71 53.5 64Q48 66.5 42.5 64Z" fill="${hair}"/>`);
-  if (hasMoustache(config)) p.push(`<path d="${MOUSTACHE_PATH}" fill="${hair}"/>`);
-
-  p.push(personMouthMarkup(config), personEyesMarkup(config));
-
-  const browColor = mixColor(config.hairColor === "white" ? "#a8a49e" : hair, 0.25);
-  const brows: Record<Exclude<PersonAvatar["brows"], "none">, [string, string, number]> = {
-    straight: ["M35 39.5H43", "M53 39.5H61", 2.4],
-    arched: ["M35 40.5Q39 36.5 43 39.5", "M53 39.5Q57 36.5 61 40.5", 2.4],
-    thick: ["M34.5 40.5L43.5 39", "M52.5 39L61.5 40.5", 3.8],
-    raised: ["M35 37.5Q39 34 43 37", "M53 39.5H61", 2.4],
-  };
-  if (config.brows !== "none") {
-    const [left, right, width] = brows[config.brows];
-    p.push(`<path d="${left}${right}" fill="none" stroke="${browColor}" stroke-width="${width}" stroke-linecap="round"/>`);
+  if (!covered) p.push(hairBehind(config.hair, hair));
+  p.push(
+    path("M4 126Q11 99 45 94H74Q108 98 116 126Z", shirt),
+    path("M47 92L50 74H70L73 92Q72 105 60 105Q48 104 47 92Z", skin),
+    path("M49 78L70 78L71 88Q58 95 48 86Z", "#350c223d"),
+    path("M7 122Q9 99 46 92Q50 102 60 102Q72 102 74 92Q104 96 115 122Z", shirt),
+    line("M43 94Q48 107 60 107Q74 107 77 94", "#00000030", 3),
+  );
+  if (!scarf) p.push(dot(33, 58, 8, skin), dot(87, 58, 8, skin), line("M29 57Q31 54 34 60M91 57Q89 54 86 60", "#57211a66"));
+  p.push(path(`M34 58C30 31 43 23 60 23C77 23 90 31 86 58${jaw}Z`, skin));
+  if (config.hair !== "none") {
+    if (!covered) p.push(path(HAIR_FRONT[config.hair], hair));
+    if (!covered && config.hair === "short") p.push(line("M42 25Q49 22 58 22M40 30Q54 33 67 26", "#ffffff35", 3));
+    if (config.head === "cap") p.push(path("M32 39L35 57L39 40Q64 34 81 40L85 57L89 39Z", hair));
   }
-
-  if (!hidesFrontHair) {
-    if (config.hair === "bun") p.push(`<circle cx="48" cy="14" r="8.5" fill="${hair}"/>`);
-    if (config.hair === "curly") {
-      p.push(`<path d="M25 44C23 25 34 18 48 18S73 25 71 44C67 34 59 30 48 30S29 34 25 44Z" fill="${hair}"/>`);
-      for (const [x, cy] of CURLS) p.push(`<circle cx="${x}" cy="${cy}" r="7.4" fill="${hair}"/>`);
-    } else {
-      const front = HAIR_FRONT[config.hair];
-      if (front) p.push(`<path d="${front}" fill="${hair}"${config.hair === "buzz" ? ' opacity=".9"' : ""}/>`);
-    }
-  }
-
-  if (config.head === "beanie")
-    p.push(
-      `<path d="M23 42C22 18 35 11 48 11S74 18 73 42Z" fill="${accent}"/><rect x="21" y="34" width="54" height="10" rx="5" fill="${accentShade}"/><circle cx="48" cy="9" r="4.5" fill="${accentShade}"/>`,
-    );
-  if (config.head === "cap")
-    p.push(
-      `<path d="M24 38C24 20 35 13 48 13S72 20 72 38Z" fill="${accent}"/><path d="M24 37C38 32.5 62 33 81 39.5C73 44 57 41.5 47 40.5S29 40 24 37Z" fill="${accentShade}"/>`,
-    );
-  if (config.head === "hijab")
-    p.push(`<path d="M24 47C21 24 34 15 48 15S75 24 72 47C69 33 60 27 48 27S27 33 24 47Z" fill="${accentShade}"/>`);
-  if (config.head === "turban")
-    p.push(
-      `<path d="M22 42C18 18 34 9 48 10S78 18 74 42C68 33 58 29 48 33C38 29 28 33 22 42Z" fill="${accent}"/><path d="M29 23Q48 35 67 20" fill="none" stroke="${accentShade}" stroke-width="2.6" stroke-linecap="round"/>`,
-    );
-  if (config.head === "kippa") p.push(`<path d="M38 22.5Q48 13 58 22.5Q48 20 38 22.5Z" fill="${accent}"/>`);
-  if (config.head === "phones")
-    p.push(
-      `<path d="M24 45C21 14 75 14 72 45" fill="none" stroke="#3a3330" stroke-width="3.4"/><rect x="18.5" y="40" width="9" height="15" rx="4.5" fill="#3a3330"/><rect x="68.5" y="40" width="9" height="15" rx="4.5" fill="#3a3330"/>`,
-    );
-
-  p.push(personGlassesMarkup(config));
-  if (config.extra === "earrings" && config.head !== "hijab")
-    p.push(`<circle cx="${earX}" cy="55" r="2" fill="#e2b13c"/><circle cx="${96 - earX}" cy="55" r="2" fill="#e2b13c"/>`);
-
-  return svg(p, crop === "full" ? AVATAR_CROPS.full : AVATAR_CROPS.personThumbnail);
+  p.push(headwear(config, cloth, jaw));
+  if (config.brows !== "none") p.push(line(BROWS[config.brows], hair, config.brows === "thick" ? 4.5 : 3));
+  p.push(personEyesMarkup(config), line("M60 56L57 63Q59 65 62 64", "#6b261980", 1.8));
+  const blush = config.extra === "blush" ? "#f07a7a99" : "#d6483545";
+  p.push(dot(42, 65, 4.4, blush), dot(78, 65, 4.4, blush));
+  if (config.extra === "freckles") p.push(line("M40 63h.1m3 2h.1m3 -3h.1M74 63h.1m3 2h.1m3 -3h.1", "#68281c99"));
+  if (config.extra === "mole") p.push(dot(75, 67, 1.5, mixColor(skin, 0.45)));
+  if (config.extra === "earrings" && !scarf) p.push(dot(31, 66, 3, "#f8cb4f"), dot(88, 66, 3, "#f8cb4f"));
+  p.push(beardMarkup(config, hair, jaw), personMouthMarkup(config), personGlassesMarkup(config), "</g>");
+  return svg(p, crop === "thumbnail" ? AVATAR_CROPS.personThumbnail : AVATAR_CROPS[crop]);
 }
 
 const SCREEN = "#1f2430";

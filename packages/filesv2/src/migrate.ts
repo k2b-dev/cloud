@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { addColumns, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import { migrateActivity } from "./data/activity-migration";
 import { migrateActivityObservations } from "./data/activity-observations-migration";
 import { migrateHomeProvisioning } from "./data/home-provisioning";
@@ -153,4 +153,17 @@ export async function migrate(): Promise<void> {
   await sql`CREATE TABLE IF NOT EXISTS filesv2.entry_references(id TEXT PRIMARY KEY, base_id TEXT NOT NULL, path TEXT NOT NULL)`.simple();
   await migrateHomeProvisioning();
   await migrateS3Store();
+  // The storage binding and durable object ID survive a rename. S3 also owns the lifetime of its object.
+  await sql`CREATE TABLE IF NOT EXISTS filesv2.entry_tags (
+    base_id uuid NOT NULL REFERENCES filesv2.bases(id) ON DELETE CASCADE,
+    file_id uuid NOT NULL,
+    s3_id uuid REFERENCES filesv2.s3_entries(id) ON DELETE CASCADE CHECK (s3_id = file_id),
+    tag_key text NOT NULL,
+    label text NOT NULL,
+    PRIMARY KEY (base_id, file_id, tag_key)
+  )`.simple();
+  await createIndexes(sql, "filesv2.entry_tags", [
+    { name: "filesv2_entry_tags_by_name", definition: "(tag_key, base_id, file_id)" },
+    { name: "filesv2_entry_tags_by_s3", definition: "(s3_id) WHERE s3_id IS NOT NULL" },
+  ]);
 }

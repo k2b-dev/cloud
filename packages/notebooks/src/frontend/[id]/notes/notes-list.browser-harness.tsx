@@ -1,8 +1,9 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
-import NotesListScreen from "./NotesListScreen";
+import { listingContext } from "../_components/sidebar/listing-context";
+import ListingWorkspace from "../ListingWorkspace.island";
 import { filterNotes, intlNotes, NOTES_NOW, notesContext, sampleNotes, tagsOf, worstNotes } from "./notes-list.fixture";
-import { NOTES_PER_PAGE, notesQuery, parseNotesAddress } from "./query";
+import { notesQuery, parseNotesAddress } from "./query";
 
 /**
  * The notes list for a browser test, rendered as the server would render it for the page's address: the address is
@@ -32,17 +33,19 @@ const mode = params.get("mode") === "book" ? "book" : undefined;
 render(
   () => (
     <LocaleProvider locale="de">
-      <NotesListScreen
-        ctx={notesContext(all, permission)}
-        state={address.state}
-        page={address.page}
-        pages={Math.max(1, Math.ceil(total / NOTES_PER_PAGE))}
-        total={total}
-        items={items}
-        ignored={null}
-        mode={mode}
-        graphBack={`${location.pathname}${location.search}`}
-        now={NOTES_NOW}
+      <ListingWorkspace
+        ctx={listingContext(notesContext(all, permission))}
+        listing={{
+          kind: "notes",
+          state: address.state,
+          page: address.page,
+          total: total,
+          items: items,
+          ignored: null,
+          mode: mode,
+          graphBack: `${location.pathname}${location.search}`,
+          now: NOTES_NOW,
+        }}
       />
     </LocaleProvider>
   ),

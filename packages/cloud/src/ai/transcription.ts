@@ -1,19 +1,34 @@
-import { openAICompatibleTranscription, type TranscriptionProvider } from "@k2b/nessi/ai";
+import {
+  openAICompatibleTranscription,
+  RequestBlockedError,
+  RequestHookError,
+  type RequestHooks,
+  type TranscriptionProvider,
+  type TranscriptionRequest,
+  type TranscriptionResult,
+  type Usage,
+} from "@k2b/nessi/ai";
 import { logger, type TraceContext, trace } from "../services/logging";
 import { AI_AUDIO_MAX_BYTES, inspectAiAudio } from "./audio-format";
 import { getAiCredential } from "./credentials";
-import { beginAiCall, finishAiCall } from "./inference-calls";
+import { AiBackgroundCostError } from "./inference-calls";
 import { classifyProviderFailure, recordAiProviderStatus } from "./provider-connections";
+import { modelPricing, readProviderCost } from "./provider-pricing";
+import { aiRequestFailure, inferenceHooks } from "./quota-provider";
 import { readAiSettingsState, resolveAiModelRef, selectAiModelProfile } from "./settings";
 import { type AiUsageAttribution, safelyRecordStructuredRun } from "./structured-runs";
+import { AiTurnFailure } from "./turn-failure";
 import type { AiDataBoundary, AiModelProfile } from "./types";
 
 /** Matches the existing chat turn execution budget; callers may cancel sooner. */
 export const AI_TRANSCRIPTION_TIMEOUT_MS = 10 * 60_000;
 
-export type AiResolvedAudioModel = { profile: AiModelProfile; provider: TranscriptionProvider };
+type CloudTranscriptionProvider = Omit<TranscriptionProvider, "transcribe"> & {
+  transcribe(request: TranscriptionRequest, hooks?: RequestHooks<TranscriptionRequest>): Promise<TranscriptionResult>;
+};
+export type AiResolvedAudioModel = { profile: AiModelProfile; provider: CloudTranscriptionProvider };
 
-export const createAiTranscriptionProvider = (profile: AiModelProfile, apiKey?: string): TranscriptionProvider => {
+export const createAiTranscriptionProvider = (profile: AiModelProfile, apiKey?: string): CloudTranscriptionProvider => {
   if (
     profile.capabilities.length !== 1 ||
     !profile.capabilities.includes("transcription") ||
@@ -30,16 +45,24 @@ export const createAiTranscriptionProvider = (profile: AiModelProfile, apiKey?: 
       "transcription_configuration_failed",
       "Audio transcription is not set up: the audio model has no base URL. An administrator can set the audio provider URL in the AI settings.",
     );
-  const provider = openAICompatibleTranscription(profile.model, { name: profile.provider, baseURL, apiKey });
   return {
-    name: provider.name,
-    model: provider.model,
-    transcribe: async (request) => {
+    name: profile.provider,
+    model: profile.model,
+    transcribe: async (request, hooks) => {
+      const provider = openAICompatibleTranscription(profile.model, {
+        name: profile.provider,
+        baseURL,
+        apiKey,
+        hooks,
+        pricing: modelPricing(profile),
+        readCost: readProviderCost,
+      });
       try {
         const result = await provider.transcribe(request);
         await recordAiProviderStatus(profile.providerId, { status: "ok", message: "The provider connection works." });
         return result;
       } catch (error) {
+        if (error instanceof RequestBlockedError || error instanceof RequestHookError) throw aiRequestFailure(error);
         const failure = describeTranscriptionFailure(error, "provider", request.signal?.aborted);
         if (!request.signal?.aborted)
           await recordAiProviderStatus(
@@ -139,7 +162,8 @@ export const runAiTranscription = async (input: RunAiTranscriptionInput): Promis
       let stage: TranscriptionStage = "input";
       let resolved: AiResolvedAudioModel | undefined;
       let succeeded = false;
-      let callId: string | undefined;
+      let usage: Usage | undefined;
+      let attempted = false;
       const timeout = AbortSignal.timeout(AI_TRANSCRIPTION_TIMEOUT_MS);
       const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
       try {
@@ -154,20 +178,29 @@ export const runAiTranscription = async (input: RunAiTranscriptionInput): Promis
             .at(-1)
             ?.replace(/\.[^.]*$/, "") || "audio";
         stage = "provider";
-        callId = (
-          await beginAiCall(
-            { ...resolved.profile, pricing: undefined },
-            { kind: "background", task: input.task, appId: input.appId, traceId: span.traceId, ...input.attribution },
-            0,
-          )
-        ).id;
-        const result = await resolved.provider.transcribe({
-          file: new Blob([input.file], { type: format.mediaType }),
-          filename: `${filename}.${format.extension}`,
-          language: input.language,
-          prompt: input.prompt,
-          signal,
+        const hooks = inferenceHooks<TranscriptionRequest>(resolved.profile, {
+          kind: "background",
+          task: input.task,
+          appId: input.appId,
+          traceId: span.traceId,
+          ...input.attribution,
+          callerSignal: input.signal ?? null,
+          onUsage(value) {
+            attempted = true;
+            usage = value;
+          },
         });
+        const result = await resolved.provider.transcribe(
+          {
+            file: new Blob([input.file], { type: format.mediaType }),
+            filename: `${filename}.${format.extension}`,
+            language: input.language,
+            prompt: input.prompt,
+            audioSeconds: format.audioSeconds,
+            signal,
+          },
+          hooks,
+        );
         signal.throwIfAborted();
         succeeded = true;
         return { text: result.text, modelId: resolved.profile.id };
@@ -184,13 +217,6 @@ export const runAiTranscription = async (input: RunAiTranscriptionInput): Promis
         });
         throw failure;
       } finally {
-        if (callId) {
-          try {
-            await finishAiCall(callId, undefined, succeeded ? "ok" : "failed");
-          } catch {
-            logger("ai:transcription").error("AI cost booking failed", { callId });
-          }
-        }
         await safelyRecordStructuredRun({
           traceId: span.traceId,
           task: input.task,
@@ -199,7 +225,9 @@ export const runAiTranscription = async (input: RunAiTranscriptionInput): Promis
           modelId: resolved?.profile.id,
           providerModel: resolved?.profile.model,
           mode: "transcription",
-          attempts: resolved ? 1 : 0,
+          attempts: attempted ? 1 : undefined,
+          usage,
+          audioMs: usage?.audioSeconds === undefined ? undefined : usage.audioSeconds * 1000,
           status: succeeded ? "ok" : "failed",
           durationMs: Date.now() - startedAt,
           // Provider error bodies may echo source data. Keep accounting metadata-only.
@@ -226,6 +254,7 @@ export class AiTranscriptionError extends Error {
 }
 export const describeTranscriptionFailure = (error: unknown, stage: TranscriptionStage, aborted = false): AiTranscriptionError => {
   if (error instanceof AiTranscriptionError) return error;
+  if (error instanceof AiBackgroundCostError || error instanceof AiTurnFailure) return new AiTranscriptionError(error.code, error.message);
   if (aborted) return new AiTranscriptionError("transcription_aborted", "Audio transcription was canceled or timed out.");
   const message = error instanceof Error ? error.message : "";
   const match = /^(?:openai|openai-compatible) (\d{3}): /.exec(message);

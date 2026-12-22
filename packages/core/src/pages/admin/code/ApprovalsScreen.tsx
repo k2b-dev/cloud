@@ -1,6 +1,7 @@
 import { formatRelative } from "@k2b/cloud/shared";
+import { swapPage } from "@k2b/ssr/nav";
 
-import { Bar, Button, Canvas, Empty, Pane, Text, useLocale } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, Illustration, Pane, Text, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import type { CodeAdminApproval, CodeAdminApprovalDetail, CodeAdminDecided, CodeAdminSummary } from "../../../code/admin";
 import { automationList, codeAreaHref } from "./area";
@@ -278,17 +279,21 @@ export function createApprovalPanes(props: ApprovalsScreenProps) {
                   fallback={
                     <Empty
                       fill
-                      icon={decidedList ? "history" : "circle-check"}
+                      illustration={<Illustration name={decidedList ? "folder" : "done"} />}
                       text={decidedList ? rt().emptyDecided : rt().emptyTitle}
-                      action={decidedList ? undefined : { href: codeAreaHref({ sec: "policy" }), label: t().viewPolicy }}
+                      inlineAction={decidedList ? undefined : { href: codeAreaHref({ sec: "policy" }), label: t().viewPolicy }}
                     />
                   }
                 >
                   <Empty
                     fill
-                    icon="search-off"
+                    illustration={<Illustration name="search" />}
                     text={rt().noMatch}
-                    action={{ href: codeAreaHref({ sec: "approvals", tab: decidedList ? "decided" : undefined }), label: rt().clearQuery }}
+                    inlineAction={{
+                      href: codeAreaHref({ sec: "approvals", tab: decidedList ? "decided" : undefined }),
+                      label: rt().clearQuery,
+                      onNavigate: ({ href }) => swapPage(href, { replace: true }),
+                    }}
                   />
                 </Show>
               }

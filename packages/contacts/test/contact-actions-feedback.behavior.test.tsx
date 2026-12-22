@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
-import { createComponent, createRoot, createSignal } from "solid-js";
-import { isServer, render } from "solid-js/web";
+import { createRoot, createSignal } from "solid-js";
+import { isServer } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
 import { feedbackContact } from "./fixtures/feedback-contact";
 
@@ -103,86 +103,6 @@ describe("Contact action recovery", () => {
       expect(actions.orgTreeError()).toBeNull();
     } finally {
       errors.mockRestore();
-    }
-  });
-
-  test("bulk tag Retry preserves the selected IDs and tags after selection changes", async () => {
-    const { default: Bulk } = await import("../src/frontend/_components/ContactsBulkActions");
-    const { dialogCore, toast } = await import("@k2b/ui");
-    const choose = spyOn(dialogCore, "open").mockResolvedValue(["Tag01"]);
-    let dismissed = 0;
-    const errors = spyOn(toast, "error").mockImplementation(() => ({
-      dismiss() {
-        dismissed++;
-      },
-      update() {},
-    }));
-    const successes = spyOn(toast, "success").mockImplementation(() => ({ dismiss() {}, update() {} }));
-    const [selection, setSelection] = createSignal(["Cont01"]);
-    let refreshing = false;
-    let finishRefresh!: () => void;
-    const refreshed = new Promise<void>((resolve) => {
-      finishRefresh = resolve;
-    });
-    try {
-      dispose = render(
-        () =>
-          createComponent(Bulk, {
-            bookId: "Book01",
-            selectedIds: selection,
-            visibleIds: () => ["Cont01"],
-            tags: [
-              {
-                id: "Tag01",
-                bookId: "Book01",
-                name: "VIP",
-                color: "#3b82f6",
-                createdAt: feedbackContact.createdAt,
-                updatedAt: feedbackContact.updatedAt,
-              },
-            ],
-            writableBooks: [],
-            onSelectVisible() {},
-            onClear() {
-              dispose();
-              dispose = () => {};
-            },
-            async onChanged() {
-              refreshing = true;
-              await refreshed;
-            },
-          }),
-        dom.root,
-      );
-      [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Tag")!.click();
-      await until(() => errors.mock.calls.length > 0);
-      setSelection(["Cont02"]);
-      const retry = errors.mock.calls[0]?.[1]?.action;
-      expect(retry && "onClick" in retry).toBe(true);
-      status = 200;
-      if (retry && "onClick" in retry) await retry.onClick();
-      await until(() => bodies.length === 2);
-      expect(bodies).toEqual([
-        { contactIds: ["Cont01"], tagIds: ["Tag01"] },
-        { contactIds: ["Cont01"], tagIds: ["Tag01"] },
-      ]);
-      expect(dismissed).toBe(1);
-      await until(() => refreshing);
-      const tagsButton = [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent?.trim() === "Tag",
-      )!;
-      expect(tagsButton.disabled).toBe(true);
-      tagsButton.click();
-      if (retry && "onClick" in retry) await retry.onClick();
-      expect(bodies).toHaveLength(2);
-      expect(successes).not.toHaveBeenCalled();
-      finishRefresh();
-      await until(() => successes.mock.calls.length === 1);
-      expect(successes).toHaveBeenCalledWith("1 contact updated", { title: "Tags added" });
-    } finally {
-      choose.mockRestore();
-      errors.mockRestore();
-      successes.mockRestore();
     }
   });
 

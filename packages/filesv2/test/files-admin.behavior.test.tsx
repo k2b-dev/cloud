@@ -460,9 +460,10 @@ describe("Files administration on UI v2", () => {
     expect(dialog.textContent).not.toContain("Discarded author");
     expect(dialog.textContent).not.toContain("Earlier comment");
     expect(dialog.textContent).not.toContain("Earlier author");
-    expect(dialog.querySelector("tbody")?.textContent).toBe("");
-    expect(dialog.querySelectorAll("tbody tr")).toHaveLength(2);
-    expect(dialog.querySelector("tbody button")).toBeNull();
+    const pending = dialog.querySelector('.fa-events[aria-busy="true"]');
+    expect(pending?.querySelectorAll('[data-k2-part="Digest.Entry"]')).toHaveLength(0);
+    expect(pending?.querySelectorAll('[aria-hidden="true"] .fa-pending-event')).toHaveLength(2);
+    expect(pending?.querySelector("button")).toBeNull();
     expect(requests[1]!.input).toMatchObject({ query: { path: "new.txt" } });
     requests[1]!.resolve(Response.json([]));
     await flush();
@@ -473,8 +474,8 @@ describe("Files administration on UI v2", () => {
     const { dom } = await versions();
     const locator = { area: "cloud", kind: "users", name: "alice", path: "report.txt" };
     expect(requests[0]!.input).toEqual({ query: locator });
-    expect(lastDialog(dom).querySelector('table[aria-busy="true"]')).not.toBeNull();
-    // while the rows load only the table waits; the path is known and stands whole, never as a loading placeholder
+    expect(lastDialog(dom).querySelector('.fa-events[aria-busy="true"]')).not.toBeNull();
+    // while the rows load only the version history waits; the path is known and stands whole, never as a loading placeholder
     const path = lastDialog(dom).querySelector('[data-k2-part="Facts"]')!;
     expect(path.getAttribute("aria-busy")).toBeNull();
     expect(path.querySelector("[data-mono]")!.textContent).toBe("home/alice/report.txt");
@@ -486,7 +487,7 @@ describe("Files administration on UI v2", () => {
     expect(dialog.textContent).toContain("Old draft");
     dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.click();
     await flush();
-    expect(dialog.querySelector("tbody tr[data-sel]")).not.toBeNull();
+    expect(dialog.querySelector('[data-k2-part="Digest.Entry"][data-selected]')?.textContent).toContain("Old draft");
     const primary = () => buttonNamed(dialog, "Delete for good")!;
     const typed = [...dialog.querySelectorAll<HTMLInputElement>("input")].at(-1)!;
     typed.value = "report.txt";
@@ -603,7 +604,8 @@ describe("Files administration on UI v2", () => {
     requests[0]!.resolve(Response.json([version]));
     await flush();
     const dialog = lastDialog(dom);
-    const table = dialog.querySelector("table");
+    const row = dialog.querySelector('[data-k2-part="Digest.Entry"]');
+    expect(row?.textContent).toContain("Old draft");
     dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.click();
     const typed = [...dialog.querySelectorAll<HTMLInputElement>("input")].at(-1)!;
     typed.value = "home/alice/report.txt";
@@ -612,7 +614,7 @@ describe("Files administration on UI v2", () => {
     await flush();
     requests[1]!.resolve(Response.json({ deleted: true }));
     await settle();
-    expect(dialog.querySelector("table")).toBe(table);
+    expect(dialog.querySelector('[data-k2-part="Digest.Entry"]')).toBe(row);
     expect(dialog.querySelector('[data-k2-part="Loading"]')).toBeNull();
     expect(dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.disabled).toBe(true);
     requests[2]!.resolve(Response.json({ code: "unavailable", message: "private detail" }, { status: 503 }));
@@ -626,8 +628,8 @@ describe("Files administration on UI v2", () => {
     buttonNamed(dialog, "Try again")!.click();
     await flush();
     expect(dialog.querySelector('[data-k2-part="Notice"]')).toBe(notice);
-    expect(dialog.querySelector("table")).toBe(table);
-    expect(table?.textContent).toContain("Old draft");
+    expect(dialog.querySelector('[data-k2-part="Digest.Entry"]')).toBe(row);
+    expect(row?.textContent).toContain("Old draft");
     expect(dialog.querySelector('[data-k2-part="Loading"]')).toBeNull();
     requests[3]!.resolve(Response.json([]));
     await settle();

@@ -85,10 +85,10 @@ describe("Spaces detail planning rows", () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
     const dispose = await mount(dom, { canWrite: false });
-    const titles = () => Array.from(dom.root.querySelectorAll('section[aria-label="Blocked by"] .it-nm'), (title) => title.textContent);
+    const titles = () => Array.from(dom.root.querySelectorAll('section[aria-label="Depends on"] .it-nm'), (title) => title.textContent);
 
     expect(titles()).toEqual(["Step 1", "Step 2", "Step 3"]);
-    const toggle = Array.from(dom.root.querySelectorAll<HTMLButtonElement>('section[aria-label="Blocked by"] button')).find(
+    const toggle = Array.from(dom.root.querySelectorAll<HTMLButtonElement>('section[aria-label="Depends on"] button')).find(
       (button) => button.textContent?.trim() === "2 more",
     )!;
     expect(toggle.textContent?.trim()).toBe("2 more");
@@ -111,16 +111,16 @@ describe("Spaces detail planning rows", () => {
     // Four of the five listed blockers are open; the server counts six, two of them in a Space this reader cannot open.
     const dispose = await mount(dom, { canWrite: false, activeBlockerCount: 6 });
     const text = dom.root.textContent ?? "";
-    expect(text).toContain("Blocked by 6");
-    expect(text).not.toContain("Blocked by 4");
+    expect(text).toContain("6 open dependencies");
+    expect(text).not.toContain("4 open dependencies");
     expect(text).toContain("2 more blocking tasks you cannot open");
     dispose();
     dom.cleanup();
   });
 
-  test("an editor sees empty tags, priority and estimate as places to set them; a reader sees no empty rows", async () => {
+  test("a task always has an estimate and dependency row, even when a reader sees no tags or priority", async () => {
     // the properties as the frame's label column (item.port.css)
-    const labels = (dom: DomTestHarness) => Array.from(dom.root.querySelectorAll(".it-fl > dt"), (label) => label.textContent);
+    const labels = (dom: DomTestHarness) => Array.from(dom.root.querySelectorAll(".it-dfacts dt"), (label) => label.textContent);
     const empty = { priority: null, tags: [], estimatedDurationMinutes: null };
     const editor = createDomTestHarness();
     editor.root.className = "k2b-ui";
@@ -146,7 +146,8 @@ describe("Spaces detail planning rows", () => {
     const disposeReader = await mount(reader, { canWrite: false, item: empty });
     expect(labels(reader)).not.toContain("Tags");
     expect(labels(reader)).not.toContain("Priority");
-    expect(labels(reader)).not.toContain("Estimate");
+    expect(labels(reader)).toContain("Estimate");
+    expect(reader.root.querySelector('.it-deps[aria-label="Depends on"]')).not.toBeNull();
     disposeReader();
     reader.cleanup();
   });
@@ -178,7 +179,7 @@ describe("Spaces detail planning rows", () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
     const dispose = await mount(dom, { canWrite: false });
-    expect(dom.root.textContent).toContain("Blocked by 4");
+    expect(dom.root.textContent).toContain("4 open dependencies");
     expect(dom.root.textContent).not.toContain("cannot open");
     dispose();
     dom.cleanup();

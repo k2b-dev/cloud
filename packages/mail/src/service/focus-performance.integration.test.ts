@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import type { MailFocusView } from "../contracts";
@@ -102,7 +102,6 @@ suite("mail focus across large mailboxes", () => {
     "conversation_assignees",
   ];
   const suffix = crypto.randomUUID().slice(0, 8);
-  const userIds: string[] = [];
   const mailboxIds: string[] = [];
   let context: MailRequestContext;
 
@@ -114,7 +113,6 @@ suite("mail focus across large mailboxes", () => {
         RETURNING id
       `;
       if (!row) throw new Error(`Failed to create the ${role} user`);
-      userIds.push(row.id);
       return row.id;
     };
     const readerId = await createUser("reader");
@@ -257,31 +255,6 @@ suite("mail focus across large mailboxes", () => {
       await sql.unsafe(`ANALYZE mail.${table}`);
     }
   }, 300_000);
-
-  afterAll(async () => {
-    for (const mailboxId of mailboxIds) {
-      const access = await sql<{ access_id: string }[]>`SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid`;
-      // Only a partial index covers message_placements.message_id, so cascading from each deleted
-      // message would scan the whole table.
-      await sql`
-        DELETE FROM mail.message_placements placement
-        USING mail.message_contents message
-        WHERE placement.message_id = message.id AND message.mailbox_id = ${mailboxId}::uuid
-      `;
-      await sql`DELETE FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
-      const accessIds = access.map((row) => row.access_id);
-      if (accessIds.length > 0) {
-        await sql`DELETE FROM auth.access WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${accessIds}::jsonb))`;
-      }
-    }
-    if (userIds.length > 0) {
-      await sql`DELETE FROM auth.users WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${userIds}::jsonb))`;
-    }
-    if (mailboxIds.length > 0) {
-      // Leave statistics that match the emptied tables; later files would otherwise plan with those of the bulk load.
-      for (const table of analyzedTables) await sql.unsafe(`ANALYZE mail.${table}`);
-    }
-  }, 600_000);
 
   const expected = (shownMailboxes = MAILBOX_COUNT) => {
     const perMailbox = expectedMailboxCounts();

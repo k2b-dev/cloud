@@ -381,11 +381,6 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
     // The warning has priority; while it is open the hint waits behind it.
     hint.hidden = sessionWarningOpen();
     showHint(!hint.hidden);
-    const area = document.querySelector(".cloud-app-canvas [data-cloud-app-area]")?.getBoundingClientRect();
-    const x = area && area.width > 0 ? area.left + area.width / 2 : window.innerWidth / 2;
-    const y = area && area.height > 0 ? area.top + area.height / 2 : window.innerHeight / 2;
-    hint.style.setProperty("--cloud-privacy-hint-x", `${Math.round(x)}px`);
-    hint.style.setProperty("--cloud-privacy-hint-y", `${Math.round(y)}px`);
   };
   /** Keep unchanged covers in place: a layout read between removing and restoring a filter restarts its transition. */
   const reconcile = () => {

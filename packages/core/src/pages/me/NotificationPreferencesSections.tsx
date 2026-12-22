@@ -1,159 +1,130 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import type { UserNotificationPreference, UserNotificationPreferencesResponse } from "@k2b/cloud/contracts";
-import { mutation } from "@k2b/stdlib/solid";
-import { Button, Chip, Empty, Inline, Row, Section, Text, useLocale, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { listenPopState, navigate } from "@k2b/ssr/nav";
+import { optimistic, query } from "@k2b/stdlib/solid";
+import { Canvas, Empty, Illustration, Notice, Pane, useLocale, useToast } from "@k2b/ui/v2";
+import { defineListQuery, field, type ListQueryStateOf } from "@k2b/ui/v2/list-query";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
-import { notificationChannelAvailability, notificationChannelMeta } from "./notification-ui";
+import { useNotificationMessages } from "./notification-messages";
+import { NotificationTopics } from "./notifications.port";
 
-export type NotificationAppMeta = { id: string; name: string; icon: string; color?: string };
+export type NotificationAppMeta = { id: string; name: string };
 
-type PreferenceChange = { type: "set"; channels: string[] } | { type: "reset"; channels: string[] };
-
-/** One kind of notification: its channels as switches that save at once and return when the save fails. */
-const Preference = (props: { preference: UserNotificationPreference; availableChannels: string[] }) => {
-  const t = useAccountMessages();
-  const locale = useLocale();
-  const toast = useToast();
-  const excluded = new Set(props.preference.excludedChannels);
-  const required = new Set(props.preference.requiredChannels);
-  const available = new Set(props.availableChannels);
-  const [selected, setSelected] = createSignal(props.preference.selectedChannels.filter((channel) => !excluded.has(channel)));
-  const [customized, setCustomized] = createSignal(props.preference.customized);
-  const busy = () => updateMutation.loading();
-  const optionalChannels = [
-    ...new Set([...props.availableChannels, ...props.preference.recommendedChannels, ...props.preference.selectedChannels]),
-  ].filter((channel) => !required.has(channel));
-  const defaults = props.preference.recommendedChannels.filter((channel) => !required.has(channel) && !excluded.has(channel));
-
-  const updateMutation = mutation.create({
-    onBefore: () => ({ intent: { selected: selected(), customized: customized() } }),
-    mutation: async ([change]: [change: PreferenceChange], { abortSignal, intent }) => {
-      const previous = { selected: intent.selected, customized: intent.customized };
-      setSelected(change.channels);
-      setCustomized(change.type === "set");
-
-      try {
-        const endpoint = apiClient.me.notifications.preferences[":definitionId"];
-        const response =
-          change.type === "reset"
-            ? await endpoint.$delete({ param: { definitionId: props.preference.id } }, { init: { signal: abortSignal } })
-            : await endpoint.$put(
-                { param: { definitionId: props.preference.id }, json: { channels: change.channels } },
-                { init: { signal: abortSignal } },
-              );
-        const data = await response.json();
-        if (!response.ok) throw new Error(t().notificationPreferenceSaveFailed);
-        const saved = data as UserNotificationPreference;
-        setSelected(saved.selectedChannels);
-        setCustomized(saved.customized);
-        toast(t().notificationPreferenceSaved, { status: "ok" });
-      } catch (error) {
-        if (abortSignal.aborted) throw error;
-        setSelected(previous.selected);
-        setCustomized(previous.customized);
-        throw error;
-      }
-    },
-    onError: (_error, _context, run) => toast(t().notificationPreferenceSaveFailed, { status: "bad", retry: () => void run.retry() }),
-  });
-  const update = async (change: PreferenceChange) => updateMutation.mutate([change]);
-  const toggle = (channel: string, enabled: boolean) =>
-    void update({
-      type: "set",
-      channels: enabled ? [...new Set([...selected(), channel])] : selected().filter((value) => value !== channel),
-    });
-  const availability = (channel: string) =>
-    notificationChannelAvailability(available.has(channel), locale(), excluded.has(channel) ? props.preference.excludedReason : undefined);
-  /** What the dimmed channels need, in one quiet line under the switches. */
-  const reasons = () =>
-    [
-      ...(props.preference.requiredChannels.length > 0 ? [t().requiredChannelDescription] : []),
-      ...new Set(optionalChannels.map((channel) => availability(channel).description).filter((reason): reason is string => !!reason)),
-    ].join(" ");
-
-  // k2b-ui gap: `Setting` (#4223) keeps the name column at least 240 px wide at 1024 and on the phone; a row wraps it.
-  // The kind's channels as chips to press at the row's end; a channel the app always uses stands as a plain tag.
-  return (
-    <Row
-      lines={
-        reasons()
-          ? [props.preference.label, props.preference.description, reasons()]
-          : [props.preference.label, props.preference.description]
-      }
-      meta={customized() ? t().customized : undefined}
-      end={
-        <Inline>
-          <For each={props.preference.requiredChannels}>
-            {(channel) => (
-              <Chip tag icon={notificationChannelMeta(channel, locale()).icon.replace(/^ti ti-/, "")}>
-                {t().requiredChannel({ label: notificationChannelMeta(channel, locale()).label })}
-              </Chip>
-            )}
-          </For>
-          <For each={optionalChannels}>
-            {(channel) => {
-              const on = () => !excluded.has(channel) && selected().includes(channel);
-              const usable = () => !busy() && !excluded.has(channel) && availability(channel).enabled;
-              return (
-                // on or off in words and symbol too, not only in the tint
-                <Chip icon={on() ? "check" : "minus"} pressed={on()} onClick={usable() ? () => toggle(channel, !on()) : undefined}>
-                  {(on() ? t().channelOn : t().channelOff)({ channel: notificationChannelMeta(channel, locale()).label })}
-                </Chip>
-              );
-            }}
-          </For>
-          <Show when={props.preference.requiredChannels.length === 0 && optionalChannels.length === 0}>
-            <Text muted type="meta">
-              {t().noDeliveryChannel}
-            </Text>
-          </Show>
-          <Show when={customized()}>
-            <Button
-              variant="ghost"
-              icon="restore"
-              label={t().useAppDefault}
-              disabled={busy()}
-              mutation={updateMutation}
-              failed={false}
-              action={() => void update({ type: "reset", channels: defaults })}
-            />
-          </Show>
-        </Inline>
-      }
-    />
-  );
-};
-
-/** Notifications › one section per app with the kinds of notifications it sends. */
 export default function NotificationPreferencesSections(props: {
   initial: UserNotificationPreferencesResponse;
   apps: NotificationAppMeta[];
+  path: string;
 }) {
   const t = useAccountMessages();
-  const appMetadata = new Map(props.apps.map((app) => [app.id, app]));
-  const groups = [...new Set(props.initial.definitions.map((definition) => definition.appId))]
-    .map((appId) => ({
-      app: appMetadata.get(appId) ?? { id: appId, name: appId, icon: "ti ti-app-window" },
-      definitions: props.initial.definitions.filter((definition) => definition.appId === appId),
-    }))
-    .sort((left, right) => left.app.name.localeCompare(right.app.name));
+  const labels = useNotificationMessages();
+  const locale = useLocale();
+  const toast = useToast();
+  const endpoint = apiClient.me.notifications.preferences;
+  const preferences = query.create({
+    source: () => true,
+    initial: { source: true, data: props.initial },
+    load: async (_, { abortSignal }) => {
+      const response = await endpoint.$get(undefined, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(labels().refreshFailed);
+      return response.json();
+    },
+  });
+  const failed = createMemo<boolean>((previous) => !!preferences.error() || (previous && preferences.refreshing()), false);
+  const changes = optimistic.create<UserNotificationPreference>({
+    key: (item) => item.id,
+    onError: (_, failure) => toast(t().notificationPreferenceSaveFailed, { status: "bad", retry: () => void failure.retry() }),
+  });
+
+  // One reversible change per topic. Filtering a row out must not discard its save or restore stale switches.
+  const update = (item: UserNotificationPreference, channels: string[] | null) => {
+    const selectedChannels =
+      channels ??
+      item.recommendedChannels.filter((channel) => !item.requiredChannels.includes(channel) && !item.excludedChannels.includes(channel));
+    changes.change(item.id, { selectedChannels, customized: channels !== null }, async (signal) => {
+      const param = { definitionId: item.id };
+      const target = endpoint[":definitionId"];
+      const response =
+        channels === null
+          ? await target.$delete({ param }, { init: { signal } })
+          : await target.$put({ param, json: { channels } }, { init: { signal } });
+      if (!response.ok) throw new Error(t().notificationPreferenceSaveFailed);
+      const saved = await response.json();
+      toast(t().notificationPreferenceSaved, { status: "ok" });
+      void preferences.invalidate();
+      return { selectedChannels: saved.selectedChannels, customized: saved.customized };
+    });
+  };
+
+  const names = new Map(props.apps.map((app) => [app.id, app.name]));
+  const snapshot = () => preferences.data() ?? props.initial;
+  const definitions = createMemo(() => new Map(snapshot().definitions.map((item) => [item.id, item])));
+  const apps = createMemo(() =>
+    [...new Set(snapshot().definitions.map((item) => item.appId))]
+      .map((value) => ({ value, label: names.get(value) ?? value }))
+      .sort((a, b) => a.label.localeCompare(b.label, locale())),
+  );
+  const topics = createMemo(() =>
+    defineListQuery({
+      key: "account-notifications",
+      fields: { app: field.choice({ label: labels().app, options: apps(), multiple: false }) },
+      search: { label: labels().search },
+      sort: { fixed: { field: "app", direction: "asc", label: labels().app } },
+    }),
+  );
+  const [path = "/me/notifications", ...parameters] = props.path.split("?");
+  const [search, setSearch] = createSignal(parameters.join("?"));
+  const filters = createMemo(() => topics().parse(search()).state);
+  const apply = (next: ListQueryStateOf<ReturnType<typeof topics>> | undefined, replace = false) => {
+    if (!next) return;
+    const params = topics().serialize(next).toString();
+    if (params === search()) return;
+    setSearch(params);
+    navigate(params ? `${path}?${params}` : path, { replace, state: history.state, scroll: "manual", viewTransition: false });
+  };
+  onMount(() => onCleanup(listenPopState(({ url }) => setSearch(url.searchParams.toString()))));
+  const visible = createMemo(() => {
+    const {
+      filters: { app },
+      search,
+    } = filters();
+    const term = search?.trim().toLocaleLowerCase(locale());
+    const groups = new Map<string, string[]>();
+    for (const item of definitions().values()) {
+      if (app && app !== item.appId) continue;
+      const name = names.get(item.appId) ?? item.appId;
+      if (term && ![name, item.label, item.description].some((text) => text.toLocaleLowerCase(locale()).includes(term))) continue;
+      const ids = groups.get(item.appId) ?? [];
+      ids.push(item.id);
+      groups.set(item.appId, ids);
+    }
+    return groups;
+  });
+
   return (
-    <Show when={groups.length > 0} fallback={<Empty icon="bell-off" text={t().noConfigurableNotifications} />}>
-      <For each={groups}>
-        {(group) => (
-          <Section
-            icon={group.app.icon.replace(/^ti ti-/, "")}
-            color={group.app.color}
-            title={group.app.name}
-            count={group.definitions.length}
-          >
-            <For each={group.definitions}>
-              {(preference) => <Preference preference={preference} availableChannels={props.initial.availableChannels} />}
-            </For>
-          </Section>
-        )}
-      </For>
-    </Show>
+    <Pane label={t().notifications}>
+      <Show when={apps().length} fallback={<Empty illustration={<Illustration name="done" />} text={t().noConfigurableNotifications} />}>
+        <Show when={failed()}>
+          <Notice tone="bad" actions={[{ icon: "refresh", label: labels().retry, onClick: () => void preferences.refresh() }]}>
+            {labels().refreshFailed}
+          </Notice>
+        </Show>
+        <Canvas label={t().notifications}>
+          <NotificationTopics
+            apps={apps()}
+            search={filters().search ?? ""}
+            app={filters().filters.app}
+            onSearch={(value) => apply(topics().set(filters(), "q", value), true)}
+            onApp={(value) => apply(value ? topics().set(filters(), "app", value) : topics().clear(filters(), "app"))}
+            clear={() => apply(topics().reset())}
+            groups={visible()}
+            item={(id) => changes.item(definitions().get(id)!)}
+            available={snapshot().availableChannels}
+            pending={changes.pending}
+            update={update}
+          />
+        </Canvas>
+      </Show>
+    </Pane>
   );
 }

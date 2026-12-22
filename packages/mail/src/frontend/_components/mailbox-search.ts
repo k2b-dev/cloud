@@ -104,10 +104,10 @@ export function createMailboxSearch(props: {
     const url = mailRouteUrl(href);
     return `${url.pathname}${url.search}`;
   };
-  const requestRoute = (href: string, replace?: boolean) => {
+  const requestRoute = (href: string) => {
     const route = routeKey(href);
     requestedRoute = route;
-    void Promise.resolve(props.onOpenHref(href, replace)).then(() => {
+    void Promise.resolve(props.onOpenHref(href, true)).then(() => {
       // Settled without a newer request, also when it failed or showed the same route again: nothing is on its way.
       if (requestedRoute !== route) return;
       requestedRoute = null;
@@ -182,11 +182,10 @@ export function createMailboxSearch(props: {
     } else focusInput();
     const currentUrl = requestUrl();
     if (currentUrl.searchParams.has("q")) {
-      // A new history entry, so Back after clearing returns to the search instead of repeating the starting view.
       requestRoute(buildMailSearchClearHref(currentUrl));
     } else if (quickSearchPending) {
       // Supersede the pending search before it can put the cleared text back.
-      requestRoute(`${currentUrl.pathname}${currentUrl.search}`, true);
+      requestRoute(`${currentUrl.pathname}${currentUrl.search}`);
     }
   };
 
@@ -214,9 +213,6 @@ export function createMailboxSearch(props: {
   };
   const applyQuickSearch = (query: string, fields: MailQuickSearchField[]) => {
     const currentUrl = requestUrl();
-    // Decided when the search runs, not per key: a search session adds one history entry, also while its first
-    // search is still on its way when the next key is typed.
-    const replace = currentUrl.searchParams.has("q");
     const normalizedQuery = query.trim();
     if (!normalizedQuery) {
       clearSearch();
@@ -244,7 +240,7 @@ export function createMailboxSearch(props: {
     // field that no longer holds its text.
     if (href === `${currentUrl.pathname}${currentUrl.search}` && !quickSearchPending) return;
     quickSearchPending = true;
-    requestRoute(href, replace);
+    requestRoute(href);
   };
 
   const quickSearch = timed.debounce((query: string, fields: MailQuickSearchField[]) => applyQuickSearch(query, fields), 300);
@@ -349,7 +345,8 @@ export function createMailboxSearch(props: {
     manualMode = false;
     setOpened(false);
     releaseHeight();
-    void props.onOpenHref(href);
+    // A saved view is a destination. Applying or clearing filters edits the current list.
+    void props.onOpenHref(href, result.action !== "saved");
   };
 
   return {

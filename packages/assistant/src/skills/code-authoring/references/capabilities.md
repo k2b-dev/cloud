@@ -87,13 +87,13 @@ Queries: `mail.attachment.content.read`, `mail.attachment.read`, `mail.attachmen
 | --- | --- | --- | --- | --- | --- |
 | `mail.conversation.assign` | `mail.mailbox(id).conversation.assign` | Assign conversation | mail.mailbox | — | admin approval |
 | `mail.conversation.assign.batch` | `mail.mailbox(id).conversation.assign.batch` | Assign conversations | mail.mailbox | — | admin approval |
-| `mail.conversation.comment.create` | `mail.mailbox(id).conversation.comment.create` | Create internal comment | mail.mailbox | required | admin approval |
 | `mail.conversation.comment.delete` | `mail.mailbox(id).conversation.comment.delete` | Delete internal comment | mail.mailbox | required | never |
 | `mail.conversation.comment.update` | `mail.mailbox(id).conversation.comment.update` | Update internal comment | mail.mailbox | — | never |
 | `mail.conversation.keep` | `mail.mailbox(id).conversation.keep` | Keep conversation | mail.mailbox | — | admin approval |
 | `mail.conversation.keep.release` | `mail.mailbox(id).conversation.keep.release` | Stop keeping conversation | mail.mailbox | required | never |
 | `mail.conversation.mark` | `mail.mailbox(id).conversation.mark` | Mark email conversation | mail.mailbox | required | admin approval |
 | `mail.conversation.move` | `mail.mailbox(id).conversation.move` | Move email conversation | mail.mailbox | required | admin approval |
+| `mail.conversation.note.create` | `mail.mailbox(id).conversation.note.create` | Create internal note | mail.mailbox | required | admin approval |
 | `mail.conversation.reference.ensure` | `mail.mailbox(id).conversation.reference.ensure` | Ensure conversation reference | mail.mailbox | required | admin approval |
 | `mail.conversation.reminder.cancel` | `mail.mailbox(id).conversation.reminder.cancel` | Cancel personal reminder | mail.mailbox | — | automatic |
 | `mail.conversation.reminder.set` | `mail.mailbox(id).conversation.reminder.set` | Set personal reminder | mail.mailbox | — | automatic |
@@ -102,7 +102,6 @@ Queries: `mail.attachment.content.read`, `mail.attachment.read`, `mail.attachmen
 | `mail.conversation.status.set.batch` | `mail.mailbox(id).conversation.status.set.batch` | Update the status of conversations | mail.mailbox | — | admin approval |
 | `mail.conversation.status.update` | — | Update conversation status | mail.mailbox | — | not in the SDK |
 | `mail.conversation.status.update.batch` | — | Update the status of conversations | mail.mailbox | — | not in the SDK |
-| `mail.conversation.summary.write` | `mail.mailbox(id).conversation.summary.write` | Write automated conversation summary | mail.mailbox | required | admin approval |
 | `mail.conversation.tag.update` | `mail.mailbox(id).conversation.tag.update` | Update conversation tags | mail.mailbox | — | admin approval |
 | `mail.delivery.cancel` | `mail.mailbox(id).delivery.cancel` | Cancel delivery | mail.mailbox | required | never |
 | `mail.draft.attachment.import.v1` | `mail.mailbox(id).draft.attachment.import.v1` | Attach a file to a draft | mail.mailbox | required | admin approval |

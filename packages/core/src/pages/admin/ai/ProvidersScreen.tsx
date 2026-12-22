@@ -1,6 +1,6 @@
 import type { AiModel, AiModelSlot, AiModelVariant, AiProvider } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { refreshCurrentPath, replaceUrl, swapPage } from "@k2b/ssr/nav";
 import {
   Bar,
   Button,
@@ -10,6 +10,7 @@ import {
   Empty,
   Facts,
   Failed,
+  Illustration,
   Input,
   type NavProps,
   Pane,
@@ -83,7 +84,7 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
     setAdding(dialog);
     const params = new URLSearchParams(window.location.search);
     params.delete("o");
-    window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params.toString()}`);
+    replaceUrl(`${window.location.pathname}?${params.toString()}`);
   });
 
   /** A provider's model counts and the classes and tools its models fill, counted on the server. */
@@ -102,16 +103,20 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
     const params = new URLSearchParams(window.location.search);
     if (text.trim()) params.set("mq", text.trim());
     else params.delete("mq");
-    navigateTo(`${window.location.pathname}?${params}`);
+    void swapPage(`${window.location.pathname}?${params}`, { replace: true });
   };
   const assignments = () =>
     Object.fromEntries(Object.entries(data().overview.assignments).map(([slot, entry]) => [slot, entry.variantId])) as Partial<
       Record<AiModelSlot, string | null>
     >;
-  const price = (model: AiModel) =>
-    model.pricing
-      ? `${aiMoney(locale(), model.pricing.inputPerMillion, "EUR", 2)} / ${aiMoney(locale(), model.pricing.outputPerMillion, "EUR", 2)}`
-      : "";
+  const price = (model: AiModel) => {
+    const unit = data().accountingUnit;
+    if (!unit || !model.pricing) return "";
+    const rate = (value: number) => aiMoney(locale(), value, unit, 6);
+    return "audioPerSecond" in model.pricing
+      ? rate(model.pricing.audioPerSecond) + " / s"
+      : rate(model.pricing.inputPerMillion) + " / " + rate(model.pricing.outputPerMillion);
+  };
   const kindLabel = (model: AiModel) =>
     model.kind === "transcription"
       ? t().kindAudio
@@ -365,12 +370,16 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
 
   const failedDetail = () => (
     <Pane detail label={t().loadFailTitle} back={{ label: aiSectionLabel(locale(), "providers"), href: providersHref }}>
-      <Failed text={`${t().loadFailTitle}. ${t().loadFailSub}`} onRetry={() => window.location.reload()} />
+      <Failed
+        illustration={<Illustration name="error" />}
+        text={`${t().loadFailTitle}. ${t().loadFailSub}`}
+        onRetry={() => void refreshCurrentPath()}
+      />
     </Pane>
   );
-  const goneDetail = (text: string, back: { label: string; href: string }) => (
+  const goneDetail = (text: string, back: { label: string; href: string }, action: string) => (
     <Pane detail label={text} back={back}>
-      <Empty icon="plug-off" text={text} action={{ label: back.label, href: back.href }} />
+      <Empty illustration={<Illustration name="missing" />} text={text} inlineAction={{ label: action, href: back.href }} />
     </Pane>
   );
 
@@ -380,13 +389,13 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
     const entry = summary();
     const full = provider();
     const back = { label: aiSectionLabel(locale(), "providers"), href: providersHref };
-    if (!entry || !full) return goneDetail(t().providerMissing, back);
+    if (!entry || !full) return goneDetail(t().providerMissing, back, t().backToProviders);
     const toProvider = { label: entry.label, href: providerHref(entry.id) };
     if (data().open.connection)
       return <ConnectionDetail provider={full} back={toProvider} onDelete={() => setRemoving({ kind: "provider", provider: full })} />;
     if (data().open.m) {
       const model = data().model;
-      if (!model) return goneDetail(t().modelMissing, toProvider);
+      if (!model) return goneDetail(t().modelMissing, toProvider, t().backToModels);
       return (
         <ModelDetail
           provider={full}
@@ -480,6 +489,7 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
           <Show when={variant()} keyed>
             {(current) => (
               <VariantDialog
+                unit={data().accountingUnit}
                 open
                 onClose={() => setVariant(null)}
                 model={open().model}

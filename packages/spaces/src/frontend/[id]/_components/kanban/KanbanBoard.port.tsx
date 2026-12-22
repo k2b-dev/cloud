@@ -1,5 +1,6 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
+import { Link } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import {
   type DndBuildIntentContext,
@@ -28,7 +29,7 @@ import { hexColor } from "@/frontend/lib/color";
 import { deadlineDayKey, formatDeadline, formatDueDay } from "@/presentation/deadline";
 import { isTaskOverdue } from "@/task-overdue";
 import { spaceCommandMessages } from "../../../../commands";
-import { getDetailItemFromUrl, shouldHandleDetailClick, subscribeToDetailSelection } from "../../../lib/detail";
+import { getDetailItemFromUrl, subscribeToDetailSelection } from "../../../lib/detail";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { defaultFilter, type FilterState, hasActiveFilters } from "../filter/types";
@@ -1858,17 +1859,14 @@ export default function KanbanBoard(props: Props) {
                                         </Tools>
                                       </span>
                                     </Show>
-                                    <a
+                                    <Link
                                       data-spaces-kanban-card
                                       data-bucket-key={key}
                                       data-item-id={id}
                                       aria-keyshortcuts={props.canWrite ? "Enter M D" : "Enter"}
                                       aria-describedby={cardMetaId(id)}
                                       href={buildItemUrl(props.baseUrl, id)}
-                                      onClick={(event) => {
-                                        if (!shouldHandleDetailClick(event, event.currentTarget)) return;
-                                        event.preventDefault();
-                                        const href = buildItemUrl(props.baseUrl, id);
+                                      onNavigate={({ href }) => {
                                         setSelectedItemId(id);
                                         requestSpacesRouteNavigation(href, { scroll: "preserve" });
                                       }}
@@ -1881,7 +1879,7 @@ export default function KanbanBoard(props: Props) {
                                       <p class="sp-kt" classList={{ "sp-done": !!item().completedAt }}>
                                         {item().title}
                                       </p>
-                                    </a>
+                                    </Link>
 
                                     {/* A sibling of the link: the line of facts describes it, and the claim beside it is a button. */}
                                     <div data-spaces-kanban-card-footer class="sp-km">

@@ -1,4 +1,4 @@
-import { AccessMemberSchema, CloudResourceViewSchema } from "@k2b/cloud/contracts";
+import { CloudResourceViewSchema } from "@k2b/cloud/contracts";
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import { z } from "zod";
 import {
@@ -143,7 +143,6 @@ const SpacesWorkspaceStateSchema = z.discriminatedUnion("kind", [
     isAdmin: z.boolean(),
     canWrite: z.boolean(),
     /** Whether the person may read who has access: only with access of their own, never through public access alone. */
-    accessVisible: z.boolean(),
     query: z.string(),
     icalBaseUrl: z.string(),
     eventCursor: z.string().nullable(),
@@ -167,7 +166,6 @@ const SpacesWorkspaceStateSchema = z.discriminatedUnion("kind", [
     calendarOverdue: CalendarOverdueSchema.optional(),
     selectedItemDetail: SpaceItemDetailSchema.nullable(),
     /** Who has access, read with the open item so its first picture shows the list; null without an open item or access. */
-    accessMembers: z.array(AccessMemberSchema).nullable().optional(),
     wormholes: z.array(SpaceWormholeSchema),
   }),
 ]);

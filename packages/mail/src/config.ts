@@ -30,7 +30,7 @@ export const app = defineApp({
   },
   appearance: { accent: "#0f766e", background: { from: "#0f766e", to: "#2563eb", angle: 135 } },
   basePath: "/app/mail",
-  pageSwap: ["/app/mail/:mailboxId/code"],
+  pageSwap: ["/app/mail", "/admin/mail"],
   baseUrl: "http://app-mail:3000",
   adminHref: "/admin/mail",
   nav: {
@@ -45,6 +45,20 @@ export const app = defineApp({
   skills: SKILLS,
   settings: {
     ...MAIL_CONTACT_DIRECTORY_SETTINGS,
+    "mail.storage_bucket": {
+      kind: "storage_bucket",
+      label: "Mail object storage",
+      description:
+        "Private bucket for Mail files. Run the storage check and activate the target separately. This selection never moves existing files.",
+      presentation: {
+        translations: {
+          de: {
+            label: "Objektspeicher für Mail",
+            description: "Privater Bucket für Mail-Dateien. Ziel gesondert prüfen und aktivieren. Diese Auswahl verschiebt keine Dateien.",
+          },
+        },
+      },
+    },
     "mail.workflow_ai_body_max_chars": {
       kind: "number",
       default: 20000,

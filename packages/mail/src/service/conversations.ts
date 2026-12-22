@@ -11,7 +11,6 @@ import { actorRefFromRequest, type MailRequestContext } from "./auth";
 import { writeConversationAssignees } from "./collaboration";
 import { keepCarriesOver, recordCarriedKeep } from "./conversation-keeps";
 import { mergeConversationReferencesInTransaction } from "./conversation-reference";
-import { discardConversationSummaries } from "./conversation-summary-lifecycle";
 import { isUnsentOutboundMessage } from "./conversation-timeline";
 import { deriveConversationWorkState, isAutomaticSubmission } from "./conversation-work-state";
 import { databaseErrorCode, databaseErrorConstraint } from "./database-errors";
@@ -500,7 +499,6 @@ export const mergeConversations = async ({
         SET conversation_id = ${target.id}::uuid
         WHERE conversation_id = ${source.id}::uuid
       `;
-      await discardConversationSummaries(tx, { mailboxId, conversationId: source.id });
       await tx`DELETE FROM mail.conversations WHERE id = ${source.id}::uuid`;
 
       const actor = actorIdentity(params.context);

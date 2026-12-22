@@ -208,7 +208,7 @@ databaseSuite()("Code database owner capacity and export", () => {
     // The day is the database's; yesterday and another Code never count.
     const [period] = await sql<{ day: string }[]>`SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day`;
     const day = period!.day;
-    const limitUsd = CODE_SETTINGS["core.code.ai_daily_budget_usd"].default;
+    const limit = CODE_SETTINGS["core.code.ai_daily_budget_usd"].default;
     await sql`DELETE FROM code.ai_daily_budget`;
     await sql`INSERT INTO code.ai_daily_budget(day,scope_kind,scope_key,reference_cost) VALUES
       (${day}::date,'code',${id},0.1),(${day}::date-1,'code',${id},0.4),(${day}::date,'code',${other},0.3),(${day}::date,'owner','["person"]',0.2)`;
@@ -222,8 +222,9 @@ databaseSuite()("Code database owner capacity and export", () => {
       await call(other, "0.5");
       for (const caller of [ownerId, readerId])
         expect((await readCodeDetails(id, createCodeResourceContext(context(caller)))).code.ai).toEqual({
-          spentUsd: 0.12,
-          limitUsd,
+          spent: 0.12,
+          unit: "EUR",
+          limit,
         });
       const meter = await meterSql();
       try {
@@ -240,8 +241,9 @@ databaseSuite()("Code database owner capacity and export", () => {
       // A priced call without a known cost: admission refuses the Code's chat runs, so no number is shown.
       await call(id, null);
       expect((await readCodeDetails(id, createCodeResourceContext(context(ownerId)))).code.ai).toEqual({
-        spentUsd: null,
-        limitUsd,
+        spent: null,
+        unit: "EUR",
+        limit,
       });
     } finally {
       timeZone.mockRestore();

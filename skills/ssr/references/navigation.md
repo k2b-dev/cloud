@@ -32,6 +32,7 @@ Rules:
 - without `onNavigate`, `Link` keeps native document navigation, or a page swap when one is installed; `replace` and `scroll` only apply to enhanced clicks
 - with `onNavigate`, update island state or load data first, then call `nav.push()`, `nav.replaceWith()`, or `nav.fallback()`
 - when using `nav.push()`, subscribe with `listenPopState()` and restore island state from the URL on Back/Forward
+- when closing a menu first requires a history traversal, use `beforeNavigate={closeMenu}` and await the return there. Progress starts on click. Return `false` to cancel and clear it. A newer action takes precedence while the menu closes
 - rejected async `onNavigate` callbacks fall back to full document navigation
 - same-document hash links retain native scrolling unless `onNavigate` takes ownership
 - relative links follow `document.baseURI`; cross-origin `navigate()` calls use full document navigation
@@ -39,6 +40,30 @@ Rules:
 - use `data-scroll-preserve="stable-key"` for scroll containers that should keep position
 - do not pass `onNavigate` from a server page into an island prop; define navigation callbacks inside the island/client component
 
+
+## Bind a query to history
+
+Call `createNavigation({ source, setSource, href, ready, error })` inside the island.
+Keep the query's existing source signal, data and error. The `ready` accessor checks
+that fresh data for the requested source is visible. Use `navigation.navigate(next)`
+for a selection and `navigation.navigate(next, { replace: true })` for filters.
+Call `navigation.follow(url => parse(url))` once, returning `undefined` outside
+the island's URLs. Show `navigation.failed()?.error` with its `retry` action.
+Use `navigation.cancel()` to return to the visible result. If another control
+interrupts an unfinished Back or Forward, the visible result keeps its address.
+For already applied query or fragment state on this page use `replaceUrl(href)`.
+
+Pass `nav.signal` to reads in `Link` and check for abort before applying them.
+For an imperative change outside a link use `beginNavigation()` and always
+`finish()` the intent in a finally block. A traversal has its own
+`event.beginNavigation()` that keeps the scroll replay. Islands coordinating
+independent panes can contribute their explicit pending state with
+`trackNavigation(pending)`. Hosts observe `data-nav-pending` on the document
+element for island navigation and on the shell for swaps. Keep background
+refreshes quiet. A container with `data-nav-transition="none"` starts enhanced
+links without capturing a view transition. On the navigation shell this
+setting also covers links in portals and `navigate()`. An explicit
+`viewTransition` takes precedence.
 
 ## Swap server-rendered pages
 
@@ -61,6 +86,8 @@ onMount(() => onCleanup(installPageSwap()));
 - in a swap host, the loader imports modules used only outside the column first; a module with any instance in the column loads with the column (importing it mounts every instance), so an installer outside the column precedes column islands that write history; use the installer island only outside the column; `listenPopState()` remains safe in either order
 - `data-nav-shell` is an opaque signature; a fetched page with a different one loads as a document, so put app, user, locale, layout kind, and build into it
 - `data-nav-scope` is a path prefix (`/demo` takes `/demo/x`, not `/demobox`); `data-nav-root` is the replaced column; `data-nav-attributes` lists shell attributes the fetched page sets or removes
+- `data-nav-exclude` on the shell lists space-separated path prefixes inside the scope that use a separate document. Presses and clicks on these paths stay native.
+- Put `data-nav-replace` on a GET search form and its clear link to update the current history entry. Use hidden inputs for retained filters. Named submit buttons, submit overrides, file transfers and destinations outside the shell keep native behavior.
 - `data-nav-document` on a link keeps document navigation; mark in-scope links to non-HTML resources with it or `download`, otherwise the server receives the request twice (the swap fetch, then the document); prevented clicks, modifier keys, `target`, `download`, `rel="external"`, other origins, and same-page hash links stay native too
 - the swap loads the new page's island modules before it disposes the old islands; then it pushes history, replaces the column, sets title and attributes, mounts, focuses the first rendered heading (headings hidden by CSS are skipped; when the person moved the focus during the load to a connected element outside the column, other than `body`, it stays there), and announces the title; island cleanups should not navigate
 - a `swapPage()` called from a focused single-line text field of the column (Enter in a search) keeps that field when it still has focus at the commit: the only field of the new page with the same `type`, `name`, `aria-label` and `aria-labelledby` text (the trimmed, joined text of the elements it names) takes its text, selection and the focus instead of the heading; its place never decides, and unnamed fields, fields whose `aria-labelledby` names a missing element, passwords, `autocomplete="off"` (the field's own or its form's), or a field that is not unique by that identity on either page carry nothing; links, Back and Forward, and refreshes never carry a field; the commit waits for an input method's `compositionend`; the island hears an `input` event only for words typed since the swap started
@@ -69,7 +96,7 @@ onMount(() => onCleanup(installPageSwap()));
 - `installPageSwap({ generationCookie })` makes every swap (first try, retry, Back/Forward, soft refresh) commit only while the page's `Nav-Generation` header equals that cookie (both missing counts as equal); otherwise it loads the document once (reason `session`). The server gives the cookie a new value with every session change
 - `installPageSwap({ generationCookie, prefetch: true })` starts a swappable link's request on press (mouse, pen, touch), not at the click: only the activation of the pressed link uses the answer, within 2 s, with every check. Hover and focus fetch nothing; presses with Ctrl/Cmd/Shift/Alt or another button start nothing. The server sends the session generation each page was rendered under as `Nav-Generation` and gives the cookie `generationCookie` a new value with every session change; an early answer commits only while both are equal (no header or no cookie: never). A non-GET `fetch()`/`XMLHttpRequest` (start and end), a form submission or a bfcache return in this tab also drops it, even after the click took it; the swap then fetches again. Never for the shown page, inside `data-nav-prefetch="off"`, for `Link` with `onNavigate`, or on data saver and 2G. Early requests send `Purpose: prefetch`. A right revoked within the ~100 ms press is the same race as any navigation in flight
 - the head stays: title and `<meta name="description">` follow the fetched page; nav compares only `<base>`, the stylesheet links and `<html lang>`/`dir`, so put every other head difference (inline styles, viewport, canonical links, scripts) into the shell signature
-- `swapPage(href, { replace })` swaps from code
+- `swapPage(href, { replace })` swaps from code and replaces the current entry by default when the URL is identical
 - `refreshCurrentPath()` in a swap scope is a soft refresh after a change: the column updates in place (no history entry, no ask), keeps scroll, focus, open dialogs and islands with unchanged props. Put `data-key` on each element that shows one record: keyed siblings match by key and move with their nodes, the rest by place; duplicate sibling keys match by place only. An island holding work (typed text, dirty `protectUnsavedInput()` editor, IME composition) never renders again: in a keyed record it keeps its older data, elsewhere the refresh is deferred. Work outside a keyed record that would move, whose surrounding server text changed, or that sits among duplicate keys, and work in a leaving node, defer the whole refresh: nothing changes, `window` gets `ssr:nav-refresh-deferred` (`detail: { root }`), and nav refreshes again by itself once the work ends (checked each second and on `focusout`, `change`, `compositionend`); it never starts during a pending swap and any navigation or history write ends it. Inside an island with `protectUnsavedInput()` its `dirty()` decides what is unsaved (a saved draft that stays in its field is no work); elsewhere a field counts while its text differs from the server markup. Resolves with `"refreshed" | "deferred" | "loaded"` (type `RefreshOutcome`); a failure loads the document. Outside a swap it loads the document
 - `window` receives `ssr:nav-swapped` once per committed push, replace, Back or Forward, with `detail: { root }` for the inserted column, after mount, scroll, focus and announcement; failures and document loads emit nothing, and listener errors never trigger a document load
 - inline scripts in the fetched page do not run; keep page data in island props

@@ -1,12 +1,13 @@
+import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Band, Button, Empty, Failed, Icon, List, Loading, Menu, Notice, Row, Section, Text } from "@k2b/ui/v2";
-import { type Accessor, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { type ActivityEntry, Band, Button, Digest, Empty, Failed, Icon, Illustration, Loading, Menu, Notice, Section } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { isMailActivityKind, MAIL_ACTIVITY_KINDS, type MailActivityKind } from "../../../mail-activity-kinds";
 import { EMPTY_MAIL_EVENTS_FILTER, type MailEventsFilter, mailEventsFiltered, mailEventsHref } from "../../../mail-events-route";
 import type { LocalTag } from "../../../service/local-tags";
 import type { MailEventsPage } from "../../../service/workspace";
-import type { MailEventsFeedState } from "../MailEventsFeed";
+import type { MailEventsFeedState } from "../mail-event-pages";
 import { mailEventsMessages } from "../mail-events-messages";
 import { type PresentedMailEvent, presentMailEvents } from "../mail-events-presentation";
 import type { MailV2Text } from "./mail-v2-messages";
@@ -130,7 +131,7 @@ export function MailEventsFiltersV2(props: MailEventsFilterProps) {
 
 /**
  * The mailbox's Events on UI v2: who assigned, sent, drafted, completed, commented, and what automations did, newest
- * first, one section per day. The pages are the workspace's feed (`createMailEventsFeed`, shared with v1), so opening a
+ * first, one section per day. The pages are the workspace's feed (`createMailEventsFeed`, held by the controller), so opening a
  * conversation beside the feed keeps what was loaded; older days come with "Weitere laden".
  */
 export default function MailEventsListV2(props: {
@@ -148,7 +149,7 @@ export default function MailEventsListV2(props: {
   localTags: readonly LocalTag[];
   text: MailV2Text;
   onOpenHref: (href: string) => void;
-  onOpenConversation: (href: string, conversationId: string, subject: string) => void;
+  onOpenConversation: (nav: LinkNavigateEvent, conversationId: string, subject: string) => Promise<void>;
   onRetry: () => void;
 }) {
   const locale = useLocale();
@@ -160,9 +161,6 @@ export default function MailEventsListV2(props: {
     onCleanup(() => clearInterval(timer));
   });
   const pages = () => props.feed.pages();
-  // The feed in the shape of `List`'s items (`items`, `rowKey`, `row`, `group`, #4211): with the virtualized List on
-  // main the sections below become one `<List items rowKey row group>`, which keeps only the rows in view.
-  const rowKey = (row: PresentedMailEvent) => row.event.id;
   const rows = createMemo(() =>
     presentMailEvents(pages()?.items ?? [], {
       locale: locale(),
@@ -172,78 +170,86 @@ export default function MailEventsListV2(props: {
       tagName: (id) => props.localTags.find((tag) => tag.id === id)?.name,
     }),
   );
-  // Sections and rows stand by their keys (the day, the event's id), never by the objects a refresh or the clock makes
-  // anew: a tick or a new page only changes what a row says, so a focused row keeps its element and its focus.
-  const byKey = createMemo(() => new Map(rows().map((row) => [rowKey(row), row])));
-  // one section per day, in the feed's order (newest first)
-  const days = createMemo(() => [...new Set(rows().map((row) => row.day))]);
-  const keysOf = (day: string) => rows().flatMap((row) => (row.day === day ? [rowKey(row)] : []));
-  /** An event opens its conversation; one without a conversation is no link. */
-  const href = (conversationId: string | null) => (conversationId ? mailEventsHref(props.requestPath, { conversationId }) : undefined);
-  const sentence = (row: PresentedMailEvent) =>
-    `${row.before}${row.subject ?? ""}${row.after}${row.count > 1 ? ` · ${t().times({ count: row.count })}` : ""}`;
-  /** One event as a row: what happened, who and when; a click opens its conversation beside the feed. */
-  const eventRow = (item: Accessor<PresentedMailEvent>) => (
-    <Row
-      avatar={{
-        name: item().actorLabel,
-        image: item().event.actor.kind === "user" ? cloudAvatarSource(item().event.actor.id, item().event.actor.avatarHash) : undefined,
-      }}
-      // what happened leads, with its subject: it names the row's link, so one person's many events read apart; the
-      // person follows (their face stands before the row)
-      lines={item().detail ? [sentence(item()), item().actorLabel, item().detail] : [sentence(item()), item().actorLabel]}
-      time={item().time}
-      marks={
-        // colour only for a state: a send that failed, or one that is unclear
-        item().tone === "error" ? (
-          <Text tone="bad">
-            <Icon name="alert-circle" label={item().detail ?? sentence(item())} />
-          </Text>
-        ) : item().tone === "warning" ? (
-          <Text tone="warn">
-            <Icon name="alert-triangle" label={item().detail ?? sentence(item())} />
-          </Text>
-        ) : undefined
-      }
-      current={item().event.conversationId !== null && item().event.conversationId === props.selectedConversationId}
-      href={href(item().event.conversationId)}
-      onNavigate={
-        item().event.conversationId
-          ? (nav) => {
-              const conversationId = item().event.conversationId;
-              if (conversationId) props.onOpenConversation(nav.href, conversationId, item().subject ?? "");
-            }
-          : undefined
-      }
-    />
-  );
+  const days = createMemo(() => {
+    const groups = new Map<string, PresentedMailEvent[]>();
+    for (const row of rows()) {
+      const group = groups.get(row.day);
+      if (group) group.push(row);
+      else groups.set(row.day, [row]);
+    }
+    return groups;
+  });
+  const entry = (row: PresentedMailEvent): ActivityEntry => {
+    const { actor, conversationId, id, createdAt } = row.event;
+    const suffix = row.after + (row.count > 1 ? ` · ${t().times({ count: row.count })}` : "");
+    const warning = row.tone === "error" ? "bad" : row.tone === "warning" ? "warn" : undefined;
+    return {
+      id,
+      actor: row.actorLabel,
+      person:
+        actor.kind === "user" && actor.id ? { name: row.actorLabel, image: cloudAvatarSource(actor.id, actor.avatarHash) } : undefined,
+      icon:
+        row.automated || actor.kind === "service_account" ? "robot" : actor.kind === "user" ? "user-off" : row.icon.replace(/^ti ti-/, ""),
+      text: (
+        <>
+          {row.before}
+          {row.subject ? <strong>{row.subject}</strong> : null}
+          {suffix}
+        </>
+      ),
+      description: row.detail,
+      at: createdAt,
+      time: row.time,
+      end: warning ? (
+        <Icon
+          tone={warning}
+          name={warning === "bad" ? "alert-circle" : "alert-triangle"}
+          label={row.detail ?? row.before + (row.subject ?? "") + suffix}
+        />
+      ) : undefined,
+      selected: conversationId !== null && conversationId === props.selectedConversationId,
+      href: conversationId ? mailEventsHref(props.requestPath, { conversationId }) : undefined,
+      onNavigate: conversationId ? (nav) => props.onOpenConversation(nav, conversationId, row.subject ?? "") : undefined,
+    };
+  };
   const reset = () => props.onOpenHref(mailEventsHref(props.requestPath, { filter: EMPTY_MAIL_EVENTS_FILTER }));
 
   return (
     <Show
-      when={pages()}
+      when={!props.loading && pages()}
       fallback={
         props.loading ? (
-          <Loading rows={6} />
+          <Loading rows={6} lines={2} lead="timeline" />
         ) : (
-          <Failed text={props.error ? `${t().loadFailed} ${props.error}` : t().loadFailed} onRetry={props.onRetry} />
+          <Failed
+            illustration={<Illustration name="error" />}
+            title={props.error ? t().loadFailed : undefined}
+            text={props.error || t().loadFailed}
+            onRetry={props.onRetry}
+          />
         )
       }
     >
       <Show
         when={rows().length > 0}
         fallback={
-          <Show when={mailEventsFiltered(props.filter)} fallback={<Empty icon="history" text={`${t().emptyTitle}. ${t().emptyText}`} />}>
-            <Empty icon="filter-off" text={t().filteredEmptyTitle} action={{ label: t().resetFilter, onClick: reset }} />
+          <Show
+            when={mailEventsFiltered(props.filter)}
+            fallback={<Empty illustration={<Illustration name="done" />} title={t().emptyTitle} text={t().emptyText} />}
+          >
+            <Empty
+              illustration={<Illustration name="filter" />}
+              title={t().filteredEmptyTitle}
+              text={t().resetSentence}
+              inlineAction={{ label: t().resetInline, onClick: reset }}
+            />
           </Show>
         }
       >
-        <For each={days()}>
+        <For each={[...days().keys()]}>
           {(day) => (
             <Section title={day}>
-              <List label={`${t().feedLabel}, ${day}`}>
-                <For each={keysOf(day)}>{(key) => <Show when={byKey().get(key)}>{(row) => eventRow(row)}</Show>}</For>
-              </List>
+              <Digest label={`${t().feedLabel}, ${day}`} timeline activity={(days().get(day) ?? []).map(entry)} />
             </Section>
           )}
         </For>

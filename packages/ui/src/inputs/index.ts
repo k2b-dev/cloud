@@ -22,8 +22,6 @@ export type { ChoiceListOption, ChoiceListProps } from "./ChoiceList";
 export { ChoiceList } from "./ChoiceList";
 export type { ChoiceSliderIndicatorProps, ChoiceSliderOption, ChoiceSliderProps } from "./ChoiceSlider";
 export { ChoiceSlider, ChoiceSliderIndicator } from "./ChoiceSlider";
-export type { ChoiceTileOption, ChoiceTilesProps } from "./ChoiceTiles";
-export { ChoiceTiles } from "./ChoiceTiles";
 export type { ColorChoiceOption, ColorChoicesProps } from "./ColorChoices";
 export { ColorChoices } from "./ColorChoices";
 export type { ComboboxOption, ComboboxProps } from "./Combobox";

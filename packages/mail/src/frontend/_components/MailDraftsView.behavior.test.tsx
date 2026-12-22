@@ -35,7 +35,7 @@ type Answer = { status: number; body: Record<string, unknown> };
  * The Drafts folder with two drafts and a stubbed discard route. `answer` decides what the server says; every request
  * and every reload the view asks for is recorded.
  */
-const setup = async (answer: Answer = { status: 200, body: {} }, confirmed = true) => {
+const setup = async (answer: Answer = { status: 200, body: {} }, confirmed = true, failure: string | null = null) => {
   const dom = createDomTestHarness();
   // Each test has a document of its own; Solid's delegated handlers, such as the row's right-click, listen on it.
   delegateEvents(["click", "contextmenu"]);
@@ -74,11 +74,14 @@ const setup = async (answer: Answer = { status: 200, body: {} }, confirmed = tru
         title: "Drafts",
         returnHref: "/app/mail/Box001?folder=Drafts1",
         page,
-        error: null,
+        error: failure,
         dateConfig: { locale: "en", timeZone: "UTC" },
         loading: false,
         columns: false,
         onNavigate: () => undefined,
+        onRetry: () => {
+          refreshes++;
+        },
         onRefresh: async () => {
           refreshes += 1;
         },
@@ -110,6 +113,21 @@ const setup = async (answer: Answer = { status: 200, body: {} }, confirmed = tru
     },
   };
 };
+
+test.skipIf(isServer)("a failed read offers an inline retry of the same draft folder", async () => {
+  const view = await setup(undefined, true, "Connection failed.");
+  try {
+    const error = view.dom.root.querySelector<HTMLElement>('[role="alert"]')!;
+    expect(error.querySelector('[data-name="error"]')).not.toBeNull();
+    const retry = error.querySelector("button")!;
+    expect(retry.textContent).toBe("Retry");
+    retry.click();
+    expect(view.refreshes()).toBe(1);
+    expect(view.requests).toHaveLength(0);
+  } finally {
+    view.cleanup();
+  }
+});
 
 const discardRequest = (id: string) => ({
   url: `/api/mail/mailboxes/Box001/drafts/${id}/discard`,

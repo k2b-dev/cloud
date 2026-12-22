@@ -550,11 +550,14 @@ describe("Code page: versions (Bilder 23, 24)", () => {
       "Eingeschaltet",
       "Ersetzt",
       "Abgelehnt",
-      "von Lea Muster · heute, 13:41",
+      "heute, 13:41 · Lea Muster",
     ])
       expect(page).toContain(words);
     expect(page).toContain("Den Code der eingeschalteten Version zeigt der Tab „Code“, nur zum Lesen.");
-    expect(html("versions")).toContain("<code>cld code pull</code>");
+    const markup = html("versions");
+    expect(markup).toContain("<code>cld code pull</code>");
+    expect(markup.match(/data-k2-part="Digest.Entry"/g)).toHaveLength(5);
+    expect(markup).toMatch(/<time datetime="[^"]+">heute, 13:41<\/time>/);
   });
 
   test("a new version in words: approval card, Gustav's text marked, and examples with their result word; no code diff", () => {
@@ -578,7 +581,9 @@ describe("Code page: versions (Bilder 23, 24)", () => {
     expect(text("versions-list")).toContain("Eine Version auswählen, um ihre Änderungen zu sehen.");
     expect(text("versions-error")).toContain("Diese Version konnte nicht geladen werden.");
     expect(text("versions-error")).toContain("Die Auswahl bleibt erhalten.");
-    expect(text("versions-long")).toContain("Ältere Versionen laden");
+    const history = html("versions-long");
+    expect(history).toContain('class="k2-virtual-end"');
+    expect(history).not.toContain("Ältere Versionen laden");
   });
 });
 

@@ -1,5 +1,5 @@
-import { documentNavigate, refreshCurrentPath } from "@k2b/ssr/nav";
-import { Button, FilterToggle, Placeholder, prompts, toast } from "@k2b/ui";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { Button, FilterToggle, Illustration, Placeholder, prompts, toast, useLocale } from "@k2b/ui";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { z } from "zod";
 import { invokeCapabilityWithDataSchema } from "../../capabilities/client";
@@ -19,6 +19,7 @@ import {
   RunListSchema,
   StartSchema,
 } from "./data";
+import { codePageMessages } from "./messages";
 import { Island, type PageText, Quiet, Row, runStatus, runStatusWords, Status, sentence, withQuery } from "./page-kit";
 
 /** The browser calls Core's public Code capabilities with the person's own session, like any page. */
@@ -168,7 +169,7 @@ function RunDetail(props: { data: CodePageData; state: CodePageReady; detail: Co
     setRerunning(false);
     if (!result?.ok) return toast.error(t().rerunFailed, { title: t().rerunFailedTitle });
     toast.success(t().rerunStarted, { title: t().rerunStartedTitle });
-    documentNavigate(withQuery(props.data.href, { tab: "runs", run: result.data.data.runId }));
+    void swapPage(withQuery(props.data.href, { tab: "runs", run: result.data.data.runId }));
   };
   const automation = () => props.state.automations?.find((entry) => entry.entrypoint === run().entrypoint);
   const meta = () =>
@@ -238,14 +239,15 @@ function RunDetail(props: { data: CodePageData; state: CodePageReady; detail: Co
 
 /** One failed load as a quiet block: what did not load, that nothing changed, and "Try again". */
 export function Failed(props: { title: string; detail: string }) {
+  const locale = useLocale();
   return (
     <Placeholder
       state="error"
       variant="panel"
-      icon="ti ti-cloud-off"
       title={props.title}
       description={props.detail}
-      onRetry={() => refreshCurrentPath()}
+      illustration={<Illustration name="error" />}
+      inlineAction={{ label: codePageMessages.resolve([locale()]).t.tryAgain, onClick: () => refreshCurrentPath() }}
     />
   );
 }
@@ -324,9 +326,9 @@ export function CodeRuns(props: { data: CodePageData; state: CodePageReady; text
     return (
       <Placeholder
         variant="panel"
-        icon="ti ti-clock-play"
         title={t().runsEmptyTitle}
         description={next ? t().runsEmptyNext({ when: props.text.moment(next) }) : t().runsEmptyManual}
+        illustration={<Illustration name="calendar" />}
       />
     );
   };
@@ -385,7 +387,7 @@ export function CodeRuns(props: { data: CodePageData; state: CodePageReady; text
                 fallback={
                   <Show
                     when={props.state.selectionFailed}
-                    fallback={<Placeholder variant="panel" icon="ti ti-list-search" title={t().pickRun} />}
+                    fallback={<Placeholder variant="panel" title={t().pickRun} illustration={<Illustration name="preview" />} />}
                   >
                     <Failed title={t().runFailedToLoad} detail={t().selectionKeeps} />
                   </Show>

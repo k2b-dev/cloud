@@ -11,6 +11,12 @@ as if they were separate payments. Missing details remain absent. Parsing does
 not reconcile, deduplicate, infer payment completion, fetch missing pages, or
 read camt.053/other versions. No network calls or XSD validation occur.
 
+The default rejects a file with an unreadable balance. For imports that allow
+processing entries independently, `{ invalidBalances: "report" }` keeps valid
+balances and reports the first error per rejected balance in `balanceIssues`.
+Surface the findings with the report ID and original zero-based index. An
+invalid entry or malformed document still rejects the file.
+
 ## Input and result
 
 These are type descriptions, not imports. Optional fields may be absent.
@@ -105,6 +111,7 @@ type CamtReport = {
   copyDuplicate?: "COPY" | "DUPL" | "CODU";
   account: CamtAccount;
   balances: CamtBalance[];
+  balanceIssues?: { index: number; code: string; path: (string | number)[]; message: string; line?: number; column?: number }[];
   entries: CamtEntry[];
   additionalInformation?: string;
 };
@@ -118,6 +125,7 @@ type CamtDocument = {
   document: CamtXmlElement;
 };
 type CamtParseOptions = {
+  invalidBalances?: "reject" | "report";
   /** Maximum JS string length (UTF-16 code units), default 10 Mi. */
   maxCharacters?: number;
   /** Maximum element count, default 250,000. */

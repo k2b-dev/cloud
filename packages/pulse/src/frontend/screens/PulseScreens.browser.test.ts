@@ -18,15 +18,14 @@ import {
   fixtureDeletingBases,
   fixtureHistoryFor,
   fixtureMinutesFor,
-  fixtureQueries,
   fixtureScrapesFor,
   fixtureSources,
-  manySources,
+  sourcesForVariant,
 } from "./fixtures";
 import { type Crumb, renderPulseShell } from "./pulse-shell.browser-fixture";
 
 // The main paths of Pulse on v2 in Chromium (WebKit through the shared launcher): start with a first base, follow and
-// resume a deletion, open, add, edit and remove a source, run SQL, open a saved query, save settings, plus the layout rules at 1440 and
+// resume a deletion, open, add, edit and remove a source, run SQL, revisit a recent run, save settings, plus the layout rules at 1440 and
 // 390 px and the worst-case and 1,000-row states. The harness renders each page from its address; this test
 // answers the APIs with invented data.
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
@@ -47,6 +46,8 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "PulseScreens.browser-harness.tsx")],
     target: "browser",
     format: "iife",
+    // The readiness budget includes transfer and parsing. Match the production SSR browser build.
+    minify: true,
     conditions: ["browser"],
     plugins: [
       {
@@ -182,8 +183,6 @@ const answer = async (route: Route, calls: Call[], override?: (call: Call) => { 
     return route.fulfill({ json: { ...fixtureBases[0], outage: { unavailable: false, since: null } } });
   if (call.path === base && call.method === "PATCH") return route.fulfill({ json: { ...fixtureBases[0], ...(call.body as object) } });
   if (call.path === `${base}/sources/figures`) return route.fulfill({ json: figuresOf(allSources(), serverNow) });
-  if (call.path === `${base}/queries` && call.method === "GET")
-    return route.fulfill({ json: { items: fixtureQueries, total: fixtureQueries.length, nextOffset: null } });
   // the list endpoint as the server answers it: searched by name, one page from the offset
   if (call.path === `${base}/sources` && call.method === "GET") {
     const words = url.searchParams.get("q")?.toLowerCase() ?? "";
@@ -211,7 +210,7 @@ const answer = async (route: Route, calls: Call[], override?: (call: Call) => { 
   if (call.path === "/api/pulse/admin/orphans")
     return route.fulfill({ json: { items: [{ database: "pulse_base_k3m8q2" }], nextCursor: null } });
   if (call.path === `${base}/sql/limits`) return route.fulfill({ json: sqlTestLimits });
-  // a saved query on CPU answers with a day of hourly values, as a real run would
+  // a query on CPU answers with a day of hourly values, as a real run would
   if (call.path === `${base}/sql` && call.method === "POST" && String((call.body as { sql?: string })?.sql).includes("cpu"))
     return route.fulfill({
       json: {
@@ -250,7 +249,7 @@ const answer = async (route: Route, calls: Call[], override?: (call: Call) => { 
 let variant = "normal";
 /** The server's time the figures answer with; a test moves it on to see what a later refresh shows. */
 let serverNow = FIXTURE_NOW;
-const allSources = () => (variant === "huge" ? manySources(1000) : variant === "empty" ? [] : fixtureSources);
+const allSources = () => sourcesForVariant(variant);
 const open = async (view: View, address: string, options: { variant?: string; override?: Parameters<typeof answer>[2] } = {}) => {
   variant = options.variant ?? "normal";
   serverNow = FIXTURE_NOW;
@@ -537,7 +536,9 @@ describe("Pulse on v2", () => {
       expect(run?.body).toMatchObject({ params: { kind: "order" } });
       await tab.locator('[data-k2-part="Table"]').getByText("30").waitFor({ state: "visible" });
       expect(await tab.evaluate(() => Reflect.get(window, "__sqlRowScans"))).toBe(0);
-      expect(await tab.locator('[data-k2-part="Canvas"][aria-label="Diagramm"]').count()).toBe(1);
+      expect(await tab.locator('[data-k2-part="Canvas"][aria-label="Diagramm"]').count()).toBe(0);
+      await tab.getByRole("button", { name: "Diagramm", exact: true }).click();
+      await tab.locator('[data-k2-part="Canvas"][aria-label="Diagramm"]').waitFor();
       await shoot(tab, "sql-result-1440");
       // Replacing a populated result with an empty one clears the old rows while the key map changes.
       const empty = Promise.withResolvers<void>();
@@ -567,19 +568,182 @@ describe("Pulse on v2", () => {
     }
   }, 60_000);
 
-  test("a saved query opens in the console from its menu, Gespeicherte Abfragen", async () => {
-    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sql`);
+  test("SQL preserves column width and unexecuted drafts after a failed run and a retry", async () => {
+    let fail = true;
+    const { context, tab, errors, calls } = await open(desktop, `/app/pulse/${baseId}/sql`, {
+      override: (call) => {
+        if (fail && call.path.endsWith("/sql")) {
+          fail = false;
+          return { status: 503, json: { code: "STORE_UNAVAILABLE" } };
+        }
+      },
+    });
     try {
-      await tab.getByRole("button", { name: "Gespeicherte Abfragen" }).click();
-      await tab.getByRole("menuitem", { name: /CPU je Stunde/ }).click();
-      await tab.waitForURL(`${origin}/app/pulse/${baseId}/sql/q1Ab2Cd3`);
+      const grip = tab.getByRole("separator", { name: /Tabellen und Verlauf/ });
+      const width = async () => Number(await grip.getAttribute("aria-valuenow"));
+      const previous = await width();
+      await grip.press("ArrowLeft");
       await settled(tab);
-      await tab.getByText("CPU je Stunde, letzter Tag").first().waitFor({ state: "visible" });
+      const adjusted = await width();
+      expect(adjusted).toBeGreaterThan(previous);
+      const input = tab.locator('textarea[aria-label="SQL"]');
+      const statement = "SELECT 1 /* " + "a".repeat(4200) + " */";
+      await input.fill(statement);
+      expect(new URL(tab.url()).searchParams.has("sql")).toBe(false);
+      await tab.reload();
+      await tab.waitForSelector('body[data-ready="true"]');
+      await settled(tab);
+      expect(await width()).toBe(adjusted);
+      expect(await input.inputValue()).toBe(statement);
+      await input.fill("SELECT 2");
+      await input.press("Control+Enter");
+      await tab.getByText("Pulse erreicht den Datenspeicher nicht").first().waitFor();
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab
+        .getByText(/^3 Zeilen ·/)
+        .first()
+        .waitFor();
+      await input.fill("SELECT 3");
+      await tab.getByText("Verlauf", { exact: true }).last().click();
+      const last = tab.getByText("SELECT 2", { exact: true }).first();
+      await last.click();
+      const dialog = tab.getByRole("alertdialog", { name: "Noch nicht ausgeführte Abfrage ersetzen?" });
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      expect(await input.inputValue()).toBe("SELECT 3");
+      await last.click();
+      await dialog.getByRole("button", { name: "Abfrage ersetzen" }).click();
+      await tab.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="SQL"]')?.value === "SELECT 2");
+      expect(writes(calls).filter((call) => call.path.endsWith("/sql"))).toHaveLength(2);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
-  }, 60_000);
+  }, 60000);
+
+  test("SQL at 320 px can stop a request and keeps the editor ready for the next run", async () => {
+    const { context, tab, errors, calls } = await open({ ...phone, width: 320 }, `/app/pulse/${baseId}/sql`, {
+      override: (call) => (call.path.endsWith("/sql/cancel") ? { status: 200, json: { cancelled: true } } : undefined),
+    });
+    const slow = Promise.withResolvers<void>();
+    try {
+      await tab.route(
+        "**/sql",
+        async (route) => {
+          await slow.promise;
+          await route.fulfill({ json: sqlTestResult });
+        },
+        { times: 1 },
+      );
+      const input = tab.locator('textarea[aria-label="SQL"]');
+      await input.fill("SELECT 1");
+      const run = tab.getByRole("button", { name: "Ausführen", exact: true });
+      const sent = tab.waitForRequest((request) => request.url().endsWith("/sql") && request.method() === "POST");
+      await run.click();
+      const runId = (await sent).postDataJSON().runId;
+      const cancellation = tab.waitForResponse((response) => response.url().endsWith("/sql/cancel"));
+      await tab.getByRole("button", { name: "Abbrechen", exact: true }).click();
+      await cancellation;
+      slow.resolve();
+      expect(writes(calls).find((call) => call.path.endsWith("/sql/cancel"))?.body).toEqual({ runId });
+      await tab.getByText("Abgebrochen", { exact: true }).first().waitFor();
+      expect(await input.inputValue()).toBe("SELECT 1");
+      expect(await input.isEditable()).toBe(true);
+      await run.click();
+      await tab
+        .getByText(/^3 Zeilen ·/)
+        .first()
+        .waitFor();
+      await tab.getByRole("button", { name: "SQL-Grenzen" }).click();
+      await tab.getByRole("dialog").waitFor();
+      expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      expect(errors).toEqual([]);
+    } finally {
+      slow.resolve();
+      await context.close();
+    }
+  }, 60000);
+
+  for (const view of [desktop, phone]) {
+    test(`SQL tables, field insertion and in-memory history at ${view.width}`, async () => {
+      const { context, tab, errors, calls } = await open(view, `/app/pulse/${baseId}/sql`);
+      try {
+        const input = tab.locator('textarea[aria-label="SQL"]');
+        const side = tab.getByRole("button", { name: "Tabellen und Verlauf", exact: true });
+        const run = tab.getByRole("button", { name: "Ausführen", exact: true });
+        await shoot(tab, "sql-blank-" + view.width);
+        const footer = tab
+          .locator('[data-slot="foot"]:visible')
+          .filter({ has: tab.locator('[data-k2-part="Bar"]') })
+          .last();
+        const placement = await footer.evaluate((foot) => {
+          const pane = foot.closest('[data-k2-part="Pane"]')!.getBoundingClientRect();
+          const box = foot.querySelector('[data-k2-part="Bar"]')!.getBoundingClientRect();
+          const workspace = foot.closest('[data-k2-part="Workspace"] > [data-k2-column]')!.getBoundingClientRect();
+          return { inset: pane.width - box.width, bottom: pane.bottom - box.bottom, empty: workspace.bottom - box.bottom };
+        });
+        expect(Math.abs(placement.inset)).toBeLessThanOrEqual(2);
+        expect(Math.abs(placement.bottom)).toBeLessThanOrEqual(2);
+        expect(Math.abs(placement.empty)).toBeLessThanOrEqual(2);
+        expect(await tab.getByText("Gespeicherte Abfragen").count()).toBe(0);
+        expect(await tab.getByText("ein Beispiel einsetzen").count()).toBe(0);
+        expect(await tab.getByRole("button", { name: "Leeren" }).count()).toBe(0);
+        expect(await run.isDisabled()).toBe(true);
+        const statement = "SELECT ts, kind FROM events";
+        await input.fill("SELECT ts, foo FROM events");
+        await input.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(11, 14));
+        if (view.touch) await side.click();
+        const search = tab.getByPlaceholder("Tabelle oder Feld");
+        await search.fill("nichts");
+        await tab.getByText("Keine passenden Tabellen oder Felder").waitFor();
+        await search.fill("kind");
+        await shoot(tab, "sql-fields-" + view.width);
+        const field = tab.getByRole("treeitem", { name: /^kind/ }).first();
+        await field.click();
+        if (view.touch) await tab.getByRole("dialog", { name: "Tabellen und Verlauf" }).waitFor({ state: "hidden" });
+        await tab.waitForFunction(() => document.activeElement?.matches('textarea[aria-label="SQL"]'));
+        expect(await input.inputValue()).toBe(statement);
+        await input.press("Control+Enter");
+        await tab
+          .getByText(/^3 Zeilen ·/)
+          .first()
+          .waitFor();
+        await shoot(tab, "sql-table-" + view.width);
+        const download = tab.waitForEvent("download");
+        await tab.getByRole("button", { name: "CSV herunterladen" }).click();
+        const file = await download;
+        expect(file.suggestedFilename()).toBe("pulse.csv");
+        const bytes: Buffer[] = [];
+        for await (const chunk of await file.createReadStream()) bytes.push(Buffer.from(chunk));
+        expect(Buffer.concat(bytes).toString("utf8")).toContain("time,events\r\n2026-11-25 07:00:00,12");
+        await input.fill("SELECT 1");
+        await run.click();
+        await tab
+          .getByText(/^3 Zeilen ·/)
+          .first()
+          .waitFor();
+        if (view.touch) await side.click();
+        await tab.getByText("Verlauf", { exact: true }).last().click();
+        await tab.getByText(statement, { exact: true }).waitFor();
+        await shoot(tab, "sql-history-" + view.width);
+        await tab.getByText(statement, { exact: true }).click();
+        if (view.touch) await tab.getByRole("dialog", { name: "Tabellen und Verlauf" }).waitFor({ state: "hidden" });
+        await tab.waitForFunction(() => document.activeElement?.matches('textarea[aria-label="SQL"]'));
+        expect(await input.inputValue()).toBe(statement);
+        expect(writes(calls).filter((call) => call.path.endsWith("/sql"))).toHaveLength(2);
+        expect(calls.some((call) => call.path.includes("/queries"))).toBe(false);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
+        await tab.reload();
+        await tab.waitForSelector('body[data-ready="true"]');
+        expect(await input.inputValue()).toBe(statement);
+        if (view.touch) await side.click();
+        await tab.getByText("Verlauf", { exact: true }).last().click();
+        await tab.getByText("Noch keine Abfrage ausgeführt").waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60000);
+  }
 
   test("settings save a new name, and a shorter retention asks with date and amount first", async () => {
     let refused = false;
@@ -714,7 +878,7 @@ describe("Pulse on v2", () => {
       `/app/pulse/${baseId}/sources/s4Cc5Dd6`,
       // the failing source open: its cause, hour and fetches at every width
       `/app/pulse/${baseId}/sources/s7Ee8Ff9`,
-      `/app/pulse/${baseId}/sql/q1Ab2Cd3`,
+      `/app/pulse/${baseId}/sql?sql=SELECT+ts%2C+cpu+FROM+samples`,
       `/app/pulse/${baseId}/settings`,
       `/app/pulse/${baseId}/settings/members`,
       `/app/pulse/${baseId}/settings/retention`,
@@ -730,7 +894,7 @@ describe("Pulse on v2", () => {
         try {
           const name = `${address.replace(/^\/(app|admin)\/pulse\/?/, "").replace(/[^a-z0-9]+/gi, "-") || "start"}-${view.width}`;
           // the console is measured as it is used: with a query that ran, its rows and its chart
-          if (address.includes("/sql/")) {
+          if (address.includes("/sql?")) {
             await tab.getByRole("button", { name: "Ausführen" }).click();
             await tab.getByText("24 Zeilen", { exact: false }).first().waitFor();
             await settled(tab);
@@ -834,7 +998,7 @@ describe("Pulse on v2", () => {
       const { context, tab, errors, ready } = await open(desktop, address, { variant: "huge" });
       try {
         const nodes = await tab.evaluate(() => document.querySelectorAll("*").length);
-        // k2b-ui gap: v2 Table does not virtualize yet (lane MW); the list shows one page, so the DOM holds that page only
+        // The DOM should contain at most one page even when the server has many more sources.
         const rows = await tab.locator('[data-k2-part="Table"] tbody tr').count();
         console.log(`[scale] ${address}: ready ${ready} ms, ${nodes} elements, ${rows} rows`);
         expect(rows).toBeLessThanOrEqual(SOURCES_PAGE);

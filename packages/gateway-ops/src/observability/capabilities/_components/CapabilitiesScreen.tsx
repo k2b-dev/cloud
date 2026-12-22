@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -8,6 +9,7 @@ import {
   Facts,
   FilterBar,
   Icon,
+  Illustration,
   type NavProps,
   Notice,
   Pane,
@@ -149,9 +151,10 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
       status={
         <>
           <FilterBar
+            history="manual"
             query={query()}
             state={props.state}
-            onChange={(next) => location.assign(href(next))}
+            onChange={(next) => void swapPage(href(next), { replace: true })}
             base={query().reset()}
             names={props.names}
             icons={{
@@ -183,7 +186,11 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
             title={`${t().user}: ${user().label}`}
             actions={[
               { label: t().aiUsage, href: user().aiUsageHref },
-              { label: t().clearUser, href: href({ ...props.state, filters: { ...props.state.filters, user: undefined } }) },
+              {
+                label: t().clearUser,
+                onNavigate: ({ href }) => swapPage(href, { replace: true }),
+                href: href({ ...props.state, filters: { ...props.state.filters, user: undefined } }),
+              },
             ]}
           >
             {t().executionsHint}
@@ -355,9 +362,9 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
             fallback={
               <Pane detail label={t().detailTitle} back={{ label: t().executions, href: href(props.state, { cursor: props.cursor }) }}>
                 <Empty
-                  icon="file-off"
+                  illustration={<Illustration name="missing" />}
                   text={t().notFound}
-                  action={{ label: t().backToList, href: href(props.state, { cursor: props.cursor }) }}
+                  inlineAction={{ label: t().backToList, href: href(props.state, { cursor: props.cursor }) }}
                 />
               </Pane>
             }

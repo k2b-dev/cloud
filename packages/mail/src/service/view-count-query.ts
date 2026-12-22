@@ -1,8 +1,8 @@
 import { sql } from "@k2b/cloud";
 import { z } from "zod";
 import { conversationVisibleTo, type MailboxAccess } from "./access";
-import { isUnassignedConversation, listLapsedAssignees } from "./collaborators";
-import { hasSendProblem } from "./conversation-timeline";
+import { eligibleAssignment, listLapsedAssignees } from "./collaborators";
+import { submissionNeedsAttention } from "./conversation-timeline";
 import { loadAggregatedViewScope, staysInAggregatedViewsAggregate } from "./folder-display";
 import { isFollowUpMessage } from "./follow-up-scope";
 import type { ConversationViewCounts } from "./messages";
@@ -49,11 +49,10 @@ export const queryConversationViewCounts = async (
       WITH scope AS MATERIALIZED (
         SELECT
           c.id,
-          c.mailbox_id,
           c.work_status,
           c.snoozed_until,
-          bool_or(${isFollowUpMessage(sql`placement`, sql`outbox.id IS NOT NULL`)}) AS follow_up,
-          bool_or(${hasSendProblem(sql`link.message_id`)}) AS send_problem,
+          bool_or(${isFollowUpMessage(sql`placement`, sql`outbox.id IS NOT NULL`, params.mailboxId)}) AS follow_up,
+          bool_or(${submissionNeedsAttention(sql`outbox`)}) AS send_problem,
           ${staysInAggregatedViewsAggregate(sql`placement.folder_id`, aggregatedScope)} AS aggregated,
           -- The folders a done conversation lies in: their lists leave it out and count it in their footer.
           -- Only done conversations collect them, so the open ones add no work.
@@ -71,6 +70,17 @@ export const queryConversationViewCounts = async (
         GROUP BY c.id
         -- A conversation counts while one of its messages is filed somewhere or on its way out.
         HAVING bool_or(placement.message_id IS NOT NULL OR outbox.id IS NOT NULL)
+      ), assignments AS (
+        -- Reduce once per visible conversation. Repeating correlated EXISTS in the count filters
+        -- would probe the assignment index three times for every open conversation, even in an empty queue.
+        SELECT scope.id,
+          bool_or(a.principal_id = ${params.currentUserId}::uuid) AS mine,
+          bool_or(${eligibleAssignment(lapsedAssignees, sql`${params.mailboxId}::uuid`)}) AS assigned
+        FROM scope
+        JOIN mail.conversation_assignees a ON a.conversation_id = scope.id
+        WHERE scope.follow_up AND scope.work_status <> 'done'
+          AND (scope.snoozed_until IS NULL OR scope.snoozed_until <= now())
+        GROUP BY scope.id
       )
       SELECT
         COUNT(*) FILTER (
@@ -81,20 +91,20 @@ export const queryConversationViewCounts = async (
         )::int AS needs_action,
         COUNT(*) FILTER (
           WHERE scope.follow_up
-            AND EXISTS (SELECT 1 FROM mail.conversation_assignees a WHERE a.conversation_id = scope.id AND a.principal_id = ${params.currentUserId}::uuid)
+            AND assignments.mine
             AND scope.work_status <> 'done'
             AND (scope.snoozed_until IS NULL OR scope.snoozed_until <= now())
         )::int AS mine,
         COUNT(*) FILTER (
           WHERE scope.follow_up
-            AND EXISTS (SELECT 1 FROM mail.conversation_assignees a WHERE a.conversation_id = scope.id AND a.principal_id = ${params.currentUserId}::uuid)
+            AND assignments.mine
             AND scope.work_status = 'waiting'
             AND (scope.snoozed_until IS NULL OR scope.snoozed_until <= now())
         )::int AS mine_waiting,
         COUNT(*) FILTER (
           WHERE scope.aggregated
             AND scope.follow_up
-            AND ${isUnassignedConversation(lapsedAssignees, sql`scope`)}
+            AND assignments.assigned IS NOT TRUE
             AND scope.work_status <> 'done'
             AND (scope.snoozed_until IS NULL OR scope.snoozed_until <= now())
         )::int AS unassigned,
@@ -112,11 +122,16 @@ export const queryConversationViewCounts = async (
           WHERE keep.mailbox_id = ${params.mailboxId}::uuid AND ${conversationVisibleTo(params.visibility, sql`keep.conversation_id`)}) AS kept,
         (SELECT jsonb_object_agg(by_folder.folder_id, by_folder.conversations)
           FROM (
-            SELECT done_folder.folder_id, COUNT(DISTINCT done_scope.id)::int AS conversations
-            FROM scope done_scope CROSS JOIN LATERAL unnest(done_scope.done_folder_ids) AS done_folder(folder_id)
-            GROUP BY done_folder.folder_id
+            SELECT folder_id, COUNT(*)::int AS conversations
+            FROM (
+              -- Multiple messages of a conversation can share a folder.
+              SELECT DISTINCT id, unnest(done_folder_ids) AS folder_id
+              FROM scope WHERE work_status = 'done'
+            ) done
+            GROUP BY folder_id
           ) by_folder) AS done_by_folder
       FROM scope
+      LEFT JOIN assignments ON assignments.id = scope.id
     `;
   const views = {
     needs_action: row?.needs_action ?? 0,

@@ -1,42 +1,36 @@
-import { DataTable, prompts, SettingsModal } from "@k2b/ui";
+import { createNavigation, DataTable, Navigation, prompts } from "@k2b/ui";
+import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 
 const host = document.createElement("div");
 document.querySelector(".cloud-app-canvas")!.append(host);
 
-const SelectedTable = () => (
-  <DataTable
-    rows={[{ id: "selected", name: "Selected file" }]}
-    columns={[{ id: "name", header: "Name", value: "name" }]}
-    getRowId={(row) => row.id}
-    selectedRowId="selected"
-    surface="plain"
-  />
-);
+function FileDialog() {
+  const [section, setSection] = createSignal("General");
+  const navigation = createNavigation({
+    items: () => ["General", "Files"].map((label) => ({ id: label, label, action: label, active: section() === label })),
+    onAction: (action) => {
+      setSection(action);
+    },
+  });
+  return (
+    <>
+      <Navigation navigation={navigation} label="Sections" />
+      <DataTable
+        rows={[{ id: "selected", name: `${section()} selection` }]}
+        columns={[{ id: "name", header: "Name", value: "name" }]}
+        getRowId={(row) => row.id}
+        selectedRowId="selected"
+        surface="plain"
+      />
+    </>
+  );
+}
 
 render(
   () => (
-    <button
-      type="button"
-      onClick={() =>
-        void prompts.dialog<void>(
-          (close) => (
-            <div class="dialog-fixed-frame flex min-h-0 flex-col overflow-hidden">
-              <SettingsModal title="App settings" onClose={() => close()}>
-                <SettingsModal.Tab id="general" title="General">
-                  <SelectedTable />
-                </SettingsModal.Tab>
-                <SettingsModal.Tab id="files" title="Files">
-                  <SelectedTable />
-                </SettingsModal.Tab>
-              </SettingsModal>
-            </div>
-          ),
-          { surface: "bare", header: false, size: "large" },
-        )
-      }
-    >
-      Open app settings
+    <button type="button" onClick={() => void prompts.dialog<void>(() => <FileDialog />, { title: "File browser", size: "large" })}>
+      Open file browser
     </button>
   ),
   host,

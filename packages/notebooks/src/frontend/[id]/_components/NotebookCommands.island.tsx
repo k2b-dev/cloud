@@ -1,5 +1,6 @@
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { registerSearchNavigation } from "@k2b/cloud/browser/search";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { createEffect, onCleanup, onMount } from "solid-js";
 import { inheritPresentationMode } from "../../../lib/presentation-url";
@@ -26,7 +27,7 @@ export default function NotebookCommands(props: Props) {
         registerSearchNavigation(({ href }) => {
           const target = inheritPresentationMode(href, window.location.href);
           if (target === href) return false;
-          window.location.assign(target);
+          void swapPage(target);
           return true;
         }),
       );

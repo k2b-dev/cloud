@@ -4,11 +4,11 @@ thumbnail: states
 
 # States and notices
 
-What a place shows when its data is not simply there: nothing yet, nothing behind a filter, still loading, failed to load. Each state stands where the data will stand, with one way out, and nothing above it moves. A `Notice` says what a person must know or do.
+A useful empty state tells people whether to start, broaden a search, wait or try again. Put it where the content will appear.
 
 ## The states of a list
 
-Incoming goods of a workshop. Switch the state: "Empty" and "Filtered" are two different sentences with their own way out, "Loading" holds the place of the four rows that usually come, and "Failed" offers "Erneut versuchen" in the place of the rows. "Problem" is a scale that does not answer, something a person must fix, while the list stays. "Reconnecting" is a live connection that retries on its own: it says so in the status row, without a button. "Notice" is a fact about the place that is no warning, in a neutral notice. "Done" is the view of what is left to check when everything is checked: a check and nothing else.
+The incoming goods list distinguishes a first delivery from an empty search. Switch the example between empty, filtered, failed and done.
 
 <Example recipe="states" height="440" default="Rows" />
 
@@ -16,43 +16,58 @@ Every state keeps these rules:
 
 - **In place.** The state stands where the rows will stand. The head and the status row stay; only the place of the data changes.
 - **Reserve the result's shape.** Give `Loading` the expected `rows`, text `lines`, `lead`, and the same `action`, `end`, `time` and `marks` slots as the result. Reserve its group heads too. A `Table` takes `loading` and `empty` itself and keeps its head.
-- **A way out.** `Empty` names the one next deed ("Lieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. A failed load has "Erneut versuchen" in two places: `Failed` where data never loaded, and a `Notice` beside content that stays.
+- **A way forward.** Let people act in the sentence. Keep the action clear when read by itself.
 - **The right sentence.** "Heute ist noch nichts angekommen." is not "Keine Lieferung an Tor 2.": say whether nothing exists or the filter found nothing.
 
 ## Nothing selected, nothing to do
 
 Two placeholders look the same in every app, so a person knows them at once. Both stand in the middle of the whole free place, without a button.
 
-- **Nothing selected.** A detail column with nothing open shows the `click` sign in a grey circle and "Nichts ausgewählt" under it. `Workspace detail` draws it by itself: an app passes no `detailEmpty` text or icon. It passes them only where the column holds no choice of an entry, and says why at that place. `detailEmpty.hero` may still stand above it. With `detailEmpty.widen` the list takes the place instead, and no placeholder stands.
-- **Nothing to do.** A list of open work that is cleared, such as open cases or deliveries to check, shows `Done`: a check in a green circle and no words. Assistive technology hears "Nichts zu tun", or the sentence in `label`, such as "Alle Lieferungen sind geprüft."
+- **Nothing selected.** Use the preview illustration in an empty detail pane. Invite the person to open an entry.
+- **Nothing to do.** A cleared work queue uses `Done`. The check has a closed circular outline and a label for assistive technology. For a cleared message queue, use `Empty` with `<Illustration name="inbox" />` and an appropriate sentence.
 - **No screen between.** After a deed, the view goes straight to the next entry. When the last one is done, `Done` stands there at once. There is no screen such as "Erledigt – Nächster Fall".
 - **Not for other empty lists.** A list that is empty because nothing came yet, or because of a filter, is `Empty` with its sentence and its way out.
 
-## A main page that is empty
+## Fill the available space
 
-When the whole place of a main page is empty, failed or opened for the first time, `Empty` and `Failed` take an `Illustration` above a short title, the sentence and the way out, in the middle of the place. Switch the state: an empty folder, a failed load, nothing found, no access and a first start.
+Use the same open layout on a page, in a pane and in a section. Keep the
+title, one sentence and its action together below the drawing. The parent
+sets the available space. Use `fill` when this is the only content. A
+section needs no separate frame, divider or smaller design.
+
+On a phone, `<Empty fill>` in a pane also fills the available height when
+`Pane.Split` stacks its panes. The picture and text sit in the middle of
+the space above the floating action. The workspace reserves that space.
 
 <Example recipe="illustrated-states" height="560" default="Empty" />
 
-- **One motif of the set.** `folder`, `inbox`, `search`, `error`, `upload`, `calendar`, `lock` or `welcome`: pick the one that says what the place is. The picture takes the app's colour and the theme by itself; an app never draws, colours or scales one. A new motif is drawn in `@k2b/ui` and joins the set.
-- **Only the whole place.** A dense list, a section inside a page, a table, a toolbar, a menu and a dialog keep the round sign of `Empty` and `Failed`.
-- **Fixed size.** Every motif is 160 × 120 px, drawn at 1:1 and never stretched, also in a narrow column and on the phone.
+| Situation | Illustration name |
+| --- | --- |
+| First visit or empty folder | `welcome`, `folder` |
+| Finished work or a cleared message queue | `done`, `inbox` |
+| Blank schedule or empty preview | `calendar`, `preview` |
+| Search or filters returned no matches | `search`, `filter` |
+| Drop area for an upload | `upload` |
+| Missing item or access denied | `missing`, `lock` |
+| Load failed or the device is offline | `error`, `offline` |
+
+Reserve the inbox for messages. Use one of the shared drawings at its
+intrinsic size. A menu, a table row or a suggestion list has room for a
+short status line. Leave those states to the control.
 
 ## Empty, failed or notice?
 
 ### Empty
 
 - The data loaded, and there is nothing (yet), or nothing that matches the filter.
-- One sentence and one way out; a second, quieter one only when a person often needs it, such as "Ganzes Notizbuch zeigen" after "Filter zurücksetzen".
+- Write a short title and one sentence with an underlined action. Use a second action only when people regularly need it.
 - A place that holds nothing because something went wrong or waits, and that cannot be loaded again from there, such as an error page: `tone="bad"` or `tone="warn"` colours its sign. It shows no retry; that is `Failed`.
 - A place that holds the app's own word on what to do instead, such as a task the phone leaves to a computer: `tone="app"` draws the sign as the app's mark, a tinted square in the app's colour. `Pane wideOnly` uses it.
 
 ### Failed
 
 - Data that never loaded, in the place of that data.
-- The sentence says what stays in place. The underlined retry button follows
-  the text. To place it within a translation, use `{action}` in `text` and
-  set `retryLabel` to words that fit the sentence.
+- Its sentence says what stays as it is; its button loads again.
 
 ### Notice
 
@@ -71,21 +86,29 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Empty
 
-An `Empty` on its own in a pane centres the sign and message in the available
-space. Set `fill` when the state shares that space with other content. For a
-simple action such as clearing a search, put the action directly in the text.
+Keep the complete sentence in the message catalogue, including punctuation.
+`{action}` places a single underlined link or button in it. Place a quoted
+user title before the action. The last marker supplies the action so a
+literal `{action}` in the title stays text. A link needs an actual `href`.
+Use `onClick` to change the current state in place.
+While an inline button is working, set `busy` on its action to keep focus,
+announce its state and ignore another press. When the marker is absent,
+the action follows the sentence with a space.
 
 ```tsx
-<Empty icon="filter-off" text="No matches." inlineAction={{ label: "Reset the active filters.", onClick: reset }} />
+<Empty
+  illustration={<Illustration name="filter" />}
+  title="No orders match"
+  text="Try another date or {action}."
+  inlineAction={{ label: "clear the filters", onClick: clearFilters }}
+/>
 ```
-
-Keep a separate button for a primary action such as creating the first item.
 
 <Props of="Empty" />
 
 ### Done
 
-Nothing to do: a check in a green circle in the middle of the free place, with its words for assistive technology only.
+`Done` centres a check with a closed ring in the free space. Provide a localized `label` to describe what is complete. For visible words, pair `Empty` with `<Illustration name="done" />`.
 
 <Props of="Done" />
 
@@ -144,7 +167,7 @@ A list of `Row`s loads with `Loading`, and a `Table` with its own `loading`: use
 
 ### Failed
 
-Data that never loaded, with "Erneut versuchen" in the language of the page.
+Use `Failed` when the initial content could not load. The retry label defaults to the language of the page. Put `{action}` in the sentence and use `retryLabel` to match its grammar. A retry preserves the focus target while the user waits.
 
 `Failed.onRetry` does not take an `Action` or a busy state. Replace that initial failure with `Loading` while retrying. For a retry beside content that stays, keep a `Notice` mounted and set its action's `busy` instead.
 
@@ -152,7 +175,7 @@ Data that never loaded, with "Erneut versuchen" in the language of the page.
 
 ### Illustration
 
-A spot illustration for `Empty` or `Failed` on a main page: one motif of a fixed set, 160 × 120 px, in the app's colour and the theme, hidden from assistive technology.
+`Illustration` uses the inherited app colour and theme. It has a fixed 160 × 120 px frame with a centred drawing. The surrounding text carries the meaning for assistive technology.
 
 <Props of="Illustration" />
 
@@ -162,11 +185,49 @@ A band with a sign, a sentence and its consequence, and at most two deeds at its
 
 <Props of="Notice" />
 
+### Progress
+
+Show a known total in the same units as the current value. Give the bar a readable label, as in `<Progress value={3} of={8} label="3 of 8 files uploaded" />`.
+
+<Props of="Progress" />
+
+### ProgressTray
+
+Track a batch while people keep working. Pass a fraction from 0 to 1 as `progress`, a visible `summary` and one short `announce` message for screen readers.
+
+<Props of="ProgressTray ProgressTrayRow" />
+
+Keep `open` in the parent so progress updates respect the user’s choice to collapse the list. Escape inside the tray collapses it without stopping the work. Show active and failed items, summarize the remaining queue in `foot`, and offer `onRetry` only for items that are safe to repeat.
+
+```tsx
+import { ProgressTray, type ProgressTrayRow } from "@k2b/ui/v2";
+import { createSignal } from "solid-js";
+
+export function Uploads(props: { rows: ProgressTrayRow[]; done: number; total: number }) {
+  const [open, setOpen] = createSignal(true);
+  const summary = () => `${props.done} of ${props.total} files uploaded`;
+  return (
+    <ProgressTray
+      title="Uploading files"
+      icon="upload"
+      summary={summary()}
+      announce={summary()}
+      progress={props.total > 0 ? props.done / props.total : 0}
+      rows={props.rows}
+      open={open()}
+      onOpenChange={setOpen}
+    />
+  );
+}
+```
+
+Mount the tray when the first batch has a positive total. Remove it when all files succeed, or supply `onClose` so people can dismiss the final summary.
+
 ### ErrorScreen
 
 A whole page that could not open (403, 404, 5xx), alone in its pane and without a head: the code large as an outline, alone, then the title, one sentence and two ways out in the middle of the page, and a quiet foot such as the waiting game. With `compact` it stands in a narrow column of words, such as the Empfang frame of a page outside the shell: at the column's start, the code smaller, the title in the lead size and the ways out over the column's whole width. `ErrorScreen.Invite` draws the key its words name as a key cap when given `keyCap`, such as "Leertaste".
 
-<Props of="ErrorScreen" />
+<Props of="ErrorScreen ErrorScreen.Invite" />
 
 ## Not in v2 yet
 
@@ -190,4 +251,4 @@ A whole data area whose headings and labels are placeholders too: `Table loading
 
 ## Next
 
-[Content](/en/ui/v2/content)
+[Frame](/en/ui/v2/frame)

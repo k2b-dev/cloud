@@ -553,10 +553,8 @@ for (const view of [
         const steps = (await page.locator(".ai-turn-work .ai-turn-work__steps").innerText()).replace(/\s+/g, " ").trim();
         if (failureCode === "tool_failed") {
           expect(sentence).toBe(de ? "Gearbeitet" : "Worked");
-          // On a phone the plain count gives way beside a status.
-          const failed = de ? "1 fehlgeschlagen" : "1 failed";
-          expect(steps).toBe(view.width < 1024 ? failed : `${de ? "2 Schritte" : "2 steps"} · ${failed}`);
-          expect(await page.locator(".ai-turn-work__steps [data-tone]").getAttribute("data-tone")).toBe("danger");
+          expect(steps).toBe(de ? "2 Schritte" : "2 steps");
+          expect(await page.locator(".ai-turn-work__steps [data-tone]").count()).toBe(0);
         } else {
           expect(sentence).toBe(de ? "Dateien gelesen" : "Read files");
           expect(steps).toBe(de ? "2 Schritte" : "2 steps");
@@ -1438,7 +1436,7 @@ for (const view of [
         // Drawn large, the chart has the explorer's own controls again: its rows are one switch away as a table, in the
         // chart's height. The answer's chart stays as it was.
         await page.getByRole("button", { name: german ? "Maximieren" : "Maximize" }).click();
-        const large = page.locator(".k2b-lightbox[open] .k2b-lightbox__view");
+        const large = page.locator(".k2-lightbox[open] .k2-lightbox-view");
         await large.getByRole("button", { name: german ? "Diagrammansicht" : "Chart view" }).click();
         await page.getByRole("menuitemradio", { name: german ? "Tabelle" : "Table" }).click();
         await frames(page);

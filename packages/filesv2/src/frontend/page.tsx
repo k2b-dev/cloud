@@ -3,7 +3,6 @@ import {
   auth,
   getLocale,
   getTimeZone,
-  getUserBackedActor,
   hasCredentialScope,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   setRequestTimeout,
@@ -89,7 +88,6 @@ export default ssr<AuthContext>(async (c) => {
     const start = await loadStart(requestCall(c), {
       now: new Date().toISOString(),
       timeZone: getTimeZone(c),
-      self: getUserBackedActor(c)?.id ?? null,
       allFavorites: c.req.query("favorites") === "all",
     }).catch(() => null);
     if (start)

@@ -26,6 +26,7 @@ const { useLocale } = await import("@k2b/ui");
 const { default: AdminLayout } = await import("./AdminLayout");
 const { AdminArea } = await import("./AdminArea");
 const { AppWorkspace } = await import("@k2b/ui");
+const { foldScript } = await import("@k2b/ui/v2");
 
 const app = defineApp({
   id: "layout-render-probe",
@@ -355,7 +356,7 @@ describe("Cloud layouts SSR", () => {
     ]);
     expect(css).not.toMatch(/--k2-app-tint\s*:/);
     expect(css).not.toMatch(/--k2-app-ink:\s*color-mix/);
-    // The app's accent reaches the v2 scope as its readable ink of each theme; a v1 page carries none.
+    // A classic page outside a swap scope needs no v2 colours.
     // They sit on the body beside the accent, so an overlay a v2 page places on the body reads them too.
     const amber = async (query: string) =>
       (await (await server.request(`/app/amber-probe${query}`)).text()).match(/<body[^>]*>/)?.[0] ?? "";
@@ -662,6 +663,7 @@ const swapServer = new Hono<{ Variables: { runtime: RuntimeContext; user: import
   .use(async (c, next) => {
     c.set("runtime", {
       apps: [
+        { id: "nested", name: "Nested", icon: "ti ti-box", description: "Nested", routes: ["/app/swap/admin", "/app/swaps", "/another"] },
         {
           id: "swap",
           name: "Swap",
@@ -670,7 +672,7 @@ const swapServer = new Hono<{ Variables: { runtime: RuntimeContext; user: import
           routes: ["/app/swap"],
           nav: { href: "/app/swap", section: "primary" },
           panel: { href: "/app/swap/panel", label: "Panel", icon: "ti ti-box" },
-          ...(c.req.query("accent") ? { appearance: { accent: "#0f766e" } } : {}),
+          appearance: c.req.query("accent") ? { accent: "#0f766e", primary: c.req.query("ai") ? "ai" : undefined } : undefined,
         },
       ],
     });
@@ -710,6 +712,8 @@ test("page swap replaces only the content column and its page data", async () =>
       const canvas = window.document.querySelector(".cloud-app-canvas")!;
       const column = canvas.querySelector(".layout-shell-content")!;
       expect(canvas.getAttribute("data-nav-shell")).toMatch(/^[a-f0-9]{32}$/);
+      expect(canvas.getAttribute("data-nav-transition")).toBe("none");
+      expect(canvas.getAttribute("data-nav-exclude")).toBe("/app/swap/admin");
       expect(canvas.getAttribute("data-nav-scope")).toBe("/app/swap");
       expect(canvas.getAttribute("data-nav-attributes")).toBe("data-layout-full-page data-workspace-sidebar-collapsed");
       signature ??= canvas.getAttribute("data-nav-shell");
@@ -735,7 +739,7 @@ test("page swap replaces only the content column and its page data", async () =>
       expect(canvas.firstElementChild?.tagName).toBe("SOLID-ISLAND"); // ShellRuntime stays in the document.
     }
     window.document.body.innerHTML = await (await swapServer.request("/app/swap?focusMode=true")).text();
-    expect(window.document.querySelector("[data-nav-shell],[data-nav-root],[data-nav-scope]")).toBeNull();
+    expect(window.document.querySelector("[data-nav-shell],[data-nav-root],[data-nav-scope],[data-nav-transition]")).toBeNull();
     window.document.body.innerHTML = await (await swapServer.request("/app/swap?anonymous=true")).text();
     expect(window.document.querySelector("[data-nav-root] #cloud-shell-data")).not.toBeNull();
     expect(window.document.querySelector("[data-nav-shell]")?.getAttribute("data-nav-shell")).not.toBe(signature);
@@ -789,13 +793,14 @@ test("an app that names its swap paths swaps only there, within the matched path
       window.document.body.innerHTML = await (await scopedServer.request(path)).text();
       const canvas = window.document.querySelector(".cloud-app-canvas")!;
       expect(canvas.getAttribute("data-nav-shell")).toMatch(/^[a-f0-9]{32}$/);
+      expect(canvas.getAttribute("data-nav-transition")).toBe("none");
       // Links to the item itself or another item's Code leave the scope and load a document.
       expect(canvas.getAttribute("data-nav-scope")).toBe("/app/scoped/A1/code");
       expect(canvas.querySelectorAll("[data-nav-root]")).toHaveLength(1);
     }
     for (const path of ["/app/scoped/A1", "/app/scoped/A1/settings", "/app/scoped/A1/coder"]) {
       window.document.body.innerHTML = await (await scopedServer.request(path)).text();
-      expect(window.document.querySelector("[data-nav-shell],[data-nav-root],[data-nav-scope]")).toBeNull();
+      expect(window.document.querySelector("[data-nav-shell],[data-nav-root],[data-nav-scope],[data-nav-transition]")).toBeNull();
       // Without a swap, a full page keeps its window-bound canvas.
       expect(window.document.querySelector(".cloud-app-canvas")?.getAttribute("class")).toContain("h-dvh overflow-hidden");
     }
@@ -899,7 +904,7 @@ test("Layout and AdminLayout serialize the canonical configured origin; MinimalL
   expect(minimal).not.toContain('id="cloud-shell-data"');
 });
 
-test("a v1 page and a v2 page of one app keep different shells, so a link between them loads the document", async () => {
+test("classic and v2 columns share a shell only while the app appearance stays the same", async () => {
   const spies = [
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
@@ -909,17 +914,23 @@ test("a v1 page and a v2 page of one app keep different shells, so a link betwee
       const html = await (await swapServer.request(`/app/swap${query}`)).text();
       return {
         signature: html.match(/data-nav-shell="([^"]+)"/)?.[1],
-        // the body a swap would keep: a v2 page's app inks sit on it
         body: html.match(/<body[^>]*>/)?.[0],
+        fold: html.includes(`<script>${foldScript}</script>`),
       };
     };
     const [v1, v2, v2Wide] = [await page("?accent=1"), await page("?accent=1&ui=v2"), await page("?accent=1&ui=v2&fullWidth=true")];
     expect(v1.signature).toBeDefined();
     expect(v2.signature).toBeDefined();
-    expect(v2.body).not.toBe(v1.body);
-    expect(v2.signature).not.toBe(v1.signature);
-    // v2 pages swap between each other
+    const ink = appV2Ink("#0f766e");
+    expect(v1.body).toContain(`--app-v2-ink-light:${ink.light};--app-v2-ink-dark:${ink.dark}`);
+    expect(v2.body).toBe(v1.body);
+    expect(v1.fold).toBe(false);
+    expect(v2.fold).toBe(true);
+    expect(v2.signature).toBe(v1.signature);
     expect(v2Wide.signature).toBe(v2.signature);
+    expect((await page("?ui=v2")).signature).not.toBe(v2.signature);
+    // The app icon and conditionally visible navigation entry can both stay the same.
+    expect((await page("?accent=1&ai=1")).signature).not.toBe(v2.signature);
   } finally {
     for (const spy of spies) spy.mockRestore();
   }

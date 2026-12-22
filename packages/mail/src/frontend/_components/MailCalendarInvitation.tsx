@@ -1,5 +1,5 @@
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
-import { documentNavigate } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, ButtonLink, InlineGuidance, Placeholder, prompts, Select, StatusBadge, toast, useLocale } from "@k2b/ui";
@@ -133,7 +133,7 @@ export default function MailCalendarInvitation(props: {
       );
       if (!response.ok) throw new Error(await readApiError(response, messages().couldNotCreateCalendarResponse));
       const draft = await response.json();
-      documentNavigate(mailDraftHref(props.mailboxId, draft.id, props.requestUrl));
+      swapPage(mailDraftHref(props.mailboxId, draft.id, props.requestUrl));
     },
     onFinally: () => setPendingResponse(null),
   });

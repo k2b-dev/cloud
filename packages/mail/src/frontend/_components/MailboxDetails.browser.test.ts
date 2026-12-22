@@ -85,7 +85,8 @@ const details: Omit<MailboxDetails, "permission"> = {
 const harness = await buildHarness();
 const css =
   (await buildCss(resolve(import.meta.dir, "../../../../../styles.css"))) +
-  (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
+  (await buildCss(resolve(import.meta.dir, "../../styles/app.css"))) +
+  (await Bun.file(resolve(import.meta.dir, "../../../../ui/src/v2/v2.css")).text());
 /** The viewer's access the details request reports. */
 let detailsPermission: MailboxDetails["permission"] = "write";
 /** Holds the details response until the test releases it, so the loading state stays put while it is checked. */
@@ -266,8 +267,9 @@ describe("Mailbox details", () => {
       expect(await dialog.getByRole("button", { name: /^Remove / }).count()).toBe(0);
       expect(await dialog.getByRole("combobox").count()).toBe(0);
       // Who a group grant reaches, with the reader's own directory visibility.
-      await dialog.getByRole("button", { name: "Members of Customer support and order handling team" }).click();
-      await dialog.getByText("Grace Hopper").waitFor();
+      const group = dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Customer support and order handling team" });
+      await group.getByRole("button", { name: "Members" }).click();
+      await dialog.getByRole("list", { name: "Members of Customer support and order handling team" }).getByText("Grace Hopper").waitFor();
       expect(page.errors).toEqual([]);
     } finally {
       await close(page);
@@ -307,15 +309,16 @@ describe("Mailbox details", () => {
         await dialog.waitFor();
         await settled(page);
         const overflow = await page.evaluate(() => {
-          const body = document.querySelector<HTMLElement>("dialog .k2b-panel-dialog__body")!;
-          const frame = document.querySelector<HTMLElement>("dialog")!.getBoundingClientRect();
+          const body = document.querySelector<HTMLElement>('dialog[open], [role="dialog"]')!;
+          const frame = body.getBoundingClientRect();
           return { horizontal: body.scrollWidth > body.clientWidth, frameRight: frame.right, viewport: window.innerWidth };
         });
         expect(overflow.horizontal).toBe(false);
         expect(overflow.frameRight).toBeLessThanOrEqual(overflow.viewport);
         expect(await dialog.getByRole("heading", { name: "Adressen" }).isVisible()).toBe(true);
         // The group's members toggle stays whole beside its long name.
-        const toggle = dialog.getByRole("button", { name: "Mitglieder von Customer support and order handling team" });
+        const group = dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Customer support and order handling team" });
+        const toggle = group.getByRole("button", { name: "Mitglieder" });
         expect(await toggle.innerText()).toBe("Mitglieder");
         expect(page.errors).toEqual([]);
       } finally {

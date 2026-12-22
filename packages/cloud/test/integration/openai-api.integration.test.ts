@@ -370,9 +370,17 @@ for (const kind of ["standalone", "agent"] as const) {
           await grant(model.id, { type: "service_account", serviceAccountId: machineId });
         }
         const ledger = await sql<
-          { user_id: string | null; service_account_id: string; credential_id: string; status: string; input: number; reserved: string }[]
+          {
+            user_id: string | null;
+            service_account_id: string;
+            credential_id: string;
+            status: string;
+            input: number | null;
+            output: number | null;
+            cost: number | null;
+          }[]
         >`
-          SELECT user_id,service_account_id,credential_id,status,input::int,reserved::text FROM ai.inference_calls WHERE service_account_id=${machineId}::uuid ORDER BY started_at`;
+          SELECT user_id,service_account_id,credential_id,status,input::int,output::int,cost::float8 FROM ai.inference_calls WHERE service_account_id=${machineId}::uuid ORDER BY started_at`;
         expect(ledger).toHaveLength(3);
         expect(ledger[0]).toMatchObject({
           user_id: null,
@@ -381,7 +389,7 @@ for (const kind of ["standalone", "agent"] as const) {
           status: "ok",
           input: 10,
         });
-        for (const row of ledger.slice(1)) expect(row).toMatchObject({ status: "failed", input: 0, reserved: "0.000000000000" });
+        for (const row of ledger.slice(1)) expect(row).toMatchObject({ status: "failed", input: 0, output: 0, cost: 0 });
         await sql`UPDATE auth.service_account_credentials SET expires_at='2000-01-01T00:00:00Z' WHERE id=${key.data.credential.id}::uuid`;
         expect((await call()).status).toBe(401);
         await sql`UPDATE auth.service_account_credentials SET expires_at=NULL WHERE id=${key.data.credential.id}::uuid`;

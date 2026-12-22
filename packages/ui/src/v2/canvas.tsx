@@ -27,6 +27,8 @@ export type CanvasProps = {
    * of the shell above the page takes nothing off it; where the window scrolls (a phone), the window's.
    */
   sticky?: boolean;
+  /** Use the workspace colour for primary actions and compact choices inside this drawing. */
+  appAccent?: boolean;
   /** The drawing: an SVG, a map, a chart of `@k2b/ui`; inside it, CSS is free. */
   children: JSX.Element;
 };
@@ -41,6 +43,7 @@ export const Canvas = (props: CanvasProps) => (
     class="k2-canvas"
     data-k2-part="Canvas"
     data-k2-canvas=""
+    data-app-accent={props.appAccent ? "" : undefined}
     role="group"
     aria-label={props.label}
     data-height={props.height !== undefined ? "" : undefined}

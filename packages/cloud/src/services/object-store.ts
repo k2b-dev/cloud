@@ -18,6 +18,7 @@ import {
   headObject,
   MAX_PART_BYTES,
   partSizeFor,
+  readObjectRange,
   S3_MAX_PARTS,
   S3RequestFailure,
   uploadPart,
@@ -43,7 +44,12 @@ export type ObjectWriteData = string | ArrayBuffer | ArrayBufferView | Blob | Re
  * the source and the store.
  */
 export type ObjectWriteOptions = { type?: string; signal?: AbortSignal; maxBytes?: number };
-export type ObjectReadOptions = { signal?: AbortSignal; maxBytes?: number };
+export type ObjectReadOptions = {
+  signal?: AbortSignal;
+  maxBytes?: number;
+  /** Exactly these bytes, from the zero-based start up to (but excluding) endExclusive. */
+  range?: { start: number; endExclusive: number };
+};
 export type ObjectCopyOptions = { signal?: AbortSignal; maxBytes?: number };
 /** For GET, `fileName` makes the answer a download with that name and `type` sets its content type. */
 export type ObjectPresignOptions = { method?: "GET" | "HEAD" | "DELETE"; expiresIn?: number; fileName?: string; type?: string };
@@ -118,6 +124,7 @@ const boundedStream = (
   source: () => Promise<ReadableStream<Uint8Array>>,
   limit: () => Promise<number>,
   signal?: AbortSignal,
+  range?: { length: number; request: AbortController },
 ): ReadableStream<Uint8Array> => {
   let opened: Promise<{ reader: ReadableStreamDefaultReader<Uint8Array>; limit: number }> | undefined;
   const open = () =>
@@ -128,6 +135,7 @@ const boundedStream = (
     })());
   let size = 0;
   const close = async (reason: unknown) => {
+    range?.request.abort(reason);
     const current = await opened?.catch(() => undefined);
     if (!current) return;
     await current.reader.cancel(reason).catch(() => {});
@@ -140,6 +148,7 @@ const boundedStream = (
           const current = signal ? await awaitNetworkOperation(open(), signal) : await open();
           const next = signal ? await awaitNetworkOperation(current.reader.read(), signal) : await current.reader.read();
           if (next.done) {
+            if (range && size !== range.length) throw new RangeError("Incomplete object range.");
             current.reader.releaseLock();
             controller.close();
             return;
@@ -190,6 +199,23 @@ const file = (
       let pending: ReturnType<typeof backend> | undefined;
       return () => (pending ??= backend());
     })();
+    if (options.range) {
+      const { start, endExclusive } = options.range;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(endExclusive) || start < 0 || endExclusive <= start)
+        throw new RangeError("An object range needs a nonnegative start and a larger exclusive end, both whole bytes.");
+      const request = new AbortController();
+      const length = endExclusive - start;
+      const signal = options.signal ? AbortSignal.any([options.signal, request.signal]) : request.signal;
+      return boundedStream(
+        async () => readObjectRange((await backendOnce()).config, path, start, endExclusive, signal),
+        async () => {
+          assertObjectSize(length, callBudget(options.maxBytes, (await backendOnce()).limit));
+          return length;
+        },
+        signal,
+        { request, length },
+      );
+    }
     return boundedStream(
       async () => (await backendOnce()).client.file(path).stream(),
       async () => callBudget(options.maxBytes, (await backendOnce()).limit),

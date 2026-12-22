@@ -1,4 +1,5 @@
 import { codePageMessages } from "@k2b/cloud/ssr/code-page/messages";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { type Action, Dialog, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 
@@ -43,7 +44,7 @@ export function createDatabaseDelete(codeId: string, unused: { namespace: string
       label: settled() ? t().databaseReload : t().databaseDelete,
       icon: settled() ? "refresh" : "trash",
       disabled: state() === "busy",
-      onClick: () => (settled() ? window.location.reload() : void remove()),
+      onClick: () => (settled() ? void refreshCurrentPath() : void remove()),
     }),
   };
 }

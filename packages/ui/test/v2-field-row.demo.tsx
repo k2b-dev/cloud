@@ -15,8 +15,8 @@ export function Demo() {
               <Field label={"W".repeat(60)} {...extra}>
                 <Input />
               </Field>
-              <Field label="Name">
-                <Input />
+              <Field label="Breite" optional="px">
+                <Input type="number" />
               </Field>
             </Field.Row>
           ))}
@@ -43,6 +43,9 @@ export function Demo() {
             <span>Weitere Angaben</span>
           </Field.Row>
           <Field.Row>{null}</Field.Row>
+          <Field label="Beschreibung">
+            <Input multiline rows={1} />
+          </Field>
         </Section>
       </Pane>
     </Workspace>

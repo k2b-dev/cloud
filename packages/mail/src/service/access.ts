@@ -450,6 +450,11 @@ export const readableMailboxGrants = (context: MailRequestContext) => sql`
   ORDER BY grants.mailbox_id, (grants.scope = 'mailbox') DESC
 `;
 
+/** Local list reads share the view's grants, but a mailbox deleted since admission must yield no rows. */
+export const mailboxStillOpen = (mailboxId: string) => sql`EXISTS (
+  SELECT 1 FROM mail.mailboxes WHERE id = ${mailboxId}::uuid AND deleted_at IS NULL
+)`;
+
 /**
  * Whether conversation `conversationId` (a SQL expression) is visible with `access`. The expression is
  * the left side of `IN`, so it always refers to the caller's query, even as an unqualified column name.

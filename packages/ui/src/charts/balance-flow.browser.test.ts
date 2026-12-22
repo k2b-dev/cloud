@@ -105,6 +105,34 @@ test("continuous BalanceFlow keeps joined bands, SSR newest origin, scroll inspe
         expect(await viewport.evaluate((e) => e.scrollLeft)).toBeLessThan(0);
         expect(await svg.evaluate((e) => e.outerHTML)).toBe(before);
         expect(await frame.evaluate(documentBox)).toEqual(box);
+        // On a wide screen October and November share the leftmost scroll position.
+        // A final snap event must not undo the month chosen with the arrows.
+        for (const [step, expected] of [
+          [-1, 1],
+          [-1, 0],
+          [1, 1],
+          [1, 2],
+        ] as const) {
+          await frame.locator(`[data-balance-step="${step}"]`).click();
+          await settled(page);
+          await viewport.dispatchEvent("scroll");
+          await settled(page);
+          expect(await frame.getAttribute("data-period")).toBe(String(expected));
+          expect(await frame.locator("[data-balance-label]").textContent()).toBe(spec.periods[expected]!.label);
+          expect(await frame.locator("[data-balance-active]").getAttribute("data-balance-month")).toBe(String(expected));
+          if (width === 1440 && step === 1 && expected === 1) {
+            for (const state of ["stale", "data"]) {
+              await page.locator(`[data-state-button="${state}"]`).click();
+              await settled(page);
+              expect(await frame.getAttribute("data-period")).toBe("1");
+            }
+            for (const screen of [390, width]) {
+              await page.setViewportSize({ width: screen, height: 1100 });
+              await settled(page);
+              expect(await frame.getAttribute("data-period")).toBe("1");
+            }
+          }
+        }
         // Real trackpad/swipe-equivalent scroll, without replacing any drawing.
         await viewport.evaluate((e) => (e.scrollLeft = -e.scrollWidth));
         await settled(page);
@@ -265,6 +293,11 @@ test("continuous BalanceFlow keeps joined bands, SSR newest origin, scroll inspe
           await settled(page);
           expect(await frame.getAttribute("data-state")).toBe(state);
           expect(await frame.evaluate(documentBox)).toEqual(box);
+          if (state === "empty" || state === "error") {
+            const picture = frame.locator(".k2b-balance-flow__status .k2-ill");
+            expect((await picture.boundingBox())?.width).toBe(96);
+            expect(await picture.getAttribute("aria-hidden")).toBe("true");
+          }
           if (state === "error") {
             await frame.locator("[data-balance-retry]").click();
             await settled(page);

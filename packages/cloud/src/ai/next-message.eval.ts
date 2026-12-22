@@ -1,4 +1,3 @@
-import type { Message } from "@k2b/nessi";
 import { normalizeAiNextMessage, validateAiNextMessage } from "./next-message";
 
 export type NextMessageEvalCase = {
@@ -106,30 +105,6 @@ export const NEXT_MESSAGE_EVAL_CASES: readonly NextMessageEvalCase[] = [
     expectation: "optional",
   },
 ];
-
-export const nextMessageEvalMessages = (fixture: NextMessageEvalCase): Message[] => [
-  { role: "user", content: [{ type: "text", text: fixture.user }] },
-  ...(fixture.toolResult
-    ? [
-        {
-          role: "assistant" as const,
-          content: [{ type: "tool_call" as const, id: "frozen-read", name: "read", args: {} }],
-          stopReason: "tool_use" as const,
-        },
-        {
-          role: "tool_result" as const,
-          callId: "frozen-read",
-          name: "read",
-          result: fixture.toolResult,
-          ...(fixture.state === "error" ? { isError: true } : {}),
-        },
-      ]
-    : []),
-];
-
-/** The model writes the frozen final message itself, so the closing call happens in the same step as in a real turn. */
-export const nextMessageEvalInstruction = (fixture: NextMessageEvalCase) =>
-  `\n\n# Eval fixture\nIn this turn your final message to the user is exactly the following text. Write it verbatim, then act on your instructions for after the final message.\n<final_message>\n${fixture.answer}\n</final_message>`;
 
 const german =
   /\b(?:ja|bitte|entwirf|erstelle|erstell|leg|lege|schick|schicke|sende|verschieb|verschiebe|verlege|fass|fasse|lass|ruf|rufe|mach|mache|antwort|antworten|antwortentwurf|entwurf|anlegen|aufgaben|termin|zusammenfassen)\b/i;

@@ -1,4 +1,5 @@
 import type { WorkflowJsonValue } from "@k2b/cloud/workflows";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, confirm, Dialog, Field, Input, Menu, useToast } from "@k2b/ui/v2";
@@ -41,8 +42,7 @@ export default function RunActions(props: RunActionsProps) {
       if (!response) throw new Error(t().cancelRunFailed);
       if (!response.ok) throw await responseError(response, t().cancelRunFailed);
       toast(t().runCanceled, { status: "ok" });
-      location.reload();
-      return new Promise<never>(() => {});
+      await refreshCurrentPath();
     },
     // This command lives in a Menu, with no bound Button to report its failure. Retry repeats the run that was agreed to.
     onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),
@@ -61,8 +61,7 @@ export default function RunActions(props: RunActionsProps) {
       );
       if (!response.ok) throw await responseError(response, t().resolveEffectFailed);
       toast(json.state === "succeeded" ? t().effectConfirmed : t().effectConfirmedFailed, { status: "ok" });
-      location.reload();
-      return new Promise<never>(() => {});
+      await refreshCurrentPath();
     },
     onError: (error) => setFailure(error.message),
   });

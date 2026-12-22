@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { Button, Inline, List, Pane, Section, Text, useToast, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import type { PulseBaseNav } from "../../contracts";
@@ -49,7 +49,7 @@ export default function StartScreen(props: StartScreenProps) {
         onOpenChange={setCreating}
         onCreated={(base) => {
           toast(t().baseCreated, { status: "ok" });
-          navigateTo(baseHref(base.id));
+          void swapPage(baseHref(base.id));
         }}
       />
     </Workspace>

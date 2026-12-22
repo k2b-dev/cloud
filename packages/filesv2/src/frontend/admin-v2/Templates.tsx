@@ -2,7 +2,7 @@ import { openAccessDialog } from "@k2b/cloud/access/v2";
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { formatBytes } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo, refreshCurrentPath } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   Bar,
@@ -214,7 +214,7 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
                 send={{
                   action: "/admin/filesv2",
                   params: [["view", "templates"]],
-                  onSearch: (text) => navigateTo(href({ q: text.trim() || undefined, after: undefined })),
+                  onSearch: (text) => void swapPage(href({ q: text.trim() || undefined, after: undefined }), { replace: true }),
                 }}
               />
               <Button variant="primary" icon="plus" floats onClick={() => startEdit("new")}>

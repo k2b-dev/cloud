@@ -18,7 +18,6 @@ import {
 } from "./mail-head-filters";
 import { buildMailSearchClearHref, mailRouteUrl } from "./mail-navigation";
 import { mailSidebarMessages } from "./mail-sidebar-messages";
-import { openViewTabsInPlace } from "./mail-view-tabs";
 import { type createMailboxSearch, isDefaultQuickSearch } from "./mailbox-search";
 
 /** The mailbox's head tabs. A plain click opens the view in place, as the sidebar's places do. */
@@ -29,13 +28,18 @@ export function MailboxViewTabs(props: {
 }) {
   const locale = useLocale();
   const messages = createMemo(() => mailSidebarMessages.resolve([locale()]).t);
-  openViewTabsInPlace(
-    () => props.items,
-    (href) => props.onOpenHref(href),
-  );
   // A direct child of the head's views slot, so the shared head rules size and scroll the strip. Every view may stand
   // in the strip: how many do follows the head's room, and the rest wait under More.
-  return <ViewTabs label={messages().mailboxViews} items={props.items} current={props.current} max={props.items.length} fit />;
+  return (
+    <ViewTabs
+      label={messages().mailboxViews}
+      items={props.items}
+      onOpenHref={props.onOpenHref}
+      current={props.current}
+      max={props.items.length}
+      fit
+    />
+  );
 }
 
 /** Everything the filter button changes lives in the URL, so old links, reload, and Back keep working. */
