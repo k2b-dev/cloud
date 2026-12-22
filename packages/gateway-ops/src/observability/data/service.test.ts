@@ -12,8 +12,8 @@ test("unavailable PostgreSQL sessions and indexes reject instead of reporting em
       `
       import { sql } from ${JSON.stringify(clientsUrl)};
       import { initializePlatform } from ${JSON.stringify(startUrl)};
-      import { listPostgresSessions, listPostgresIndexes, getPostgresDiagnostics } from ${JSON.stringify(serviceUrl)};
       await initializePlatform({ appId: "gateway-ops", source: "env" });
+      const { listPostgresSessions, listPostgresIndexes, getPostgresDiagnostics } = await import(${JSON.stringify(serviceUrl)});
       await sql.close();
       const results = await Promise.allSettled([listPostgresSessions(), listPostgresIndexes()]);
       const overview = await getPostgresDiagnostics();
@@ -23,6 +23,8 @@ test("unavailable PostgreSQL sessions and indexes reject instead of reporting em
     {
       env: {
         ...process.env,
+        // The parent suite preloads test-infra. This child must start its own closed pool exactly once.
+        BUN_OPTIONS: "--no-env-file",
         DATABASE_URL: "postgres://fixture:fixture@127.0.0.1:1/closed_pool_test",
         REDIS_URL: "redis://127.0.0.1:1",
         CLOUD_APP_KEY: "",

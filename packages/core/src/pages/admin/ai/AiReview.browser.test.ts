@@ -234,7 +234,6 @@ test("an accounting unit that cannot be read shows no amounts, and Try again rea
   expect(errors).toEqual([]);
 });
 
-// k2b-ui gap: virtual Table (MW, #4211); until it lands a list that can grow shows its first 100 rows and a search.
 test("a provider with 1,000 models is ready at once with its first 100, a search in the address, and every model reachable", async () => {
   // Count each visible model in either the table or the narrow pane’s phone list.
   const rows = () => main().locator('a.k2-row-open[href^="/admin/ai?sec=providers&p=cortecs&m="]').filter({ visible: true });
@@ -249,24 +248,43 @@ test("a provider with 1,000 models is ready at once with its first 100, a search
   };
   // Warm the unminified fixture bundle and inline CSS before comparing catalog sizes.
   await timed("sec=providers&p=cortecs");
-  // Compare the same 100 rendered rows in the same page, with only the catalog size changing.
+  const checkWindow = async () => {
+    const count = await rows().count();
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThan(100);
+  };
+  // Compare the same window of 100 loaded rows, with only the catalog size changing.
   // The ratio budget is ceil((2292 / 1442) * 1.1 * 10) / 10 = 1.8: the failing WebKit CI
   // sample (run 47563064150), with 10% reserve, rounded up to a tenth. Paired VM measurements
   // are recorded in the fix PR; the row and serialized-props guards still reject unbounded rendering.
   const readyRatioBudget = 1.8;
   const baseline = await timed("sec=providers&p=cortecs&state=hundred");
-  expect(await rows().count()).toBe(100);
+  await checkWindow();
   const large = await timed("sec=providers&p=cortecs&state=worst");
   console.info(
     JSON.stringify({ comparison: "list", baseline, large, ratio: large / baseline, elements: await main().locator("*").count() }),
   );
   expect(large / baseline).toBeLessThan(readyRatioBudget);
-  expect(await rows().count()).toBe(100);
+  await checkWindow();
   // the fixture's three Cortecs models and the 1,000 of the worst case, counted in the page's locale
   expect(await main().getByText("100 of 1,003 · Narrow the search").isVisible()).toBe(true);
   expect((await measureV2Layout(page, { root: "main.k2-ui" })).problems).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
+  // The last loaded model is reachable by scrolling the pane without searching or changing the URL.
+  await rows()
+    .first()
+    .evaluate((link) => {
+      for (let node = link.parentElement; node; node = node.parentElement) {
+        if (node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY)) {
+          node.scrollTop = node.scrollHeight;
+          return;
+        }
+      }
+      throw new Error("Missing model scroll container");
+    });
+  await main().locator('a.k2-row-open[href$="m=bulk-96"]').filter({ visible: true }).first().waitFor({ timeout: 5000 });
+  await checkWindow();
   // the search lives in the address: Enter sends `mq`, the model beyond the first hundred shows, and its link keeps it
   const search = main().getByRole("searchbox", { name: "Search this provider’s models" });
   await search.fill("Modell 999");
@@ -300,7 +318,7 @@ test("a provider with 1,000 models is ready at once with its first 100, a search
   );
   expect(detailLarge / detailBaseline).toBeLessThan(readyRatioBudget);
   expect(await page.getByRole("textbox", { name: /^Display name/ }).inputValue()).toBe("Modell 998");
-  expect(await rows().count()).toBe(100);
+  await checkWindow();
 
   // the dialog that adds models shows the first 100 of what the provider offers, and its search reaches the rest
   await timed("sec=providers&p=cortecs&state=worst");
