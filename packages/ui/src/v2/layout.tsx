@@ -1206,6 +1206,8 @@ const PaneColumn = (incoming: PaneProps) => {
 
 // Panes side by side inside content (`Pane.Split`, below).
 const PaneSplit = (props: {
+  /** A separate history key for the stack on narrow screens. Changing it starts the new stack at the top. */
+  scrollKey?: string;
   /** Stable cookie key, server-read widths, and the largest retained width. Panes opt in with `persistIndex`. */
   persist?: WidthPersistence;
   /** The panes side by side; a pane that is not there is `undefined`. */
@@ -1253,7 +1255,14 @@ const PaneSplit = (props: {
   return (
     <SplitContext.Provider value={register}>
       <ContextualContext.Provider value={contextual}>
-        <SplitBody entries={entries()} empty={columns?.empty()} contextual={contextual()} top={Boolean(columns)} host={host}>
+        <SplitBody
+          scrollKey={props.scrollKey}
+          entries={entries()}
+          empty={columns?.empty()}
+          contextual={contextual()}
+          top={Boolean(columns)}
+          host={host}
+        >
           {props.children}
         </SplitBody>
       </ContextualContext.Provider>
@@ -1268,6 +1277,7 @@ const PaneSplit = (props: {
  * after hydration). In the browser a pane's entry is found by its element, on the server by its order.
  */
 const SplitBody = (props: {
+  scrollKey?: string;
   entries: readonly SplitEntry[];
   empty: DetailEmpty | undefined;
   /** One main column and one context column after it (see `Pane side`). */
@@ -1428,7 +1438,18 @@ const SplitBody = (props: {
   const style = <Show when={rule()}>{(text) => <style data-k2-rule="">{text()}</style>}</Show>;
   const box = (
     <div
+      ref={(stack) => {
+        // A tab switch can keep the split mounted. History restores the destination after its view commits.
+        createEffect(
+          on(
+            () => props.scrollKey,
+            () => stack.scrollTo(0, 0),
+            { defer: true },
+          ),
+        );
+      }}
       class="k2-split"
+      data-scroll-preserve={props.scrollKey}
       data-k2-part="Pane.Split"
       data-k2-split={rule() === undefined ? undefined : id}
       data-flows={room() === undefined ? undefined : ""}

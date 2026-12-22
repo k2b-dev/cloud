@@ -336,6 +336,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 
 ### Pane.Split
 
+When the stacked panes scroll together on a phone, give `Pane.Split` its own `scrollKey`.
+  Use a different key for each view. Changing it starts the stack at the top.
+  Back and Forward restore the saved position for that entry.
+
 Panes side by side (list | reader, main | side). One hairline between, a
 grip where a pane has `width`. Between two panes that both have a
 `width={{ min, default }}`, the grip moves exactly those two: one grows as the
@@ -848,6 +852,10 @@ two columns start at 760 px of section width. An empty array removes the
 section. See `filtered-table.tsx`.
 
 ### Table
+
+When a table scrolls within a column, give its own viewport a unique history key, for example
+`<Table scrollKey="orders-rows" … />`. Keep the surrounding `Pane` and the phone stack
+(`Pane.Split`) on separate keys. The page can then restore each region on Back and Forward.
 
 For personal columns use one `createTableLayout({ columns, key, initial })` with
 `<ColumnMenu layout={layout} />` in the bar and `<Table columns={layout} … />`.

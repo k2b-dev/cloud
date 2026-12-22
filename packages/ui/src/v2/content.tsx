@@ -1591,6 +1591,8 @@ export type OpenTarget =
   | { href?: undefined; onNavigate?: undefined; onOpen: () => void };
 
 type TableBase<T> = {
+  /** A unique history key for the table’s own scroller. Use a different Pane.scrollKey for its surrounding column. */
+  scrollKey?: string;
   /** Declare columns in order, or share a personal layout with ColumnMenu. */
   columns: readonly Column<T>[] | TableLayout<T>;
   /** Bind column filter buttons to the visible list with tableFilters({ query, state, onChange }). */
@@ -1956,12 +1958,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       setPhoneShown(true);
       return;
     }
-    // it reports before the frame is painted, so its rows are there in the same picture
-    const observer = new ResizeObserver(() => {
+    const reveal = () => {
       if (element.getClientRects().length === 0) return;
       setPhoneShown(true);
       observer.disconnect();
-    });
+    };
+    const observer = new ResizeObserver(reveal);
+    // History restores scroll before the first resize notification. A visible phone list must already have its height.
+    if (props.scrollKey) onMount(reveal);
     observer.observe(element);
     onCleanup(() => observer.disconnect());
   };
@@ -3432,6 +3436,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           setScroller(element);
         }}
         class="k2-table-scroll"
+        data-scroll-preserve={props.scrollKey}
         data-k2-part="Table"
         data-layout={layout() ? "" : undefined}
         data-k2-owner={props.color ? "" : undefined}
