@@ -7,7 +7,6 @@ packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error inst
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | success
 packages/assistant/src/frontend/AssistantProjectsDialog.tsx | untitled | text("Project created")
-packages/assistant/src/frontend/assistant-dictation.tsx | untitled | message
 packages/assistant/src/frontend/assistant-dictation.tsx | untitled | t().alreadyInserted
 packages/assistant/src/frontend/assistant-workspace.tsx | untitled | contextText("Failed to dismiss the suggestion")
 packages/assistant/src/frontend/assistant-workspace.tsx | untitled | t().tabsNotSaved
