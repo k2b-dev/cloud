@@ -165,11 +165,23 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     });
     const rows = model.live.groups.flatMap((group) => group.rows);
     expect(rows.map((row) => [row.title, row.unfold ?? null])).toEqual([
-      ["Ergebnis mail", { path: "/mail.eml", name: "mail.eml", view: false, image: false, mail: true }],
-      ["Ergebnis chart", { path: "/chart.view.json", name: "chart.view.json", view: true, image: false, mail: false }],
-      ["Foto.jpg", { path: "/Foto.jpg", name: "Foto.jpg", view: false, image: true, mail: false }],
+      ["Ergebnis mail", { key: "2026-11-26T09:28:00.000Z", path: "/mail.eml", name: "mail.eml", view: false, image: false, mail: true }],
+      [
+        "Ergebnis chart",
+        { key: "2026-11-26T09:27:00.000Z", path: "/chart.view.json", name: "chart.view.json", view: true, image: false, mail: false },
+      ],
+      ["Foto.jpg", { key: "1:2026-11-26T09:20:00.000Z", path: "/Foto.jpg", name: "Foto.jpg", view: false, image: true, mail: false }],
       ["Buchhaltung 2026", null],
     ]);
+  });
+
+  test("an upload and its delivery follow the same revision, including an edit at the same path", () => {
+    const upload = file("/mail.eml", "assistant", NOW, "message/rfc822");
+    const preview = (version: number, delivered: boolean) =>
+      build({ files: [{ ...upload, version }], results: delivered ? [result("mail", "t1", NOW)] : [] }).live.groups[0]!.rows[0]!.unfold!
+        .key;
+    expect(preview(1, false)).toBe(preview(1, true));
+    expect(preview(2, true)).not.toBe(preview(1, true));
   });
 
   test("one delivery per file, preserving the jump and the latest update", () => {
