@@ -147,9 +147,8 @@ export const rule: Rule = {
                 );
             }
             if (file === config && method === "defineApp" && first && ts.isObjectLiteralExpression(first)) pageScopes(first, report);
-            // Metadata like a column's saved scroll offset does not change the URL.
-            if (/^(?:(?:window|globalThis)\.)?history\.(?:pushState|replaceState)$/.test(method) && node.arguments.length >= 3)
-              report(node, "Use @k2b/ssr/nav to change the URL after the view is ready.");
+            if (/^(?:(?:window|globalThis)\.)?history\.(?:pushState|replaceState)$/.test(method))
+              report(node, "Use @k2b/ssr/nav to change the URL or savePageState for progress in the current entry.");
             if (listens(node, "popstate"))
               report(node, "Use listenPopState from @k2b/ssr/nav so the island handles only its own history entries.");
             if (/^(?:(?:window|document|globalThis)\.|(?:window\.)?(?:parent|top)\??\.)?location\.(?:assign|replace)$/.test(method))

@@ -1,4 +1,4 @@
-import { createNavigation, replaceUrl } from "@k2b/ssr/nav";
+import { createNavigation, replaceUrl, savePageState } from "@k2b/ssr/nav";
 import { mutation, query as queries } from "@k2b/stdlib/solid";
 import {
   Bar,
@@ -217,7 +217,7 @@ export default function TableScreen(props: TableScreenProps) {
     if (isServer || wanted() !== undefined) return;
     untrack(() => {
       const now = heldOf();
-      if (now?.key !== held.key || now.rows !== held.rows) history.replaceState({ ...(history.state ?? {}), [HELD]: held }, "");
+      if (now?.key !== held.key || now.rows !== held.rows) savePageState({ [HELD]: held });
     });
   });
   const words = createMemo<ValueWords>(() => ({

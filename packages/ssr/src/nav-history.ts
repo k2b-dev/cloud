@@ -17,6 +17,7 @@ type SharedSwap = typeof globalThis & {
   [swapKey]?: {
     active?: AbortController;
     started: number;
+    ownsEntry?: () => boolean;
     decide?: (event: PopStateEvent) => "page" | "nav";
     stopRestore?: () => void;
     deferScrollRestore?: (event: PopStateEvent) => () => void;
@@ -186,8 +187,27 @@ export function beginNavigation(): NavigationIntent {
   return startIntent();
 }
 
+// Back and Forward move history before the next column loads. The departing islands can still receive
+// a scroll, a debounced query or a response until the swap disposes them.
+const ownsEntry = (): boolean => {
+  const shared: SharedSwap = globalThis;
+  return shared[swapKey]?.ownsEntry?.() ?? true;
+};
+
+export const plain = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+
+/** Merge plain data into the shown page's entry without navigating. Leave another page's entry untouched. */
+export function savePageState(fields: Record<string, unknown>): void {
+  if (!ownsEntry()) return;
+  const state: unknown = window.history.state;
+  if (state != null && !plain(state)) return;
+  window.history.replaceState({ ...state, ...fields }, "");
+}
+
 /** Reflect already applied search or filter state. This is not a new navigation and cannot change pages. */
 export function replaceUrl(href: string | URL): void {
+  if (!ownsEntry()) return;
   const current = new URL(window.location.href);
   const target = new URL(href, current);
   if (target.origin !== current.origin || target.pathname !== current.pathname || target.username || target.password) {

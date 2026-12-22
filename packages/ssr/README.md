@@ -396,7 +396,11 @@ Independent panes that already coordinate their requests can call
 It only contributes to progress. While any island navigation is pending,
 `<html>` carries `data-nav-pending`. Keep background reads out of this signal.
 Use `replaceUrl()` to reflect already applied query or fragment changes on the
-same path while preserving history state. It never loads another page.
+same path while preserving history state. To remember local progress, call
+`savePageState({ loadedRows: 60 })`. It merges fields into a plain history
+object, starts one from `null` and leaves other state values alone. Neither
+helper navigates. With page swapping installed, both skip writes while Back
+or Forward points at another page and the old column is still visible.
 
 Use `listenPopState()` whenever `nav.push()` represents client state. Browser
 Back/Forward changes history but cannot infer how an island maps the URL back to
@@ -425,7 +429,7 @@ Available exports:
 - `Link`, `installPageSwap()`, `swapPage()`, `NAV_GENERATION_HEADER`, `onBeforeLeave()`, `protectUnsavedInput()`
 - `navigate()`, `navigateTo()`, `documentNavigate()`, `currentPathWithQuery()`, `refreshCurrentPath()`
 - `createNavigation()`, `beginNavigation()`, `trackNavigation()`, `replaceUrl()`, `NavigationIntent`, `QueryNavigationOptions`
-- `captureScroll()`, `restoreScroll()`, `listenPopState()`, `startViewTransition()`
+- `savePageState()`, `captureScroll()`, `restoreScroll()`, `listenPopState()`, `startViewTransition()`
 - `BeforeLeaveEvent`, `LinkNavigateEvent`, `LinkProps`, `EnhancedNavigateOptions`, `NavigationScrollMode`, `PopStateNavigationEvent`, `ScrollSnapshot`
 
 Use `data-scroll-preserve="stable-key"` on scroll containers that should keep

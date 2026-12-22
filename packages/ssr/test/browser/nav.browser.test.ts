@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { beginNavigation, getFormUrl, Link, type LinkProps, linkClick, navigate, replaceUrl } from "../../src/nav";
+import { beginNavigation, getFormUrl, Link, type LinkProps, linkClick, navigate, replaceUrl, savePageState } from "../../src/nav";
 import { islandOwnsLink } from "../../src/nav-prefetch";
 
 const disposers: Array<() => void> = [];
@@ -211,6 +211,25 @@ describe("@k2b/ssr/nav browser behavior", () => {
     navigate("/newer", { viewTransition: false });
     expect(request.signal.aborted).toBe(true);
     expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+  });
+
+  test("saving list progress preserves the URL, other state and a pending query", () => {
+    window.history.replaceState(null, "", "/app?view=alpha");
+    const length = window.history.length;
+    const request = beginNavigation();
+    try {
+      savePageState({ selection: 2, rows: 20 });
+      savePageState({ rows: 60 });
+      expect(window.history.state).toEqual({ selection: 2, rows: 60 });
+      expect(window.history.length).toBe(length);
+      expect(window.location.search).toBe("?view=alpha");
+      expect(request.signal.aborted).toBe(false);
+      window.history.replaceState(["custom"], "");
+      savePageState({ rows: 100 });
+      expect(window.history.state).toEqual(["custom"]);
+    } finally {
+      request.finish();
+    }
   });
 
   test("a host can skip view capture for all its enhanced links", async () => {

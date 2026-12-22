@@ -7,6 +7,7 @@ import {
   listenPopState,
   onBeforeLeave,
   replaceUrl,
+  savePageState,
   swapPage,
   trackNavigation,
 } from "@k2b/ssr/nav";
@@ -118,8 +119,7 @@ export default function BookController(props: Props) {
       windowX: window.scrollX,
       windowY: window.scrollY,
     };
-    const state = typeof history.state === "object" && history.state !== null ? history.state : {};
-    history.replaceState({ ...state, [SCROLL_KEY]: scroll }, "");
+    savePageState({ [SCROLL_KEY]: scroll });
   };
 
   createEffect(() => {

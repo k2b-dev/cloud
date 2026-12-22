@@ -5,7 +5,7 @@ section: Frontend
 order: 860
 description: Keep durable view state in the URL and navigate without losing server authority.
 tags: [url, navigation, filters]
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # URL state and navigation
@@ -522,6 +522,15 @@ still own region scroll. An asynchronous same-page replacement can ask nav to
 [restore the saved position after its DOM commit](#restore-a-list-after-an-asynchronous-history-commit).
 Cross-page islands that load content after mounting still manage that later
 rendering themselves. A traversal that cannot swap reloads the arriving URL.
+
+For progress that belongs to one history entry, import `savePageState` from
+`@k2b/ssr/nav`. For example, call `savePageState({ loadedRows: 60 })` once a
+list has grown and read `history.state?.loadedRows` when it mounts again.
+This merges fields into a plain object, creates one from `null` and leaves
+other state values untouched. The URL stays the same. Use `replaceUrl()` for
+filters that belong in the address. Both calls leave the arriving entry
+alone while Back or Forward loads a different server page, even if a pending
+scroll or search timer fires in the old column.
 
 Add `data-scroll-page` to a keyed region to restore it on Back/Forward and
 reload recovery while starting push and replace swaps at the top or hash

@@ -34,6 +34,7 @@ export {
   refreshCurrentPath,
   replaceUrl,
   restoreScroll,
+  savePageState,
   startViewTransition,
 } from "./nav-history";
 export { type NavigationIntent, trackNavigation } from "./nav-intent";

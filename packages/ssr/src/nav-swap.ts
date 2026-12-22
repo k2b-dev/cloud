@@ -9,7 +9,7 @@ import {
   serverProps,
 } from "./mount";
 import type { ScrollSnapshot } from "./nav";
-import { captureScroll, documentNavigate, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
+import { captureScroll, documentNavigate, plain, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
 import { cancelIntent, hasIntent } from "./nav-intent";
 import { installPrefetch, islandOwnsLink, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
 import { browsingTarget, getFormUrl, parseUrl, sameTabLink } from "./nav-target";
@@ -29,6 +29,7 @@ type SwapState = {
   /** Counts started swaps, so deferred history work of an older navigation can tell it was overtaken. */
   started: number;
   currentPage: string;
+  ownsEntry: () => boolean;
   currentEntry: Entry;
   /** Traversal moves history before the DOM, so its scroll still belongs to the shown entry. */
   shown: Entry;
@@ -109,8 +110,6 @@ type Marker = Entry & { page: string };
 type Traversal = { href: string; entry: Entry; key?: string; moves: number };
 const historyKey = Symbol.for("@k2b/ssr/nav-history");
 type HistoryWrites = { push: History["pushState"]; replace: History["replaceState"] };
-const plain = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const point = (value: unknown): value is { x: number; y: number } =>
   plain(value) && typeof value.x === "number" && Number.isFinite(value.x) && typeof value.y === "number" && Number.isFinite(value.y);
 const scrollSnapshot = (value: unknown): value is ScrollSnapshot =>
@@ -442,6 +441,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     started: 0,
     // A reload keeps the entry's marker; that document then also shares history with other server pages.
     currentPage: initial?.page ?? "",
+    ownsEntry: () => state.currentEntry.page === state.currentPage && state.rollback?.page !== state.currentPage,
     currentEntry: initial ?? { position: basePosition() },
     shown: initial ?? { position: basePosition() },
     stopRestore,

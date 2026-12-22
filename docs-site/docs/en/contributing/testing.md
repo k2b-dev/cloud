@@ -5,7 +5,7 @@ section: Contributing
 order: 1304
 description: Run unit, render, and integration tests locally, and understand what the pull request gate and nightly run check.
 tags: [contributing, testing, ci]
-updated: 2026-12-12
+updated: 2026-12-22
 ---
 
 # Testing
@@ -66,11 +66,11 @@ checker). Before a pull request, the focused checks in
 [What CI runs](#what-ci-runs) are usually enough.
 
 The `app-navigation` check covers built-in applications. It checks declared
-page prefixes against `pageSwap` and flags direct changes to the URL or
-the parent location, direct `popstate` listeners, and inline anchors that
+page prefixes against `pageSwap` and flags direct writes to history or the
+parent location, direct `popstate` listeners, and inline anchors that
 reimplement modifier-key handling and cancel the click. Use `Link` with
-`onNavigate` for custom actions. An island that stores scroll positions
-can still update the current entry's metadata. See
+`onNavigate` for custom actions. Use `savePageState` from `@k2b/ssr/nav`
+to remember a scroll position or how many rows a list has loaded. See
 [URL state and navigation](/en/docs/frontend/url-state-and-navigation).
 
 The localization check also rejects hard-coded prose in frontends whose text

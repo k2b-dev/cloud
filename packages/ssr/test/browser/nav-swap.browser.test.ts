@@ -16,6 +16,8 @@ import {
   navigate,
   navigateTo,
   refreshCurrentPath,
+  replaceUrl,
+  savePageState,
   swapPage,
 } from "../../src/nav";
 import { cancelPageSwap } from "../../src/nav-history";
@@ -2052,6 +2054,47 @@ test("a newer unmarked entry at the same URL drops a traversal to an unmarked en
     uninstall();
     Reflect.deleteProperty(window, "navigation");
   }
+});
+
+test("a delayed filter belongs to the shown column, even when Back changes the URL before the response", async () => {
+  install();
+  const requests = deferredFetch();
+  const entry = { [markerKey]: { page: "previous", position: 0 }, query: "original" };
+  arrive(entry, "/app/new?tab=notes");
+  expect(document.title).toBe("old");
+  savePageState({ rows: 80 });
+  replaceUrl("?q=late");
+  expect(window.location.search).toBe("?tab=notes");
+  expect(window.history.state).toEqual(entry);
+  const done = swapped("new");
+  requests[0]!.resolve(response(html("new"), {}, "https://example.test/app/new?tab=notes"));
+  await done;
+  replaceUrl("?tab=updated");
+  savePageState({ rows: 20 });
+  expect(window.location.search).toBe("?tab=updated");
+  expect(window.history.state.query).toBe("original");
+  expect(window.history.state.rows).toBe(20);
+});
+
+test("the current entry stays writable during a normal click, but an unmarked Back entry is already foreign", async () => {
+  install();
+  const requests = deferredFetch();
+  const pending = swapPage("/app/new");
+  savePageState({ rows: 50 });
+  replaceUrl("?tab=filter");
+  expect(window.history.state.rows).toBe(50);
+  expect(window.location.search).toBe("?tab=filter");
+  expect(requests[0]!.aborted).toBe(false);
+  arrive(null, "/app/new");
+  await pending;
+  savePageState({ rows: 60 });
+  replaceUrl("?q=late");
+  expect(window.history.state).toBeNull();
+  expect(window.location.search).toBe("");
+  const done = swapped("new");
+  requests[1]!.resolve(response());
+  await done;
+  expect(window.history.state.rows).toBeUndefined();
 });
 
 test("a same-URL replace during a traversal to an unmarked entry keeps it unmarked and lets it commit", async () => {

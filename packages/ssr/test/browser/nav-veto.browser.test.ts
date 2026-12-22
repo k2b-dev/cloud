@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { toJSON } from "seroval";
 import { createRoot, onMount } from "solid-js";
 import { disposeIslands, mount } from "../../src/mount";
-import { type BeforeLeaveEvent, installPageSwap, listenPopState, onBeforeLeave, swapPage } from "../../src/nav";
+import { type BeforeLeaveEvent, installPageSwap, listenPopState, onBeforeLeave, replaceUrl, savePageState, swapPage } from "../../src/nav";
 import { allowsLeave } from "../../src/nav-veto";
 
 const markerKey = "@k2b/ssr/nav";
@@ -395,6 +395,25 @@ test("a successful history.go rollback absorbs only the rollback popstate", () =
   arrive("A", 1);
   expect(helper).toHaveBeenCalledTimes(1);
   expect(check).toHaveBeenCalledTimes(1);
+});
+
+test("a veto keeps the arriving entry untouched until the shown page is current again", () => {
+  disposers.push(installPageSwap());
+  const go = spyOn(history, "go").mockImplementation(() => {});
+  register((event) => event.preventDefault());
+  arrive("B", 1);
+  expect(go).toHaveBeenCalledWith(1);
+  const entry = history.state;
+  const url = location.href;
+  savePageState({ rows: 70 });
+  replaceUrl("?q=late");
+  expect(location.href).toBe(url);
+  expect(history.state).toEqual(entry);
+  arrive("A", 2);
+  savePageState({ rows: 90 });
+  replaceUrl("?q=visible");
+  expect(history.state.rows).toBe(90);
+  expect(location.search).toBe("?q=visible");
 });
 
 test("restored resolves right away for a vetoed swapPage", async () => {

@@ -1,4 +1,4 @@
-import { navigate, replaceUrl, swapPage } from "@k2b/ssr/nav";
+import { beginNavigation, type NavigationIntent, navigate, replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
@@ -47,7 +47,6 @@ export const useGraphView = (
   const [centreId, setCentreId] = createSignal(
     props.selectedNoteId && model.byId.has(props.selectedNoteId) ? props.selectedNoteId : (model.notes[0]?.id ?? null),
   );
-  let centreChanged = false;
   const display = () => state().display ?? DEFAULT_GRAPH_DISPLAY;
   const [controls, setControls] = createSignal<GraphZoomControls | null>(null);
   let focusRequest: ((id?: string) => void) | undefined;
@@ -59,14 +58,20 @@ export const useGraphView = (
   // The address follows the state. Typing in the search writes it once the typing pauses, since Safari limits how
   // often a page may replace its history entry; a write it refuses is tried again, and leaving the page writes first.
   let urlTimer: ReturnType<typeof setTimeout> | undefined;
+  let centreRetry: NavigationIntent | undefined;
   /** The search as the address holds it: it follows the typing once that pauses. */
   const [addressQuery, setAddressQuery] = createSignal(props.view.q);
-  const writeUrl = () => {
+  const writeUrl = (recentre = false) => {
     clearTimeout(urlTimer);
     urlTimer = undefined;
+    // Saving scroll can update this entry. Only another navigation cancels a refused centre change.
+    const retry = centreRetry;
+    centreRetry = undefined;
+    retry?.finish();
+    if (retry?.signal.aborted && !recentre) return;
     setAddressQuery(state().q);
     const url = writeGraphViewState(new URL(window.location.href), state());
-    if (centreChanged && centreId()) {
+    if ((recentre || retry) && centreId()) {
       // A note in the path wins over `note` on the server, so a recentred graph moves to the notebook's graph address.
       url.pathname = url.pathname.replace(/\/notes\/[^/]+\/?$/, "");
       url.searchParams.set("note", centreId()!);
@@ -75,6 +80,7 @@ export const useGraphView = (
       if (url.pathname === location.pathname) replaceUrl(url);
       else navigate(url.href, { replace: true, scroll: "manual", viewTransition: false });
     } catch {
+      if (recentre || retry) centreRetry = beginNavigation();
       urlTimer = setTimeout(writeUrl, URL_RETRY_MS);
     }
   };
@@ -101,8 +107,7 @@ export const useGraphView = (
       return;
     }
     setCentreId(id);
-    centreChanged = true;
-    writeUrl();
+    writeUrl(true);
     // The shell must follow the graph's current note before a reload, too.
     window.dispatchEvent(
       new CustomEvent(NOTE_SOFT_NAVIGATED_EVENT, { detail: { noteId: id, href: `${location.pathname}${location.search}` } }),
@@ -113,6 +118,7 @@ export const useGraphView = (
     onCleanup(() => {
       window.removeEventListener("pagehide", flushUrl);
       clearTimeout(urlTimer);
+      centreRetry?.finish();
     });
   });
 

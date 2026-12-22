@@ -29,16 +29,20 @@ test("all built-in page roots of an app opt in, including its separate admin pag
   expect(await check({ "config.ts": 'defineApp({ routes: ["/tools"], pageSwap: ["/tools"] })' })).toEqual([]);
 });
 
-test("URL changes and history traversal belong to SSR, scroll snapshots and test fixtures do not", async () => {
+test("the navigation library owns address changes, traversals and list progress in application pages", async () => {
   const findings = await check({
     "frontend/list.tsx": `history.pushState(null, "", "/app/orders");
 window.history.replaceState({}, "", href);
 window.addEventListener("popstate", update);
-history.replaceState({ ...history.state, scroll }, "");`,
+history.replaceState({ ...history.state, scroll }, "");
+globalThis.history.pushState({ rows: 60 }, "");
+savePageState({ scroll, rows: 60 });
+replaceUrl(href);`,
     "pages/auth/login.tsx": 'history.replaceState(null, "", "/auth");',
     "frontend/list.browser.test.ts": 'history.pushState(null, "", "/other");',
   });
-  expect(findings.map((f) => f.line)).toEqual([1, 2, 3]);
+  expect(findings.map((f) => f.line)).toEqual([1, 2, 3, 4, 5]);
+  expect(findings[3]?.message).toContain("savePageState");
 });
 
 test("the current window cancels pending navigation even when leaving the app, and a separate tab keeps its own location", async () => {

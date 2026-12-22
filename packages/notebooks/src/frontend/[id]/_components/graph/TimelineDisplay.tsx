@@ -1,4 +1,4 @@
-import { Link } from "@k2b/ssr/nav";
+import { Link, savePageState } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount } from "solid-js";
@@ -72,7 +72,7 @@ export default function TimelineDisplay(props: Props) {
     clearTimeout(scrollTimer);
     scrollTimer = undefined;
     try {
-      history.replaceState({ ...historyState(), [SCROLL_KEY]: scroller.scrollTop }, "");
+      savePageState({ [SCROLL_KEY]: scroller.scrollTop });
       savedTop = scroller.scrollTop;
       entryHref = location.href;
     } catch {

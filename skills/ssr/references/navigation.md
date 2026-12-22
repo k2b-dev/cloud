@@ -57,6 +57,10 @@ Show `navigation.failed()?.error` beside the failed `target` with its `retry`
 action. Use `navigation.cancel()` to return to the visible result or dismiss a failure. If another control
 interrupts an unfinished Back or Forward, the visible result keeps its address.
 For already applied query or fragment state on this page use `replaceUrl(href)`.
+Use `savePageState({ loadedRows: 60 })` for progress local to the current
+history entry. It merges fields into plain state and preserves the URL.
+During a swap both helpers skip writes from the old column once Back or
+Forward has moved to another page.
 
 Pass `nav.signal` to reads in `Link` and check for abort before applying them.
 For an imperative change outside a link use `beginNavigation()` and always

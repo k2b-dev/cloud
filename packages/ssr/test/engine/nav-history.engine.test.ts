@@ -47,7 +47,7 @@ beforeAll(async () => {
   writeFileSync(
     column,
     `import { createSignal, Show, onMount, onCleanup } from "solid-js";
-    import { beginNavigation, createNavigation, listenPopState } from ${nav};
+    import { beginNavigation, createNavigation, listenPopState, replaceUrl, savePageState } from ${nav};
     import { dialogCore } from ${dialog};
     function QueryColumn(props) {
       const [source, setSource] = createSignal(props.tab);
@@ -97,6 +97,12 @@ beforeAll(async () => {
         window.addEventListener("async-list-stale", stale);
         onCleanup(() => { ++generation; window.removeEventListener("async-list-commit", commit); window.removeEventListener("async-list-stale", stale); });
         const raw = () => count("rawPops");
+        const reflect = () => {
+          savePageState({ owner: props.label });
+          replaceUrl("?tab=" + props.label);
+        };
+        window.addEventListener("reflect-page", reflect);
+        onCleanup(() => window.removeEventListener("reflect-page", reflect));
         window.addEventListener("popstate", raw);
         onCleanup(() => window.removeEventListener("popstate", raw));
       });
@@ -210,6 +216,42 @@ test(`${browserName}: Back swaps fresh server HTML and preserves the sibling isl
     expect(documents).toEqual([]);
     expect(await page.locator("[data-rail]").getAttribute("data-identity")).toBe("kept");
   } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a departing island cannot change the URL or state of an incoming page`, async () => {
+  const context = await browser.newContext();
+  const reply = Promise.withResolvers<void>();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    const documents = trackDocuments(page);
+    const reflect = () => page.evaluate(() => window.dispatchEvent(new Event("reflect-page")));
+    await reflect();
+    const target = `${origin}/app/A?tab=A`;
+    expect(page.url()).toBe(target);
+    const first = await marker(page);
+    await page.click("#B");
+    await column(page, "B");
+    await page.route(target, async (route) => {
+      await reply.promise;
+      await route.continue();
+    });
+    const request = page.waitForRequest(target);
+    await page.evaluate(() => history.back());
+    await request;
+    expect(await state(page)).toEqual({ h1: "B", island: "B:0" });
+    await reflect();
+    expect(page.url()).toBe(target);
+    expect(await page.evaluate(() => history.state.owner)).toBe("A");
+    expect(await marker(page)).toEqual(first);
+    reply.resolve();
+    await column(page, "A", "A");
+    expect(swaps.get("/app/A?tab=A")).toBe(1);
+    expect(documents).toEqual([]);
+  } finally {
+    reply.resolve();
     await context.close();
   }
 });
