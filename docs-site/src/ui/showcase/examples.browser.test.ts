@@ -35,15 +35,25 @@ afterAll(async () => {
   }
 });
 
-const open = async (path: string, width = 1440) => {
-  const page: Page = await browser!.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-  const errors = pageErrors(page);
-  await page.goto(`${origin}${path}`, { waitUntil: "networkidle" });
-  await page.waitForFunction(showcaseMounted);
-  await settled(page);
-  return { page, errors };
-};
 const stageOf = (page: Page) => page.frameLocator('.ui-demo__sheet iframe[title$="preview"]');
+const newPage = (width: number) => browser!.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+const visit = async (page: Page, path: string) => {
+  await page.goto(`${origin}${path}`, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(showcaseMounted);
+};
+const open = async (path: string, width = 1440) => {
+  const page = await newPage(width);
+  const errors = pageErrors(page);
+  try {
+    await visit(page, path);
+    if (!path.startsWith("/en/ui/stage/")) await stageOf(page).locator(".ui-stage").waitFor({ state: "attached" });
+    await settled(page);
+    return { page, errors };
+  } catch (error) {
+    await page.close();
+    throw error;
+  }
+};
 
 test("the QR scanner may ask for the camera inside its preview", async () => {
   const { page, errors } = await open("/en/ui/v2/forms-and-input/qr-scanner");
@@ -97,31 +107,42 @@ test("the code of every variant compiles", async () => {
   expect(problems).toEqual([]);
 }, 120_000);
 
-// One test per component: its variants load beside each other, wide and on a phone, so a hundred components stay quick.
+// Each variant gets a new document at both widths. Reuse the two windows to bound the number of browser contexts.
 describe("every variant renders wide and on a phone", () => {
+  const widths = [1440, 390];
+  let pages: Page[];
+  beforeAll(async () => {
+    pages = await Promise.all(widths.map(newPage));
+  });
+  afterAll(async () => {
+    await Promise.all(pages.map((page) => page.close()));
+  });
   for (const [slug, item] of Object.entries(showcases))
     test(slug, async () => {
       const problems = await Promise.all(
-        Object.keys(item.variants).flatMap((name) =>
-          [1440, 390].map(async (width) => {
-            const { page, errors } = await open(`/en/ui/stage/${slug}?variant=${variantSlug(name)}`, width);
+        pages.map(async (page, index) => {
+          const errors = pageErrors(page);
+          const problems: string[] = [];
+          for (const name of Object.keys(item.variants)) {
             const found: string[] = [];
             try {
-              const parts = await page.locator(".ui-stage").evaluate((element) => element.querySelectorAll("*").length);
-              if (parts < 2) found.push("draws nothing");
+              await visit(page, `/en/ui/stage/${slug}?variant=${variantSlug(name)}`);
               const values = variantValues(item, name);
+              // The stage opens its dialog or menu after mount. Measure once that transition has finished.
               if (item.opens === true) await page.locator(".k2-dialog, .k2-search-dialog").first().waitFor({ timeout: 10_000 });
               else if (item.opens && values.open) await page.locator('[aria-expanded="true"]').first().waitFor({ timeout: 10_000 });
+              await settled(page);
+              const parts = await page.locator(".ui-stage").evaluate((element) => element.querySelectorAll("*").length);
+              if (parts < 2) found.push("draws nothing");
               const beyond = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
               if (beyond) found.push(`scrolls sideways by ${beyond} px`);
             } catch (error) {
               found.push(String(error));
-            } finally {
-              await page.close();
             }
-            return [...found, ...errors].map((problem) => `${name} at ${width} px: ${problem}`);
-          }),
-        ),
+            for (const problem of [...found, ...errors.splice(0)]) problems.push(`${name} at ${widths[index]} px: ${problem}`);
+          }
+          return problems;
+        }),
       );
       expect(problems.flat()).toEqual([]);
     }, 60_000);
@@ -154,7 +175,7 @@ describe("the frame", () => {
       expect(new URL(page.url()).search).toBe("?p.points=true");
       expect(await code.innerText()).toMatch(/\bpoints\b/);
       expect(await code.innerText()).not.toContain("onRetry");
-      await page.reload({ waitUntil: "networkidle" });
+      await page.reload({ waitUntil: "domcontentloaded" });
       await page.waitForFunction(showcaseMounted);
       await stage.locator("svg").first().waitFor();
       expect(await retry.count()).toBe(0);
@@ -189,7 +210,7 @@ describe("the frame", () => {
       const code = page.locator(".ui-demo__code pre");
       expect(await code.innerText()).toContain('<Button variant="ghost">Send</Button>');
       await page.waitForURL(/p\.text=Send/);
-      await page.reload({ waitUntil: "networkidle" });
+      await page.reload({ waitUntil: "domcontentloaded" });
       await page.waitForFunction(showcaseMounted);
       await stageOf(page).getByRole("button", { name: "Send" }).waitFor();
       expect(await code.innerText()).toContain('<Button variant="ghost">Send</Button>');
@@ -251,20 +272,16 @@ describe("the frame", () => {
   test("the preview follows the page into the dark", async () => {
     const { page, errors } = await open("/en/ui/v2/dialogs-and-overlays/dialog");
     try {
-      const dark = () =>
-        page
-          .locator(".ui-demo iframe")
-          .evaluateAll((frames) => frames.map((frame) => (frame as HTMLIFrameElement).contentDocument!.documentElement.className));
-      expect(new Set(await dark())).toEqual(new Set(["light"]));
+      const framesUseTheme = (theme: string) => {
+        const frames = [...document.querySelectorAll<HTMLIFrameElement>(".ui-demo iframe")];
+        return frames.length > 0 && frames.every((frame) => frame.contentDocument?.documentElement.classList.contains(theme));
+      };
+      await page.waitForFunction(framesUseTheme, "light");
       await page.evaluate(() => {
         document.documentElement.classList.remove("light");
         document.documentElement.classList.add("dark");
       });
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll<HTMLIFrameElement>(".ui-demo iframe")].every((frame) =>
-          frame.contentDocument!.documentElement.classList.contains("dark"),
-        ),
-      );
+      await page.waitForFunction(framesUseTheme, "dark");
       expect(errors).toEqual([]);
     } finally {
       await page.close();
