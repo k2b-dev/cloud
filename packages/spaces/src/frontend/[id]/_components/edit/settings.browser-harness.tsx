@@ -1,3 +1,4 @@
+import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import type { SpaceSettingsContext } from "@/settings-context";
@@ -7,6 +8,10 @@ import { settingsTabOf } from "./settings-tabs";
 /** A Space's settings for a browser test, as the page renders them for the address; invented data, an admin reading. */
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
+// Cloud's shell answers links, Back and Forward before the islands of the page.
+Object.assign(document.body.dataset, { navShell: "spaces", navScope: "/app/spaces", navTransition: "none" });
+host.dataset.navRoot = "";
+installPageSwap();
 const worst = document.documentElement.dataset.state === "worst";
 const name = worst ? "Customer service north and the regional partner network" : "Planning";
 const settings: SpaceSettingsContext = {
