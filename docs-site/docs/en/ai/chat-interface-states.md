@@ -478,6 +478,9 @@ The chat needs no header row for these controls.
 The first file added while reading a chat opens the panel. A later upload
 or a refresh leaves a closed panel alone. New rows get a temporary dot.
 While someone reads the panel, changes wait behind a count of new items.
+When updates arrive, the selected tab stays open as long as it is available.
+An expanded preview stays in place and reloads when its file changes.
+Switching chats returns to the overview with previews closed.
 Recordings and other audio files have distinct icons.
 
 Chats with five or more entries have chapter markers along the left edge.

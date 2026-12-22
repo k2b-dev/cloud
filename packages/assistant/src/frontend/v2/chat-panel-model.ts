@@ -38,7 +38,10 @@ export type ChatPanelRow = {
  * The file a row unfolds: a view is drawn as in the chat, an image as itself, a mail (a draft Gustav wrote) as a mail,
  * anything else in the file viewer.
  */
-export type ChatPanelUnfold = { path: string; name: string; view: boolean; image: boolean; mail: boolean };
+export type ChatPanelUnfold = { key: string; path: string; name: string; view: boolean; image: boolean; mail: boolean };
+
+// Within a row the viewer follows the file revision, even if the name stays the same.
+const revision = (file: AiFileStat) => `${file.version}:${file.updatedAt}`;
 
 const isMail = (mediaType: string, path: string) => mediaType === "message/rfc822" || /\.eml$/i.test(path);
 
@@ -133,7 +136,7 @@ const fileRow = (file: AiFileStat, input: ChatPanelInput, meta: string): ChatPan
     tooltip: file.path,
     open: { kind: "file", path: file.path, title: name },
     act: { kind: "download", path: file.path, name, label: input.t.download, icon: "ti ti-download" },
-    unfold: { path: file.path, name, view: false, image: kind === "image", mail: isMail(file.mediaType, file.path) },
+    unfold: { key: revision(file), path: file.path, name, view: false, image: kind === "image", mail: isMail(file.mediaType, file.path) },
   };
 };
 
@@ -245,6 +248,7 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
       ...(result.file
         ? {
             unfold: {
+              key: file ? revision(file) : result.deliveredAt,
               path: result.file.path,
               name: fileName(result.file.path),
               view: !!result.view,

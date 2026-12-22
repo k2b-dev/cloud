@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { AiInvalidation } from "@k2b/cloud/ai/live-events";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
 import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
@@ -33,9 +34,22 @@ const ui = resolve(import.meta.dir, "../../../../ui");
 const cloud = resolve(import.meta.dir, "../../../../cloud");
 const entry = resolve(import.meta.dir, "AssistantV2.browser-harness.tsx");
 const fakeLive = resolve(import.meta.dir, "AssistantV2.browser-live.ts");
-// The live stream never connects; a test plays Code run hints through the handlers of topic "code" (window.__codeLive).
-const fakeLiveSource =
-  'export const liveConnection = () => ({ subscribe: (topic, _filter, handler) => { if (topic === "code") (window.__codeLive ??= []).push(handler); return { close() {} }; } });\n';
+declare global {
+  interface Window {
+    assistantV2Invalidate: (event: AiInvalidation) => Promise<void>;
+  }
+}
+// Feed the real live handlers without opening a socket.
+const fakeLiveSource = `
+  export const liveConnection = (path) => ({
+    subscribe(topic, _filter, handler) {
+      if (topic === "code") (window.__codeLive ??= []).push(handler);
+      if (path === "/api/ai/live" && topic === "user")
+        window.assistantV2Invalidate = event => handler.apply([{ data: handler.parse(event) }]);
+      return { close() {} };
+    }
+  });
+`;
 const shots = process.env.ASSISTANT_V2_SHOTS?.trim();
 const ORIGIN = "https://cloud.example.test";
 const plum = "#8e1b6f";
@@ -1496,6 +1510,70 @@ describe("Assistant on v2", () => {
         "Antwort von Berger prüfen",
         "Skontofrist Berger nachhaken",
       ]);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+  test("an open preview survives a context refresh and reads a new delivery of the same file", async () => {
+    const { context, page, errors, unanswered } = await open(wide, "/app/assistant", { results: true });
+    try {
+      const panel = page.getByRole("complementary", { name: "Seitenpanel" });
+      const snapshot = contextOf(FIXTURE_OPEN_ID, true);
+      let reads = 0;
+      let draft = FIXTURE_DRAFT_TEXT;
+      await page.route(`${ORIGIN}/api/assistant/workspace/conversations/${FIXTURE_OPEN_ID}/context`, (route) =>
+        route.fulfill({ json: snapshot }),
+      );
+      await page.route(`${ORIGIN}/api/ai/conversations/${FIXTURE_OPEN_ID}/files/content**`, (route) => {
+        reads++;
+        return route.fulfill({ contentType: "text/plain; charset=utf-8", body: draft });
+      });
+      const refresh = (domain: "conversation-sources" | "conversation-files") =>
+        page.evaluate((event) => window.assistantV2Invalidate(event), {
+          type: "ai.invalidated",
+          changeId: "6aa295df-11bb-4a31-9c89-7676238e2824",
+          domains: [domain],
+          conversationId: FIXTURE_OPEN_ID,
+          projectId: null,
+          at: FIXTURE_NOW,
+        } satisfies AiInvalidation);
+
+      await panel.locator(".gv-r__main", { hasText: "Rückfrage an Berger Küchen" }).click();
+      const body = panel.locator(".gv-mailv__bd");
+      const original = await body.elementHandle();
+      expect(reads).toBe(1);
+      const leavePanel = async () => {
+        await page.mouse.move(0, 0);
+        await page.locator(".assistant-chat-composer__column textarea").first().focus();
+      };
+      // Outside the panel, changes apply immediately. The draft moves below the updated PDF.
+      await leavePanel();
+      snapshot.memories[0]!.content = "Anfahrt getrennt ausweisen";
+      snapshot.files[0]!.updatedAt = FIXTURE_NOW;
+      await refresh("conversation-sources");
+      await panel.getByText("Anfahrt getrennt ausweisen", { exact: true }).waitFor();
+      expect(await panel.locator(".gv-r .gv-nm").first().textContent()).toBe("Rechnung-2026-118.pdf");
+      expect(await original.evaluate((element) => element.isConnected)).toBe(true);
+      expect(reads).toBe(1);
+
+      draft = draft.replace("123,00 €", "456,00 €");
+      snapshot.results[0]!.deliveredAt = FIXTURE_NOW;
+      await refresh("conversation-files");
+      await body.filter({ hasText: "Abweichung von 456,00 €" }).waitFor();
+      expect(reads).toBe(2);
+      await panel.getByRole("button", { name: "Alle Dateien anzeigen" }).click();
+      await leavePanel();
+      await refresh("conversation-sources");
+      expect(await panel.locator('.k2-tab[aria-current="page"]').textContent()).toBe("Dateien");
+
+      // A different chat has a file at the very same path. It starts with its own closed rows.
+      await page.locator('[data-k2-part="Nav"]').getByText("Urlaubsplanung Dezember", { exact: true }).click();
+      await page.waitForURL(/conversation=Yes001/);
+      await panel.getByText("Rückfrage an Berger Küchen", { exact: true }).waitFor();
+      expect(await panel.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["In diesem Chat"]);
+      expect(await panel.locator(".gv-inline").count()).toBe(0);
       expect(errors).toEqual([]);
       expect(unanswered).toEqual([]);
     } finally {
