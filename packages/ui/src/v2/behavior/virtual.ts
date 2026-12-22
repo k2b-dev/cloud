@@ -632,9 +632,6 @@ export const useVirtualRows = (options: {
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(read);
   };
-  // under the key its last look was shown under: a new key and the list's end can come in one batch, and the cleanup
-  // then already reads the new key
-  const save = () => keepUnder(shownKey);
   onMount(() => {
     // An initially empty Table has no root yet. Its later client-only rows must start bounded,
     // rather than constructing the whole dataset before the new root can connect.
@@ -646,6 +643,21 @@ export const useVirtualRows = (options: {
     const root = options.root();
     if (!root || (!enabled() && !options.observe?.())) return;
     untrack(() => {
+      const save = () => {
+        // Navigation can remove the table before the last scroll frame. The root accessor can already be
+        // clear then. Read the outgoing element while it still shows, and discard a stale row anchor.
+        if (
+          shownKey &&
+          saved &&
+          !restore() &&
+          !recycling &&
+          scroller &&
+          saved.offset !== scroller.scrollTop &&
+          root.getClientRects().length
+        )
+          saved = { offset: scroller.scrollTop, count: saved.count };
+        keepUnder(shownKey);
+      };
       const chooseScroller = () => {
         let parent = root.parentElement;
         while (parent) {

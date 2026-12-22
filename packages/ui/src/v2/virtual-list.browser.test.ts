@@ -1616,6 +1616,16 @@ test("a list left by a Back that the page swap takes keeps its place under its o
   });
 });
 
+test("a table that leaves in the same frame as a scroll remembers the last position", async () => {
+  await withPage({ mode: "table", initial: 100, total: 100 }, async (page) => {
+    await scroller(page, true).evaluate((element) => {
+      element.scrollTop = 740;
+      window.__virtual.renameAndRemove("other");
+    });
+    expect(await places(page)).toEqual({ entries: 740 });
+  });
+});
+
 // A search can end the list (a parent's `Show`) in the same batch that gives it a new key; its cleanup then already reads
 // the new key, while its last look belongs to the old one.
 test("a new restoreKey and the list's end in one batch keep each place under its own key", async () => {
