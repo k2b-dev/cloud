@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
-import { showcaseMounted } from "./preview.browser-fixture";
+import { showcaseMounted, testVariants, visitPreview } from "./preview.browser-fixture";
 
 // Every example file at once: a new one needs no test of its own. Each variant renders on a wide screen and a phone
 // without an error and without scrolling sideways, and its code compiles.
@@ -37,15 +37,11 @@ afterAll(async () => {
 
 const stageOf = (page: Page) => page.frameLocator('.ui-demo__sheet iframe[title$="preview"]');
 const newPage = (width: number) => browser!.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-const visit = async (page: Page, path: string) => {
-  await page.goto(`${origin}${path}`, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(showcaseMounted);
-};
 const open = async (path: string, width = 1440) => {
   const page = await newPage(width);
   const errors = pageErrors(page);
   try {
-    await visit(page, path);
+    await visitPreview(page, origin + path);
     if (!path.startsWith("/en/ui/stage/")) await stageOf(page).locator(".ui-stage").waitFor({ state: "attached" });
     await settled(page);
     return { page, errors };
@@ -124,46 +120,7 @@ test("the code of every variant compiles", async () => {
   expect(problems).toEqual([]);
 }, 120_000);
 
-// Each variant gets a new document at both widths. Reuse the two windows to bound the number of browser contexts.
-describe("every variant renders wide and on a phone", () => {
-  const widths = [1440, 390];
-  let pages: Page[];
-  beforeAll(async () => {
-    pages = await Promise.all(widths.map(newPage));
-  });
-  afterAll(async () => {
-    await Promise.all(pages.map((page) => page.close()));
-  });
-  for (const [slug, item] of Object.entries(showcases))
-    test(slug, async () => {
-      const problems = await Promise.all(
-        pages.map(async (page, index) => {
-          const errors = pageErrors(page);
-          const problems: string[] = [];
-          for (const name of Object.keys(item.variants)) {
-            const found: string[] = [];
-            try {
-              await visit(page, `/en/ui/stage/${slug}?variant=${variantSlug(name)}`);
-              const values = variantValues(item, name);
-              // The stage opens its dialog or menu after mount. Measure once that transition has finished.
-              if (item.opens === true) await page.locator(".k2-dialog, .k2-search-dialog").first().waitFor({ timeout: 10_000 });
-              else if (item.opens && values.open) await page.locator('[aria-expanded="true"]').first().waitFor({ timeout: 10_000 });
-              await settled(page);
-              const parts = await page.locator(".ui-stage").evaluate((element) => element.querySelectorAll("*").length);
-              if (parts < 2) found.push("draws nothing");
-              const beyond = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-              if (beyond) found.push(`scrolls sideways by ${beyond} px`);
-            } catch (error) {
-              found.push(String(error));
-            }
-            for (const problem of [...found, ...errors.splice(0)]) problems.push(`${name} at ${widths[index]} px: ${problem}`);
-          }
-          return problems;
-        }),
-      );
-      expect(problems.flat()).toEqual([]);
-    }, 60_000);
-});
+testVariants("components", showcases, () => ({ browser: browser!, origin }));
 
 describe("the frame", () => {
   test("a shared password example opens the password field and the matching code", async () => {

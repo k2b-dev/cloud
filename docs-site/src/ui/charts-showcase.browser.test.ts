@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { launchBrowser, pageErrors, settled } from "../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../packages/ui/test/ssr-test-plugin";
-import { showcaseMounted } from "./showcase/preview.browser-fixture";
+import { showcaseMounted, testVariants } from "./showcase/preview.browser-fixture";
 
 // Both dashboards render on the server, start without a console error into the same markup, and keep every frame in
 // place while the state switch walks through data, loading, empty, error and stale, on a desktop and a phone. The
-// example of each kind is covered by showcase/examples.browser.test.ts; its geometry is measured here.
+// same two widths cover each variant of every chart in the registry.
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
@@ -13,6 +13,7 @@ registerSsrTestPlugin(await import("../ssr"));
 // buildAssets regenerates the example registry, so the list below is the one the pages draw.
 await (await import("../build-assets")).buildAssets();
 const { showcaseDashboards } = await import("./demo-sections/charts/dashboards");
+const { showcases } = await import("./showcase/components");
 const { default: app } = await import("../server");
 
 let browser: Browser | undefined;
@@ -38,6 +39,8 @@ afterAll(async () => {
     server?.stop(true);
   }
 });
+
+testVariants("charts", showcases, () => ({ browser: browser!, origin }));
 
 test("the Fibel navigation starts at the viewport edge on a tablet and on a wide display", async () => {
   const page = await browser!.newPage();
