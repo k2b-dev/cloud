@@ -27,7 +27,7 @@ afterAll(async () => {
 // the guard says what a person sees.
 const dist = resolve(import.meta.dir, "../../dist");
 const html = (body: string) =>
-  `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui">${body}</body></html>`;
+  `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui">${body}</body></html>`;
 
 const open = async (width: number, state?: string): Promise<{ page: Page; errors: string[] }> => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 1024, isMobile: width < 1024 });

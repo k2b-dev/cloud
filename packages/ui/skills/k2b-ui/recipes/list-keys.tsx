@@ -8,30 +8,30 @@ import { createSignal, For, Show } from "solid-js";
 type Category = { value: string; name: string; level: 1 | 2 | 3; parent?: string; articles: number; branch?: boolean };
 
 const categories: readonly Category[] = [
-  { value: "holz", name: "Holz", level: 1, articles: 412, branch: true },
-  { value: "laubholz", name: "Laubholz", level: 2, parent: "holz", articles: 236, branch: true },
-  { value: "eiche", name: "Eiche", level: 3, parent: "laubholz", articles: 118 },
-  { value: "buche", name: "Buche", level: 3, parent: "laubholz", articles: 74 },
-  { value: "nussbaum", name: "Nussbaum", level: 3, parent: "laubholz", articles: 44 },
-  { value: "nadelholz", name: "Nadelholz", level: 2, parent: "holz", articles: 176, branch: true },
-  { value: "kiefer", name: "Kiefer", level: 3, parent: "nadelholz", articles: 98 },
-  { value: "fichte", name: "Fichte", level: 3, parent: "nadelholz", articles: 78 },
-  { value: "plattenwerkstoffe", name: "Plattenwerkstoffe", level: 1, articles: 158, branch: true },
-  { value: "mdf", name: "MDF", level: 2, parent: "plattenwerkstoffe", articles: 61 },
-  { value: "multiplex", name: "Multiplex", level: 2, parent: "plattenwerkstoffe", articles: 97 },
-  { value: "beschlaege", name: "Beschläge", level: 1, articles: 287, branch: true },
-  { value: "scharniere", name: "Scharniere", level: 2, parent: "beschlaege", articles: 112 },
-  { value: "griffe", name: "Griffe", level: 2, parent: "beschlaege", articles: 175 },
-  { value: "oberflaechen", name: "Oberflächen", level: 1, articles: 93 },
+  { value: "wood", name: "Wood", level: 1, articles: 412, branch: true },
+  { value: "hardwood", name: "Hardwood", level: 2, parent: "wood", articles: 236, branch: true },
+  { value: "oak", name: "Oak", level: 3, parent: "hardwood", articles: 118 },
+  { value: "beech", name: "Beech", level: 3, parent: "hardwood", articles: 74 },
+  { value: "walnut", name: "Walnut", level: 3, parent: "hardwood", articles: 44 },
+  { value: "softwood", name: "Softwood", level: 2, parent: "wood", articles: 176, branch: true },
+  { value: "pine", name: "Pine", level: 3, parent: "softwood", articles: 98 },
+  { value: "spruce", name: "Spruce", level: 3, parent: "softwood", articles: 78 },
+  { value: "boards", name: "Boards", level: 1, articles: 158, branch: true },
+  { value: "mdf", name: "MDF", level: 2, parent: "boards", articles: 61 },
+  { value: "plywood", name: "Plywood", level: 2, parent: "boards", articles: 97 },
+  { value: "fittings", name: "Fittings", level: 1, articles: 287, branch: true },
+  { value: "hinges", name: "Hinges", level: 2, parent: "fittings", articles: 112 },
+  { value: "handles", name: "Handles", level: 2, parent: "fittings", articles: 175 },
+  { value: "finishes", name: "Finishes", level: 1, articles: 93 },
 ];
 const byValue = new Map(categories.map((category) => [category.value, category]));
-const count = (value: number) => `${value.toLocaleString("de-DE")} Artikel`;
+const count = (value: number) => `${value.toLocaleString("en-GB")} items`;
 
 type Props = { chosen?: string; open?: readonly string[] };
 
 export default function CategoryPicker(props: Props) {
-  // the open levels and the chosen category; an app keeps both in the address (`?kategorie=eiche`)
-  const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set(props.open ?? ["holz", "laubholz"]));
+  // the open levels and the chosen category; an app keeps both in the address (`?category=oak`)
+  const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set(props.open ?? ["wood", "hardwood"]));
   // a row shows while every level above it is open
   const shows = (category: Category): boolean => {
     const parent = category.parent === undefined ? undefined : byValue.get(category.parent);
@@ -40,33 +40,33 @@ export default function CategoryPicker(props: Props) {
   const shown = () => categories.filter(shows).map((category) => category.value);
   const chosen = createCollectionSelection({
     ids: shown,
-    initial: props.chosen === undefined ? ["eiche"] : props.chosen ? [props.chosen] : [],
+    initial: props.chosen === undefined ? ["oak"] : props.chosen ? [props.chosen] : [],
     multiple: false,
   });
   const current = () => byValue.get([...chosen.selected()][0] ?? "");
   return (
     <Workspace
-      // the chosen category opens beside the list; its place shows "Nichts ausgewählt" while none is chosen
+      // the chosen category opens beside the list; its place shows "Nothing selected" while none is chosen
       detail
-      head={<Bar start={<Text type="body">Kategorie wählen</Text>} />}
+      head={<Bar start={<Text type="body">Choose category</Text>} />}
     >
       <Pane.Split>
         <Pane
-          label="Kategorien"
+          label="Categories"
           width={{ min: 280, default: 340 }}
           status={
             <StatusRow
-              lead={`${categories.length} Kategorien`}
+              lead={`${categories.length} categories`}
               // only keys the list really has: the arrows choose, → and ← open and close a level
               shortcuts={[
-                { keys: [menuKeys("arrowup"), menuKeys("arrowdown")], label: "Wählen" },
-                { keys: [menuKeys("arrowright"), menuKeys("arrowleft")], label: "Auf- und zuklappen" },
+                { keys: [menuKeys("arrowup"), menuKeys("arrowdown")], label: "Move" },
+                { keys: [menuKeys("arrowright"), menuKeys("arrowleft")], label: "Expand and collapse" },
               ]}
             />
           }
         >
           <List
-            label="Kategorien"
+            label="Categories"
             selection={chosen}
             onExpandedChange={(value, now) =>
               setOpen((all) => {
@@ -110,13 +110,13 @@ function CategoryDetail(props: { category: Category }) {
     <Pane
       detail
       label={props.category.name}
-      head={<Bar start={<Text type="lead">{props.category.name}</Text>} end={<Button variant="primary">Übernehmen</Button>} />}
+      head={<Bar start={<Text type="lead">{props.category.name}</Text>} end={<Button variant="primary">Apply</Button>} />}
     >
-      <Section title="Angaben">
+      <Section title="Details">
         <Facts
           items={[
-            { label: "Pfad", value: path(props.category) },
-            { label: "Artikel", value: count(props.category.articles) },
+            { label: "Path", value: path(props.category) },
+            { label: "Items", value: count(props.category.articles) },
           ]}
         />
       </Section>
@@ -127,5 +127,5 @@ function CategoryDetail(props: { category: Category }) {
 // The states Fibel's Example offers beside the default; the recipe test renders each one as well.
 export const states = {
   none: () => <CategoryPicker chosen="" open={[]} />,
-  deep: () => <CategoryPicker chosen="fichte" open={["holz", "nadelholz"]} />,
+  deep: () => <CategoryPicker chosen="spruce" open={["wood", "softwood"]} />,
 };

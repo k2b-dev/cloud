@@ -10,6 +10,7 @@
  *   enforce this.
  */
 
+export { parseSignature, type SignaturePngOptions, type SignatureValue, signatureToPng } from "../inputs/signature";
 // spot illustrations above the sentence of a main page's Empty or Failed: a module of its own, so a page without one
 // loads none of them
 export { Illustration, type IllustrationName, type IllustrationProps } from "../internal/illustration";
@@ -296,6 +297,7 @@ export { phoneQuery, usePhone } from "./phone";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
 // Work that runs on while the person goes on (an upload): a floating card with its progress and the pieces worth a look.
 export { ProgressTray, type ProgressTrayProps, type ProgressTrayRow } from "./progress-tray";
+export { QrScanner, type QrScannerError, type QrScannerProps } from "./qr-scanner";
 // Reactions to a thing: a chip per emoji with its count, and "+".
 export { type Reaction, type ReactionChoices, type ReactionPicker, Reactions, type ReactionsProps } from "./reactions";
 export type { PagerTarget, RecordPager } from "./record-pager";
@@ -318,6 +320,7 @@ export {
   type SettingsTab,
   useSettingsDialog,
 } from "./settings";
+export { SignatureInput, type SignatureInputProps } from "./signature-input";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";
 export { Done, type DoneProps, Empty, type EmptyProps, type LoadingProps } from "./states";

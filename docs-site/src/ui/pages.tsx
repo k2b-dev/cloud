@@ -1,6 +1,6 @@
 import { solidPage } from "@k2b/fibel/solid";
 import { fibelHtml } from "../ssr";
-import { ChartDashboardPage, ChartKindPage, ChartsOverviewPage } from "./ChartsShowcase";
+import { ChartDashboardPage, ChartKindPage } from "./ChartsShowcase";
 import { uiCatalogEntries } from "./catalog";
 import focusMarkdown from "./context/focus.md" with { type: "text" };
 import v1GettingStartedMarkdown from "./context/getting-started.md" with { type: "text" };
@@ -12,34 +12,36 @@ import { showcaseDashboards } from "./demo-sections/charts/dashboards";
 import { chartShowcaseKinds } from "./demo-sections/charts/examples";
 import PrimaryScopeDemo from "./PrimaryScopeDemo.island";
 import { pwaPages } from "./pwa/pages";
-import { ChartIndex, chartIndexMarkdown, chartKindMarkdown } from "./showcase/ChartIndex";
-import { ChartPage, chartMarkdown, chartPath } from "./showcase/ChartPage";
+import { ChartIndex, chartIndexMarkdown } from "./showcase/ChartIndex";
 import { ComponentDetail, TopicExamples } from "./showcase/ComponentPages";
+import { chartKindMarkdown } from "./showcase/chart-description";
 import {
+  chartHref,
+  chartPath,
   collections,
   componentLinks,
   examplesMarkdown,
   existingSection,
-  gallerySection,
   screenTopic,
   uiSection,
 } from "./showcase/collections";
-import { FormIndex } from "./showcase/FormIndex";
-import { formSampleMarkdown } from "./showcase/form-source";
+import { exampleMarkdown } from "./showcase/example-markdown";
 import { UiArticle, uiHome } from "./showcase/UiArticle";
 import v2GettingStartedMarkdown from "./topics/getting-started.md" with { type: "text" };
 import { OverviewPage, overviewIntro, overviewMarkdown, overviewTitle } from "./topics/OverviewPage";
-import { screenIndex, screenLinks, screens, screensPath } from "./topics/screens";
+import { screenIndex, screenLink, screens, screensPath } from "./topics/screens";
 import { Blocks, MarkdownArticle, TopicPage } from "./topics/TopicPage";
 import { parseTopic } from "./topics/topic-markdown";
 import { v1PageMarkdown } from "./topics/v1-pointers";
 import { UiCatalogOverview, UiComponentShowcase } from "./UiCatalogPage";
 import { V2RulesPage } from "./V2RulesPage";
-import { demoScreens } from "./v2/V2DemoPage";
 
 /** The folded area of the v1 pages, until v1 is removed (concept F3). */
 export const v1Section = existingSection;
 const gettingStarted = parseTopic(v2GettingStartedMarkdown);
+
+/** Every screen under the topic it belongs to. */
+const screenGroups = collections.filter(({ examples }) => examples.length > 0);
 
 export const uiPages = [
   ...pwaPages,
@@ -226,35 +228,11 @@ export const uiPages = [
     title: "Design rules",
     navTitle: "Design rules",
     description:
-      "The layout rules of @k2b/ui v2, each with an excerpt of the approved mockup and the check that holds it. Provisional until the maintainer approves v2.",
+      "What all v2 screens share: spacing, text sizes, lines and corners. Most of it comes with the components; this page covers what you decide.",
     section: "Start",
     order: 3,
     layout: "full",
     component: ({ page }) => <V2RulesPage title={page.meta.title} description={page.meta.description} />,
-  }),
-  solidPage({
-    html: fibelHtml,
-    collection: "ui",
-    path: chartPath,
-    title: "Charts",
-    description: "Browse chart types, then open a live example with data, code and options.",
-    section: uiSection,
-    order: 10,
-    layout: "full",
-    content: chartIndexMarkdown,
-    component: () => <ChartIndex />,
-  }),
-  solidPage({
-    html: fibelHtml,
-    collection: "ui",
-    path: `${chartPath}/examples`,
-    title: "Chart examples",
-    description: "Explore a day of API traffic and two complete dashboards.",
-    section: uiSection,
-    order: 100,
-    layout: "full",
-    content: chartMarkdown(),
-    component: ({ request }) => <ChartPage search={new URL(request.url).search} />,
   }),
   ...collections.flatMap((collection) => {
     const { topic, components } = collection;
@@ -270,12 +248,7 @@ export const uiPages = [
         order: 10 + topic.number,
         layout: "full",
         content: [topic.markdown, "## Component pages", componentLinks(collection), `[Examples](${collection.examplesHref})`].join("\n\n"),
-        component: (context) =>
-          topic.slug === "forms-and-input" ? (
-            <FormIndex collection={collection} context={context} />
-          ) : (
-            <TopicPage topic={topic} collection={collection} context={context} />
-          ),
+        component: (context) => <TopicPage collection={collection} context={context} />,
       }),
       ...components.map((part, index) =>
         solidPage({
@@ -287,7 +260,7 @@ export const uiPages = [
           section: uiSection,
           order: 2000 + topic.number * 100 + index,
           layout: "full",
-          content: part.form ? formSampleMarkdown(part.form, part.markdown) : part.markdown,
+          content: [part.markdown, exampleMarkdown(part.slug)].join("\n\n"),
           component: (context) => <ComponentDetail part={part} collection={collection} context={context} />,
         }),
       ),
@@ -296,6 +269,7 @@ export const uiPages = [
         collection: "ui",
         path: `${topic.path}/examples`,
         title: `${topic.parsed.title} examples`,
+        navTitle: "Examples",
         description: `Complete ${topic.parsed.title.toLowerCase()} examples with layout options and code.`,
         section: uiSection,
         order: 2000 + topic.number * 100 + components.length,
@@ -318,41 +292,27 @@ export const uiPages = [
     content: [
       `# ${screenIndex.title}`,
       screenIndex.lead,
-      "## Recipes",
-      screenLinks.join("\n"),
-      "## App demos",
-      demoScreens.map(({ title, href, description }) => `- [${title}](${href}) — ${description}`).join("\n"),
+      ...screenGroups.map(({ topic, examples }) => `## ${topic.parsed.title}\n\n${examples.map(screenLink).join("\n")}`),
     ].join("\n\n"),
     component: () => (
       <UiArticle
         title={screenIndex.title}
         lead={screenIndex.lead}
         crumbs={[{ label: "UI", href: uiHome }, { label: screenIndex.title }]}
-        outline={[
-          { id: "recipes", title: "Recipes" },
-          { id: "v2-demo-screens", title: "App demos" },
-        ]}
+        outline={screenGroups.map(({ topic }) => ({ id: `${topic.slug}-screens`, title: topic.parsed.title }))}
       >
-        <h2 id="recipes">Recipes</h2>
-        <nav class="ui-screen-links" aria-label="Screen recipes">
-          {screens.map(({ title, href, recipe }) => (
-            <a id={recipe} href={href}>
-              {title}
-            </a>
-          ))}
-        </nav>
-        <h2 id="v2-demo-screens">App demos</h2>
-        <p>Open a full-size app and turn on “Bausteine zeigen” to inspect its components.</p>
-        <nav class="ui-screen-links" aria-label="App demos">
-          {demoScreens.map(({ title, href, description, mockup }) => (
-            <a href={href}>
-              <span lang="de">{title}</span>
-              <small>
-                {description} {mockup && <code>{mockup}</code>}
-              </small>
-            </a>
-          ))}
-        </nav>
+        {screenGroups.map(({ topic, examples }) => (
+          <>
+            <h2 id={`${topic.slug}-screens`}>{topic.parsed.title}</h2>
+            <nav class="ui-screen-links" aria-label={topic.parsed.title}>
+              {examples.map(({ title, href, recipe }) => (
+                <a id={recipe} href={href}>
+                  {title}
+                </a>
+              ))}
+            </nav>
+          </>
+        ))}
       </UiArticle>
     ),
   }),
@@ -362,6 +322,7 @@ export const uiPages = [
       html: fibelHtml,
       collection: "ui",
       path: screen.path,
+      navParent: `${owner.topic.path}/examples`,
       title: screen.title,
       description: `${screen.title} — live SolidJS example with sample data, layout options and source code.`,
       section: uiSection,
@@ -392,38 +353,48 @@ export const uiPages = [
   solidPage({
     html: fibelHtml,
     collection: "ui",
-    path: "/charts",
-    title: "Chart gallery",
-    navTitle: "All charts",
-    description: "A showcase of every chart kind, grouped by the question it answers, with live states, code and options.",
-    section: gallerySection,
-    order: 50,
+    path: chartPath,
+    title: "Charts",
+    description: "Every chart kind, grouped by the question it answers, with live examples, code and options.",
+    section: uiSection,
+    order: 25,
     layout: "full",
-    component: ({ page }) => <ChartsOverviewPage locale={page.locale.code} />,
+    content: chartIndexMarkdown,
+    component: () => <ChartIndex />,
   }),
   ...chartShowcaseKinds.map((kind, index) =>
     solidPage({
       html: fibelHtml,
       collection: "ui",
-      path: `/charts/${kind.slug}`,
+      path: `${chartPath}/${kind.slug}`,
+      navParent: chartPath,
       title: kind.title,
       description: kind.summary,
       section: uiSection,
-      content: chartKindMarkdown(kind),
+      content: [`# ${kind.title}`, exampleMarkdown(`chart-${kind.slug}`), chartKindMarkdown(kind), `[All charts](${chartHref})`].join(
+        "\n\n",
+      ),
       order: 51 + index,
       layout: "full",
-      component: ({ page }) => <ChartKindPage locale={page.locale.code} kind={kind.kind} />,
+      component: ({ page, request, fibel }) => (
+        <ChartKindPage
+          locale={page.locale.code}
+          kind={kind.kind}
+          url={request.url}
+          render={(markdown) => fibel.services.renderMarkdown(markdown, page, fibel)}
+        />
+      ),
     }),
   ),
   ...showcaseDashboards.map((dashboard, index) =>
     solidPage({
       html: fibelHtml,
       collection: "ui",
-      path: `/charts/dashboards/${dashboard.slug}`,
+      path: `${chartPath}/dashboards/${dashboard.slug}`,
+      navParent: chartPath,
       title: `${dashboard.title} dashboard`,
-      navTitle: `Dashboard: ${dashboard.title}`,
       description: dashboard.summary,
-      section: gallerySection,
+      section: uiSection,
       order: 90 + index,
       layout: "full",
       component: ({ page }) => (

@@ -10,9 +10,9 @@ const { default: app } = await import("../../server");
 
 const base = "/en/ui/v2/recipe/";
 const tables = [
-  { name: "article-table", column: "person", label: "Einliefernde", sort: "Preis", search: "A-8245" },
-  { name: "receipt-table", column: "person", label: "Gegenseite", sort: "Brutto", search: "RE-2026-1840" },
-  { name: "filtered-table", column: "customer", label: "Kunde", sort: "Betrag", search: "A-1047" },
+  { name: "article-table", column: "person", label: "Consignor", sort: "Price", search: "A-8245" },
+  { name: "receipt-table", column: "person", label: "Counterparty", sort: "Gross", search: "IN-2026-1840" },
+  { name: "filtered-table", column: "customer", label: "Customer", sort: "Amount", search: "A-1047" },
 ] as const;
 
 for (const { name, column, search } of tables) {
@@ -114,9 +114,9 @@ for (const { name, column, label, sort, search } of tables) {
       await page.addInitScript("window.__ssr_reload = true");
       await page.goto(`http://127.0.0.1:${server.port}${base}${name}?view=unused`);
       await ready(page);
-      await button(page, "Spalten").click();
+      await button(page, "Columns").click();
       await page.getByRole("checkbox", { name: label, exact: true }).uncheck();
-      await button(page, "Fertig").click();
+      await button(page, "Done").click();
       expect((await snapshot(page)).columns).not.toContain(column);
       await page.getByRole("separator").first().press("ArrowLeft");
       const start = await snapshot(page);
@@ -125,7 +125,7 @@ for (const { name, column, label, sort, search } of tables) {
       if (name === "article-table") {
         await page.clock.install({ time: new Date("2026-12-20T12:00:00Z") });
         await page.clock.pauseAt(new Date("2026-12-20T12:00:01Z"));
-        await input.fill("Kamera");
+        await input.fill("Camera");
         await input.fill(search);
         expect(new URL(page.url()).searchParams.has("q")).toBe(false);
         await page.clock.runFor(200);
@@ -154,38 +154,38 @@ for (const { name, column, label, sort, search } of tables) {
       expect((await snapshot(page)).sort).toBe(sort);
       await reload(page);
       if (name === "article-table") {
-        await button(page, /Verkauft/).click();
+        await button(page, /Sold/).click();
         await page.waitForURL((url) => url.searchParams.get("tab") === "sold");
-        await button(page, "Kacheln").click();
+        await button(page, "Tiles").click();
         await page.waitForURL((url) => url.searchParams.get("display") === "tiles");
         await reload(page);
         await page.goBack();
         await page.getByRole("table").waitFor();
         await page.goForward();
-        await page.getByRole("list", { name: "Artikel" }).waitFor();
+        await page.getByRole("list", { name: "Items" }).waitFor();
       } else if (name === "filtered-table") {
-        await button(page, /Diese Woche/).click();
+        await button(page, /This week/).click();
         await page.waitForURL((url) => url.searchParams.get("tab") === "week");
         await reload(page);
-        await button(page, "Suche leeren").click();
-        await button(page, "Zurücksetzen").click();
-        await button(page, /Alle Aufträge 34/).click();
+        await button(page, "Clear search").click();
+        await button(page, "Reset").click();
+        await button(page, /All orders 34/).click();
         await reload(page);
-        await button(page, /Alle Aufträge 34/).waitFor();
+        await button(page, /All orders 34/).waitFor();
       } else {
-        await button(page, "Gruppierung: Fälligkeit").click();
-        await page.getByRole("menuitemradio", { name: "Belegart" }).click();
+        await button(page, "Group: Due date").click();
+        await page.getByRole("menuitemradio", { name: "Receipt type" }).click();
         await page.waitForURL((url) => url.searchParams.get("group") === "kind");
         await button(page, "Filter").click();
         await page.getByRole("menuitem", { name: "Status" }).click();
-        await page.getByRole("option", { name: "Offen" }).click();
+        await page.getByRole("option", { name: "Open" }).click();
         await page.keyboard.press("Escape");
         await page.waitForURL((url) => url.searchParams.get("status") === "open");
         await reload(page);
         await page.goBack();
-        await button(page, "Filter Status entfernen").waitFor({ state: "hidden" });
+        await button(page, "Remove filter Status").waitFor({ state: "hidden" });
         await page.goForward();
-        await button(page, "Filter Status entfernen").waitFor();
+        await button(page, "Remove filter Status").waitFor();
       }
       expect(errors).toEqual([]);
     } finally {
@@ -209,7 +209,7 @@ test("the order headers stay pinned in the inline and tablet previews", async ()
         await example.frameLocator("iframe").locator('[data-recipe="ready"]').waitFor();
       }
       const root = device === "Browser" ? example : example.frameLocator("iframe");
-      const orders = root.getByRole("table", { name: "Aufträge" });
+      const orders = root.getByRole("table", { name: "Orders" });
       await orders.evaluate((table) => table.closest(".k2-scroll")!.scrollTo(0, 220));
       await settled(page);
       const position = () =>
@@ -218,9 +218,9 @@ test("the order headers stay pinned in the inline and tablet previews", async ()
           return [pane.scrollTop, table.querySelector("thead")!.getBoundingClientRect().top - pane.getBoundingClientRect().top];
         });
       expect(await position()).toEqual([220, 0]);
-      await orders.getByRole("button", { name: "Brutto", exact: true }).press("Enter");
+      await orders.getByRole("button", { name: "Gross", exact: true }).press("Enter");
       await settled(page);
-      expect(await orders.locator("th[aria-sort]").textContent()).toBe("Brutto");
+      expect(await orders.locator("th[aria-sort]").textContent()).toBe("Gross");
       expect(await position()).toEqual([220, 0]);
     }
     expect(errors).toEqual([]);
@@ -236,8 +236,8 @@ test("a standalone article sort keeps its focused heading", async () => {
   try {
     await page.goto(`${origin}${base}article-table?display=list&sort=consignment.desc`, { waitUntil: "domcontentloaded" });
     await ready(page);
-    const sort = button(page, "Einlieferung");
-    expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Einlieferung");
+    const sort = button(page, "Consignment");
+    expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Consignment");
     const current = await snapshot(page);
     await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });
     await page.clock.pauseAt(new Date("2026-03-02T09:01:00Z"));
@@ -248,7 +248,7 @@ test("a standalone article sort keeps its focused heading", async () => {
     await page.clock.runFor(150);
     await page.clock.resume();
     await page.waitForURL((url) => url.searchParams.get("sort") === "consignment.asc");
-    expect(await page.locator('th[aria-sort="ascending"]').textContent()).toBe("Einlieferung");
+    expect(await page.locator('th[aria-sort="ascending"]').textContent()).toBe("Consignment");
     expect(await sort.evaluate((node) => node === document.activeElement)).toBe(true);
     expect(errors).toEqual([]);
   } finally {
@@ -272,19 +272,19 @@ test("Escape cancels an early edit while the browser is still loading its contro
     });
     await page.goto(`http://127.0.0.1:${server.port}${base}editable-table`, { waitUntil: "domcontentloaded" });
     await ready(page);
-    const gross = button(page, "Brutto bearbeiten, 1.280,00").first();
+    const gross = button(page, "Edit Gross, 1,280.00").first();
     await gross.press("Enter");
-    const status = page.getByText("Editor wird geladen…");
+    const status = page.getByText("Loading editor…");
     await status.waitFor();
     await page.keyboard.press("Escape");
     await status.waitFor({ state: "hidden" });
     blocked.resolve();
     await loaded.promise;
     await settled(page);
-    const field = page.getByRole("textbox", { name: "Brutto bearbeiten" });
+    const field = page.getByRole("textbox", { name: "Edit Gross" });
     expect(await field.count()).toBe(0);
     await gross.press("Enter");
-    expect(await field.inputValue()).toBe("1280,00");
+    expect(await field.inputValue()).toBe("1280.00");
     expect(errors).toEqual([]);
   } finally {
     blocked.resolve();
@@ -303,19 +303,19 @@ for (const width of [1440, 390]) {
     };
     try {
       await scene("amount");
-      const layer = page.getByRole("group", { name: "Brutto bearbeiten", exact: true });
+      const layer = page.getByRole("group", { name: "Edit Gross", exact: true });
       const field = layer.getByRole("textbox");
       expect(await field.inputValue()).toBe("1450");
-      await layer.getByRole("button", { name: "Speichern", exact: true }).click();
+      await layer.getByRole("button", { name: "Save", exact: true }).click();
       await layer.waitFor({ state: "detached" });
-      expect(await page.locator("body").innerText()).toContain("1.450 €");
+      expect(await page.locator("body").innerText()).toContain("€1,450");
       await scene("retry");
       expect(await field.inputValue()).toBe("1450");
-      await button(page, "Erneut versuchen").click();
+      await button(page, "Try again").click();
       await layer.waitFor({ state: "detached" });
       await scene("conflict");
       expect(await field.isEditable()).toBe(false);
-      expect(await layer.getByRole("alert").innerText()).toContain("1.530");
+      expect(await layer.getByRole("alert").innerText()).toContain("1,530");
       await scene("choice");
       await page.getByRole("listbox").waitFor();
       await scene("date");

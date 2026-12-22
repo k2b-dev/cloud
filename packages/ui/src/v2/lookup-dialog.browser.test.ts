@@ -150,3 +150,53 @@ for (const width of [390, 1440]) {
     }
   });
 }
+
+test("choosing the last match never announces that the same search found nothing", async () => {
+  const { page, errors } = await open(820, "people=12&touch&single");
+  try {
+    const field = page.getByRole("searchbox");
+    await field.fill("Clara");
+    await page.getByRole("option", { name: "Clara Vogt" }).waitFor();
+    await page.getByRole("option", { name: "Ben Schulz" }).waitFor({ state: "detached" });
+    await page.getByRole("option", { name: "Clara Vogt" }).click();
+    await page.getByRole("option", { name: "Clara Vogt", selected: true }).waitFor();
+    await settled(page);
+    expect(await page.locator(".k2-lookup").textContent()).not.toContain("Keine Treffer");
+    expect(await page.locator('[data-k2-part="Empty"]').count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("in a short touch dialog the last match and the selection remain in reach together", async () => {
+  const { page, errors } = await open(390, "people=12&limit=12&touch");
+  try {
+    const option = (name: string) => page.getByRole("option", { name });
+    const box = page.getByRole("searchbox");
+    const choice = page.getByRole("button", { name: "Auswahl (2)" });
+    await option("Lea Martens").waitFor();
+    await page.setViewportSize({ width: 320, height: 395 });
+    await settled(page);
+    const before = await box.boundingBox();
+    await option("Lea Martens").click();
+    await choice.waitFor();
+    await settled(page);
+    expect((await box.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+    expect((await option("Lea Martens").boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    const save = await page.getByRole("button", { name: "Hinzufügen" }).boundingBox();
+    expect(save!.y + save!.height).toBeLessThanOrEqual(395);
+    await box.fill("zzz");
+    await page.locator('[data-k2-part="Empty"]').waitFor();
+    await choice.click();
+    await option("Lea Martens").waitFor();
+    expect(await page.getByRole("option").allTextContents()).toEqual(["Ada Renz", "Lea Martens"]);
+    await option("Lea Martens").click();
+    await option("Ada Renz").click();
+    await settled(page);
+    expect(await box.evaluate((e) => document.activeElement === e)).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});

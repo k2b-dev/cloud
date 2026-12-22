@@ -7,7 +7,7 @@ export function Orders(props: { scene: string }) {
   const state = Object.entries(states).find(([name]) => name === props.scene)?.[1];
   const View = props.scene === "exact" ? ExactOrder : props.scene === "virtual" ? VirtualOrders : (state ?? EditableTable);
   return (
-    <LocaleProvider locale="de">
+    <LocaleProvider locale="en-GB">
       <View />
     </LocaleProvider>
   );
@@ -17,10 +17,10 @@ function ExactOrder() {
   type Order = { id: string; cents: number | null; due: string };
   const [record, setRecord] = createSignal<Order>({ id: "A-1042", cents: Number.MAX_SAFE_INTEGER, due: "2026-11-28" });
   const columns: Column<Order>[] = [
-    { title: "Auftrag", cell: (row) => row.id },
+    { title: "Order", cell: (row) => row.id },
     {
       id: "price",
-      title: "Preis",
+      title: "Price",
       cell: (row) => String(row.cents ?? "–"),
       editor: {
         input: "number",
@@ -35,7 +35,7 @@ function ExactOrder() {
     },
     {
       id: "due",
-      title: "Fällig",
+      title: "Due",
       cell: (row) => row.due || "–",
       editor: {
         input: "date",
@@ -49,9 +49,9 @@ function ExactOrder() {
   ];
   return (
     <Workspace>
-      <Pane label="Aufträge">
+      <Pane label="Orders">
         <Table
-          label="Aufträge"
+          label="Orders"
           rows={[record()]}
           rowKey={(row) => row.id}
           columns={columns}
@@ -68,7 +68,7 @@ function VirtualOrders() {
   const [rows, setRows] = createSignal(
     Array.from({ length: 1_000 }, (_, i) => ({
       id: `R-${1000 + i}`,
-      title: i === 0 ? "Einbauschrank Flur" : `Tisch ${i}`,
+      title: i === 0 ? "Hallway cupboard" : `Table ${i}`,
       quantity: i + 1,
       revision: 1,
     })),
@@ -83,7 +83,7 @@ function VirtualOrders() {
   const columns = [
     {
       id: "title",
-      title: "Auftrag",
+      title: "Order",
       rest: true,
       width: { min: 150, default: 260 },
       cell: (row: Order) => ({ lines: [row.title, row.id] as const }),
@@ -98,7 +98,7 @@ function VirtualOrders() {
     },
     {
       id: "quantity",
-      title: "Menge",
+      title: "Quantity",
       width: { min: 140, default: 180 },
       cell: (row: Order) => String(row.quantity),
       editor: {
@@ -138,16 +138,16 @@ function VirtualOrders() {
       if (!(e instanceof CustomEvent)) return;
       switch (e.detail) {
         case "more":
-          setRows((list) => [...list, { id: "R-2000", title: "Später", quantity: 1, revision: 1 }]);
+          setRows((list) => [...list, { id: "R-2000", title: "Later", quantity: 1, revision: 1 }]);
           break;
         case "sort":
           setRows((list) => [...list].reverse());
           break;
         case "revision":
-          setRows((list) => list.map((row) => (row.id === "R-1000" ? { ...row, title: "Geändert", revision: row.revision + 1 } : row)));
+          setRows((list) => list.map((row) => (row.id === "R-1000" ? { ...row, title: "Changed", revision: row.revision + 1 } : row)));
           break;
         case "lock":
-          setRowReason("Gesperrt");
+          setRowReason("Locked");
           break;
         case "blank-lock":
           setRowReason("");
@@ -184,9 +184,9 @@ function VirtualOrders() {
   });
   return (
     <Workspace>
-      <Pane label="Aufträge">
+      <Pane label="Orders">
         <Table
-          label="Aufträge"
+          label="Orders"
           rows={filtered() ? rows().filter((row) => row.id !== "R-1000") : rows()}
           rowKey={(row) => row.id}
           columns={layout}

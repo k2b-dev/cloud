@@ -18,8 +18,8 @@ import { MatchText, matchParts, type MatchRange } from "@k2b/ui";
 ## Example
 
 ```tsx
-<span class="result-name"><MatchText text="Rechnung Oktober.pdf" ranges={[[0, 8]]} /></span>
-<MatchText text="Kunden/Bäckerei/Rechnung.pdf" ranges={[[0, 6], [16, 24]]} />
+<span class="result-name"><MatchText text="October invoice.pdf" ranges={[[0, 7]]} /></span>
+<MatchText text="Customers/Bakery/Invoice.pdf" ranges={[[0, 9], [17, 24]]} />
 ```
 
 `ranges` holds half-open `[start, end)` offsets in Unicode code points, as

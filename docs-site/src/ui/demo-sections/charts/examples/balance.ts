@@ -10,7 +10,7 @@ export const balanceExamples = [
     width: "twoThirds",
     useFor: ["The head line of a cash flow or waterfall panel", "A period summary in a report"],
     avoidFor: ["More than one account in one line (one row per account)"],
-    a11y: ["Operators are hidden; screen readers hear “Anfang 18.800 €, 29.260 €, rein, 29.520 €, raus, Ende 18.540 €”."],
+    a11y: ["Operators are hidden; screen readers hear “Start €18,800, €29,260, in, €29,520, out, End €18,540”."],
     options: [
       { name: "start", type: "number", description: "Balance at the start of the period." },
       { name: "in / out", type: "number", description: "Money in and out as amounts; signs are ignored." },

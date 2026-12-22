@@ -317,9 +317,9 @@ Axis, category and value text uses the UI font with tabular figures.
 
 ```tsx
 <Chart kind="bar"
-  data={[{ label: "Äpfel", value: 418000 }, { label: "Birnen", value: 212500 }]}
-  xAxis={{ label: "Sorte" }}
-  yAxis={{ label: "Umsatz", format: (v) => euro.format(v) }} />
+  data={[{ label: "Apples", value: 418000 }, { label: "Pears", value: 212500 }]}
+  xAxis={{ label: "Fruit" }}
+  yAxis={{ label: "Revenue", format: (v) => euro.format(v) }} />
 ```
 
 ## Several bar series and period comparison

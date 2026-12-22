@@ -24,7 +24,7 @@ const result = await Bun.build({
     [entry]: `
     import { createSignal, Show } from "solid-js";
     import { createComponent, render } from "solid-js/web";
-    import { Button, Lightbox } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
+    import { Button, Lightbox, Workspace, Pane } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
     import { lightboxRenderers } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
     const picture = (fill, width, height) => "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='" + width + "' height='" + height + "'><rect width='100%' height='100%' fill='" + fill + "'/><circle cx='50%' cy='50%' r='20%' fill='#fff7'/></svg>");
     const query = new URLSearchParams(location.search);
@@ -70,6 +70,9 @@ const result = await Bun.build({
       name: "Drawing.png", downloadUrl: "/original.png",
       src: async () => window.renewed++ === 0 ? "/missing.png" : picture("#93c5fd", 400, 300),
     });
+    if (query.has("gallery")) items.splice(0, items.length, ...["Front","Side","Back"].map(name=>({
+      name: name+".jpg", src: picture("#a8a29e",1200,800), thumbnail: picture("#a8a29e",64,64)
+    })));
     const [index, setIndex] = createSignal(Number(query.get("index") ?? 0));
     const [entries, setEntries] = createSignal(items);
     window.showFile = setIndex;
@@ -79,7 +82,7 @@ const result = await Bun.build({
       onClose: () => { window.lightboxClosed++; setOpen(false); }
     };
     const [open, setOpen] = createSignal(false);
-    render(() => [
+    const preview = () => [
       createComponent(Button, { variant: "secondary", onClick: () => setOpen(true), children: "View files" }),
       createComponent(Show, { get when() { return open(); }, get children() {
         return createComponent(Lightbox, {
@@ -89,7 +92,10 @@ const result = await Bun.build({
           renderers: query.has("renderers") ? renderers : null,
         });
       } }),
-    ], document.getElementById("app"));
+    ];
+    render(() => query.has("gallery") ? createComponent(Workspace, {touch:true,
+      get children(){return createComponent(Pane,{get children(){return preview()}})}
+    }) : preview(), document.getElementById("app"));
   `,
   },
   target: "browser",
@@ -1048,6 +1054,43 @@ test("the PDF keeps its reading place and scale across file changes", async () =
     await settled(page);
     expect(await page.locator(".k2-lightbox-percent").innerText()).toBe(zoom);
     expect(Math.abs((await position()) - y)).toBeLessThan(3);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a touch gallery fits the whole picture and keeps controls within the viewport after rotation", async () => {
+  const page = await load({ search: "?gallery", phone: true, width: 390 });
+  try {
+    const image = page.locator(".k2-lightbox-image");
+    await image.waitFor();
+    // The open selector used to outweigh the reduced-motion rule for the dialog alone.
+    const transitions = await image.evaluate((element) => {
+      const dialog = element.closest("dialog")!;
+      return [dialog, element].map((node) => getComputedStyle(node).transitionDuration);
+    });
+    expect(transitions).toEqual(["0s", "0s"]);
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1180, height: 820 },
+      { width: 320, height: 600 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await settled(page);
+      const box = await image.boundingBox();
+      expect(Math.max(box!.width / viewport.width, box!.height / viewport.height)).toBeCloseTo(1, 2);
+      expect(await shown(page, ".k2-lightbox-thumb")).toBe(viewport.width >= 600 ? 3 : 0);
+      for (const label of ["Previous file", "Next file", "Close", "Zoom in"]) {
+        const bounds = await page.getByRole("button", { name: label, exact: true }).boundingBox();
+        expect(Math.min(bounds!.width, bounds!.height)).toBeGreaterThanOrEqual(48);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
+      }
+    }
+    await page.keyboard.press("ArrowRight");
+    await page.getByRole("img", { name: "Side.jpg" }).waitFor();
+    await page.keyboard.press("Escape");
+    await image.waitFor({ state: "detached" });
+    expect(await page.getByRole("button", { name: "View files" }).evaluate((e) => e === document.activeElement)).toBe(true);
   } finally {
     await page.context().close();
   }

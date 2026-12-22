@@ -51,6 +51,27 @@ const open = async (body: string, { width = 1440, scale = 1, dark = false } = {}
 const columns = (main: string, side = '<div class="row">Inbox</div><div class="row">Sent</div>') =>
   `<div class="ws"><nav class="col" data-k2-column>${side}</nav><main class="col" data-k2-column>${main}</main><span class="grip" data-k2-grip data-probe="grip"></span></div>`;
 
+test("a full row reaches the native scrollbar and a real inset before it is still a gap", async () => {
+  const page = await open(
+    '<div data-k2-column><div class="k2-scroll" style="height:180px;overflow-y:scroll;scrollbar-gutter:stable">' +
+      '<div class="row">Full width</div><div style="height:400px"></div></div></div>',
+    { width: 390 },
+  );
+  try {
+    for (const dir of ["ltr", "rtl"]) {
+      await page.locator(".k2-scroll").evaluate((el, direction) => el.setAttribute("dir", direction), dir);
+      await settled(page);
+      expect((await measureV2Layout(page)).edge).toEqual([]);
+      await page.locator(".row").evaluate((el) => el.setAttribute("style", "margin-inline-end:8px"));
+      await settled(page);
+      expect((await measureV2Layout(page)).edge).toHaveLength(1);
+      await page.locator(".row").evaluate((el) => el.removeAttribute("style"));
+    }
+  } finally {
+    await page.close();
+  }
+}, 25000);
+
 test(
   "a shared Seam keeps its measurable line inside a Canvas",
   async () => {

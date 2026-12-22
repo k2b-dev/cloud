@@ -20,5 +20,6 @@ export const screens = catalog.sections.map(({ heading: title, blocks }) => {
   };
 });
 
-export const screenLinks = screens.map(({ title, href, recipe }) => `- [${title}](${href}) (\`${recipeFile(recipe).path}\`)`);
+export const screenLink = ({ title, href, recipe }: (typeof screens)[number]) => `- [${title}](${href}) (\`${recipeFile(recipe).path}\`)`;
+export const screenLinks = screens.map(screenLink);
 export const screenIndex = { title: catalog.title, lead: catalog.lead };

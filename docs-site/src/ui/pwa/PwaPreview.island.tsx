@@ -1,9 +1,21 @@
+import { replaceUrl } from "@k2b/ssr/nav";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Preview } from "../showcase/Preview";
 
-/** The prototype owns its navigation. Mirror its current scene in the two shareable links. */
-export default function PwaPreview(props: { title: string; src: string; workflows?: { key: string; label: string; href: string }[] }) {
+/** The sample owns navigation. The links and Code tab reflect the scene without reloading the iframe. */
+export default function PwaPreview(props: {
+  title: string;
+  src: string;
+  switchHref: string;
+  workflows?: { key: string; label: string; href: string }[];
+  examples: Record<string, string>;
+  sources: Record<string, string>;
+}) {
   const [scene, setScene] = createSignal(props.src.split("#")[1]);
+  const source = () => {
+    const key = scene().replace(/^detail-(person|row)-\d+$/, "detail-$1");
+    return props.sources[props.examples[key]];
+  };
   let frame: HTMLIFrameElement | undefined;
   onMount(() => {
     if (!frame) return;
@@ -12,13 +24,13 @@ export default function PwaPreview(props: { title: string; src: string; workflow
     const reflect = () => {
       const current = frame?.dataset.scene;
       if (!current) return;
-      const value = current === "cafe" ? "bon" : current;
+      const value = current === "cafe" ? "order" : current;
       setScene(value);
       const url = new URL(location.href);
       const key = props.workflows ? "flow" : "component";
-      if (value === "list" || value === "retouren") url.searchParams.delete(key);
+      if (value === "list" || value === "returns") url.searchParams.delete(key);
       else url.searchParams.set(key, value);
-      if (url.href !== location.href) history.replaceState(history.state, "", url);
+      replaceUrl(url);
     };
     const observer = new MutationObserver(reflect);
     observer.observe(frame, { attributes: true, attributeFilter: ["data-scene"] });
@@ -30,7 +42,7 @@ export default function PwaPreview(props: { title: string; src: string; workflow
     <div class="ui-pwa">
       <Show when={props.workflows}>
         {(flows) => (
-          <nav class="ui-pwa-flows" aria-label="iPad workflows" lang="de">
+          <nav class="ui-pwa-flows" aria-label="iPad workflows">
             <For each={flows()}>
               {(flow) => (
                 <a href={flow.href} data-flow={flow.key} aria-current={scene() === flow.key ? "page" : undefined}>
@@ -41,8 +53,8 @@ export default function PwaPreview(props: { title: string; src: string; workflow
           </nav>
         )}
       </Show>
-      <Preview title={props.title} initialDevice="tablet" open={`${props.src.split("#")[0]}#${scene()}`}>
-        <iframe ref={frame} title={props.title} lang="de" />
+      <Preview title={props.title} initialDevice="tablet" open={`${props.src.split("#")[0]}#${scene()}`} source={source}>
+        <iframe ref={frame} title={props.title} data-pwa-switch={props.switchHref} />
       </Preview>
     </div>
   );

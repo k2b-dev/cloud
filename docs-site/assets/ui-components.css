@@ -1,75 +1,11 @@
-/* Topic children sit under the active overview. The previous and next topics remain links. */
-.ui-topic-links {
-  --toggle-size: 2rem;
-  position: relative;
-}
-.fibel-reader .fibel-sidebar .ui-topic-links > .fibel-sidebar-link {
-  width: calc(100% - var(--toggle-size));
-  min-height: var(--toggle-size);
-  font-weight: 600;
-}
-.fibel-reader .fibel-sidebar .ui-topic-links details {
-  margin: 0;
-}
-.fibel-reader .fibel-sidebar .ui-topic-links summary {
-  position: absolute;
-  inset: 0 0 auto auto;
-  display: grid;
-  place-items: center;
-  width: var(--toggle-size);
-  height: var(--toggle-size);
-  padding: 0;
-  border-radius: .325rem;
-  font-size: .95rem;
-  cursor: pointer;
-  list-style: none;
-}
-.ui-topic-links summary::-webkit-details-marker { display: none; }
-.ui-topic-links details[open] > summary i { transform: rotate(90deg); }
-.fibel-sidebar .ui-subnav {
-  display: grid;
-  padding-left: .5rem;
-  margin: .25rem 0 .65rem 1rem;
-  border-left: 1px solid var(--c-line);
-}
-.fibel-sidebar .ui-subnav a {
-  display: flex;
-  align-items: center;
-  min-height: 1.95rem;
-  padding: .325rem .625rem;
-  border-radius: .325rem;
-  color: var(--c-muted);
-  font: 400 .8125rem/1.4 var(--reader-face);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-.fibel-sidebar .ui-subnav a:hover {
-  color: var(--c-ink);
-  background: var(--reader-hover);
-}
-.fibel-sidebar .ui-subnav a[aria-current] {
-  color: var(--c-ink);
-  font-weight: 600;
-  background: var(--reader-selected);
-}
-.fibel-sidebar .ui-subnav a:focus-visible {
-  outline: 2px solid var(--fibel-focus-ring);
-}
-@media (pointer:coarse) {
-  .ui-topic-links { --toggle-size: 2.75rem; }
-  .fibel-reader .fibel-sidebar :is(.ui-subnav a, .fibel-sidebar-link, summary) {
-    min-height: 44px;
-  }
-}
 @container (min-width: 51rem) {
-  #trend + .ui-component-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #trend + p + .ui-component-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 .ui-component-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
   gap: 22px 16px;
-  --ui-chart-shade: color-mix(in srgb, var(--ui-chart-1) 23%, var(--ui-paper));
 }
 .ui-component-card {
   position: relative;
@@ -80,7 +16,7 @@
 }
 .ui-component-sample {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   overflow: hidden;
   padding: 1rem;
@@ -89,9 +25,50 @@
   border-radius: .6rem;
   color: var(--ui-chart-1);
 }
-.ui-component-sample > svg {
-  width: min(94%, 10rem);
-  height: 5.5rem;
+/* A component's first example, drawn like the variants on its page. */
+.ui-component-sample > .ui-demo__picture {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  color: var(--c-ink);
+}
+.ui-component-sample > .ui-demo__picture:is([data-window], :has(> .k2-ws)) {
+  margin: 0;
+}
+.ui-component-sample:has(> .ui-demo__picture:is([data-window], :has(> .k2-ws))) {
+  padding: .75rem;
+}
+.ui-component-sample > .ui-demo__picture[data-window="whole"] > iframe {
+  --window: .25;
+}
+/* Wide enough for the lines of a list, large enough to read them. */
+.ui-component-sample > .ui-demo__picture:not([data-place="screen"]) > .k2-ws {
+  zoom: .4;
+}
+.ui-component-sample > .ui-demo__picture[data-place="screen"] > .k2-ws {
+  zoom: .22;
+}
+.ui-chart-question {
+  margin: -.35rem 0 1rem;
+  color: var(--c-muted);
+}
+/* A chart kind's first example, drawn at its own size and shrunk as a whole. Its small print would be unreadable. */
+.ui-chart-thumb > .k2b-ui {
+  width: 30rem;
+  zoom: .36;
+  background: none;
+}
+.ui-chart-thumb:is([data-kind="flow"], [data-kind="balance"], [data-kind="stats"]) > .k2b-ui {
+  width: 17rem;
+  zoom: .7;
+}
+.ui-chart-thumb :is(.stdlib-chart-legend, .k2b-chart__legend, .k2b-chart__controls),
+.ui-chart-thumb svg rect[height="8"],
+.ui-chart-thumb [data-calendar-weekdays] > rect,
+.ui-chart-thumb :is(.k2b-balance-flow__header, .k2b-balance-flow__nav, .k2b-balance-flow__months, .k2b-balance-flow__amounts),
+.ui-chart-thumb:not([data-kind="gauge"], [data-kind="stat"]) svg text {
+  display: none;
 }
 .ui-component-card .ui-show__caption {
   gap: .5rem;
@@ -115,38 +92,6 @@
 }
 .ui-component-card:is(:hover, :focus-within) .ui-component-sample {
   box-shadow: inset 0 0 0 1px var(--ui-hover-line);
-}
-.ui-form-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.75rem), 1fr));
-}
-.ui-form-sample {
-  max-width: 100%;
-  width: 100%;
-  color: var(--c-ink);
-  pointer-events: none;
-}
-.ui-form-sample:is([data-control="DatePicker"], [data-control="RowBox"], [data-control="DangerZone"]) {
-  width: 24rem;
-  max-width: none;
-  zoom: .55;
-}
-.ui-form-sample[data-control="DatePicker"] {
-  align-self: start;
-  zoom: .48;
-  margin-top: -.5rem;
-}
-.ui-form-sample:is([data-control="CodeInput"], [data-control="DateTimeInput"], [data-control="ColorInput"]) {
-  zoom: .8;
-}
-.ui-form-sample[data-control="CodeField"] {
-  zoom: .85;
-}
-.ui-form-sample[data-control="Choice"] {
-  width: max-content;
-}
-.ui-form-sample:is([data-control="Rating"], [data-control="Switch"], [data-control="Check"], [data-control="SegmentedControl"], [data-control="ImageInput"]) {
-  display: grid;
-  justify-content: center;
 }
 .ui-part-index {
   display: flex;
@@ -179,52 +124,19 @@
   overflow-wrap: anywhere;
 }
 .ui-search-results small { color: var(--ui-muted); }
-.ui-form-demo {
-  margin-top: 1.6rem;
-  min-width: 0;
-}
-.ui-form-stage {
-  display: grid;
-  place-items: center;
-  grid-template-columns: minmax(0, 1fr);
-  padding: clamp(1.5rem, 8cqi, 4rem) clamp(.25rem, 4cqi, 1rem);
-  min-height: 14rem;
-}
-.ui-form-live {
-  min-width: 0;
-  width: min(100%, 23rem);
-}
-.ui-form-live:is([data-example="VerificationCode"], [data-example="PairingCode"]) {
-  width: fit-content;
-  max-width: 100%;
-}
-.ui-form-live:is([data-example="EditableRows"], [data-example="Preference"], [data-example="RemoveProject"], [data-example="Draft"]) {
-  width: min(100%, 42rem);
-}
-.ui-form-live:is([data-example="Draft"], [data-example="Preference"]) {
-  height: 13rem;
-  display: flex;
-  flex-direction: column;
-}
-.ui-form-sample:is([data-control="Setting"], [data-control="UnsavedBar"]) {
-  height: 7rem;
-  display: flex;
-  flex-direction: column;
-  zoom: .84;
-}
-.ui-form-sample[data-control="Rating"] {
-  zoom: .8;
-}
 @container (width < 30rem) {
-  .ui-form-grid .ui-component-sample {
-    height: 7.5rem;
-  }
-  .ui-component-grid:not(.ui-form-grid) {
+  .ui-component-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .ui-component-grid:not(.ui-form-grid) .ui-component-sample {
+  .ui-component-grid .ui-component-sample {
     height: 6rem;
     padding: .65rem;
+  }
+  .ui-chart-thumb > .k2b-ui {
+    zoom: .29;
+  }
+  .ui-chart-thumb:is([data-kind="flow"], [data-kind="balance"], [data-kind="stats"]) > .k2b-ui {
+    zoom: .5;
   }
   .ui-component-card .ui-show__caption {
     font-size: .86rem;

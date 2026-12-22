@@ -226,21 +226,21 @@ Install the `cloud-dev` and `cloud-ui` Agent Skills from your project directory
 with Bun:
 
 ```bash
-bunx skills add k2b-dev/cloud --full-depth --skill cloud-dev --skill cloud-ui
+bunx skills add k2b-dev/cloud --skill cloud-dev --skill cloud-ui
 ```
 
-`--full-depth` finds the skills in the repository's documentation directory.
 The `--skill` options select only the development skills, not `cloud-cli`.
 `cloud-dev` holds the server contract, `cloud-ui` the page and browser contract.
 Add `--global` to install them for your user instead of the current project.
-The **Agents** dialog in the documentation footer provides another installation
-option.
 
 The skills supply stable application boundaries for standalone and built-in
 Cloud applications and route the agent to current documentation instead of
 duplicating API details.
 
-For documentation access, configure a streamable HTTP MCP server named
+The agent searches and reads this documentation with plain HTTP requests, so it
+needs no further setup. [llms.txt](https://cloud.k2b.dev/llms.txt) names the
+routes.
+
+To give it MCP tools instead, configure a streamable HTTP MCP server named
 `cloud-dev-mcp` at `https://cloud.k2b.dev/_fibel/mcp`, then restart the agent
-session. The agent should call `list_collections`, `search_docs`, and `read_doc`
-before choosing an implementation.
+session. The **Agents** dialog in the documentation footer shows the commands.

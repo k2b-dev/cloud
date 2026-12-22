@@ -19,41 +19,41 @@ export default function PlaceHome(props: Props) {
     <Workspace
       sidebar={
         <Nav
-          primary={{ label: "Neu", icon: "plus" }}
-          title="Werkstatt"
+          primary={{ label: "New", icon: "plus" }}
+          title="Workshop"
           icon="tool"
           groups={[
             {
               items: [
-                { label: "Übersicht", icon: "layout-grid", current: true },
-                { label: "Abfrage", icon: "code" },
+                { label: "Overview", icon: "layout-grid", current: true },
+                { label: "Query", icon: "code" },
               ],
             },
             {
-              label: "Annahme",
+              label: "Intake",
               items: [
-                { label: "Aufträge", ...kind.table, count: 128 },
-                { label: "Auftrag annehmen", ...kind.form, dot: props.quiet ? undefined : "ok" },
+                { label: "Orders", ...kind.table, count: 128 },
+                { label: "Take in order", ...kind.form, dot: props.quiet ? undefined : "ok" },
               ],
             },
             {
-              label: "Teile & Lager",
+              label: "Parts & stock",
               items: [
-                { label: "Ersatzteile", ...kind.table, count: 642 },
-                { label: "Nachbestellung", ...kind.workflow, dot: props.quiet ? undefined : "bad" },
+                { label: "Spare parts", ...kind.table, count: 642 },
+                { label: "Reorder", ...kind.workflow, dot: props.quiet ? undefined : "bad" },
               ],
             },
             {
-              label: "Planung",
+              label: "Planning",
               items: [
-                { label: "Termine", ...kind.table, count: 86 },
-                { label: "Tagesplan", ...kind.app },
+                { label: "Appointments", ...kind.table, count: 86 },
+                { label: "Day plan", ...kind.app },
               ],
             },
           ]}
           foot={[
-            { label: "Bearbeiten", icon: "pencil" },
-            { label: "Einstellungen", icon: "settings" },
+            { label: "Edit", icon: "pencil" },
+            { label: "Settings", icon: "settings" },
           ]}
         />
       }
@@ -61,39 +61,39 @@ export default function PlaceHome(props: Props) {
         <Bar
           start={
             <Tabs
-              label="Ansichten"
+              label="Views"
               items={[
-                { label: "Übersicht", current: true },
-                { label: "Alle Ressourcen", count: 14, href: "#alle" },
-                { label: "Aktivität", href: "#aktivitaet" },
+                { label: "Overview", current: true },
+                { label: "All resources", count: 14, href: "#all" },
+                { label: "Activity", href: "#activity" },
               ]}
             />
           }
           end={
             <>
-              <Input type="search" icon="search" label="In Werkstatt suchen" placeholder="In Werkstatt suchen" />
+              <Input type="search" icon="search" label="Search Workshop" placeholder="Search Workshop" />
             </>
           }
         />
       }
-      primary={{ label: "Neu", icon: "plus" }}
+      primary={{ label: "New", icon: "plus" }}
     >
-      <Pane label="Übersicht">
+      <Pane label="Overview">
         <Cells>
           <Cells.Cell
             icon="clipboard-list"
             color={kind.table.color}
-            label="Offene Aufträge"
+            label="Open orders"
             value="41"
-            meta="+12 heute · 7 über das Formular"
-            trend={{ values: [22, 30, 27, 36, 31, 38, 41], label: "Offene Aufträge: in 7 Tagen von 22 auf 41 gestiegen" }}
-            href="#offen"
+            meta="+12 today · 7 through the form"
+            trend={{ values: [22, 30, 27, 36, 31, 38, 41], label: "Open orders: up from 22 to 41 in 7 days" }}
+            href="#open"
           />
           <Cells.Cell
             icon="calendar-due"
-            label="Heute fällig"
-            value={props.quiet ? "4" : <Chip status="warn">9 · 3 ohne Monteur</Chip>}
-            meta="nächster 10:30 Küche Lindqvist"
+            label="Due today"
+            value={props.quiet ? "4" : <Chip status="warn">9 · 3 without a technician</Chip>}
+            meta="next 10:30 Lindqvist kitchen"
             href="/appointments?day=2026-11-27"
           />
           <Cells.Cell
@@ -101,48 +101,48 @@ export default function PlaceHome(props: Props) {
             color={kind.workflow.color}
             label="Workflows"
             // Its target is the workflow row below: no second link or chevron here.
-            value={props.quiet ? <Chip status="ok">3 laufen</Chip> : <Chip status="bad">1 Fehler</Chip>}
-            meta={props.quiet ? "zuletzt 09:41" : "Nachbestellung · heute 06:00"}
+            value={props.quiet ? <Chip status="ok">3 running</Chip> : <Chip status="bad">1 error</Chip>}
+            meta={props.quiet ? "last 09:41" : "Reorder · today 06:00"}
           />
         </Cells>
-        <Section title="Annahme" count={3} actions={[{ label: "Neu in Annahme", icon: "plus" }]}>
+        <Section title="Intake" count={3} actions={[{ label: "New in Intake", icon: "plus" }]}>
           <Row
             mark={kind.table}
-            lines={["Aufträge", "Tabelle · 128 Einträge · Offen 41 · Kanban · Kalender"]}
-            marks={<Chip status="ok">+12 heute</Chip>}
-            href="#auftraege"
+            lines={["Orders", "Table · 128 entries · Open 41 · Kanban · Calendar"]}
+            marks={<Chip status="ok">+12 today</Chip>}
+            href="#orders"
           />
           <Row
             mark={kind.form}
-            lines={["Auftrag annehmen", "Formular in Aufträge · öffentlich"]}
-            marks={props.quiet ? undefined : <Chip yours>7 neu</Chip>}
-            href="#formular"
+            lines={["Take in order", "Form in Orders · public"]}
+            marks={props.quiet ? undefined : <Chip yours>7 new</Chip>}
+            href="#form"
           />
           <Row
             mark={kind.workflow}
-            lines={["Eingangsbestätigung", "Workflow · bei neuem Auftrag · Mail an Kunden"]}
-            marks={<Chip status="ok">läuft · 09:41</Chip>}
-            href="#bestaetigung"
+            lines={["Confirmation of receipt", "Workflow · on new order · email to customer"]}
+            marks={<Chip status="ok">running · 09:41</Chip>}
+            href="#confirmation"
           />
         </Section>
-        <Section title="Teile & Lager" count={3}>
+        <Section title="Parts & stock" count={3}>
           <Row
             mark={kind.table}
-            lines={["Ersatzteile", "Tabelle · 642 Einträge · Nachbestellen 8"]}
-            marks={<Chip status="warn">8 knapp</Chip>}
-            href="#ersatzteile"
+            lines={["Spare parts", "Table · 642 entries · Reorder 8"]}
+            marks={<Chip status="warn">8 low</Chip>}
+            href="#spare-parts"
           />
-          <Row mark={kind.table} lines={["Lieferanten", "Tabelle · 37 Einträge · Aktiv 21"]} href="#lieferanten" />
+          <Row mark={kind.table} lines={["Suppliers", "Table · 37 entries · Active 21"]} href="#suppliers" />
           <Row
             mark={kind.workflow}
-            lines={["Nachbestellung", "Workflow · täglich 06:00 · Lieferant nicht erreichbar"]}
-            marks={props.quiet ? <Chip status="ok">läuft</Chip> : <Chip status="bad">Fehler · 06:00</Chip>}
-            href="#nachbestellung"
+            lines={["Reorder", "Workflow · daily 06:00 · supplier unreachable"]}
+            marks={props.quiet ? <Chip status="ok">running</Chip> : <Chip status="bad">Error · 06:00</Chip>}
+            href="#reorder"
           />
         </Section>
-        <Section title="Zuletzt geändert">
+        <Section title="Recently changed">
           <Digest
-            label="Zuletzt geändert"
+            label="Recently changed"
             timeline
             activity={[
               {
@@ -151,14 +151,14 @@ export default function PlaceHome(props: Props) {
                 actor: "Felix Thal",
                 text: (
                   <>
-                    <Text weight="strong">Küche Lindqvist</Text> auf „In Arbeit“ gesetzt
+                    <Text weight="strong">Lindqvist kitchen</Text> set to “In progress”
                   </>
                 ),
                 time: "09:42",
-                place: "Aufträge",
+                place: "Orders",
                 detail: () => (
                   <>
-                    Geändert von <Text href="/people/felix">Felix Thal</Text>. <Text href="/orders/kitchen">Auftrag öffnen</Text>
+                    Changed by <Text href="/people/felix">Felix Thal</Text>. <Text href="/orders/kitchen">Open order</Text>
                   </>
                 ),
               },
@@ -168,12 +168,12 @@ export default function PlaceHome(props: Props) {
                 actor: null,
                 text: (
                   <>
-                    <Text weight="strong">Bad Oswald, Waschtisch</Text> angelegt
+                    <Text weight="strong">Oswald bathroom, washstand</Text> created
                   </>
                 ),
                 time: "09:38",
-                place: "Auftrag annehmen",
-                href: "#formular",
+                place: "Take in order",
+                href: "#form",
               },
               {
                 id: "appointments",
@@ -181,13 +181,13 @@ export default function PlaceHome(props: Props) {
                 actor: "Jonas Kern",
                 text: (
                   <>
-                    6 <Text weight="strong">Termine</Text> auf Donnerstag verschoben
+                    6 <Text weight="strong">Appointments</Text> moved to Thursday
                   </>
                 ),
                 time: "08:57",
                 detail: () => (
                   <>
-                    Geändert von <Text href="/people/jonas">Jonas Kern</Text>. <Text href="/appointments">Termine öffnen</Text>
+                    Changed by <Text href="/people/jonas">Jonas Kern</Text>. <Text href="/appointments">Open appointments</Text>
                   </>
                 ),
               },

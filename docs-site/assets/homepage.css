@@ -69,7 +69,7 @@
   --c-page-surface: #ffffff;
   --c-band-surface: #f7f8fa;
   --c-card-gradient: linear-gradient(135deg, #f0fdfa 0%, #f7fbff 48%, #eef5ff 100%);
-  --c-accent: #1b5fd9;
+  --c-accent: var(--fibel-accent, #1b5fd9);
   --c-accent-ink: #1550bd;
   --c-accent-soft: #e9f0fd;
   --c-live: #1c8256;
@@ -87,12 +87,6 @@
   --c-sans: "Onest", "Aptos", "Segoe UI", sans-serif;
   --c-mono: "Geist Mono", ui-monospace, monospace;
   --c-display: "Instrument Sans", "Onest", sans-serif;
-  --fibel-accent: var(--c-accent);
-  --fibel-accent-strong: var(--c-accent-ink);
-  --fibel-accent-foreground: var(--c-accent-ink);
-  --fibel-accent-foreground-strong: var(--c-accent-ink);
-  --fibel-accent-surface: var(--c-accent-soft);
-  --fibel-focus-ring: var(--c-accent);
 }
 
 .dark {
@@ -109,7 +103,7 @@
   --c-page-surface: linear-gradient(135deg, #0e1114 0%, #0e0f12 48%, #111722 100%);
   --c-band-surface: linear-gradient(135deg, #11191d 0%, #15181e 52%, #121925 100%);
   --c-card-gradient: linear-gradient(135deg, #121a1e 0%, #141921 48%, #141c29 100%);
-  --c-accent: #74abff;
+  --c-accent: var(--fibel-accent, #74abff);
   --c-accent-ink: #9cc4ff;
   --c-accent-soft: #172c4b;
   --c-live: #4cc38a;
@@ -188,30 +182,10 @@
 }
 
 :where(.cloud-site, .fibel-app) .fibel-brand {
-  gap: 0.55rem;
-  color: var(--c-ink) !important;
-  font-size: 0;
+  color: var(--c-ink);
+  font-size: 1.125rem;
   font-weight: 600;
-}
-
-:where(.cloud-site, .fibel-app) .fibel-brand::before {
-  width: 1.6rem;
-  height: 1.6rem;
-  flex: 0 0 auto;
-  background: url("./logo.svg") center / contain no-repeat;
-  content: "";
-}
-
-:where(.cloud-site, .fibel-app) .fibel-brand::after {
-  display: inline-block;
-  width: 4.9rem;
-  font-size: 1.05rem;
-  letter-spacing: -0.02em;
-  content: "Cloud";
-}
-
-:where(.cloud-site, .fibel-app) .fibel-brand span {
-  font-size: 0;
+  letter-spacing: -.035em;
 }
 
 :where(.cloud-site, .fibel-app) .fibel-search-button .text-zinc-400,

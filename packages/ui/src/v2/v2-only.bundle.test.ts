@@ -28,6 +28,10 @@ const allowed: Record<string, number> = {
   "inputs/icon-search.ts": 942, // 753 B
   "inputs/icon-texts.ts": 14_513, // 11,610 B
   "inputs/period.ts": 3_471, // 2,803 B of pure calendar arithmetic for the period picker and list queries.
+  "inputs/qr-camera.ts": 4_665, // 3,732 B of camera lifecycle. The decoder loads on demand.
+  "inputs/qr-messages.ts": 884, // 707 B shared with the original scanner.
+  "motion.ts": 263, // 210 B for the shared reduced-motion preference.
+  "inputs/signature.ts": 5_335, // 4,268 B for the shared signature format, parser and PNG export.
   // Both entry points draw the same illustrations and inline actions without importing one another's surfaces.
   "internal/illustration.tsx": 7_708, // 6,285 B
   "internal/state-drawings.ts": 1_160, // 945 B, shared with the standalone Balance Flow frame
@@ -111,6 +115,24 @@ const islandModules = async (source: string, lazyFrom?: string): Promise<Record<
     await rm(directory, { recursive: true, force: true });
   }
 };
+
+test("a touch list has no camera, signature, lightbox or document engine", async () => {
+  const modules = await islandModules(`import { Workspace, Pane, Row, List, Button, createCollectionSelection } from ${v2Index};
+    console.log(Workspace, Pane, Row, List, Button, createCollectionSelection);`);
+  expect(modules["v2/content.tsx"]).toBeGreaterThan(0);
+  expect(modules["v2/touch.ts"]).toBeGreaterThan(0);
+  expect(Object.keys(modules).filter((path) => /qr-camera|qr-scanner|signature|lightbox|pdf-|qr-messages/.test(path))).toEqual([]);
+}, 60_000);
+
+test("a signature field loads its drawing surface only when signing", async () => {
+  const entry = `import { SignatureInput } from ${v2Index};\nconsole.log(SignatureInput);\n`;
+  const initial = await islandModules(entry);
+  expect(initial["v2/signature-input.tsx"]).toBeGreaterThan(0);
+  expect(initial["inputs/signature-pad.ts"]).toBeUndefined();
+  const opened = await islandModules(entry, "v2/signature-surface.tsx");
+  expect(opened["inputs/signature-pad.ts"]).toBeGreaterThan(0);
+  expect(opened["inputs/SignatureInput.tsx"]).toBeUndefined();
+}, 60_000);
 
 test("an island of v2 alone (every export, and useLocale) bundles no v1 module", async () => {
   const modules = await islandModules(`import * as v2 from ${v2Index};\nconsole.log(v2, v2.useLocale);\n`);

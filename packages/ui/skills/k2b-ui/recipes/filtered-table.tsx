@@ -29,20 +29,20 @@ import { defineListQuery, field, type ListQueryStateOf, type LookupItem } from "
 import { batch, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 
 const STATUS = [
-  { value: "open", label: "Offen" },
-  { value: "work", label: "In Arbeit" },
-  { value: "done", label: "Erledigt" },
+  { value: "open", label: "Open" },
+  { value: "work", label: "In progress" },
+  { value: "done", label: "Done" },
 ] as const;
 
 const customers = {
-  "k-204": "Familie Oswald",
-  "k-311": "Architekturbüro Winter",
-  "k-118": "Stadtwerke Auental",
-  "k-119": "Schule am Musterplatz",
-  "k-120": "Bücherei Beispielau",
-  "k-121": "Atelier Papiermond",
-  "k-122": "Familie Muster",
-  "k-123": "Haus am Wolkensee",
+  "k-204": "Oswald family",
+  "k-311": "Winter Architects",
+  "k-118": "Meadowvale Utilities",
+  "k-119": "Sample Square School",
+  "k-120": "Exampleton Library",
+  "k-121": "Paper Moon Studio",
+  "k-122": "Sample family",
+  "k-123": "Cloud Lake House",
 };
 const names: LookupItem[] = Object.entries(customers).map(([value, label]) => ({ value, label }));
 
@@ -50,9 +50,9 @@ export const orderQuery = defineListQuery({
   key: "orders",
   fields: {
     status: field.choice({ label: "Status", options: STATUS, common: true }),
-    amount: field.numberRange({ label: "Betrag", unit: "€", common: true, presets: [{ max: 500 }, { min: 500 }] }),
+    amount: field.numberRange({ label: "Amount", unit: "€", common: true, presets: [{ max: 500 }, { min: 500 }] }),
     customer: field.lookup({
-      label: "Kunde",
+      label: "Customer",
       common: true,
       load: async (query, { signal, limit }) => {
         signal.throwIfAborted();
@@ -61,18 +61,18 @@ export const orderQuery = defineListQuery({
       resolve: async (values) => names.filter((item) => values.includes(item.value)),
     }),
   },
-  search: { label: "Auftrag oder Kunde" },
+  search: { label: "Order or customer" },
   sort: {
     options: {
-      title: { label: "Auftrag" },
-      customer: { label: "Kunde" },
+      title: { label: "Order" },
+      customer: { label: "Customer" },
       status: { label: "Status" },
-      due: { label: "Fällig" },
-      amount: { label: "Betrag", directions: ["desc", "asc"] },
+      due: { label: "Due" },
+      amount: { label: "Amount", directions: ["desc", "asc"] },
     },
     default: { field: "due", direction: "asc" },
   },
-  group: { status: { label: "Status" }, customer: { label: "Kunde" } },
+  group: { status: { label: "Status" }, customer: { label: "Customer" } },
 });
 
 type Order = {
@@ -93,40 +93,40 @@ const order = (
   amount: number,
 ): Order => ({ number, title, customer, status, due, amount });
 const orders = [
-  order("A-1042", "Einbauschrank Flur", "k-204", "open", "2026-11-28", 1280),
-  order("A-1047", "Küchenfront Eiche", "k-311", "work", "2026-12-02", 3420),
-  order("A-1051", "Regal Archiv", "k-118", "open", "2026-12-05", 760),
-  order("A-1055", "Tischplatte Esche", "k-122", "work", "2026-12-08", 380),
-  order("A-1059", "Garderobe", "k-119", "done", "2026-12-09", 1840),
-  order("A-1063", "Badschrank", "k-123", "open", "2026-12-10", 460),
-  order("A-1067", "Wandregal Eiche", "k-121", "done", "2026-12-12", 348),
-  order("A-1071", "Sitzbank", "k-120", "work", "2026-12-13", 480),
-  order("A-1075", "Schubladen", "k-204", "done", "2026-12-14", 230),
-  order("A-1079", "Bücherwand", "k-119", "done", "2026-12-15", 2670),
-  order("A-1083", "Küchentisch", "k-311", "done", "2026-12-16", 860),
-  order("A-1087", "Fensterbank", "k-123", "open", "2026-12-17", 320),
-  order("A-1091", "Schreibtisch", "k-122", "done", "2026-12-18", 1140),
-  order("A-1095", "Beistelltisch", "k-311", "open", "2026-12-19", 295),
-  order("A-1099", "Türen erneuern", "k-118", "done", "2026-12-20", 1230),
-  order("A-1103", "Bettgestell", "k-204", "done", "2026-12-21", 1140),
-  order("A-1107", "Lesepult", "k-120", "work", "2026-12-22", 210),
-  order("A-1111", "Bilderrahmen", "k-121", "open", "2026-12-23", 140),
-  order("A-1115", "Vitrine", "k-123", "done", "2026-12-24", 3100),
-  order("A-1119", "Kleiderhaken", "k-122", "done", "2026-12-03", 95),
-  order("A-1123", "Küchenregal", "k-122", "open", "2026-12-04", 180),
-  order("A-1127", "Stehpult", "k-311", "done", "2026-12-06", 640),
-  order("A-1131", "Treppe aufarbeiten", "k-120", "done", "2026-12-07", 2170),
-  order("A-1135", "Eckbank", "k-123", "done", "2026-12-08", 1190),
-  order("A-1139", "Trennwand", "k-119", "done", "2026-12-09", 1640),
-  order("A-1143", "Regal für Akten", "k-118", "done", "2026-12-10", 570),
-  order("A-1147", "Bank am Eingang", "k-123", "done", "2026-12-11", 1670),
-  order("A-1151", "Konferenztisch", "k-311", "done", "2026-12-12", 1900),
-  order("A-1155", "Hocker Eiche", "k-121", "open", "2026-12-13", 130),
-  order("A-1159", "Kisten für Werkzeuge", "k-118", "done", "2026-12-14", 220),
-  order("A-1163", "Schuhregal", "k-204", "work", "2026-12-15", 270),
-  order("A-1167", "Raumteiler", "k-120", "done", "2026-12-16", 875),
-  order("A-1171", "Kücheninsel", "k-122", "done", "2026-12-17", 5390),
-  order("A-1175", "Türrahmen", "k-119", "open", "2026-12-18", 320),
+  order("A-1042", "Hallway cupboard", "k-204", "open", "2026-11-28", 1280),
+  order("A-1047", "Oak kitchen fronts", "k-311", "work", "2026-12-02", 3420),
+  order("A-1051", "Archive shelving", "k-118", "open", "2026-12-05", 760),
+  order("A-1055", "Ash table top", "k-122", "work", "2026-12-08", 380),
+  order("A-1059", "Coat rack", "k-119", "done", "2026-12-09", 1840),
+  order("A-1063", "Bathroom cabinet", "k-123", "open", "2026-12-10", 460),
+  order("A-1067", "Oak wall shelf", "k-121", "done", "2026-12-12", 348),
+  order("A-1071", "Bench", "k-120", "work", "2026-12-13", 480),
+  order("A-1075", "Drawers", "k-204", "done", "2026-12-14", 230),
+  order("A-1079", "Book wall", "k-119", "done", "2026-12-15", 2670),
+  order("A-1083", "Kitchen table", "k-311", "done", "2026-12-16", 860),
+  order("A-1087", "Window sill", "k-123", "open", "2026-12-17", 320),
+  order("A-1091", "Desk", "k-122", "done", "2026-12-18", 1140),
+  order("A-1095", "Side table", "k-311", "open", "2026-12-19", 295),
+  order("A-1099", "Replace doors", "k-118", "done", "2026-12-20", 1230),
+  order("A-1103", "Bed frame", "k-204", "done", "2026-12-21", 1140),
+  order("A-1107", "Lectern", "k-120", "work", "2026-12-22", 210),
+  order("A-1111", "Picture frame", "k-121", "open", "2026-12-23", 140),
+  order("A-1115", "Display case", "k-123", "done", "2026-12-24", 3100),
+  order("A-1119", "Coat hooks", "k-122", "done", "2026-12-03", 95),
+  order("A-1123", "Kitchen shelf", "k-122", "open", "2026-12-04", 180),
+  order("A-1127", "Standing desk", "k-311", "done", "2026-12-06", 640),
+  order("A-1131", "Refinish stairs", "k-120", "done", "2026-12-07", 2170),
+  order("A-1135", "Corner bench", "k-123", "done", "2026-12-08", 1190),
+  order("A-1139", "Partition", "k-119", "done", "2026-12-09", 1640),
+  order("A-1143", "File shelving", "k-118", "done", "2026-12-10", 570),
+  order("A-1147", "Entrance bench", "k-123", "done", "2026-12-11", 1670),
+  order("A-1151", "Meeting table", "k-311", "done", "2026-12-12", 1900),
+  order("A-1155", "Oak stool", "k-121", "open", "2026-12-13", 130),
+  order("A-1159", "Tool crates", "k-118", "done", "2026-12-14", 220),
+  order("A-1163", "Shoe rack", "k-204", "work", "2026-12-15", 270),
+  order("A-1167", "Room divider", "k-120", "done", "2026-12-16", 875),
+  order("A-1171", "Kitchen island", "k-122", "done", "2026-12-17", 5390),
+  order("A-1175", "Door frame", "k-119", "open", "2026-12-18", 320),
 ];
 
 // The example always opens in the week of 2 December 2026.
@@ -139,10 +139,10 @@ const badge = (row: Order) => (
     <Dot status={row.status === "open" ? "warn" : row.status === "done" ? "new" : "app"} /> {status(row)}
   </Text>
 );
-const due = (row: Order) => row.due.split("-").reverse().join(".");
-const euro = (amount: number) => `${amount.toLocaleString("de-DE")} €`;
+const due = (row: Order) => new Date(row.due).toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" });
+const euro = (amount: number) => `€${amount.toLocaleString("en-GB")}`;
 const number = (row: Order) => row.number;
-const address = (row: Order) => `#/auftraege/${row.number}`;
+const address = (row: Order) => `#/orders/${row.number}`;
 const filtered = "status=open,work&amount=500..";
 
 type State = ListQueryStateOf<typeof orderQuery>;
@@ -198,17 +198,17 @@ export default function FilteredOrders(props: Props) {
   });
   const weekMatches = createMemo(() => matches().filter(thisWeek));
   const count = (hits: Order[], base: Order[]) =>
-    props.loading ? undefined : hits.length === base.length ? hits.length : `${hits.length} von ${base.length}`;
+    props.loading ? undefined : hits.length === base.length ? hits.length : `${hits.length} of ${base.length}`;
   const rows = createMemo(() => {
     const { group, sort } = state();
     const value = (row: Order) => (sort.field === "customer" ? customer(row) : sort.field === "status" ? status(row) : row[sort.field]);
     const groupName = group === "customer" ? customer : status;
     return [...(weekly() ? weekMatches() : matches())].sort((a, b) => {
-      const byGroup = group && groupName(a).localeCompare(groupName(b), "de");
+      const byGroup = group && groupName(a).localeCompare(groupName(b), "en");
       const x = value(a),
         y = value(b);
-      const delta = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "de");
-      return byGroup || (sort.direction === "asc" ? delta : -delta) || a.number.localeCompare(b.number, "de");
+      const delta = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "en");
+      return byGroup || (sort.direction === "asc" ? delta : -delta) || a.number.localeCompare(b.number, "en");
     });
   });
   const groups = createMemo(() => {
@@ -228,19 +228,19 @@ export default function FilteredOrders(props: Props) {
     columns: [
       {
         id: "title",
-        title: "Auftrag",
+        title: "Order",
         cell: (row) => ({ lines: [row.title, row.number] }),
         sort: sorting.by("title"),
         rest: true,
         hideable: false,
         width: { min: 178, default: 286 },
       },
-      { id: "customer", title: "Kunde", cell: customer, sort: sorting.by("customer"), width: { min: 146, default: 200 } },
+      { id: "customer", title: "Customer", cell: customer, sort: sorting.by("customer"), width: { min: 146, default: 200 } },
       { id: "status", title: "Status", cell: badge, sort: sorting.by("status"), width: { min: 118, default: 156 } },
-      { id: "due", title: "Fällig", cell: due, sort: sorting.by("due"), from: 736, width: { min: 128, default: 148 } },
+      { id: "due", title: "Due", cell: due, sort: sorting.by("due"), from: 736, width: { min: 128, default: 148 } },
       {
         id: "amount",
-        title: "Betrag",
+        title: "Amount",
         cell: (row) => euro(row.amount),
         sort: sorting.by("amount"),
         align: "end",
@@ -262,7 +262,7 @@ export default function FilteredOrders(props: Props) {
       if (!count) return [];
       return [
         {
-          label: value === "open" ? "Liefertermine bestätigen" : "Fertigung prüfen",
+          label: value === "open" ? "Confirm delivery dates" : "Check production",
           count,
           onOpen: () => change(orderQuery.set(state(), "status", [value]) ?? state()),
         },
@@ -305,15 +305,15 @@ export default function FilteredOrders(props: Props) {
   return (
     <Workspace>
       <Pane
-        label="Aufträge"
+        label="Orders"
         head={
           <Bar
             start={
               <Tabs
-                label="Ansichten"
+                label="Views"
                 items={[
-                  { label: "Alle Aufträge", count: count(matches(), orders), current: !weekly(), onClick: () => change(state(), false) },
-                  { label: "Diese Woche", count: count(weekMatches(), week), current: weekly(), onClick: () => change(state(), true) },
+                  { label: "All orders", count: count(matches(), orders), current: !weekly(), onClick: () => change(state(), false) },
+                  { label: "This week", count: count(weekMatches(), week), current: weekly(), onClick: () => change(state(), true) },
                 ]}
               />
             }
@@ -339,15 +339,15 @@ export default function FilteredOrders(props: Props) {
                 ref={input}
                 type="search"
                 icon="search"
-                label="Auftrag oder Kunde"
-                placeholder={space() < 660 ? "Suchen" : "Auftrag oder Kunde"}
+                label="Order or customer"
+                placeholder={space() < 660 ? "Search" : "Order or customer"}
                 value={state().search ?? ""}
                 onInput={search}
                 end={
                   <Show when={state().search}>
                     <Button
                       variant="ghost"
-                      label="Suche leeren"
+                      label="Clear search"
                       icon="x"
                       onClick={() => {
                         search("");
@@ -360,27 +360,27 @@ export default function FilteredOrders(props: Props) {
             }
             icons={{ status: "circle-dashed", amount: "currency-euro", customer: "user" }}
             names={{ customer: names }}
-            sheetResults={`${rows().length} ${rows().length === 1 ? "Auftrag" : "Aufträge"}`}
+            sheetResults={`${rows().length} ${rows().length === 1 ? "order" : "orders"}`}
             resultsState={props.loading ? "loading" : undefined}
             quick={<ListOrder sort={false} history="manual" query={orderQuery} state={state()} onChange={change} />}
             end={<ColumnMenu layout={layout} />}
           />
         }
       >
-        <Pending title="Anstehend" items={props.pending ? pending() : []} />
+        <Pending title="Upcoming" items={props.pending ? pending() : []} />
         <Show
           when={props.loading || rows().length}
           fallback={
             <Empty
               illustration={<Illustration name="search" />}
-              title="Keine passenden Aufträge"
-              text="Ändere die Suche oder {action}."
-              inlineAction={{ label: "setz Suche und Filter zurück", onClick: reset }}
+              title="No matching orders"
+              text="Change your search or {action}."
+              inlineAction={{ label: "reset search and filters", onClick: reset }}
             />
           }
         >
           <Table
-            label="Aufträge"
+            label="Orders"
             rows={props.loading ? [] : rows()}
             rowKey={number}
             group={groups()}
@@ -395,39 +395,39 @@ export default function FilteredOrders(props: Props) {
             select={{
               selected: [...selection.selected()],
               onChange: selection.replace,
-              all: "Alle Aufträge auswählen",
-              row: (row) => `${row.title} ${row.number} auswählen`,
+              all: "Select all orders",
+              row: (row) => `Select ${row.title} ${row.number}`,
             }}
             phone={(row) => ({
               lines: [row.title, customer(row)],
               time: euro(row.amount),
-              marks: `${status(row)} · ${due(row).slice(0, 6)}`,
+              marks: `${status(row)} · ${due(row).slice(0, 6).trim()}`,
             })}
             columns={layout}
           />
         </Show>
         <SelectionBar
           count={selection.count()}
-          actions={[{ icon: "sum", label: "Summe anzeigen", onClick: () => setSummary(true) }]}
+          actions={[{ icon: "sum", label: "Show total", onClick: () => setSummary(true) }]}
           onClear={selection.clear}
         />
       </Pane>
-      <Dialog open={summary()} title="Auswahl" onOpenChange={setSummary} foot={<Button onClick={() => setSummary(false)}>Fertig</Button>}>
+      <Dialog open={summary()} title="Selection" onOpenChange={setSummary} foot={<Button onClick={() => setSummary(false)}>Done</Button>}>
         <Facts
           items={[
-            { label: "Aufträge", value: selection.count() },
-            { label: "Summe", value: euro(total()) },
+            { label: "Orders", value: selection.count() },
+            { label: "Total", value: euro(total()) },
           ]}
         />
       </Dialog>
       <Dialog
         open={!!detail()}
-        title={detail()?.title ?? "Auftrag"}
+        title={detail()?.title ?? "Order"}
         meta={detail()?.number}
         onOpenChange={(open) => !open && back()}
         foot={
           <Button icon="arrow-left" onClick={back}>
-            Zurück zu Aufträgen
+            Back to orders
           </Button>
         }
       >
@@ -435,10 +435,10 @@ export default function FilteredOrders(props: Props) {
           {(row) => (
             <Facts
               items={[
-                { label: "Kunde", value: customer(row()) },
+                { label: "Customer", value: customer(row()) },
                 { label: "Status", value: badge(row()) },
-                { label: "Fällig", value: due(row()) },
-                { label: "Betrag", value: euro(row().amount) },
+                { label: "Due", value: due(row()) },
+                { label: "Amount", value: euro(row().amount) },
               ]}
             />
           )}
@@ -453,7 +453,7 @@ export const states = {
   unfiltered: () => <FilteredOrders address="" />,
   grouped: () => <FilteredOrders address="group=status" />,
   pending: () => <FilteredOrders pending />,
-  empty: () => <FilteredOrders address="q=Edelstahl" />,
+  empty: () => <FilteredOrders address="q=Steel" />,
   loading: () => <FilteredOrders loading />,
-  editor: { render: () => <FilteredOrders address="status=open,work" />, press: "Filter Status ist Offen oder In Arbeit bearbeiten" },
+  editor: { render: () => <FilteredOrders address="status=open,work" />, press: "Edit filter Status is Open or In progress" },
 };

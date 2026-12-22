@@ -97,8 +97,8 @@ number), `description`, `status`, `unread`, `active`, `context`, `disabled`, `co
 functions remain in the controller.
 
 `spokenLabel` is the row's whole name for screen readers where its words alone
-do not say what it is, such as "Gruppen, Code 3" for a row "Gruppen" of the
-area Code while another "Gruppen" stands in the same menu. It starts with the
+do not say what it is, such as "Groups, Code 3" for a row "Groups" of the
+area Code while another "Groups" stands in the same menu. It starts with the
 row's words and replaces the words and the badge as the row's name, so it names
 the badge itself. The row still shows only its `label`.
 

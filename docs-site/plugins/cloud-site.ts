@@ -6,12 +6,8 @@ import { renderSolidImportMap } from "../src/solid-import-map";
 function pageStyles(page: FibelPage): string[] {
   const collection = page.collection?.id;
   if (!collection) return ["generated/cloud-ui.css", "home.css"];
-  if (collection === "ui") return ["generated/cloud-ui.css", "ui-catalog.css", "ui-topics.css", "ui-components.css"];
-  if (collection === "apps") {
-    return ["generated/tabler.css", "app-navigation.css", ...(page.layout === "full" ? ["api-reference.css"] : [])];
-  }
-  if (collection === "docs" && page.layout === "full") return ["docs-overview.css"];
-  return [];
+  if (collection === "ui") return ["generated/cloud-ui.css", "ui-catalog.css", "ui-topics.css", "ui-components.css", "ui-showcase.css"];
+  return ["generated/tabler.css", ...(collection === "docs" && page.layout === "full" ? ["docs-overview.css"] : [])];
 }
 
 export function cloudSitePlugin(): FibelPlugin {
@@ -43,15 +39,6 @@ export function cloudSitePlugin(): FibelPlugin {
       context.bodyItems.push((page) => {
         if (page.href === "/en/code/shared-inbox")
           return `<script>if (location.hash === "#see-it") location.replace("#write-the-rule-in-typescript");</script>`;
-        if (page.href === "/en/ui/chart")
-          return `<script>{
-            const follow = () => {
-              if (/^#(live|code|props|states|more)$/.test(location.hash))
-                location.replace("/en/ui/chart/examples" + location.search + location.hash);
-            };
-            window.addEventListener("hashchange", follow);
-            follow();
-          }</script>`;
         if (page.href !== "/en/ui/v2/screens") return "";
         return `<script>{
           const follow = () => {

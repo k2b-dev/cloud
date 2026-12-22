@@ -60,7 +60,7 @@ describe("k2b-ui skill recipes keep the v2 rules", () => {
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         try {
           await page.setContent(
-            `<!doctype html><html lang="de"><head><style>${css}</style><style>${testCss}</style></head>` +
+            `<!doctype html><html lang="en-GB"><head><style>${css}</style><style>${testCss}</style></head>` +
               `<body class="k2-ui"><div class="frame">${markup.get(name)}</div></body></html>`,
           );
           const outline = await describeV2Page(page, ".frame");

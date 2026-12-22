@@ -27,7 +27,7 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const links = (page: Page) => page.locator('a[href^="#/auftraege/"]:visible');
+const links = (page: Page) => page.locator('a[href^="#/orders/"]:visible');
 const ids = (page: Page) => links(page).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href")?.split("/").pop()));
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const select = (page: Page, name: string) => page.getByRole("checkbox", { name, exact: true });
@@ -42,7 +42,7 @@ async function example(scene: keyof typeof states | "", exercise: (page: Page) =
     await page.route("https://example.test/**", (route) =>
       route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="de" data-theme="${width < 1024 ? "dark" : "light"}"><head><meta charset="utf-8">${server.script}<style>${css}
+        body: `<!doctype html><html lang="en-GB" data-theme="${width < 1024 ? "dark" : "light"}"><head><meta charset="utf-8">${server.script}<style>${css}
         html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }
         .ti { display: inline-block; width: 1em; height: 1em; }
         </style></head><body class="k2-ui"><div id="root" data-scene="${scene}">${server.html}</div></body></html>`,
@@ -74,22 +74,22 @@ test(
   () =>
     example("", async (page) => {
       expect(await ids(page)).toEqual(["A-1042", "A-1047", "A-1051"]);
-      await button(page, "Diese Woche 2 von 5").click();
+      await button(page, "This week 2 of 5").click();
       expect(await ids(page)).toEqual(["A-1047", "A-1051"]);
-      await button(page, "Alle Aufträge 3 von 34").click();
-      await button(page, "Filter Status ist Offen oder In Arbeit bearbeiten").click();
-      await page.getByRole("option", { name: "In Arbeit" }).click();
+      await button(page, "All orders 3 of 34").click();
+      await button(page, "Edit filter Status is Open or In progress").click();
+      await page.getByRole("option", { name: "In progress" }).click();
       await page.keyboard.press("Escape");
       expect(await ids(page)).toEqual(["A-1042", "A-1051"]);
-      await button(page, "Filter Betrag ab 500 € bearbeiten").click();
-      const upper = page.getByLabel(/^Bis/);
+      await button(page, "Edit filter Amount from 500 €").click();
+      const upper = page.getByLabel(/^To/);
       await upper.fill("760");
       await upper.press("Enter");
       await page.keyboard.press("Escape");
       expect(await ids(page)).toEqual(["A-1051"]);
-      await button(page, "Filter Betrag entfernen").click();
+      await button(page, "Remove filter Amount").click();
       expect(await links(page).count()).toBe(9);
-      await button(page, "Zurücksetzen").click();
+      await button(page, "Reset").click();
       expect(new Set(await ids(page)).size).toBe(34);
       const search = page.getByRole("searchbox");
       await search.fill("winter");
@@ -98,9 +98,9 @@ test(
       expect(await ids(page)).toEqual(["A-1175"]);
       await search.fill("x".repeat(LIST_QUERY_MAX_LENGTH + 1));
       expect(await search.inputValue()).toBe("A-1175");
-      await search.fill("Edelstahl");
-      await page.getByText("Keine passenden Aufträge").waitFor();
-      await button(page, "Suche leeren").click();
+      await search.fill("Stainless steel");
+      await page.getByText("No matching orders").waitFor();
+      await button(page, "Clear search").click();
       expect(await links(page).count()).toBe(34);
       expect(await search.evaluate((node) => node === document.activeElement)).toBe(true);
     }),
@@ -111,23 +111,23 @@ test(
   "grouping, sorting and both ways back from details preserve selection and folded groups",
   () =>
     example("", async (page) => {
-      const picked = select(page, "Küchenfront Eiche A-1047 auswählen");
+      const picked = select(page, "Select Oak kitchen fronts A-1047");
       await picked.press("Space");
-      await button(page, "Gruppieren").click();
+      await button(page, "Group by").click();
       await page.getByRole("menuitemradio", { name: "Status" }).click();
-      const fold = button(page, "Offen");
+      const fold = button(page, "Open");
       expect(await page.getByRole("row").filter({ has: fold }).textContent()).toContain("2");
       await fold.press("Enter");
       await page
-        .getByRole("columnheader", { name: /Betrag/ })
+        .getByRole("columnheader", { name: /Amount/ })
         .getByRole("button")
         .click();
-      expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Betrag");
+      expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Amount");
       expect(await ids(page)).toEqual(["A-1047"]);
       await links(page).first().click();
       const dialog = page.getByRole("dialog");
-      await dialog.getByText("Architekturbüro Winter").waitFor();
-      await button(page, "Zurück zu Aufträgen").click();
+      await dialog.getByText("Winter Architects").waitFor();
+      await button(page, "Back to orders").click();
       await dialog.waitFor({ state: "hidden" });
       await links(page).first().press("Enter");
       await dialog.waitFor();
@@ -135,28 +135,28 @@ test(
       await dialog.waitFor({ state: "hidden" });
       expect(await fold.getAttribute("aria-expanded")).toBe("false");
       expect(await picked.isChecked()).toBe(true);
-      await button(page, "Gruppierung: Status").click();
-      await page.getByRole("menuitemradio", { name: "Keine Gruppen" }).click();
+      await button(page, "Group: Status").click();
+      await page.getByRole("menuitemradio", { name: "No groups" }).click();
       expect(await ids(page)).toEqual(["A-1047", "A-1042", "A-1051"]);
-      await select(page, "Alle Aufträge auswählen").check();
-      await button(page, "Summe anzeigen").click();
-      await dialog.getByText("5.460 €").waitFor();
-      await button(page, "Fertig").click();
-      await page.getByRole("searchbox").fill("Regal");
-      expect(await select(page, "Regal Archiv A-1051 auswählen").isChecked()).toBe(false);
+      await select(page, "Select all orders").check();
+      await button(page, "Show total").click();
+      await dialog.getByText("€5,460").waitFor();
+      await button(page, "Done").click();
+      await page.getByRole("searchbox").fill("shelving");
+      expect(await select(page, "Select Archive shelving A-1051").isChecked()).toBe(false);
     }),
   15000,
 );
 
 test("sorting the loaded orders in place keeps focus and skips the loading state", () =>
   example("", async (page) => {
-    const sort = page.getByRole("columnheader", { name: /Betrag/ }).getByRole("button");
+    const sort = page.getByRole("columnheader", { name: /Amount/ }).getByRole("button");
     const first = await links(page).first().elementHandle();
     await sort.press("Enter");
     expect(await ids(page)).toEqual(["A-1047", "A-1042", "A-1051"]);
     expect(await first!.evaluate((node) => node.isConnected)).toBe(true);
     expect(await sort.evaluate((node) => node === document.activeElement)).toBe(true);
-    expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Betrag");
+    expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Amount");
     expect(await page.locator('table [aria-busy="true"], tr[data-loading]').count()).toBe(0);
   }));
 
@@ -164,17 +164,17 @@ test("hiding a sorted column exposes a way back, reset restores all columns", ()
   example(
     "threeColumns",
     async (page) => {
-      expect(await heads(page)).toEqual(["", "Auftrag", "Fällig", "Betrag"]);
+      expect(await heads(page)).toEqual(["", "Order", "Due", "Amount"]);
       expect(await ids(page)).toEqual(["A-1051", "A-1047", "A-1042"]);
-      await button(page, "Spalten").click();
-      await select(page, "Fällig").uncheck();
-      await button(page, "Fertig").click();
-      expect(await heads(page)).toEqual(["", "Auftrag", "Betrag"]);
-      await button(page, "Sortierte Spalte Fällig einblenden").click();
-      expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Fällig");
-      await button(page, "Spalten").click();
-      await button(page, "Standard wiederherstellen").click();
-      expect(await heads(page)).toEqual(["", "Auftrag", "Kunde", "Status", "Fällig", "Betrag"]);
+      await button(page, "Columns").click();
+      await select(page, "Due").uncheck();
+      await button(page, "Done").click();
+      expect(await heads(page)).toEqual(["", "Order", "Amount"]);
+      await button(page, "Show sorted column Due").click();
+      expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Due");
+      await button(page, "Columns").click();
+      await button(page, "Restore defaults").click();
+      expect(await heads(page)).toEqual(["", "Order", "Customer", "Status", "Due", "Amount"]);
       expect(await storedCookie(page, "k2_table_layouts")).toBeUndefined();
     },
     820,
@@ -188,18 +188,18 @@ test(
       async (page) => {
         expect(await heads(page)).toEqual([]);
         await page.getByRole("checkbox").first().tap();
-        await page.getByRole("button", { name: /Sortierung/ }).tap();
-        await page.getByRole("menuitemradio", { name: "Betrag ↓" }).tap();
+        await page.getByRole("button", { name: /Sort/ }).tap();
+        await page.getByRole("menuitemradio", { name: "Amount ↓" }).tap();
         expect(await ids(page)).toEqual(["A-1047", "A-1042", "A-1051"]);
         await page.setViewportSize({ width: 700, height: 720 });
         await settled(page);
-        expect(await heads(page)).toEqual(["", "Auftrag", "Kunde", "Status", "Betrag"]);
-        expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Betrag");
-        expect(await select(page, "Einbauschrank Flur A-1042 auswählen").isChecked()).toBe(true);
-        await button(page, "Spalten").tap();
-        await select(page, "Fällig").check();
-        await button(page, "Fertig").tap();
-        expect(await heads(page)).toContain("Fällig");
+        expect(await heads(page)).toEqual(["", "Order", "Customer", "Status", "Amount"]);
+        expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Amount");
+        expect(await select(page, "Select Hallway cupboard A-1042").isChecked()).toBe(true);
+        await button(page, "Columns").tap();
+        await select(page, "Due").check();
+        await button(page, "Done").tap();
+        expect(await heads(page)).toContain("Due");
       },
       390,
     ),
@@ -210,8 +210,8 @@ test("a real empty search can recover", () =>
   example(
     "empty",
     async (page) => {
-      expect(await page.getByRole("searchbox").inputValue()).toBe("Edelstahl");
-      await button(page, "setz Suche und Filter zurück").click();
+      expect(await page.getByRole("searchbox").inputValue()).toBe("Steel");
+      await button(page, "reset search and filters").click();
       expect(await links(page).count()).toBe(34);
     },
     390,
@@ -220,9 +220,9 @@ test("a real empty search can recover", () =>
 test("loading exposes neither stale counts nor actionable rows", () =>
   example("loading", async (page) => {
     expect(await links(page).count()).toBe(0);
-    expect(await page.getByRole("navigation", { name: "Ansichten" }).getByRole("button").allTextContents()).toEqual([
-      "Alle Aufträge",
-      "Diese Woche",
+    expect(await page.getByRole("navigation", { name: "Views" }).getByRole("button").allTextContents()).toEqual([
+      "All orders",
+      "This week",
     ]);
     expect(await page.locator('[aria-busy="true"]').count()).toBeGreaterThan(0);
   }));
@@ -233,17 +233,17 @@ test(
     example("grouped", async (page) => {
       expect(await links(page).count()).toBe(34);
       const group = (name: string) => page.getByRole("row").filter({ has: button(page, name) });
-      expect(await group("Erledigt").textContent()).toContain("20");
-      await button(page, "Gruppierung: Status").click();
-      await page.getByRole("menuitemradio", { name: "Kunde" }).click();
-      expect(await group("Familie Oswald").textContent()).toContain("4");
+      expect(await group("Done").textContent()).toContain("20");
+      await button(page, "Group: Status").click();
+      await page.getByRole("menuitemradio", { name: "Customer" }).click();
+      expect(await group("Oswald family").textContent()).toContain("4");
       await button(page, "Filter").click();
-      await page.getByRole("menuitem", { name: "Kunde" }).click();
-      await page.getByRole("searchbox", { name: "Kunde suchen" }).fill("Oswald");
-      await page.getByRole("option", { name: "Familie Oswald" }).click();
+      await page.getByRole("menuitem", { name: "Customer" }).click();
+      await page.getByRole("searchbox", { name: "Search Customer" }).fill("Oswald");
+      await page.getByRole("option", { name: "Oswald family" }).click();
       await page.keyboard.press("Escape");
       expect(await ids(page)).toEqual(["A-1042", "A-1075", "A-1163", "A-1103"]);
-      await button(page, "Filter Kunde entfernen").click();
+      await button(page, "Remove filter Customer").click();
       expect(await links(page).count()).toBe(34);
     }),
   15000,
@@ -251,8 +251,8 @@ test(
 
 test("pending counts lead to the same status filter as the editor", () =>
   example("pending", async (page) => {
-    await page.getByRole("button", { name: /Liefertermine bestätigen/ }).click();
+    await page.getByRole("button", { name: /Confirm delivery dates/ }).click();
     expect(await ids(page)).toEqual(["A-1042", "A-1051"]);
-    await button(page, "Filter Status ist Offen bearbeiten").waitFor({ state: "visible" });
-    expect(await page.getByText("Fertigung prüfen").count()).toBe(0);
+    await button(page, "Edit filter Status is Open").waitFor({ state: "visible" });
+    expect(await page.getByText("Check production").count()).toBe(0);
   }));

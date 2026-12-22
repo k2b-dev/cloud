@@ -4,7 +4,7 @@ import { Icon } from "./marks";
 import { safeProps } from "./safe-props";
 
 type TileContent = {
-  /** Accessible name and, unless labelHidden is set, visible title. */
+  /** Visible title. A button or link also includes its visible description in its name. */
   label: string;
   /** A short sentence below the title. */
   description?: string;
@@ -46,7 +46,7 @@ type TileSelection<T extends string> = {
 /** One tile. The surrounding screen owns the layout and any confirmation step. */
 export type TileButtonProps<T extends string = string> = TileContent & (TileAction | TileSelection<T>);
 
-const TileWords = (props: { content: TileContent; descriptionId: string }) => (
+const TileWords = (props: { content: TileContent; descriptionId?: string }) => (
   <>
     <Show
       when={props.content.icon}
@@ -185,18 +185,16 @@ export function TileButton<T extends string = string>(incoming: TileButtonProps<
       />
     );
   }
-  const descriptionId = createUniqueId();
   return (
     <ButtonPart
-      tile={{ descriptionId: props.description ? descriptionId : undefined, current: props.current }}
-      label={props.label}
+      tile={{ current: props.current }}
       href={props.href}
       onNavigate={props.onNavigate}
       onClick={props.onClick}
       pressed={props.pressed}
       disabled={props.disabled}
     >
-      <TileWords content={props} descriptionId={descriptionId} />
+      <TileWords content={props} />
     </ButtonPart>
   );
 }

@@ -90,11 +90,11 @@ exceptions. It is the only figure of its size on the screen.
 
 - Figure: 600 30px/34px, letter spacing −0.015em, in the app's ink colour.
 - Under the figure: what it counts (500 14px/20px) and one meta line
-  (12px/16px), such as "97 Personen · 23 neu in 7 Tagen".
+  (12px/16px), such as "97 people · 23 new in 7 days".
 - Beside it: its trend, 56 px high, as bars (3 px gap, radius 1.5 px) or an
   area. Today in the full app colour, earlier days in its soft tone, days
   without data in n200. Under the chart a caption line: start date, what
-  it shows, "heute".
+  it shows, "today".
 - Below, after a quiet line: the exceptions, each as "● number word ·
   who" (a state dot, the number bold, the word, the meta). Only real
   exceptions; never their own rows or cards.
@@ -107,7 +107,7 @@ Pick the figure from the brief: the count or amount a person acts on, not
 the size of the table.
 
 When empty or failed, the hero is only its number (or "–" when unknown)
-and one short word, such as "offen" or "unbekannt". The sentence and the
+and one short word, such as "open" or "unknown". The sentence and the
 one way out belong to `Empty` or `Failed` in the data's place; never repeat
 the state's explanation in the hero or its meta line.
 
@@ -210,7 +210,7 @@ A row uses at most two type styles, a style being font, size and weight
 (a name in 500 and the rest in 400, or a 13 px line over a 12 px meta
 line). Colour works inside them: quiet for what recedes (units, meta),
 one state colour for what stands out. An accent is colour OR weight, never
-both: "2 beschädigt" is red in 400, not red in 500. Keep units the same
+both: "2 damaged" is red in 400, not red in 500. Keep units the same
 size, only quiet. Numbers in a column (a table's end column, the time or
 amount at a row's end) use tabular figures, which are not a new style. A
 title, a sentence, a headline figure, a date in running text or in a text
@@ -358,8 +358,8 @@ lines and shows the full text in its tooltip.
   they start at the edge, two by two, with 12 px row and 16 px column
   gaps, 14 px under the name;
 - a problem stands right there in red: its icon, one line in weight 500
-  and a 12px/16px reason under it ("Liefert seit 10:40 keine Werte ·
-  Zeitüberschreitung nach 15 s");
+  and a 12px/16px reason under it ("No values since 10:40 ·
+  Timeout after 15 s");
 - its actions to the right of the name, 6 px apart. Use one tinted primary
   button, a quiet "…" for the other actions and the close ×.
   The primary floats on the phone (`Button floats`, `Workspace primary`).
@@ -430,7 +430,7 @@ The primitives draw two lines. Do not add your own.
 ### 7. Colour only for problems
 
 An OK state on its own is normal: a small grey dot and the plain word in normal ink, without a
-ground ("● Liefert"). A warning is an amber dot with its word in amber,
+ground ("● Delivering"). A warning is an amber dot with its word in amber,
 in the row's weight; a failure a red dot with its word in red, also in the
 row's weight. Colour and mark carry the state; a paused or empty
 state a grey dot with a muted word. No green chips, no tinted pills for
@@ -479,8 +479,8 @@ stacked one under the other.
 ### 11. The phone is dense too
 
 - The menu button, the location and the page's views share ONE 44 px head
-  (`--k2-h-tabs`), never two stacked bars. In the starter: menu → "Anfragen"
-  → "Offen / Erledigt", with search at the end. The location is short;
+  (`--k2-h-tabs`), never two stacked bars. In the starter: menu → "Requests"
+  → "Open / Done", with search at the end. The location is short;
   the views take the remaining width and overflow through `Tabs`, not a
   second row. There is one search place. The supported composition is a
   `Bar` with location and `Tabs` in an `Inline` in `start`, controls in
@@ -515,13 +515,13 @@ button there, as in the sidebar's name row. Draw it so in a mockup.
 second scroller. Fold rarely used entries inside each group with a
 `NavItem`'s `items` (no `icon` or link on the fold). Keep every entry name
 unique across the nav, including folded entries; use contextual fold
-names such as "Weitere Teams". A group has only its label: no description
+names such as "More teams". A group has only its label: no description
 under it, no visible action word. Use `action: { label, icon, href }`
 (or `{ label, items }` for its "…"): an icon button whose label is its
 accessible name and tooltip.
 
 One short hint line under a **nav entry** is allowed where its domain
-needs it, such as "Dokumente, die wir schreiben"; never a description
+needs it, such as "Documents we write"; never a description
 paragraph. In the mockup it is a quiet 12px/16px second line of that entry.
 Port with `NavItem hint`, also on a folding entry. Group-level description
 lines and worded group actions stay forbidden.
@@ -613,7 +613,7 @@ page even when every value is right.
   with one meta beside it, and a 2 px line under
   each column. The active filter colours its line in the state's colour; a
   stage at zero turns subtle.
-- **The next step is one line.** An amber dot, a bold "Now"/"Jetzt", one
+- **The next step is one line.** An amber dot, a bold "Now", one
   sentence, one quiet text action with "→", and the due time at the end.
   No band, no box.
 - **Money reads at a glance.** Amount columns are right-aligned tabular
@@ -630,27 +630,27 @@ to the sign.
 
 ## Two reference screens, in words
 
-**A list of sign-in clients.** The head holds the views and "Neuer
-Client". Under it the hero: "178 aktive Verbindungen", "97 Personen · 23
-neu in 7 Tagen", beside it 30 days of new connections as bars, today in
-the app colour; below, two exceptions: "2 selbst registriert · Terminal
-neu seit Mo." and "● 1 ungenutzt seit 30 Tagen · Testzugang". The table
+**A list of sign-in clients.** The head holds the views and "New
+client". Under it the hero: "178 active connections", "97 people · 23
+new in 7 days", beside it 30 days of new connections as bars, today in
+the app colour; below, two exceptions: "2 self-registered · Terminal
+new since Mon" and "● 1 unused for 30 days · Test account". The table
 shows each client with its letter mark, its kind as a quiet badge, who may
 use it, a stack of the people connected, the count and the last use. The
-open client, Belegablage, has its row in the tint and a tinted head: its
-sign, "Belegablage", "Belege der Buchhaltung · vertraulich" and three
-facts: "Verbunden 6 von 6", "Zuletzt vor 1 Std", "Angelegt vor 2 Monaten". On
+open client, Receipt archive, has its row in the tint and a tinted head: its
+sign, "Receipt archive", "Accounting receipts · confidential" and three
+facts: "Connected 6 of 6", "Last used 1 hr ago", "Created 2 months ago". On
 a large screen the detail shows people per day, access and technical facts
 on the left, the connected people and the history on the right.
 
-**A list of metric sources.** The hero: "Werte heute" with the day's
-count, "seit 00:00 · 6.612 Serien", beside it the values per hour;
-exceptions: "● 6 liefern Daten", "● 1 Fehler · Drucker Halle 2 seit
-10:40", "● 2 ruhen · 1 pausiert · 1 neu". Each row: the source's mark, its
+**A list of metric sources.** The hero: "Values today" with the day's
+count, "since 00:00 · 6,612 series", beside it the values per hour;
+exceptions: "● 6 delivering data", "● 1 error · Hall 2 printer since
+10:40", "● 2 idle · 1 paused · 1 new". Each row: the source's mark, its
 state as dot and word, 30 minutes of fetches as ticks (one red tick where a
 fetch failed), the values today, the last fetch. The open source has its
-problem in its tinted head: "Liefert seit 10:40 keine Werte ·
-Zeitüberschreitung nach 15 s, 3 Abrufe in Folge · Alarm an Felix Thal und
+problem in its tinted head: "No values since 10:40 ·
+Timeout after 15 s, 3 consecutive requests · Alert to Felix Thal and
 Lena Hartwig", and its latest fetches as a short table with times in
 the row font.
 

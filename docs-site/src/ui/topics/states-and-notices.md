@@ -17,7 +17,7 @@ Every state keeps these rules:
 - **In place.** The state stands where the rows will stand. The head and the status row stay; only the place of the data changes.
 - **Reserve the result's shape.** Give `Loading` the expected `rows`, text `lines`, `lead`, and the same `action`, `end`, `time` and `marks` slots as the result. Reserve its group heads too. A `Table` takes `loading` and `empty` itself and keeps its head.
 - **A way forward.** Let people act in the sentence. Keep the action clear when read by itself.
-- **The right sentence.** "Heute ist noch nichts angekommen." is not "Keine Lieferung an Tor 2.": say whether nothing exists or the filter found nothing.
+- **The right sentence.** "Nothing has arrived today." is not "No delivery at gate 2.": say whether nothing exists or the filter found nothing.
 
 ## Nothing selected, nothing to do
 
@@ -25,7 +25,7 @@ Two placeholders look the same in every app, so a person knows them at once. Bot
 
 - **Nothing selected.** Use the preview illustration in an empty detail pane. Invite the person to open an entry.
 - **Nothing to do.** A cleared work queue uses `Done`. The check has a closed circular outline and a label for assistive technology. For a cleared message queue, use `Empty` with `<Illustration name="inbox" />` and an appropriate sentence.
-- **No screen between.** After a deed, the view goes straight to the next entry. When the last one is done, `Done` stands there at once. There is no screen such as "Erledigt – Nächster Fall".
+- **No screen between.** After an action, the view goes straight to the next entry. When the last one is done, `Done` stands there at once. There is no screen such as "Done, next case".
 - **Not for other empty lists.** A list that is empty because nothing came yet, or because of a filter, is `Empty` with its sentence and its way out.
 
 ## Fill the available space
@@ -72,12 +72,12 @@ short status line. Leave those states to the control.
 ### Notice
 
 - Something a person must know or do while the page works on: a device that does not answer, a conflict, a waiting approval.
-- A failed refresh or "load more" beside content that stays: a band with "Erneut versuchen" in `actions`, above the content or after the last row. It stays, also while its retry runs, until a read works, so nothing moves.
+- A failed refresh or "load more" beside content that stays: a band with "Try again" in `actions`, above the content or after the last row. It stays, also while its retry runs, until a read works, so nothing moves.
 - Set that action's `busy` while retrying. Keep its label and icon unchanged: the shared Button shows progress, keeps its dimensions and keyboard focus, and ignores another press. It sends `aria-busy="true"` without a native `disabled` attribute, including in the server HTML. Report the result in the notice or refreshed content.
-- It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note`, `neutral` or `ai`. `note`, a calm hint or a note of a person, and `neutral`, words to read that are no warning such as an internal note or a fact about the place, both stand on the quiet grey ground with a sign in the ink of the words. `warn` is the one warm tone; use it for what asks for attention. The words are one size in every tone: a warning or an error reads as large as a note.
+- It names the action ("Check key"); `tone` says what it is: `bad`, `warn`, `note`, `neutral` or `ai`. `note`, a calm hint or a note of a person, and `neutral`, words to read that are no warning such as an internal note or a fact about the place, both stand on the quiet grey ground with a sign in the ink of the words. `warn` is the one warm tone; use it for what asks for attention. The words are one size in every tone: a warning or an error reads as large as a note.
 - A `bad` notice is an alert: assistive technology reads it out at once, for a problem that arrives while a person works. A problem that already stands when the page loads, such as a record in error, takes `announce={false}`: it then reads as a note and is not announced on every visit. "Problem" above is such a notice.
-- With a title, adjacent deeds align with its first line, even when the title or message wraps. Phone deeds below the text keep their place.
-- Without a title, the sign and any deed beside the text align with its first line, including when the message wraps. On the phone, a deed below the text leaves the sign beside the first line. A short band keeps its words vertically centred.
+- With a title, adjacent actions align with its first line, even when the title or message wraps. Phone actions below the text keep their place.
+- Without a title, the sign and any action beside the text align with its first line, including when the message wraps. On the phone, an action below the text leaves the sign beside the first line. A short band keeps its words vertically centred.
 - A notice is a band from line to line, also in a `Section` and in a `Dialog`: its tint reaches from edge to edge of what holds it, its words stand on the text edge, and it draws no frame and no line of its own. Notices one under the other touch. A notice whose title says what it is, such as an internal note, may take `icon={false}`: its words start at its inner edge. `inset` is deprecated and changes nothing.
 
 ## Parts
@@ -86,14 +86,11 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Empty
 
-Keep the complete sentence in the message catalogue, including punctuation.
-`{action}` places a single underlined link or button in it. Place a quoted
-user title before the action. The last marker supplies the action so a
-literal `{action}` in the title stays text. A link needs an actual `href`.
-Use `onClick` to change the current state in place.
-While an inline button is working, set `busy` on its action to keep focus,
-announce its state and ignore another press. When the marker is absent,
-the action follows the sentence with a space.
+Use `Empty` when the data has loaded and there is nothing to show. If loading failed, use [`Failed`](/en/ui/v2/states-and-notices/failed). If a list of work is finished, use [`Done`](/en/ui/v2/states-and-notices/done).
+
+- Say which case it is. “Nothing has arrived yet” and “No orders match your filter” need different sentences and different ways out.
+- Put the next step into the sentence: write `{action}` where the link belongs and pass it as `inlineAction`.
+- Use an `illustration` when the state fills a page or a pane, and an `icon` in a list or a narrow column.
 
 ```tsx
 <Empty
@@ -104,64 +101,88 @@ the action follows the sentence with a space.
 />
 ```
 
+#### Details
+
+- **Translations.** Keep the whole sentence with its `{action}` in the message catalogue, so each language can place it. Without `{action}` the link follows the sentence.
+- **Names in the sentence.** If the sentence quotes something a person typed, put it before `{action}`. Only the last `{action}` becomes the link.
+- **Link or button.** Pass `href` when the action leads to another page and `onClick` when it changes this one. Set `busy` on it while it runs.
+- **Place.** `fill` centres the state in the free space. Leave it out in a list, so the sentence stands where the rows would.
+- **Tone.** `tone` colours the icon when something is wrong or waiting and cannot be retried here. For a retry use `Failed`.
+- **Heading.** `title` is a level 2 heading. Set `titleLevel` when the state stands below another heading.
+
 <Props of="Empty" />
 
 ### Done
 
-`Done` centres a check with a closed ring in the free space. Provide a localized `label` to describe what is complete. For visible words, pair `Empty` with `<Illustration name="done" />`.
+Use `Done` where a list of work stood once the last item is finished, such as cleared approvals. It shows a check and no words.
+
+Always pass a `label` that says what is finished. Only screen readers hear it. If people should see words too, use [`Empty`](/en/ui/v2/states-and-notices/empty) with `<Illustration name="done" />`.
+
+Do not use it for a list that is empty for another reason, such as a filter or a first visit. That is `Empty`.
+
+#### Details
+
+Show it right after the last item is done, without a screen in between. It announces its label to screen readers when it appears.
 
 <Props of="Done" />
 
 ### Loading
 
-Skeleton rows where the list will stand. Set `lines={1}`, `2` or `3` for the same text slots as `Row.lines`. Set `lead="icon"`, `"mark"` or `"avatar"` to reserve the lead's size and text edge. Add `action="icon"` for a row with an action button that has a symbol, `action` for one with words alone: it reserves the button beside the title on wide screens and below the text on phones. Add `end="text"` or `end="button"` for what `Row.end` holds after the action: words such as "Joined", or one icon button such as a "…" menu. Add `time` and `marks` when those slots are present.
-Use `marks="chip"` for a status chip, so the skeleton shares its baseline as well as its height. Boolean `marks` reserves text marks.
+Use `Loading` in the place of a list until its rows arrive. Give it the shape of the rows to come, so nothing moves when they do: the usual number of `rows`, the text `lines` and what stands at the start and the end.
 
-For a [timeline](/en/ui/v2/identity#digest-activity) in a two-line `VirtualList`, use `<Loading lines={2} lead="timeline" />` for the first page. Set `loadingShape={{ lead: "timeline" }}` on the list for later pages. The placeholders keep the 17 px markers, connecting line, and both text lines in place.
+- A `Table` has its own `loading` prop. Do not replace it with `Loading`.
+- For a layout of your own use [`Loading.Text` and `Loading.Lead`](/en/ui/v2/states-and-notices/loading-parts-in-your-own-markup).
+- Data that is there when the server renders the page needs no loading state.
 
-The skeleton leaves out what it cannot know: more than one icon button at the end, the words of buttons and the wording of text. Its bars have a fixed width, so a longer text or button can reach further left; no line moves up or down for it.
-
-A three-line list with an icon, an action and marks uses:
+This holds the place of rows with an icon, three lines of text, a button and a menu:
 
 ```tsx
 <Loading rows={3} lines={3} lead="icon" action="icon" end="button" marks />
 ```
 
-For text that wraps, give the visual line count of each text slot at wide and narrow widths. Both tuples have the same length as `Row.lines`; narrow means below 1024 px, matching the row's phone layout. For a two-slot shift row whose second slot wraps to two lines on the phone:
+#### Details
+
+- **Same names as `Row`.** `lines`, `action`, `end`, `time` and `marks` match the props of `Row`. Set the ones your rows use. Take `action="icon"` when the button has an icon, and `marks="chip"` when the marks are a status chip.
+- **Text that wraps.** Give the number of lines for wide and narrow windows; narrow is below 1024 px. Both lists have one number for each text line of the row:
 
 ```tsx
-<Loading rows={4} lines={{ wide: [1, 1], narrow: [1, 2] }} lead="mark" action="icon" end="text" />
+<Loading
+  rows={4}
+  lines={{ wide: [1, 1], narrow: [1, 2] }}
+  lead="mark"
+  action="icon"
+/>
 ```
 
-Measure these counts with representative result text at the same available width. They describe the expected shape; a loading state cannot predict unknown text, translations or arbitrary wrapping. A three-slot `Row` truncates its text, so each slot normally reserves one visual line.
-
-For grouped lists, `groups` gives each group's row count and replaces `rows`. Numbers reserve `ListGroup` heads; `{ rows, head: "section" }` reserves a `Section` head and that section's bottom spacing and line:
+- **Groups.** `groups` replaces `rows` and keeps room for the group heads. Use `head: "section"` when each group is a `Section`:
 
 ```tsx
 <Loading groups={[2, 3]} lines={2} />
-<Loading groups={[{ rows: 2, head: "section" }, { rows: 3, head: "section" }]} lines={2} lead="mark" action />
+<Loading
+  groups={[{ rows: 2, head: "section" }, { rows: 3, head: "section" }]}
+  lines={2}
+/>
 ```
 
-When refreshing a flat virtual table, pass the current row count in `loading` and keep the rows in place. The table draws placeholders in the same window and preserves the space above and below it. An explicit placeholder count that differs from the current count still reserves the requested number of rows.
-
-A `Table` with existing grouped rows keeps the place of its group heads and each group’s row count during later loads. Set `loading` on the table: its data rows become skeletons, and each group head becomes one bar over its words, count and action, which nobody sees or reaches until the new rows arrive. The column head stays, as the columns do not change.
-On the phone, existing rows supply their avatar or picture, time, and marks to the loading shape, with or without groups. The selection box takes the place of an avatar and stays beside a product picture. Extra loading rows repeat the last row's shape. Without data, the table reserves two text lines and space for the selection box if present.
-
-The skeleton uses the result row's text roles, padding, minimum heights and control layout. It announces loading once; its bars and reserved controls are hidden from assistive technology and take no focus.
+- **Timelines.** For a [timeline](/en/ui/v2/identity#digest-activity) in a `VirtualList`, use `<Loading lines={2} lead="timeline" />` for the first page and `loadingShape={{ lead: "timeline" }}` on the list for the next ones.
+- **Tables.** Keep the current rows in a table while it refreshes. It then draws placeholders in their shape and keeps its group heads. In a flat virtual table, pass the current number of rows as `loading`.
+- **Screen readers.** They hear “loading” once. The placeholders are hidden from them and take no focus.
 
 <Props of="Loading" />
 
 ### Loading parts in your own markup
 
-An own drawing, such as a port's rows in a `Canvas` or a virtual list's placeholder row, keeps its own markup while it loads. Put a placeholder in each place that will hold something: `Loading.Text` where words will stand and `Loading.Lead` where a sign, picture or avatar will stand. The rows keep their height, because each placeholder takes the size of what replaces it.
+Use these two when you draw the rows or cards yourself, for example in a `Canvas` or as the placeholder of a `VirtualList`. A list of `Row`s loads with [`Loading`](/en/ui/v2/states-and-notices/loading), a `Table` with its `loading` prop.
 
-- `Loading.Text` is one bar as high as a line of the text where it stands; the font and line height of that place decide. `lines` reserves wrapped lines. The bar fills 60 % of its box; `width` sets pixels (`40`) or a share (`"45%"`).
-- `Loading.Lead` stands in the box that will hold the sign, picture or avatar and fills it: it takes that place's size and corners. With `shape="round"` it is a circle.
-- Both are hidden from assistive technology and take no focus. Set `said` on the first bar of one load, and it says "loading" once.
+Keep your own markup while it loads, and put a placeholder where each piece will stand: `Loading.Text` for words, `Loading.Lead` for an icon, a picture or an avatar.
 
 <Example recipe="loading-parts" height="360" default="Loaded" />
 
-A list of `Row`s loads with `Loading`, and a `Table` with its own `loading`: use the parts only where the markup is your own.
+#### Details
+
+- **`Loading.Text`** is as high as one line of the text around it. Put it inside the `Text` that will hold the words. `lines` keeps room for text that wraps. `width` takes pixels (`40`) or a share (`"45%"`).
+- **`Loading.Lead`** fills the box it stands in and takes its corners. Give that box a size. Set `shape="round"` for an avatar.
+- **Screen readers.** Both are hidden from them. Set `said` on the first `Loading.Text`, and “loading” is read once.
 
 <Props of="Loading.Text" />
 
@@ -169,37 +190,84 @@ A list of `Row`s loads with `Loading`, and a `Table` with its own `loading`: use
 
 ### Failed
 
-Use `Failed` when the initial content could not load. The retry label defaults to the language of the page. Put `{action}` in the sentence and use `retryLabel` to match its grammar. A retry preserves the focus target while the user waits.
+Use `Failed` in the place of content that never loaded. Say what is missing and what is still safe, such as a filter or a draft. The button that loads again is part of it.
 
-`Failed.onRetry` does not take an `Action` or a busy state. Replace that initial failure with `Loading` while retrying. For a retry beside content that stays, keep a `Notice` mounted and set its action's `busy` instead.
+If older content is still on screen, keep it and put a [`Notice`](/en/ui/v2/states-and-notices/notice) with a retry above it instead.
+
+#### Details
+
+- **While it retries.** `Failed` has no busy state. Show [`Loading`](/en/ui/v2/states-and-notices/loading) in its place until the answer arrives:
+
+```tsx
+<Show when={!orders.loading} fallback={<Loading rows={5} lines={2} />}>
+  <Failed text="The orders could not be loaded." onRetry={reload} />
+</Show>
+```
+
+- **Focus.** After a retry with the keyboard, the focus moves to the first control of the content that arrives.
+- **The words of the button.** By default they stand after the sentence, in the language of the page. To place them inside, write `{action}` in `text` and pass matching words as `retryLabel`.
+- **Whole page.** Add `<Illustration name="error" />` and a `title` when the failed content fills the page. Leave both out in a list.
+- **Screen readers.** The text is read at once when the state appears.
 
 <Props of="Failed" />
 
 ### Illustration
 
-`Illustration` uses the inherited app colour and theme. It has a fixed 160 × 120 px frame with a centred drawing. The surrounding text carries the meaning for assistive technology.
+Pass an illustration to `Empty` or `Failed` when the state fills a page, a pane or a section. Choose the name by the situation; the [table above](/en/ui/v2/states-and-notices#fill-the-available-space) lists them.
+
+Do not use one in a dense list, a menu or a dialog. An icon and a short sentence are enough there.
+
+#### Details
+
+The drawing takes the colour of the app and follows light and dark. It has one fixed size. Screen readers skip it, so the title and the sentence beside it must say everything.
 
 <Props of="Illustration" />
 
 ### Notice
 
-A band with a sign, a sentence and its consequence, and at most two deeds at its end; a deed that cannot be taken now is `disabled`, and the sentence says why. A state with several ways out, such as a copy a device could not save, takes up to four `deeds` instead: on a line of their own under the words, the first framed and the others quiet, two to a line on a phone. A name too long for its place ends in "…" and keeps its whole name as its title. With `deeds`, `actions` and `primary` do not show.
+Use a notice for something people must know or act on while the page keeps working: a conflict, a device that does not answer, a waiting approval. Put it above the content it is about.
+
+- Choose `tone` by meaning: `bad` for a problem, `warn` for something that needs attention, `note` and `neutral` for plain information, `ai` for words written by the assistant.
+- Say what is wrong and what follows from it, then name the action: “Check key”, not “Learn more”.
+- To confirm something that just happened, use a [toast](/en/ui/v2/dialogs-and-overlays/toast). For content that never loaded, use [`Failed`](/en/ui/v2/states-and-notices/failed).
+
+#### Details
+
+- **Actions.** `actions` takes up to two quiet buttons. Use `primary` for the one thing to do, with at most one quiet action beside it. If there are several ways out, pass up to four `deeds`; they stand below the text, and `actions` and `primary` are then not shown.
+- **Retry.** Keep the notice mounted while the retry runs, and set `busy` on its action. The button keeps its size and the focus. Remove the notice when the data has arrived.
+- **Disabled actions.** Set `disabled` on the action and say why in the text.
+- **Screen readers.** A `bad` notice is read at once when it appears. Set `announce={false}` for a problem that was already there when the page loaded, or it is read on every visit.
+- **Width.** A notice reaches from edge to edge of its pane, section or dialog. Do not wrap it in a box.
+- **Icon.** `icon={false}` removes it, for example when the title already says “Internal note”.
 
 <Props of="Notice" />
 
 ### Progress
 
-Show a known total in the same units as the current value. Give the bar a readable label, as in `<Progress value={3} of={8} label="3 of 8 files uploaded" />`.
+Use `Progress` when you know the total, such as uploaded files or used storage. Pass `value` and `of` in the same unit.
+
+Give it a `label` that says the numbers in words, as in `<Progress value={3} of={8} label="3 of 8 files uploaded" />`. It stands beside the bar and names it for screen readers.
+
+#### Details
+
+- Set `status` to `warn` when a limit is close and to `bad` when it is reached. Colour alone is not enough: say it in words beside the bar too.
+- For content that is still loading use [`Loading`](/en/ui/v2/states-and-notices/loading). For work that runs on while people do something else use [`ProgressTray`](/en/ui/v2/states-and-notices/progress-tray).
 
 <Props of="Progress" />
 
 ### ProgressTray
 
-Track a batch while people keep working. Pass a fraction from 0 to 1 as `progress`, a visible `summary` and one short `announce` message for screen readers.
+Use a tray for work that runs on while people keep working, such as an upload of many files. Render it as the last child of the `Pane`; it floats above the content.
 
-<Props of="ProgressTray ProgressTrayRow" />
+Pass only the rows worth a look: what runs now, what failed and what comes next. Count the rest in `foot`.
 
-Keep `open` in the parent so progress updates respect the user’s choice to collapse the list. Escape inside the tray collapses it without stopping the work. Show active and failed items, summarize the remaining queue in `foot`, and offer `onRetry` only for items that are safe to repeat.
+#### Details
+
+- **Progress.** `progress` is a fraction from 0 to 1. `summary` says the same in words below the title.
+- **Open or folded.** Keep `open` in your component. A tray that is updated then stays the way the person left it. Escape inside the tray folds it and does not stop the work.
+- **Retry.** Give a failed row `error` with the reason, and `onRetry` if repeating it is safe.
+- **Screen readers.** They hear only `announce`, each time it changes. Keep it to one short sentence.
+- **When it ends.** Remove the tray once everything has succeeded, or pass `onClose` so people can close the summary.
 
 ```tsx
 import { ProgressTray, type ProgressTrayRow } from "@k2b/ui/v2";
@@ -223,11 +291,20 @@ export function Uploads(props: { rows: ProgressTrayRow[]; done: number; total: n
 }
 ```
 
-Mount the tray when the first batch has a positive total. Remove it when all files succeed, or supply `onClose` so people can dismiss the final summary.
+<Props of="ProgressTray ProgressTrayRow" />
 
 ### ErrorScreen
 
-A whole page that could not open (403, 404, 5xx), alone in its pane and without a head: the code large as an outline, alone, then the title, one sentence and two ways out in the middle of the page, and a quiet foot such as the waiting game. With `compact` it stands in a narrow column of words, such as the Empfang frame of a page outside the shell: at the column's start, the code smaller, the title in the lead size and the ways out over the column's whole width. `ErrorScreen.Invite` draws the key its words name as a key cap when given `keyCap`, such as "Leertaste".
+Use it when a whole page could not open: not found, no access or a server error. Render it alone in a `Pane`. If only a part of the page failed, use [`Failed`](/en/ui/v2/states-and-notices/failed) there.
+
+Say in one sentence what happened or what to do now, and offer one or two ways out. The first is a `primary` button. After a server error that is “Try again”, otherwise a page that surely works.
+
+#### Details
+
+- **Cloud apps.** Cloud already draws its own error pages with this screen. Use it yourself only for a page your app decides not to open.
+- **Heading.** `title` is the level 1 heading, so the page needs no head of its own. Screen readers skip `code`, so the title must say what happened.
+- **Narrow column.** `compact` fits the screen into a column of text on a page without the app’s navigation.
+- **Foot.** `foot` takes one quiet line, such as an error number. `ErrorScreen.Invite` is a quiet button for it: it shows `keys` on a device with a keyboard and `touch` on a touch screen. It draws the key named in `keyCap`, but you handle the key press yourself.
 
 <Props of="ErrorScreen ErrorScreen.Invite" />
 
@@ -242,7 +319,7 @@ A whole data area whose headings and labels are placeholders too: `Table loading
 - Put the state where the data will stand, inside the same `Pane`.
 - Give `Loading` the number of rows that usually come.
 - Say in the status row that a connection retries on its own.
-- Name the deed in a `Notice`: "Schlüssel prüfen", not "Mehr erfahren".
+- Name the action in a `Notice`: "Check key", not "Learn more".
 
 ### Don't
 

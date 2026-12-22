@@ -592,7 +592,7 @@ const SectionPageDemo = () => (
         size="md"
         class="ui-section-demo-page__full"
         icon="ti ti-checklist"
-        title="Todos"
+        title="To-dos"
         count={3}
         actions={
           <Button variant="ghost" size="sm">
@@ -654,8 +654,8 @@ const SectionPageDemo = () => (
         >
           <SectionKpis
             items={[
-              ["Revenue", "€8,420", "+12 % on last year"],
-              ["Sold", "72 %"],
+              ["Revenue", "€8,420", "+12% on last year"],
+              ["Sold", "72%"],
               ["Avg. time listed", "41 days"],
             ]}
           />
@@ -722,7 +722,7 @@ const SectionPageDemo = () => (
         >
           <Section.Part title="Person">
             <Field label="Born" value="May 14, 1961" />
-            <Field label="Language" value="German" />
+            <Field label="Language" value="English" />
           </Section.Part>
           <Section.Part title="Contact">
             <Field label="Mobile" value="+49 151 2345 6789" copy />
@@ -771,7 +771,7 @@ const SectionStatesDemo = () => (
       </Section>
       <Section icon="ti ti-user" title="Customer" state="loading" loadingRows={2} />
       <Section icon="ti ti-paperclip" title="Files" state="error" errorMessage="Files could not load." onRetry={() => {}} />
-      <Section icon="ti ti-checklist" title="Todos" count={0} actions={addButton("Add todo")} />
+      <Section icon="ti ti-checklist" title="To-dos" count={0} actions={addButton("Add todo")} />
       <Section icon="ti ti-history" title="Activity" collapsible summary="Paul Ritter uploaded a new version today, 10:42">
         <p class="ui-section-demo-prose">Three entries</p>
       </Section>
@@ -812,7 +812,7 @@ const PaperDemo = () => (
   </DemoCard>
 );
 
-const elevationTiles = ["Studio B.jpg", "Konferenzraum.jpg", "Lieferschein.pdf", "Netzplan.pdf"];
+const elevationTiles = ["Studio B.jpg", "Meeting_room.jpg", "Delivery_note.pdf", "Network_plan.pdf"];
 
 const ElevationDemo = () => (
   <DemoCard
@@ -828,8 +828,8 @@ const ElevationDemo = () => (
 
 {/* Main content: islands get the shadow by default. */}
 <Paper as="section">…</Paper>
-<LinkCard href="/files/team" icon="ti ti-folder" title="Team Logistik" description="128 files" />
-<ResourceCard title="Lieferung Spedition Nord" context="Task in Team Logistik" href="/spaces/t/1" />
+<LinkCard href="/files/team" icon="ti ti-folder" title="Logistics team" description="128 files" />
+<ResourceCard title="North Freight delivery" context="Task in the Logistics team" href="/spaces/t/1" />
 
 {/* A dense collection stays flat. */}
 <div data-k2b-layer="flat">{tiles}</div>
@@ -851,10 +851,10 @@ const ElevationDemo = () => (
             <span>Marlene Hofbauer · +49 8142 555 0182</span>
           </Paper>
           <div class="ui-elevation-demo__cards">
-            <LinkCard href="#elevation" icon="ti ti-folder" title="Team Logistik" description="128 files" />
+            <LinkCard href="#elevation" icon="ti ti-folder" title="Logistics team" description="128 files" />
             <ResourceCard
-              title="Lieferung Spedition Nord"
-              context="Task in Team Logistik · due Thu"
+              title="North Freight delivery"
+              context="Task in the Logistics team · due Thu"
               icon="ti ti-checkbox"
               href="#elevation"
             />
@@ -1162,7 +1162,7 @@ const DetailsDemo = () => {
             leader="dotted"
             items={[
               { term: "Net amount", description: "€1,240.00" },
-              { term: "VAT 19 %", description: "€235.60" },
+              { term: "VAT 19%", description: "€235.60" },
               { term: "Total", description: "€1,475.60" },
             ]}
           />
@@ -1217,13 +1217,13 @@ const BudgetDemo = () => (
       { kind: "component", name: "BudgetList", from: "@k2b/ui" },
       { kind: "component", name: "ProgressBar", from: "@k2b/ui" },
     ]}
-    description="Budgets as rows: booked solid, expected hatched, over the budget red with a mark at the limit. The hint turns amber from 80 % and red beyond the budget; hover or focus a row for the breakdown."
+    description="Budgets as rows: booked solid, expected hatched, over the budget red with a mark at the limit. The hint turns amber from 80% and red beyond the budget; hover or focus a row for the breakdown."
     code={`<BudgetList
   currency="EUR"
   items={[
-    { label: "Wareneinkauf", used: 9200, expected: 1800, limit: 15000 },
+    { label: "Purchases", used: 9200, expected: 1800, limit: 15000 },
     { label: "Marketing", used: 1400, expected: 300, limit: 2000 },
-    { label: "Reisen", used: 900, expected: 300, limit: 1000 },
+    { label: "Travel", used: 900, expected: 300, limit: 1000 },
     { label: "Software", used: 380, limit: 600 },
   ]}
 />`}
@@ -1232,9 +1232,9 @@ const BudgetDemo = () => (
       <BudgetList
         currency="EUR"
         items={[
-          { label: "Wareneinkauf", used: 9200, expected: 1800, limit: 15000 },
+          { label: "Purchases", used: 9200, expected: 1800, limit: 15000 },
           { label: "Marketing", used: 1400, expected: 300, limit: 2000 },
-          { label: "Reisen", used: 900, expected: 300, limit: 1000 },
+          { label: "Travel", used: 900, expected: 300, limit: 1000 },
           { label: "Software", used: 380, limit: 600 },
         ]}
       />
@@ -1422,10 +1422,10 @@ const StatsDemo = () => (
 <StatGrid size="lg" columns={4}>
   <StatCell label="Subscribers" icon="ti ti-users" tone="blue" value="48,210"
     delta={{ value: 0.082, better: "up" }} compare={{ label: "Last month", value: 44560 }} trend={subscribers} />
-  <StatCell label="Open rate" icon="ti ti-mail-opened" tone="emerald" value="49.2 %"
-    delta={{ value: 0.031, unit: "points", better: "up" }} compare={{ label: "Last month", value: "46.1 %" }} />
-  <StatCell label="Click rate" icon="ti ti-click" tone="amber" value="19.8 %"
-    delta={{ value: -0.006, unit: "points", better: "up" }} compare={{ label: "Last month", value: "20.4 %" }} />
+  <StatCell label="Open rate" icon="ti ti-mail-opened" tone="emerald" value="49.2%"
+    delta={{ value: 0.031, unit: "points", better: "up" }} compare={{ label: "Last month", value: "46.1%" }} />
+  <StatCell label="Click rate" icon="ti ti-click" tone="amber" value="19.8%"
+    delta={{ value: -0.006, unit: "points", better: "up" }} compare={{ label: "Last month", value: "20.4%" }} />
   <StatCell label="Unsubscribes" icon="ti ti-user-minus" value={182}
     delta={{ value: -0.125, better: "down" }} compare={{ label: "Last month", value: 208 }} />
 </StatGrid>
@@ -1456,17 +1456,17 @@ const StatsDemo = () => (
           label="Open rate"
           icon="ti ti-mail-opened"
           tone="emerald"
-          value="49.2 %"
+          value="49.2%"
           delta={{ value: 0.031, unit: "points", better: "up" }}
-          compare={{ label: "Last month", value: "46.1 %" }}
+          compare={{ label: "Last month", value: "46.1%" }}
         />
         <StatCell
           label="Click rate"
           icon="ti ti-click"
           tone="amber"
-          value="19.8 %"
+          value="19.8%"
           delta={{ value: -0.006, unit: "points", better: "up" }}
-          compare={{ label: "Last month", value: "20.4 %" }}
+          compare={{ label: "Last month", value: "20.4%" }}
         />
         <StatCell
           label="Unsubscribes"
@@ -1527,10 +1527,10 @@ const PlainStatsDemo = () => {
       ]}
       description={`variant="plain" sets the figures under a page head without tiles: equal columns with a thin line between, two columns in a container of 34rem or less. Every figure has the same three rows, label, figure and a reserved third line, so all figures stand on one line. The unit stands quietly in the figure; a warning colours the figure and its third line, with icon and word. size="lg" makes a main figure larger. The second row shows loading, error, empty and stale in the same place.`}
       code={`<StatGrid variant="plain">
-  <StatCell label="Open" value={<>128 <small>of 340</small></>} sub="38 % of stock" />
+  <StatCell label="Open" value={<>128 <small>of 340</small></>} sub="38% of stock" />
   <StatCell label="Due this week" value={12} accent={{ tone: "zinc", icon: "ti ti-trending-up", text: "4 more than last week" }} />
   <StatCell label="Overdue" value={3} tone="amber" accent={{ tone: "amber", icon: "ti ti-alert-triangle", text: "oldest for 2 days" }} />
-  <StatCell label="Done" value={212} sub="62 % of all" />
+  <StatCell label="Done" value={212} sub="62% of all" />
 </StatGrid>
 
 <StatGrid variant="plain" size="lg" columns={3}>
@@ -1549,7 +1549,7 @@ const PlainStatsDemo = () => {
                   128 <small>of 340</small>
                 </>
               }
-              sub="38 % of stock"
+              sub="38% of stock"
             />
             <StatCell
               label="Due this week"
@@ -1562,7 +1562,7 @@ const PlainStatsDemo = () => {
               tone="amber"
               accent={{ tone: "amber", icon: "ti ti-alert-triangle", text: "oldest for 2 days" }}
             />
-            <StatCell label="Done" value={212} sub="62 % of all" />
+            <StatCell label="Done" value={212} sub="62% of all" />
           </StatGrid>
         </Paper>
         <StatGrid variant="plain">
@@ -1972,7 +1972,7 @@ const automationCards: {
     id: "weekly",
     title: "Weekly report",
     schedule: "Mondays at 07:00",
-    last: "Last: created 1 note „Weekly report 46“",
+    last: "Last: created 1 note “Weekly report 46“",
     state: { icon: "ti ti-circle-check", label: "On", tone: "on" },
     end: "next run Mon, 16.11.",
     runs: ["success", "success", "success", "success", "success", "success", "success", "success"],
@@ -2013,7 +2013,7 @@ const AutomationCardsDemo = () => (
     title="Weekly report"
     description="Mondays at 07:00"
     aside={<DotStrip variant="bar" dots={runs} label="Last 8 runs: all succeeded" />}
-    body="Last: created 1 note „Weekly report 46“"
+    body="Last: created 1 note “Weekly report 46“"
     footer={{ start: <span class="state"><i class="ti ti-circle-check" aria-hidden="true" /> On</span>, end: "next run Mon, 16.11." }}
   />
 </AppOverview.Cards>`}

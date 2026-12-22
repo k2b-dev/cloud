@@ -121,8 +121,8 @@ export default function Example(props: ExampleProps) {
             }
           >
             {(selected) => (
-              <div class="k2-ui ui-example__live" lang={recipeLocale(props.recipe)}>
-                <RecipeLocaleProvider locale={recipeLocale(props.recipe)}>{selected.render()}</RecipeLocaleProvider>
+              <div class="k2-ui ui-example__live" lang={recipeLocale()}>
+                <RecipeLocaleProvider locale={recipeLocale()}>{selected.render()}</RecipeLocaleProvider>
               </div>
             )}
           </Show>

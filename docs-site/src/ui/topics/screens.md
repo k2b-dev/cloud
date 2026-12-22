@@ -10,6 +10,14 @@ Choose a screen to try its controls, switch between layouts and copy the SolidJS
 
 <Example recipe="list-detail" height="560" default="Open" />
 
+## Touch selection and details
+
+<Example recipe="touch-list" height="640" default="Team" />
+
+## A receipt with a signature
+
+<Example recipe="touch-signature" height="680" />
+
 ## Details as a sheet on the phone
 
 <Example recipe="detail-sheet" height="560" />
@@ -36,7 +44,7 @@ Choose a screen to try its controls, switch between layouts and copy the SolidJS
 
 ## A first start without data
 
-<Example recipe="start" height="560" default="Notizbücher" />
+<Example recipe="start" height="560" default="Notebooks" />
 
 ## Table with a status row
 
@@ -48,7 +56,7 @@ Choose a screen to try its controls, switch between layouts and copy the SolidJS
 
 ## Table without its head
 
-<Example recipe="table-without-head" height="440" default="Positions" />
+<Example recipe="table-without-head" height="440" default="Line items" />
 
 ## Table people filter
 
@@ -112,7 +120,7 @@ Choose a screen to try its controls, switch between layouts and copy the SolidJS
 
 ## Rows of several fields
 
-<Example recipe="row-box" height="480" default="Positions" />
+<Example recipe="row-box" height="480" default="Line items" />
 
 ## A query to write
 
@@ -130,7 +138,7 @@ Choose a screen to try its controls, switch between layouts and copy the SolidJS
 
 <Example recipe="tile-buttons" height="542" />
 
-## Deeds and menus
+## Actions and menus
 
 <Example recipe="actions" height="560" default="List" />
 
@@ -163,11 +171,11 @@ on a wall screen. With `measure="page"` the page stands as one centred card of a
 most 1200 px on a large screen, and with `measure="task"` a page of one task,
 such as a feedback form, at most 560 px; on the phone it keeps the full width.
 Every page before or outside the Cloud (sign-in, consent, a share, a place's
-guest page) stands in the Empfang frame instead: `reception` puts the plate of
+guest page) stands in the Reception frame instead: `reception` puts the plate of
 who runs the door on top and one calm column of 360, 480, 640 or 960 px in the
 middle of the window, under a faint wash of the house colour.
 
-<Example recipe="public-page" height="720" default="Programm" />
+<Example recipe="public-page" height="720" default="Programme" />
 
 ## Mail
 

@@ -47,9 +47,9 @@ focused entries above to keep list and proposal code out of a summary-only view.
 There are no look props. `ApprovalCard` and `ApprovalFrame` take data and
 answers only; the `approval-card-calls` rule rejects `class`, `style`, variants,
 and spreads on either. `ApprovalFrame` composes the public `NoticeRow` with its quiet detail line; apps do not restyle its controls or grid.
-Its head names the kind and the app, such as **Freigabe · Grids**, in every
+Its head names the kind and the app, such as **Approval · Grids**, in every
 state. When the open request expires, `ApprovalCard` says so at the end of that
-head (**Läuft ab in 9 Min.**), not in the quiet line. A place without an expiry,
+head (**Expires in 9 Min.**), not in the quiet line. A place without an expiry,
 such as an Action a person chose on a search result, shows none.
 
 ## Approval frame
@@ -61,7 +61,7 @@ with its own data. The frame knows no Capability:
 - `locale`, `state` (`open`, `sending`, `decided`, `expired`, `loading`) and
   `mode` (`approve`, `edit`) describe the current interaction.
 - `source` names the app for accessibility. `head` adds the line above the
-  sentence that `ApprovalCard` always shows (**Freigabe · Grids**), with
+  sentence that `ApprovalCard` always shows (**Approval · Grids**), with
   `expires` at its end; without it the frame keeps the pause row's form. `status` supplies state metadata;
   the visible `sentence` says the state once, without a separate state label.
 - `sentence` accepts plain text or `ActionText`. Chips become their full text

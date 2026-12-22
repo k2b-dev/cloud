@@ -2,9 +2,10 @@ import type { FibelCustomPageRenderContext } from "@k2b/fibel";
 import { For, Show } from "solid-js";
 import { screensHref } from "../topics/screens";
 import { Blocks } from "../topics/TopicPage";
+import { detailsHeading, type TopicBlock } from "../topics/topic-markdown";
+import { ComponentShowcase } from "./ComponentShowcase";
 import type { Collection, ComponentPage } from "./collections";
-import FormPreview from "./FormPreview.island";
-import { formSamples } from "./form-source";
+import { showcases } from "./components";
 import { componentsHref, UiArticle, uiHome } from "./UiArticle";
 
 const crumbs = ({ topic }: Collection) => [
@@ -16,32 +17,32 @@ const crumbs = ({ topic }: Collection) => [
 export const ComponentDetail = (props: { collection: Collection; part: ComponentPage; context: FibelCustomPageRenderContext }) => {
   const part = props.part;
   const render = (text: string) => props.context.fibel.services.renderMarkdown(text, props.context.page, props.context.fibel);
+  const isDetails = (block: TopicBlock) => block.kind === "markdown" && block.text.startsWith(detailsHeading);
   const prose = part.blocks.filter((block) => block.kind === "markdown");
+  const details = prose.flatMap((block) => (isDetails(block) ? [{ ...block, text: block.text.slice(detailsHeading.length).trim() }] : []));
   const specs = part.blocks.filter((block) => block.kind === "props");
-  const samples = part.form && formSamples(part.form);
   return (
     <UiArticle
       title={part.label}
-      class="ui-show--wide"
+      lead={showcases[part.slug]!.lead}
+      class="ui-show--screen ui-show--component"
       crumbs={[...crumbs(props.collection), { label: part.label }]}
-      outline={[
-        ...(samples ? [{ id: "preview", title: "Preview" }] : []),
-        { id: "usage", title: "Usage" },
-        { id: "props", title: "Props" },
-        { id: "examples", title: "Examples" },
-      ]}
+      outline={[]}
     >
-      <Show when={samples}>
-        {(items) => (
-          <div id="preview">
-            <FormPreview samples={items()} initialVariant={new URL(props.context.request.url).searchParams.get("variant") ?? ""} />
-          </div>
-        )}
-      </Show>
+      <ComponentShowcase
+        slug={part.slug}
+        name={part.label}
+        parts={specs.flatMap((block) => (block.kind === "props" ? block.names : []))}
+        url={props.context.request.url}
+      />
       <h2 id="usage">Usage</h2>
-      <Blocks blocks={prose} render={render} />
+      <Blocks blocks={prose.filter((block) => !isDetails(block))} render={render} />
       <h2 id="props">Props</h2>
       <Blocks blocks={specs} render={render} />
+      <Show when={details.length}>
+        <h2 id="details">Details</h2>
+        <Blocks blocks={details} render={render} />
+      </Show>
       <h2 id="examples">Examples</h2>
       <ExampleLinks collection={props.collection} />
     </UiArticle>
@@ -51,7 +52,9 @@ export const ComponentDetail = (props: { collection: Collection; part: Component
 export const ExampleLinks = (props: { collection: Collection }) => (
   <nav class="ui-screen-links" aria-label="Related examples">
     <a href={props.collection.examplesHref}>
-      {props.collection.topic.parsed.title} examples <span aria-hidden="true">→</span>
+      <span>
+        {props.collection.topic.parsed.title} examples <span aria-hidden="true">→</span>
+      </span>
       <small>Try complete screens and copy their SolidJS source.</small>
     </a>
   </nav>

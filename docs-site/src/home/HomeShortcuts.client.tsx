@@ -1,3 +1,4 @@
+import { navigateTo } from "@k2b/ssr/nav";
 import { onCleanup, onMount } from "solid-js";
 
 export default function HomeShortcuts() {
@@ -26,8 +27,8 @@ export default function HomeShortcuts() {
       }
       if (pending !== "g") return;
       pending = "";
-      if (event.key === "d") window.location.assign("/en/docs");
-      if (event.key === "u") window.location.assign("/en/ui");
+      if (event.key === "d") navigateTo("/en/docs");
+      if (event.key === "u") navigateTo("/en/ui");
     };
     window.addEventListener("keydown", onKeyDown);
     onCleanup(() => window.removeEventListener("keydown", onKeyDown));

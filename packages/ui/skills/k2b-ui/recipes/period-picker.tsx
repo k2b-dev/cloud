@@ -24,42 +24,42 @@ import { createMemo, createSignal } from "solid-js";
 // The server and browser both see 20 December in Berlin. Only the rolling seven days need a custom resolver.
 const clock = { now: new Date("2026-12-19T23:30:00Z"), timeZone: "Europe/Berlin", max: "today" };
 const presets = [
-  { value: "today", label: "Heute" },
-  { value: "yesterday", label: "Gestern" },
-  { value: "this-week", label: "Diese Woche" },
+  { value: "today", label: "Today" },
+  { value: "yesterday", label: "Yesterday" },
+  { value: "this-week", label: "This week" },
   {
     value: "last-7-days",
-    label: "Letzte 7 Tage",
+    label: "Last 7 days",
     resolve: (today) => ({ from: formatDateKey(addDays(clock.now, -6, clock), clock), to: today }),
   },
-  { value: "this-month", label: "Dieser Monat" },
-  { value: "last-month", label: "Vormonat" },
-  { value: "this-quarter", label: "Dieses Quartal" },
-  { value: "last-quarter", label: "Vorquartal" },
-  { value: "this-year", label: "Dieses Jahr" },
-  { value: "last-year", label: "Vorjahr" },
+  { value: "this-month", label: "This month" },
+  { value: "last-month", label: "Last month" },
+  { value: "this-quarter", label: "This quarter" },
+  { value: "last-quarter", label: "Last quarter" },
+  { value: "this-year", label: "This year" },
+  { value: "last-year", label: "Last year" },
 ] as const satisfies readonly PeriodPreset[];
 type Value = PeriodValue<(typeof presets)[number]["value"]>;
-const invoiceDate = field.dateRange({ label: "Rechnungsdatum", presets, ...clock, openEnded: true });
-const reportDate = field.dateRange({ label: "Zeitraum", presets, ...clock, maxDays: 92 });
+const invoiceDate = field.dateRange({ label: "Invoice date", presets, ...clock, openEnded: true });
+const reportDate = field.dateRange({ label: "Period", presets, ...clock, maxDays: 92 });
 
 const invoices = [
-  { id: "R-0512", date: "2026-12-20", customer: "Papierhaus am Tor", cents: 168_00, paid: false },
-  { id: "R-0511", date: "2026-12-17", customer: "Atelier Klee", cents: 327_50, paid: true },
-  { id: "R-0510", date: "2026-12-11", customer: "Buchhandlung West", cents: 445_00, paid: false },
-  { id: "R-0509", date: "2026-12-07", customer: "Haus am Park", cents: 1_230_00, paid: true },
-  { id: "R-0508", date: "2026-12-01", customer: "Galerie Sand", cents: 284_90, paid: false },
-  { id: "R-0507", date: "2026-11-29", customer: "Werkstatt Kiesel", cents: 95_00, paid: true },
-  { id: "R-0506", date: "2026-11-28", customer: "Atelier Klee", cents: 72_50, paid: true },
-  { id: "R-0505", date: "2026-11-23", customer: "Lichtspielhaus Süd", cents: 842_00, paid: true },
-  { id: "R-0504", date: "2026-11-11", customer: "Buchhandlung West", cents: 310_00, paid: true },
-  { id: "R-0503", date: "2026-11-04", customer: "Gästehaus an der Mühle", cents: 694_00, paid: false },
-  { id: "R-0502", date: "2026-10-12", customer: "Papierhaus am Tor", cents: 115_50, paid: true },
-  { id: "R-0501", date: "2026-09-18", customer: "Galerie Sand", cents: 478_00, paid: true },
+  { id: "R-0512", date: "2026-12-20", customer: "Gate Stationers", cents: 168_00, paid: false },
+  { id: "R-0511", date: "2026-12-17", customer: "Clover Studio", cents: 327_50, paid: true },
+  { id: "R-0510", date: "2026-12-11", customer: "West Bookshop", cents: 445_00, paid: false },
+  { id: "R-0509", date: "2026-12-07", customer: "Park House", cents: 1_230_00, paid: true },
+  { id: "R-0508", date: "2026-12-01", customer: "Sand Gallery", cents: 284_90, paid: false },
+  { id: "R-0507", date: "2026-11-29", customer: "Pebble Workshop", cents: 95_00, paid: true },
+  { id: "R-0506", date: "2026-11-28", customer: "Clover Studio", cents: 72_50, paid: true },
+  { id: "R-0505", date: "2026-11-23", customer: "South Cinema", cents: 842_00, paid: true },
+  { id: "R-0504", date: "2026-11-11", customer: "West Bookshop", cents: 310_00, paid: true },
+  { id: "R-0503", date: "2026-11-04", customer: "Mill Guest House", cents: 694_00, paid: false },
+  { id: "R-0502", date: "2026-10-12", customer: "Gate Stationers", cents: 115_50, paid: true },
+  { id: "R-0501", date: "2026-09-18", customer: "Sand Gallery", cents: 478_00, paid: true },
 ];
-const euro = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
+const euro = new Intl.NumberFormat("en-GB", { style: "currency", currency: "EUR" });
 const amount = (cents: number) => euro.format(cents / 100);
-const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeZone: clock.timeZone });
+const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: clock.timeZone });
 const issued = (key: string) => date.format(new Date(key));
 const within = (value?: Value) => {
   const range = resolvePeriod(value, invoiceDate);
@@ -67,10 +67,10 @@ const within = (value?: Value) => {
 };
 const total = (rows: typeof invoices) => amount(rows.reduce((sum, row) => sum + row.cents, 0));
 
-const searchLabel = "Rechnung oder Kunde suchen";
+const searchLabel = "Search invoice or customer";
 const query = defineListQuery({
   key: "invoices",
-  fields: { rechnungsdatum: invoiceDate },
+  fields: { "invoice-date": invoiceDate },
   search: { label: searchLabel },
   sort: {
     options: { date: { label: invoiceDate.label, directions: ["desc", "asc"] } },
@@ -79,8 +79,8 @@ const query = defineListQuery({
 });
 
 export default function Invoices(props: { address?: string; column?: boolean }) {
-  const [state, setState] = createSignal(query.parse(props.address ?? "rechnungsdatum=2026-11-11..2026-12-11").state);
-  const value = () => state().filters.rechnungsdatum;
+  const [state, setState] = createSignal(query.parse(props.address ?? "invoice-date=2026-11-11..2026-12-11").state);
+  const value = () => state().filters["invoice-date"];
   const order = tableOrder({ query, state, onChange: setState });
   const filters = tableFilters({ query, state, onChange: setState });
   const rows = createMemo(() => {
@@ -88,12 +88,12 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
     const matches = within(value()).filter((row) => !needle || `${row.id} ${row.customer}`.toLowerCase().includes(needle));
     return state().sort.direction === "desc" ? matches : matches.reverse();
   });
-  const count = () => `${rows().length} von ${invoices.length}`;
+  const count = () => `${rows().length} of ${invoices.length}`;
   let search: HTMLInputElement | HTMLTextAreaElement | undefined;
   return (
-    <Workspace head={<Bar start={<Text type="lead">Rechnungen</Text>} end={<Text weight="medium">{total(rows())}</Text>} />}>
+    <Workspace head={<Bar start={<Text type="lead">Invoices</Text>} end={<Text weight="medium">{total(rows())}</Text>} />}>
       <Pane
-        label="Rechnungen"
+        label="Invoices"
         status={
           props.column ? (
             <FilterBar
@@ -102,7 +102,7 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
               onChange={setState}
               history="manual"
               statements="below"
-              results={`${count()} Rechnungen`}
+              results={`${count()} invoices`}
               search={
                 <Input
                   ref={search}
@@ -125,8 +125,8 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
                 <PeriodPicker
                   {...invoiceDate}
                   value={value()}
-                  onChange={(next) => setState(query.set(state(), "rechnungsdatum", next) ?? state())}
-                  onRemove={() => setState(query.clear(state(), "rechnungsdatum"))}
+                  onChange={(next) => setState(query.set(state(), "invoice-date", next) ?? state())}
+                  onRemove={() => setState(query.clear(state(), "invoice-date"))}
                 />
               }
               end={<Text muted>{count()}</Text>}
@@ -135,37 +135,37 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
         }
       >
         <Table
-          label="Rechnungen"
+          label="Invoices"
           rows={rows()}
           rowKey={(row) => row.id}
           filters={props.column ? filters : undefined}
           empty={{
             illustration: <Illustration name="calendar" />,
-            text: "Keine passenden Rechnungen. {action}",
-            inlineAction: { label: "Alle anzeigen", onClick: () => setState(query.reset()) },
+            text: "No matching invoices. {action}",
+            inlineAction: { label: "Show all", onClick: () => setState(query.reset()) },
           }}
           phone={(row) => ({
-            lines: [row.customer, `${row.id} · ${issued(row.date)} · ${row.paid ? "Bezahlt" : "Offen"}`],
+            lines: [row.customer, `${row.id} · ${issued(row.date)} · ${row.paid ? "Paid" : "Open"}`],
             time: amount(row.cents),
           })}
           columns={[
-            { title: "Rechnung", cell: (row) => row.id, width: { fixed: 120 } },
+            { title: "Invoice", cell: (row) => row.id, width: { fixed: 120 } },
             {
               id: "date",
               title: invoiceDate.label,
-              filter: props.column ? "rechnungsdatum" : undefined,
+              filter: props.column ? "invoice-date" : undefined,
               sort: order.by("date"),
               cell: (row) => issued(row.date),
               width: { fixed: 200 },
             },
-            { title: "Kunde", cell: (row) => row.customer, rest: true },
-            { title: "Betrag", cell: (row) => amount(row.cents), align: "end", width: { fixed: 130 } },
+            { title: "Customer", cell: (row) => row.customer, rest: true },
+            { title: "Amount", cell: (row) => amount(row.cents), align: "end", width: { fixed: 130 } },
             {
-              title: "Stand",
+              title: "Updated",
               width: { fixed: 120 },
               cell: (row) => (
                 <Text>
-                  <Dot status={row.paid ? "ok" : "warn"} /> {row.paid ? "Bezahlt" : "Offen"}
+                  <Dot status={row.paid ? "ok" : "warn"} /> {row.paid ? "Paid" : "Open"}
                 </Text>
               ),
             },
@@ -182,7 +182,7 @@ const report = () => {
   const [open, setOpen] = createSignal(false);
   const label = (period?: Value) => {
     const range = resolvePeriod(period, reportDate);
-    return range?.from && range.to ? date.formatRange(new Date(range.from), new Date(range.to)) : "Zeitraum";
+    return range?.from && range.to ? date.formatRange(new Date(range.from), new Date(range.to)) : "Period";
   };
   const previous = createMemo(() => stepPeriod(value(), -1, reportDate));
   const next = createMemo(() => stepPeriod(value(), 1, reportDate));
@@ -191,15 +191,15 @@ const report = () => {
   };
   const rows = createMemo(() => within(value()));
   return (
-    <Workspace head={<Bar start={<Text type="lead">Umsatz</Text>} />}>
-      <Pane label="Umsatz">
+    <Workspace head={<Bar start={<Text type="lead">Revenue</Text>} />}>
+      <Pane label="Revenue">
         <Bar
           start={
             <Inline>
               <Button
                 icon="chevron-left"
                 variant="ghost"
-                label={`Voriger Zeitraum, ${label(previous())}`}
+                label={`Previous period, ${label(previous())}`}
                 disabled={!previous()}
                 onClick={() => move(previous())}
               />
@@ -210,7 +210,7 @@ const report = () => {
                 open={open()}
                 onOpenChange={setOpen}
                 trigger={(Trigger) => (
-                  <Trigger aria-label={`Zeitraum ändern, ${label(value())}`}>
+                  <Trigger aria-label={`Change period, ${label(value())}`}>
                     <Text type="row" icon="calendar">
                       {label(value())}
                     </Text>
@@ -220,7 +220,7 @@ const report = () => {
               <Button
                 icon="chevron-right"
                 variant="ghost"
-                label={next() ? `Nächster Zeitraum, ${label(next())}` : "Kein späterer Zeitraum"}
+                label={next() ? `Next period, ${label(next())}` : "No later period"}
                 disabled={!next()}
                 onClick={() => move(next())}
               />
@@ -229,11 +229,11 @@ const report = () => {
         />
         <Figures
           value={total(rows())}
-          label="Rechnungsbetrag"
-          meta={rows().length === 1 ? "1 Rechnung" : `${rows().length} Rechnungen`}
+          label="Invoice amount"
+          meta={rows().length === 1 ? "1 invoice" : `${rows().length} invoices`}
           figures={[
-            { label: "Bezahlt", value: total(rows().filter((row) => row.paid)) },
-            { label: "Offen", value: total(rows().filter((row) => !row.paid)) },
+            { label: "Paid", value: total(rows().filter((row) => row.paid)) },
+            { label: "Open", value: total(rows().filter((row) => !row.paid)) },
           ]}
         />
       </Pane>
@@ -241,12 +241,12 @@ const report = () => {
   );
 };
 
-const edit = "Filter Rechnungsdatum 11. Nov. – 11. Dez. bearbeiten";
+const edit = "Edit filter Invoice date 11 Nov – 11 Dec";
 export const states = {
   open: { render: () => <Invoices />, press: edit },
-  from: () => <Invoices address="rechnungsdatum=2020-01-01.." />,
-  until: () => <Invoices address="rechnungsdatum=..2026-11-30" />,
-  months: { render: () => <Invoices />, press: [edit, "Dezember 2026"] },
+  from: () => <Invoices address="invoice-date=2020-01-01.." />,
+  until: () => <Invoices address="invoice-date=..2026-11-30" />,
+  months: { render: () => <Invoices />, press: [edit, "December 2026"] },
   report,
   column: () => <Invoices column />,
 };

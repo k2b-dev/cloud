@@ -21,21 +21,21 @@ and `… n more`. The `Problems` block names what a person would see as
 wrong:
 
 ```text
-Workspace (sidebar, head) primary "Neue Quelle"
-  Nav "Pulse": 2 entries, current "Quellen"
-  head: Bar: Tabs "Ansichten": Alle (3) ✓, Gestört (1) | ["Neue Quelle" primary]
+Workspace (sidebar, head) primary "New source"
+  Nav "Pulse": 2 entries, current "Sources"
+  head: Bar: Tabs "Views": All (3) ✓, Failing (1) | ["New source" primary]
   Pane.Split
-    Pane "Quellen" width 320px–400px
-      status: StatusRow "3 Quellen" · 1 gestört
-      List "Quellen": 3 entries
-        Row "Quelle Nord" / "Webhook" · 09:42 opens link
+    Pane "Sources" width 320px–400px
+      status: StatusRow "3 Sources" · 1 failing
+      List "Sources": 3 entries
+        Row "North source" / "Webhook" · 09:42 opens link
         …
-    Pane "Quelle Süd" detail
-      head: Bar: "Quelle Süd" lead | ["Bearbeiten"] ["Schließen" ghost link]
-      Notice bad "Antwortet nicht": "Seit gestern, 17:20 …" ["Erneut prüfen" text]
+    Pane "South source" detail
+      head: Bar: "South source" lead | ["Edit"] ["Close" ghost link]
+      Notice bad "Not responding": "Since yesterday, 17:20 …" ["Check again" text]
 
 Problems (1):
-- plain <div> in Pane "Quellen" "lose": no primitive owns it; use Band, …
+- plain <div> in Pane "Sources" "unowned": no primitive owns it; use Band, …
 ```
 
 Compare your outline with the task, not only with the problems: is every

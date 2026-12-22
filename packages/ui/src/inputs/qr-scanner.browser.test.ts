@@ -10,12 +10,13 @@ import { browserName, launchBrowser } from "../../test/browser";
 const ui = resolve(import.meta.dir, "../..");
 // Lives only in memory; its path makes bare imports resolve from this package.
 const entry = resolve(import.meta.dir, "qr-scanner.fixture.ts");
-const fixture = `
+async function bundle(path: string) {
+  const fixture = `
 import { createComponent, render } from "solid-js/web";
-import { QrScanner } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { QrScanner } from ${JSON.stringify(resolve(ui, path))};
 
 const calls = (globalThis.scanner = { results: [], errors: [], stops: 0 });
-render(
+const dispose=render(
   () =>
     createComponent(QrScanner, {
       onResult: (text) => {
@@ -27,10 +28,14 @@ render(
     }),
   document.getElementById("app"),
 );
+window.addEventListener("close-scanner",dispose,{once:true});
 `;
-const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
-if (!build.success) throw new AggregateError(build.logs, "Could not bundle the QR scanner fixture for the browser.");
-const script = await build.outputs[0]!.text();
+  const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
+  if (!build.success) throw new AggregateError(build.logs, "Could not bundle the QR scanner fixture for the browser.");
+  return build.outputs[0]!.text();
+}
+const script = await bundle("dist/browser/index.js");
+const v2Script = await bundle("dist/browser/v2/index.js");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 
 const CODE = "https://cloud.example/pair#code";
@@ -39,7 +44,7 @@ const svg = qr.toSvg(CODE);
 const code = { text: CODE, path: /<path d="([^"]+)"/.exec(svg)![1]!, size: Number(/viewBox="-4 -4 (\d+)/.exec(svg)![1]) - 8 };
 
 type Detector = "none" | "empty" | "reject" | "transient" | "broken";
-type Camera = "fake" | "code" | "turning" | "rear-overconstrained" | "NotReadableError" | "NotAllowedError" | "NotFoundError";
+type Camera = "pending" | "fake" | "code" | "turning" | "rear-overconstrained" | "NotReadableError" | "NotAllowedError" | "NotFoundError";
 /**
  * How play() ends: as usual, refused once, as WebKit may refuse it without a gesture, or twice never, as a player that
  * stalls on the stream and once more after "Try again". Or it resolves, and the player stops at its first picture until
@@ -49,6 +54,7 @@ type Play = "normal" | "refuse" | "hang" | "freeze";
 type Calls = { results: string[]; errors: string[]; stops: number };
 type Probe = {
   scanner: Calls;
+  track?: MediaStreamTrack;
   detects: number;
   requests: MediaTrackConstraints[];
   codeVisible: boolean;
@@ -242,7 +248,14 @@ function stubDevice({
       getUserMedia: async ({ video }: MediaStreamConstraints) => {
         const request = typeof video === "object" ? video : {};
         probe.requests.push(request);
-        if (camera === "code" || camera === "turning") return film();
+        if (camera === "pending") {
+          await new Promise<void>((allow) => window.addEventListener("grant-camera", () => allow(), { once: true }));
+        }
+        if (camera === "code" || camera === "turning" || camera === "pending") {
+          const stream = await film();
+          probe.track = stream.getVideoTracks()[0];
+          return stream;
+        }
         if (camera === "rear-overconstrained") {
           if (request.facingMode) throw new DOMException("No rear camera.", "OverconstrainedError");
           return film();
@@ -274,6 +287,7 @@ async function open(options: {
   blockWorker?: boolean;
   /** Lays the scanner out with the shipped stylesheet, as in Cloud, instead of the bare elements. */
   styled?: boolean;
+  v2?: boolean;
 }): Promise<Page> {
   const context = await browser.newContext(options.context ?? phone);
   await context.addInitScript(stubDevice, {
@@ -287,13 +301,14 @@ async function open(options: {
   await context.route("https://scanner.test/**", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: '<!doctype html><html><head><meta charset="utf-8"></head><body class="k2b-ui"><main id="app"></main></body></html>',
+      body: `<!doctype html><html><head><meta charset="utf-8"></head><body class="${options.v2 ? "k2-ui" : "k2b-ui"}"><main id="app"></main></body></html>`,
     }),
   );
   const page = await context.newPage();
   await page.goto("https://scanner.test/");
-  if (options.styled) await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: script });
+  if (options.v2) await page.addStyleTag({ path: resolve(ui, "dist/v2.css") });
+  else if (options.styled) await page.addStyleTag({ content: css });
+  await page.addScriptTag({ content: options.v2 ? v2Script : script });
   return page;
 }
 
@@ -571,4 +586,51 @@ describe("@k2b/ui QrScanner in a browser", () => {
       }
     }, 30_000);
   }
+});
+
+describe("@k2b/ui/v2 QrScanner lifecycle", () => {
+  test("the published v2 scanner decodes a synthetic picture and turns the camera off on acceptance", async () => {
+    const page = await open({ v2: true, camera: "code", detector: "none" });
+    try {
+      await settled(page);
+      expect(await calls(page)).toEqual({ results: [CODE], errors: [], stops: 0 });
+      expect(await page.evaluate(() => (globalThis as unknown as Probe).track?.readyState)).toBe("ended");
+    } finally {
+      await page.context().close();
+    }
+  }, 30000);
+
+  for (const event of ["pagehide", "visibilitychange", "close-scanner"]) {
+    test("a mounted camera stops promptly on " + event, async () => {
+      const page = await open({ v2: true, camera: "turning", detector: "none" });
+      try {
+        await page.getByText("Point the camera at a QR code.").waitFor({ timeout: 15000 });
+        await page.evaluate((cause) => {
+          if (cause === "visibilitychange") {
+            Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+            document.dispatchEvent(new Event(cause));
+          } else window.dispatchEvent(new Event(cause));
+        }, event);
+        expect(await page.evaluate(() => (globalThis as unknown as Probe).track?.readyState)).toBe("ended");
+        expect(await calls(page)).toEqual({ results: [], errors: [], stops: event === "close-scanner" ? 0 : 1 });
+      } finally {
+        await page.context().close();
+      }
+    }, 30000);
+  }
+  test("a camera grant arriving after unmount never starts a preview and releases its track", async () => {
+    const page = await open({ v2: true, camera: "pending", detector: "none" });
+    try {
+      await page.waitForFunction(() => (globalThis as unknown as Probe).requests.length === 1);
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("close-scanner"));
+        window.dispatchEvent(new Event("grant-camera"));
+      });
+      await page.waitForFunction(() => (globalThis as unknown as Probe).track?.readyState === "ended");
+      expect(await calls(page)).toEqual({ results: [], errors: [], stops: 0 });
+      expect(await page.evaluate(() => (globalThis as unknown as Probe).attaches)).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  }, 30000);
 });

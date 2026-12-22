@@ -49,8 +49,8 @@ if (!root) throw new Error("head-media: #root is missing");
 const which = window.__k2HeadMediaCase ?? "list";
 render(
   () => (
-    // the recipes write German sample text, so the library's own words are German too
-    <LocaleProvider locale="de">
+    // Recipes use English; internal layout fixtures keep their original language and text widths.
+    <LocaleProvider locale={["list", "closed", "grid", "selecting", "settings"].includes(which) ? "en-GB" : "de"}>
       {which === "settings" ? (
         <SigninSettings />
       ) : which === "states" ? (
@@ -80,7 +80,7 @@ render(
           chat={which === "chat-canvas" || which === "chat-split-canvas"}
         />
       ) : (
-        <Folder grid={which !== "list"} selected={which === "selecting" ? ["front", "vorher", "granit"] : undefined} />
+        <Folder grid={which !== "list"} selected={which === "selecting" ? ["front", "before", "granite"] : undefined} />
       )}
     </LocaleProvider>
   ),

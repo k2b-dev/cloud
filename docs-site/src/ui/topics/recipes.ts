@@ -39,10 +39,12 @@ import * as table from "../../../../packages/ui/skills/k2b-ui/recipes/table";
 import * as tableExpand from "../../../../packages/ui/skills/k2b-ui/recipes/table-expand";
 import * as tableWithoutHead from "../../../../packages/ui/skills/k2b-ui/recipes/table-without-head";
 import * as tileButtons from "../../../../packages/ui/skills/k2b-ui/recipes/tile-buttons";
+import * as touchList from "../../../../packages/ui/skills/k2b-ui/recipes/touch-list";
+import * as touchSignature from "../../../../packages/ui/skills/k2b-ui/recipes/touch-signature";
 import * as tree from "../../../../packages/ui/skills/k2b-ui/recipes/tree";
 
 // The skill's tsconfig resolves @k2b/ui/v2 to source. Its provider must share that Solid context,
-// otherwise recipes inherit the guide's English locale even when their sample data is German.
+// so the recipe's controls and sample data use the same English locale.
 export { LocaleProvider as RecipeLocaleProvider } from "../../../../packages/ui/src/intl";
 
 /**
@@ -64,12 +66,10 @@ export type RecipeState = (() => JSX.Element) | { render: () => JSX.Element; pre
 export type RecipeModule = {
   default: (props: Record<never, never>) => JSX.Element;
   states?: Readonly<Record<string, RecipeState>>;
-  /** The language of the recipe's sample text, so the library's own words ("Erneut versuchen") match it. */
-  locale?: string;
 };
 
-/** Recipes write their sample text in German (see the skill), so German is the default for the library's words. */
-const RECIPE_LOCALE = "de";
+/** Recipes and the library's own words share the guide's English locale. */
+const RECIPE_LOCALE = "en-GB";
 
 /** Every recipe by its file name without `.tsx`. A new recipe file is one line here; a test fails on a missing one. */
 export const recipes = {
@@ -112,6 +112,8 @@ export const recipes = {
   "table-expand": tableExpand,
   "table-without-head": tableWithoutHead,
   "tile-buttons": tileButtons,
+  "touch-list": touchList,
+  "touch-signature": touchSignature,
   tree,
 } satisfies Record<string, RecipeModule>;
 
@@ -128,11 +130,8 @@ export const recipeStates = (name: RecipeName): Readonly<Record<string, RecipeSt
   return recipe.states ?? {};
 };
 
-/** The language a recipe renders in: its own `locale`, else German. */
-export const recipeLocale = (name: RecipeName) => {
-  const recipe: RecipeModule = recipes[name];
-  return recipe.locale ?? RECIPE_LOCALE;
-};
+/** The language used by every recipe. */
+export const recipeLocale = () => RECIPE_LOCALE;
 
 /** Only the live tables opt in. Named scenes always render their own fixed example. */
 export function readRecipeTable(name: RecipeName, request: Request) {

@@ -20,6 +20,7 @@ import { fileViewExtension, getFileViewPreviewKind, maxPreviewBytes } from "../c
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { showTruncatedTitle } from "../internal/truncated-title";
 import { createDelayedLoading } from "../surfaces/Skeleton";
+import { swipeDirection } from "./behavior/swipe";
 import { Button } from "./button";
 import { Icon } from "./icon";
 import type { LightboxItem, LightboxProps, LightboxRenderers } from "./lightbox";
@@ -216,6 +217,22 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   );
   /** Zoom and the page counter serve a file that is drawn or still loading, never one that failed. */
   const printable = () => !failed() && (kind() === "image" || kind() === "text");
+  const [touchWorkspace, setTouchWorkspace] = createSignal(false);
+  // Keep the full file header if it owns a command or metadata.
+  const gallery = () => {
+    const file = item();
+    return (
+      touchWorkspace() &&
+      !props.embedded &&
+      kind() === "image" &&
+      !props.actions &&
+      !file?.meta &&
+      !file?.actions?.length &&
+      !file?.open &&
+      !file?.onDownload &&
+      !file?.downloadUrl
+    );
+  };
   const fitImage = (mode: "page" | "width") => {
     const image = stage.querySelector<HTMLImageElement>(".k2-lightbox-image");
     if (!image?.naturalWidth) return;
@@ -364,7 +381,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     const first = event.touches[0];
     if (!touch || !first) return;
     const dy = first.clientY - touch.y;
-    setPull(dy > 0 && dy > Math.abs(first.clientX - touch.x) && touch.top ? dy : 0);
+    setPull(touch.top && swipeDirection(first.clientX - touch.x, dy) === "down" ? dy : 0);
   };
   const touchEnd = (event: TouchEvent) => {
     const last = event.changedTouches[0];
@@ -375,7 +392,9 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     if (!start || !last) return;
     if (pulled > PULL_CLOSE) return close();
     const dx = last.clientX - start.x;
-    if (Math.abs(dx) > SWIPE && Math.abs(dx) > Math.abs(last.clientY - start.y)) step(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) <= SWIPE) return;
+    const direction = swipeDirection(dx, last.clientY - start.y);
+    if (direction === "left" || direction === "right") step(direction === "left" ? 1 : -1);
   };
   /*
    * A press beside the file closes, like a press beside a dialog. The file fills the whole stage, so beside it is the
@@ -397,6 +416,17 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   // Registration and teardown both live in onMount: onCleanup also runs when an SSR render is disposed.
   onMount(() => {
     const scope = new AbortController();
+    setTouchWorkspace(!!dialog.closest(".k2-ws[data-k2-touch]"));
+    // Let the viewer finish its own swipe. Otherwise the next tap can be
+    // consumed by Chromium to stop inertial scrolling.
+    if (touchWorkspace())
+      stage.addEventListener(
+        "touchmove",
+        (event) => {
+          if (gallery() && event.cancelable && event.touches.length === 1) event.preventDefault();
+        },
+        { passive: false, signal: scope.signal },
+      );
     printSurface(dialog, scope.signal, (paper) => {
       paper.replaceChildren();
       if (!printable()) return;
@@ -465,6 +495,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       class="k2-lightbox"
       aria-label={shownName()}
       data-kind={kind()}
+      data-touch-gallery={gallery() ? "" : undefined}
       data-inline={!expanded() ? "" : undefined}
       style={pull() ? { "--k2-lightbox-pull": String(Math.min(1, pull() / (PULL_CLOSE * 2))) } : undefined}
       onCancel={(event) => {
@@ -475,6 +506,10 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       onTouchStart={touchStart}
       onTouchMove={touchMove}
       onTouchEnd={touchEnd}
+      onTouchCancel={() => {
+        touch = null;
+        setPull(0);
+      }}
     >
       <div class="k2-lightbox-main">
         <div ref={stage} class="k2-lightbox-stage" tabIndex={-1} data-zoomed={zoom() !== 1 ? "" : undefined}>
@@ -545,7 +580,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
               </>
             )}
           </Show>
-          <Show when={printable()}>
+          <Show when={printable() && !gallery()}>
             <Button variant="ghost" icon="printer" label={t().print} onClick={() => window.print()} />
           </Show>
           <Show when={item()?.open}>

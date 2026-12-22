@@ -39,7 +39,10 @@ import * as table from "../skills/k2b-ui/recipes/table";
 import * as tableExpand from "../skills/k2b-ui/recipes/table-expand";
 import * as tableWithoutHead from "../skills/k2b-ui/recipes/table-without-head";
 import * as tileButtons from "../skills/k2b-ui/recipes/tile-buttons";
+import * as touchList from "../skills/k2b-ui/recipes/touch-list";
+import * as touchSignature from "../skills/k2b-ui/recipes/touch-signature";
 import * as tree from "../skills/k2b-ui/recipes/tree";
+import { LocaleProvider } from "../src/intl/locale";
 
 // The recipes of the k2b-ui skill in the browser, as Fibel's Example shows them: the page names a recipe and one of its
 // states before this bundle runs; the bundle mounts it in #root. The test then presses what a `press` state names.
@@ -87,6 +90,8 @@ const recipes: Record<string, Recipe> = {
   "table-expand.tsx": tableExpand,
   "table-without-head.tsx": tableWithoutHead,
   "tile-buttons.tsx": tileButtons,
+  "touch-list.tsx": touchList,
+  "touch-signature.tsx": touchSignature,
   "tree.tsx": tree,
 };
 
@@ -116,6 +121,6 @@ if (chosen && root) {
   const state = chosen.state ? recipe.states?.[chosen.state] : undefined;
   if (chosen.state && !state) throw new Error(`v2-recipes: ${chosen.name} has no state ${chosen.state}`);
   const view = !state ? recipe.default : typeof state === "function" ? state : state.render;
-  render(() => createComponent(view, {}), root);
+  render(() => <LocaleProvider locale="en-GB">{createComponent(view, {})}</LocaleProvider>, root);
 }
 window.__mounted = true;

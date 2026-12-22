@@ -130,14 +130,15 @@ Releases publish `ghcr.io/k2b-dev/cloud-<image>:vX.Y.Z` for every app plus a
 
 ## Agent-assisted development
 
-Start the documentation site from the checkout and install its developer skill:
+Start the documentation site from the checkout:
 
 ```bash
 docker compose -f docs-site/compose.yml up --build -d --wait --renew-anon-volumes
-bunx skills add http://localhost:4187
 ```
 
-Connect the same local documentation as an MCP server named `cloud-dev-mcp`:
+Agents search and read it by HTTP; `http://localhost:4187/llms.txt` names the
+routes. To use MCP tools instead, connect the same site as an MCP server named
+`cloud-dev-mcp`:
 
 ```bash
 # Codex
@@ -161,8 +162,8 @@ Install the skills from the repository:
 bunx skills add github.com/k2b-dev/cloud
 ```
 
-- [`cloud-dev`](docs-site/agent-skills/cloud-dev/SKILL.md) — public server contract for standalone and built-in Cloud apps
-- [`cloud-ui`](docs-site/agent-skills/cloud-ui/SKILL.md) — the public UI skill for standalone and built-in Cloud apps: screens, pages, and browser code
+- [`cloud-dev`](skills/cloud-dev/SKILL.md) — public server contract for standalone and built-in Cloud apps
+- [`cloud-ui`](skills/cloud-ui/SKILL.md) — the public UI skill for standalone and built-in Cloud apps: screens, pages, and browser code
 - [`cloud-cli`](skills/cloud-cli/SKILL.md) — using a Cloud instance from the terminal with `cld`
 - [`ssr`](skills/ssr/SKILL.md) — building SolidJS islands apps with `@k2b/ssr`, developed in [`packages/ssr`](packages/ssr)
 - [`stdlib`](skills/stdlib/SKILL.md) — using the `@k2b/stdlib` utilities, developed in [`packages/stdlib`](packages/stdlib)

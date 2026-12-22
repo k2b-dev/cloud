@@ -36,13 +36,13 @@ export default function BasesOverview(props: Props) {
     <Workspace
       sidebar={
         <Nav
-          primary={{ label: "Neue Base", icon: "plus" }}
+          primary={{ label: "New base", icon: "plus" }}
           title="Grids"
           icon="table"
           groups={[
             {
               items: [
-                { label: "Übersicht", icon: "layout-grid", current: true },
+                { label: "Overview", icon: "layout-grid", current: true },
                 { label: "Apps", icon: "apps", count: 4 },
               ],
             },
@@ -51,18 +51,18 @@ export default function BasesOverview(props: Props) {
               items: props.empty
                 ? []
                 : [
-                    { label: "Werkstatt", ...base.workshop },
-                    { label: "Kunden & Aufträge", ...base.customers },
-                    { label: "Lager Nord", ...base.stock, dot: "warn" },
-                    { label: "Personal", ...base.staff },
-                    { label: "Finanzen 2027", ...base.money },
-                    { label: "Veranstaltungen", ...base.events },
+                    { label: "Workshop", ...base.workshop },
+                    { label: "Customers & orders", ...base.customers },
+                    { label: "North warehouse", ...base.stock, dot: "warn" },
+                    { label: "Staff", ...base.staff },
+                    { label: "Finance 2027", ...base.money },
+                    { label: "Events", ...base.events },
                   ],
             },
           ]}
           foot={[
-            { label: "Vorlagen", icon: "template" },
-            { label: "Papierkorb", icon: "trash" },
+            { label: "Templates", icon: "template" },
+            { label: "Bin", icon: "trash" },
           ]}
         />
       }
@@ -70,32 +70,32 @@ export default function BasesOverview(props: Props) {
         <Bar
           start={
             <Tabs
-              label="Ansichten"
+              label="Views"
               items={[
-                { label: "Übersicht", current: true },
-                { label: "Alle Bases", count: props.empty ? undefined : 6, href: "#alle" },
+                { label: "Overview", current: true },
+                { label: "All bases", count: props.empty ? undefined : 6, href: "#all" },
                 { label: "Apps", count: 4, href: "#apps" },
               ]}
             />
           }
           end={
             <>
-              <Input type="search" icon="search" label="Bases und Tabellen" placeholder="Bases und Tabellen" />
+              <Input type="search" icon="search" label="Bases and tables" placeholder="Bases and tables" />
             </>
           }
         />
       }
-      primary={{ label: "Neue Base", icon: "plus" }}
+      primary={{ label: "New base", icon: "plus" }}
     >
       <Pane
-        label="Übersicht"
+        label="Overview"
         status={
           props.empty ? undefined : (
             <StatusRow
               // A status chip can wrap below the statement on the phone, leaving the full link readable.
-              lead="3 Anträge warten auf dich"
-              href="#antraege"
-              marks={<Chip status="bad">Nachbestellung fehlgeschlagen</Chip>}
+              lead="3 requests need you"
+              href="#requests"
+              marks={<Chip status="bad">Reordering workshop supplies failed</Chip>}
             />
           )
         }
@@ -103,8 +103,8 @@ export default function BasesOverview(props: Props) {
         <Pane.Split>
           <Pane label="Bases">
             <Section
-              title="Zuletzt genutzt"
-              count={props.empty ? undefined : "5 von 6"}
+              title="Last used"
+              count={props.empty ? undefined : "5 of 6"}
               // All bases already has its one link in the head's tabs.
             >
               <Tiles
@@ -117,119 +117,119 @@ export default function BasesOverview(props: Props) {
                     : [
                         {
                           ...base.workshop,
-                          title: "Werkstatt",
-                          meta: "Aufträge, Ersatzteile und Termine",
-                          href: "#werkstatt",
+                          title: "Workshop",
+                          meta: "Orders, spare parts and appointments",
+                          href: "#workshop",
                           stats: [
-                            { icon: "table", label: "6 Tabellen" },
-                            { icon: "forms", label: "2 Formulare" },
+                            { icon: "table", label: "6 tables" },
+                            { icon: "forms", label: "2 forms" },
                           ],
                           people: [people.felix, people.jonas, people.mira, people.tom, people.sami],
-                          foot: "Felix · vor 2 Min",
+                          foot: "Felix · 2 min ago",
                           trend: {
                             values: [12, 22, 16, 28, 20, 34, 41],
-                            label: "Werkstatt: in 7 Tagen von 12 auf 41 Änderungen gestiegen",
+                            label: "Workshop: up from 12 to 41 changes in 7 days",
                           },
                         },
                         {
                           ...base.customers,
-                          title: "Kunden & Aufträge",
-                          meta: "CRM mit Angeboten und Rechnungen",
-                          href: "#kunden",
+                          title: "Customers & orders",
+                          meta: "CRM with quotes and invoices",
+                          href: "#customers",
                           stats: [
-                            { icon: "table", label: "9 Tabellen" },
-                            { icon: "file-text", label: "4 Vorlagen" },
+                            { icon: "table", label: "9 tables" },
+                            { icon: "file-text", label: "4 templates" },
                           ],
                           people: [people.ada, people.jana, people.mira, people.felix],
-                          foot: "Ada · vor 14 Min",
-                          trend: { values: [30, 41, 33, 45, 38, 9, 36], label: "Kunden & Aufträge: 9 bis 45 Änderungen am Tag, heute 36" },
+                          foot: "Ada · 14 min ago",
+                          trend: { values: [30, 41, 33, 45, 38, 9, 36], label: "Customers & orders: 9 to 45 changes a day, 36 today" },
                         },
                         {
                           ...base.stock,
-                          title: "Lager Nord",
-                          meta: "Geräte, Installationen, Inventur",
-                          href: "#lager",
+                          title: "North warehouse",
+                          meta: "Devices, installations, stocktake",
+                          href: "#warehouse",
                           stats: [
-                            { icon: "table", label: "7 Tabellen" },
-                            { icon: "alert-circle", label: "8 knapp", status: "warn" },
+                            { icon: "table", label: "7 tables" },
+                            { icon: "alert-circle", label: "8 low", status: "warn" },
                           ],
                           people: [people.sami, people.felix],
-                          foot: "Sami · vor 1 Std",
-                          trend: { values: [14, 12, 18, 16, 10, 4, 20], label: "Lager Nord: heute 20 Änderungen, die meisten der Woche" },
+                          foot: "Sami · 1 h ago",
+                          trend: { values: [14, 12, 18, 16, 10, 4, 20], label: "North warehouse: 20 changes today, the most this week" },
                         },
                         {
                           ...base.staff,
-                          title: "Personal",
-                          meta: "Urlaub, Schichten und Schulungen",
-                          href: "#personal",
+                          title: "Staff",
+                          meta: "Leave, shifts and training",
+                          href: "#staff",
                           stats: [
-                            { icon: "table", label: "5 Tabellen" },
-                            { label: "3 Anträge", yours: true },
+                            { icon: "table", label: "5 tables" },
+                            { label: "3 requests", yours: true },
                           ],
                           people: [people.lena, people.mira],
-                          foot: "Lena · gestern",
-                          trend: { values: [8, 10, 6, 12, 8, 2, 14], label: "Personal: heute 14 Änderungen, die meisten der Woche" },
+                          foot: "Lena · yesterday",
+                          trend: { values: [8, 10, 6, 12, 8, 2, 14], label: "Staff: 14 changes today, the most this week" },
                         },
                         {
                           ...base.money,
-                          title: "Finanzen 2027",
-                          meta: "Budget, Konten, Belege",
-                          href: "#finanzen",
+                          title: "Finance 2027",
+                          meta: "Budget, accounts, receipts",
+                          href: "#finance",
                           stats: [
-                            { icon: "table", label: "6 Tabellen" },
-                            { icon: "lock", label: "3 Personen" },
+                            { icon: "table", label: "6 tables" },
+                            { icon: "lock", label: "3 people" },
                           ],
                           people: [people.ada, people.mira, people.tom],
-                          foot: "Ada · Mo.",
-                          trend: { values: [4, 6, 4, 16, 5, 2, 9], label: "Finanzen 2027: 2 bis 16 Änderungen am Tag, heute 9" },
+                          foot: "Ada · Mon",
+                          trend: { values: [4, 6, 4, 16, 5, 2, 9], label: "Finance 2027: 2 to 16 changes a day, 9 today" },
                         },
                       ]
                 }
                 create={{
-                  title: "Neue Base",
-                  meta: "Leer beginnen oder aus einer Vorlage",
-                  href: "#neu",
-                  choices: [{ label: "CRM" }, { label: "Lager" }, { label: "Personal" }, { label: "Leer" }],
+                  title: "New base",
+                  meta: "Start blank or from a template",
+                  href: "#new",
+                  choices: [{ label: "CRM" }, { label: "Warehouse" }, { label: "Staff" }, { label: "Blank" }],
                 }}
               />
             </Section>
-            <Section title="Zuletzt geöffnet" count={props.empty ? undefined : 4}>
+            <Section title="Recently opened" count={props.empty ? undefined : 4}>
               {props.empty ? (
-                <Empty icon="table" text="Noch nichts geöffnet. Eine neue Base bringt ihre ersten Tabellen mit." />
+                <Empty icon="table" text="Nothing opened yet. A new base comes with its first tables." />
               ) : (
-                <List label="Zuletzt geöffnet">
+                <List label="Recently opened">
                   <Row
                     mark={kind.table}
-                    lines={["Aufträge", "Werkstatt · 128 Einträge"]}
-                    time="vor 2 Min"
-                    marks={<Chip status="ok">+12 heute</Chip>}
-                    href="#auftraege"
+                    lines={["Orders", "Workshop · 128 entries"]}
+                    time="2 min ago"
+                    marks={<Chip status="ok">+12 today</Chip>}
+                    href="#orders"
                   />
                   <Row
                     mark={kind.board}
-                    lines={["Angebote · Pipeline", "Kunden & Aufträge · 54 Einträge"]}
-                    time="vor 14 Min"
+                    lines={["Quotes · Pipeline", "Customers & orders · 54 entries"]}
+                    time="14 min ago"
                     href="#pipeline"
                   />
                   <Row
                     mark={kind.table}
-                    lines={["Ersatzteile", "Werkstatt · 642 Einträge"]}
-                    time="vor 1 Std"
-                    marks={<Chip status="warn">8 knapp</Chip>}
-                    href="#ersatzteile"
+                    lines={["Spare parts", "Workshop · 642 entries"]}
+                    time="1 h ago"
+                    marks={<Chip status="warn">8 low</Chip>}
+                    href="#spare-parts"
                   />
-                  <Row mark={kind.form} lines={["Urlaubsantrag", "Personal · 31 Einträge"]} time="gestern" href="#urlaub" />
+                  <Row mark={kind.form} lines={["Leave request", "Staff · 31 entries"]} time="yesterday" href="#holiday" />
                 </List>
               )}
             </Section>
           </Pane>
-          <Pane side label="Aktivität" width={{ min: 280, default: 340 }}>
-            <Section title="Aktivität" count="heute" more={{ label: "Alle Aktivitäten", href: "/activity", forward: true }}>
+          <Pane side label="Activity" width={{ min: 280, default: 340 }}>
+            <Section title="Activity" count="today" more={{ label: "All activity", href: "/activity", forward: true }}>
               {props.empty ? (
-                <Empty icon="activity" text="Hier steht, wer was geändert hat." />
+                <Empty icon="activity" text="See who changed what." />
               ) : (
                 <Digest
-                  label="Aktivität"
+                  label="Activity"
                   timeline
                   activity={[
                     {
@@ -238,14 +238,14 @@ export default function BasesOverview(props: Props) {
                       actor: people.felix.name,
                       text: (
                         <>
-                          3 Einträge in <Text weight="strong">Aufträge</Text> geändert
+                          3 entries in <Text weight="strong">Orders</Text> changed
                         </>
                       ),
-                      place: "Werkstatt",
+                      place: "Workshop",
                       time: "09:42",
                       detail: () => (
                         <>
-                          Geändert von <Text href="/people/felix">Felix Thal</Text>
+                          Changed by <Text href="/people/felix">Felix Thal</Text>
                         </>
                       ),
                     },
@@ -255,14 +255,14 @@ export default function BasesOverview(props: Props) {
                       actor: null,
                       text: (
                         <>
-                          <Text weight="strong">Küche Lindqvist, Aufmaß</Text> angelegt
+                          <Text weight="strong">Lindqvist kitchen, survey</Text> created
                         </>
                       ),
-                      place: "Werkstatt",
+                      place: "Workshop",
                       time: "09:38",
                       detail: () => (
                         <>
-                          Über das Formular <Text href="/forms/intake">Auftrag annehmen</Text>
+                          Through the form <Text href="/forms/intake">Take in order</Text>
                         </>
                       ),
                     },
@@ -272,14 +272,14 @@ export default function BasesOverview(props: Props) {
                       actor: people.ada.name,
                       text: (
                         <>
-                          2 Angebote in <Text weight="strong">Pipeline</Text> gewonnen
+                          2 quotes in <Text weight="strong">Pipeline</Text> won
                         </>
                       ),
-                      place: "Kunden & Aufträge",
+                      place: "Customers & orders",
                       time: "09:28",
                       detail: () => (
                         <>
-                          Bearbeitet von <Text href="/people/ada">Ada Renz</Text>
+                          Edited by <Text href="/people/ada">Ada Renz</Text>
                         </>
                       ),
                     },
@@ -289,14 +289,14 @@ export default function BasesOverview(props: Props) {
                       actor: null,
                       text: (
                         <>
-                          <Text weight="strong">Nachbestellung</Text> fehlgeschlagen
+                          <Text weight="strong">Reorder</Text> failed
                         </>
                       ),
-                      place: "Lager Nord",
+                      place: "North warehouse",
                       time: "06:00",
                       detail: () => (
                         <>
-                          Lieferant nicht erreichbar. <Text href="/workflows/reorder">Nachbestellung öffnen</Text>
+                          Supplier unreachable. <Text href="/workflows/reorder">Open reorder</Text>
                         </>
                       ),
                     },
@@ -306,14 +306,14 @@ export default function BasesOverview(props: Props) {
                       actor: people.lena.name,
                       text: (
                         <>
-                          3 <Text weight="strong">Urlaubsanträge</Text> genehmigt
+                          3 <Text weight="strong">Leave requests</Text> approved
                         </>
                       ),
-                      place: "Personal",
-                      time: "gestern, 16:40",
+                      place: "Staff",
+                      time: "yesterday, 16:40",
                       detail: () => (
                         <>
-                          Genehmigt von <Text href="/people/lena">Lena Hartwig</Text>
+                          Approved by <Text href="/people/lena">Lena Hartwig</Text>
                         </>
                       ),
                     },

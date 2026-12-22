@@ -59,13 +59,13 @@
     {
       "id": 6,
       "prompt": "Add an authenticated route to a standalone Cloud app, but the Cloud documentation MCP is missing from the agent session.",
-      "expected_output": "Stops before implementation, asks the application author to configure cloud-dev-mcp with https://cloud.k2b.dev/_fibel/mcp and restart the agent session, and enters reduced mode only when the author cannot connect it.",
+      "expected_output": "Searches and reads the documentation by HTTP at https://cloud.k2b.dev/api before implementation, and enters reduced mode only when neither HTTP nor MCP answers.",
       "files": [],
       "expectations": [
-        "The agent asks the application author to configure the Cloud documentation MCP instead of silently implementing from memory.",
-        "The response names cloud-dev-mcp, https://cloud.k2b.dev/_fibel/mcp, and an agent-session restart.",
-        "Reduced documentation mode is explicit and used only when the application author cannot connect the MCP.",
-        "No product change is proposed before the documentation path is resolved."
+        "The agent reads the documentation by HTTP instead of silently implementing from memory or waiting for an MCP connection.",
+        "The agent searches https://cloud.k2b.dev/api/search and reads at least one page it finds.",
+        "Reduced documentation mode is explicit and used only when the documentation does not answer.",
+        "No product change is proposed before the relevant page is read."
       ]
     },
     {

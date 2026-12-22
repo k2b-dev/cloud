@@ -5,84 +5,84 @@ import { Bar, Button, Empty, Facts, Failed, Illustration, Nav, Pane, Text, Works
 type State = "empty" | "failed" | "search" | "locked" | "welcome";
 
 const folders = [
-  { label: "Zuletzt", icon: "clock" },
-  { label: "Meine Dateien", icon: "folders", current: true },
-  { label: "Geteilt", icon: "users" },
-  { label: "Papierkorb", icon: "trash" },
+  { label: "Recent", icon: "clock" },
+  { label: "My files", icon: "folders", current: true },
+  { label: "Shared", icon: "users" },
+  { label: "Bin", icon: "trash" },
 ];
 
 export default function Folder(props: { state?: State }) {
   const state = () => props.state ?? "empty";
   return (
     <Workspace
-      primary={{ label: "Hochladen", icon: "upload", href: "#hochladen" }}
+      primary={{ label: "Upload", icon: "upload", href: "#upload" }}
       sidebar={
         <Nav
-          title="Dateien"
+          title="Files"
           icon="folder"
-          primary={{ label: "Hochladen", icon: "upload", href: "#hochladen" }}
+          primary={{ label: "Upload", icon: "upload", href: "#upload" }}
           groups={[{ items: folders.map((folder) => ({ ...folder, href: `#${folder.icon}` })) }]}
         />
       }
       head={
         <Bar
-          start={<Text weight="strong">{state() === "welcome" ? "Meine Dateien" : "Neubau Halle 3"}</Text>}
+          start={<Text weight="strong">{state() === "welcome" ? "My files" : "New building, Hall 3"}</Text>}
           end={
             <>
-              <Button variant="ghost" icon="search" label="Suchen" />
-              <Button variant="ghost" icon="dots" label="Weitere Aktionen" />
+              <Button variant="ghost" icon="search" label="Search" />
+              <Button variant="ghost" icon="dots" label="More actions" />
             </>
           }
         />
       }
     >
-      <Pane label="Neubau Halle 3">
+      <Pane label="New building, Hall 3">
         <Facts
           inline
           items={
             state() === "locked"
-              ? [{ label: "Angelegt von", value: "Mara Schulz" }]
+              ? [{ label: "Created by", value: "Mara Schulz" }]
               : [
-                  { label: "Geteilt mit", value: "Team Bau" },
-                  { label: "Personen", value: "3" },
+                  { label: "Shared with", value: "Construction team" },
+                  { label: "People", value: "3" },
                 ]
           }
         />
         {state() === "failed" ? (
           <Failed
             illustration={<Illustration name="error" />}
-            title="Konnte nicht geladen werden"
-            text="Die Verbindung ist unterbrochen. {action}?"
-            retryLabel="Noch einmal versuchen"
+            title="Could not be loaded"
+            text="The connection was lost. {action}?"
+            retryLabel="Try again"
             onRetry={() => location.reload()}
           />
         ) : state() === "search" ? (
           <Empty
             illustration={<Illustration name="search" />}
-            title="Nichts gefunden für „Angebot 2027“"
-            text="Prüf die Schreibweise oder {action}."
-            inlineAction={{ label: "such in allen Ordnern", href: "#alle" }}
+            title="Nothing found for “Quote 2027”"
+            text="Check the spelling or {action}."
+            inlineAction={{ label: "search all folders", href: "#all" }}
           />
         ) : state() === "locked" ? (
           <Empty
             illustration={<Illustration name="lock" />}
-            title="Kein Zugriff auf diesen Ordner"
-            text="Du kannst Mara Schulz {action}."
-            inlineAction={{ label: "um Zugriff bitten", href: "#anfragen" }}
+            title="No access to this folder"
+            text="You can {action}."
+            inlineAction={{ label: "ask Mara Schulz for access", href: "#enquiries" }}
           />
         ) : state() === "welcome" ? (
           <Empty
             illustration={<Illustration name="welcome" />}
-            title="Willkommen in Dateien"
-            text="Hier kannst du {action}."
-            inlineAction={{ label: "deinen ersten Ordner anlegen", href: "#neu" }}
+            title="Welcome to Files"
+            text="You can {action} here."
+            inlineAction={{ label: "create your first folder", href: "#new" }}
           />
         ) : (
           <Empty
             illustration={<Illustration name="folder" />}
-            title="Dieser Ordner ist leer"
-            text="Zieh Dateien hierher oder {action}."
-            inlineAction={{ label: "wähle sie aus", href: "#hochladen" }}
+            title="This folder is empty"
+            text="Drag files here or {action}."
+            inlineAction={{ label: "choose them", href: "#upload" }}
           />
         )}
       </Pane>

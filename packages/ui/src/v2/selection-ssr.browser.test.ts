@@ -18,15 +18,55 @@ type Render = () => { html: string; script: string };
 let render: Render;
 let renderChosen: Render;
 let renderJoined: Render;
+let renderTouch: Render;
 beforeAll(async () => {
   const server = resolve(mkdtempSync(resolve(tmpdir(), "k2-selection-ssr-")), "_ssr/server.js");
   await Bun.write(server, await bundleV2Entry("v2-selection-ssr.server.tsx", "ssr"));
-  ({ render, renderChosen, renderJoined } = await import(server));
+  ({ render, renderChosen, renderJoined, renderTouch } = await import(server));
   [browser, client] = await Promise.all([launchBrowser(), bundleV2Entry("v2-selection-ssr.client.tsx", "dom")]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
 });
+
+test("a touch workspace hydrates its selected row, dock and signature field in place", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const errors = pageErrors(page);
+  try {
+    const sent = renderTouch();
+    await page.setContent(
+      `<!doctype html><html lang="en"><head>${sent.script}<style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0}</style></head><body class="k2-ui"><div id="root" data-touch>${sent.html}</div></body></html>`,
+    );
+    const controls = page.locator("#root button, #root input");
+    const box = page.getByRole("checkbox", { name: "Amira Lane" });
+    const sign = page.getByRole("button", { name: "Sign", exact: true });
+    const dimensions = () =>
+      controls.evaluateAll((elements) =>
+        elements.map((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return [el.textContent, el.getAttribute("aria-label"), x, y, width, height];
+        }),
+      );
+    await settled(page);
+    const before = await dimensions();
+    const original = await sign.elementHandle();
+    expect(await box.isChecked()).toBe(true);
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Hydrated === true);
+    await settled(page);
+    expect(await dimensions()).toEqual(before);
+    expect(await original.evaluate((el) => el.isConnected)).toBe(true);
+    await page.getByRole("button", { name: "Menu" }).tap();
+    expect(await box.isChecked()).toBe(false);
+    await sign.tap();
+    await page.getByRole("dialog", { name: "Signature" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 40000);
 
 const picture = (page: Page) =>
   page.evaluate(() => {

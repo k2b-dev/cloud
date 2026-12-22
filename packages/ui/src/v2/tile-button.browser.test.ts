@@ -70,7 +70,8 @@ test("wrapped tile buttons share the available column and stack without clipping
 test("one radio Tab stop, arrow and boundary keys follow the current order, a form reset keeps the controlled values", async () => {
   await withPage(340, false, async (page) => {
     const key = (key: string) => page.keyboard.press(key);
-    const action = page.getByRole("button", { name: "Rechnung" });
+    const action = page.getByRole("button", { name: "Rechnung Für einen Verkauf", exact: true });
+    expect(await action.getAttribute("aria-describedby")).toBeNull();
     expect(await action.getAttribute("type")).toBe("button");
     await action.focus();
     await key("Enter");
@@ -132,7 +133,8 @@ test("picture choices keep their accessible names, full hit area and native radi
 
 test("navigation uses the link contract, disabled tiles have no action", async () => {
   await withPage(390, false, async (page) => {
-    const link = page.getByRole("link", { name: "Belege" });
+    const link = page.getByRole("link", { name: "Belege Alle öffnen", exact: true });
+    expect(await link.getAttribute("aria-describedby")).toBeNull();
     expect(await link.getAttribute("href")).toBe("/docs");
     expect(await link.getAttribute("aria-current")).toBe("page");
     const keptNative = await link.evaluate((el) => {

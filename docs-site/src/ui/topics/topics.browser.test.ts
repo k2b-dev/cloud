@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { join } from "node:path";
 import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
 
@@ -9,8 +8,6 @@ type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
 registerSsrTestPlugin(await import("../../ssr"));
-// `CLOUD_DOCS_DEMO_SHOTS=<dir>` saves light pictures of the demo screens whose head scrolls away, at their top and scrolled.
-const shots = process.env.CLOUD_DOCS_DEMO_SHOTS;
 await (await import("../../build-assets")).buildAssets();
 const { recipeNames, recipeStates } = await import("./recipes");
 const { default: app } = await import("../../server");
@@ -49,7 +46,7 @@ describe("recipe route", () => {
           expect(await page.locator("main, [role=main]").count()).toBe(1);
           expect(await page.locator("[data-k2-workspace]").count()).toBe(1);
           if (name === "dialogs" && (state === "undo" || state === "error")) {
-            const action = state === "undo" ? "Rückgängig" : "Schließen";
+            const action = state === "undo" ? "Undo" : "Close";
             await page.locator(".k2-toast").getByRole("button", { name: action }).waitFor();
           }
           expect(errors).toEqual([]);
@@ -62,22 +59,8 @@ describe("recipe route", () => {
     const { page, errors } = await open("/en/ui/v2/recipe/table?state=failed");
     try {
       await page.waitForSelector(".ui-v2-recipe[data-recipe='ready']");
-      expect(await page.getAttribute("html", "lang")).toBe("de");
-      expect(await page.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
-      expect(errors).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  }, 30_000);
-
-  test("a demo screen speaks German like its data, its filters included", async () => {
-    const { page, errors } = await open("/en/ui/v2/screen/articles?status=received,verified");
-    try {
-      await page.getByRole("group", { name: "Filter" }).first().waitFor();
-      await settled(page);
-      expect(await page.getAttribute("html", "lang")).toBe("de");
-      expect(await page.getByRole("button", { name: /^Filter Status entfernen$/ }).count()).toBeGreaterThan(0);
-      expect(await page.getByRole("button", { name: /^Remove filter/ }).count()).toBe(0);
+      expect(await page.getAttribute("html", "lang")).toBe("en-GB");
+      expect(await page.getByRole("button", { name: "Retry" }).count()).toBe(1);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -90,7 +73,6 @@ describe("recipe route", () => {
     for (const name of ["__proto__", "constructor", "toString"]) {
       expect((await fetch(`${origin}/en/ui/v2/recipe/table?state=${name}`)).status).toBe(404);
       expect((await fetch(`${origin}/en/ui/v2/recipe/${name}`)).status).toBe(404);
-      expect((await fetch(`${origin}/en/ui/v2/screen/${name}`)).status).toBe(404);
     }
   });
 });
@@ -110,7 +92,7 @@ describe("screen directory", () => {
         expect(await page.locator(".ui-example").count(), href).toBe(1);
         expect(await page.locator("iframe").count(), href).toBe(0);
         if (href.endsWith("/files")) {
-          expect(await page.locator(".ui-example__live").innerText()).toContain("Person ist Felix Thal oder Mira Solberg");
+          expect(await page.locator(".ui-example__live").innerText()).toContain("Person is Felix Thal or Mira Solberg");
         }
         expect(errors, href).toEqual([]);
       }
@@ -272,48 +254,6 @@ describe("Example switches", () => {
         await page.keyboard.press("Escape");
         expect(await state.evaluate((el) => el === document.activeElement)).toBe(true);
         expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-        expect(errors).toEqual([]);
-      } finally {
-        await page.close();
-      }
-    }, 30_000);
-});
-
-// A demo screen renders on the server, as a Cloud page does, and its frame brings what needs the browser: here the watch
-// of a record's head that scrolls away. On the phone the record scrolls as one and its head goes whole; no line comes
-// (`Pane headScrolls`), and with no way back to carry them, its deeds go with the head.
-describe("demo screens", () => {
-  for (const name of ["account-record", "group-record"])
-    test(`${name}: the server's workspace comes alive, and on the phone its head scrolls away`, async () => {
-      const { page, errors } = await open(`/en/ui/v2/screen/${name}`, 390);
-      try {
-        const pane = page.locator(".k2-pane[data-head-scrolls]");
-        await settled(page);
-        if (shots) await page.screenshot({ path: join(shots, `${name}-top-390.png`) });
-        // the page came alive: its pane watches its head
-        await page.locator(".k2-pane[data-head-scrolls][data-head-watched]").waitFor({ state: "attached", timeout: 10_000 });
-        const look = () =>
-          pane.evaluate((element) => {
-            const column = element.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
-            // a deed of the record (in its head or its line) that stands in sight below the column's edge
-            const inSight = [...element.querySelectorAll<HTMLElement>(":is(.k2-ohead, .k2-ohead-line) .k2-btn")].filter((deed) => {
-              const box = deed.getBoundingClientRect();
-              return deed.checkVisibility({ visibilityProperty: true }) && box.bottom > column.top && box.top < innerHeight;
-            }).length;
-            return {
-              gone: element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1,
-              // on the phone the pane never turns to a line
-              rolled: element.hasAttribute("data-head-rolled"),
-              inSight,
-            };
-          });
-        // at the top the head stands with its deeds
-        const top = await look();
-        expect({ gone: top.gone, rolled: top.rolled, deeds: top.inSight > 0 }).toEqual({ gone: false, rolled: false, deeds: true });
-        await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
-        await settled(page);
-        if (shots) await page.screenshot({ path: join(shots, `${name}-scrolled-390.png`) });
-        expect(await look()).toEqual({ gone: true, rolled: false, inSight: 0 });
         expect(errors).toEqual([]);
       } finally {
         await page.close();

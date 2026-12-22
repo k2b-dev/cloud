@@ -20,6 +20,7 @@ import { Dynamic, isServer } from "solid-js/web";
 import { dateInputWeekday, formatDateInput, parseDateInput } from "../inputs/date-input";
 import { dateKey, isCalendarDay, isDateKey } from "../inputs/date-picker";
 import { useLocale } from "../intl/locale";
+import { useUiMessages } from "../intl/messages";
 import { addressKey, scanAddresses } from "./addresses";
 import { useCode } from "./behavior/code";
 import { useRating } from "./behavior/controls";
@@ -82,17 +83,17 @@ export type FieldProps = {
   /** "Optional" or a unit, quiet at the end of the label line. */
   optional?: string;
   /**
-   * The form is not sent without a value here: the control says so to the browser and to assistive technology. The
-   * label line shows nothing for it; the fields that may stay empty say "optional" instead (as the mockup does).
+   * The control tells the browser and assistive technology that a value is required. A touch workspace
+   * also shows the localized word "Required" beside the label.
    */
   required?: boolean;
   /**
-   * One quiet deed for this field at the end of its label line, such as "Auf Standard zurücksetzen": a text button of
+   * One quiet deed for this field at the end of its label line, such as "Reset to default": a text button of
    * the label line's 20 px, so the field keeps its height with and without it. It takes the place of `optional`. With
-   * `href` it is a way elsewhere, such as "Passwort vergessen?", and reads as a link, in the link colour.
+   * `href` it is a way elsewhere, such as "Forgot password?", and reads as a link, in the link colour.
    */
   action?: Action;
-  /** The one control: `Input`, `Select`, `DateInput`, `TimeInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `CodeField`, `Slider` or `ColorInput`. */
+  /** One control such as `Input`, `Select`, `DateInput`, `TimeInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `CodeField`, `Slider`, `SignatureInput` or `ColorInput`. */
   children: JSX.Element;
 };
 
@@ -140,14 +141,14 @@ export type SettingProps = Omit<FieldProps, "optional" | "label"> & {
   /** The name of the setting. */
   label: JSX.Element;
   /**
-   * The value before an unsaved change, such as "12 Std.": the setting then says "geändert · vorher 12 Std." below
+   * The value before an unsaved change, such as "12 hours": the setting then says "Changed · previously 12 hours" below
    * its control, so a page that saves as a whole shows what will change.
    */
   was?: string;
   /** Keep a short control right-aligned in the space it needs. */
   compact?: boolean;
   /**
-   * One quiet deed for this setting, such as "Auf Standard zurücksetzen" while the value differs from its default: a
+   * One quiet deed for this setting, such as "Reset to default" while the value differs from its default: a
    * text button at the end of the name's line, as `Field action` has it. The value's column keeps its place, so the
    * deed coming or going moves nothing.
    */
@@ -186,6 +187,7 @@ const FieldFrame = (frame: {
   was?: JSX.Element;
 }) => {
   const props = frame.field;
+  const words = useUiMessages();
   const labelText = () => {
     if (props.labelText !== undefined) return props.labelText;
     const value = labelContent();
@@ -235,13 +237,17 @@ const FieldFrame = (frame: {
   const labelLine = () => (
     <>
       <span class="k2-field-name">{labelContent()}</span>
+      <Show when={props.required}>
+        {/* The control carries required. Keep this visual cue out of the label's text, even without touch styles. */}
+        <span class="k2-field-required" aria-hidden="true" data-text={words().required} />
+      </Show>
       <Show when={props.optional && !props.action}>
         <span class="k2-field-optional">{props.optional}</span>
       </Show>
     </>
   );
   const messageLine = (
-    <Show when={props.error ?? props.hint}>
+    <Show when={props.error || props.hint}>
       {(text) => (
         <span
           class="k2-field-message"
@@ -749,7 +755,7 @@ export type SelectProps = {
   variant?: "subtle";
   /** The options: words, or a value with its words. */
   options: readonly (string | SelectOption)[];
-  /** The words while nothing is chosen, such as "Kunde wählen". */
+  /** The words while nothing is chosen, such as "Choose a customer". */
   placeholder?: string;
   /** The name the value is sent under in a form; the field's name by default. */
   name?: string;
@@ -1591,7 +1597,7 @@ export type ColorInputProps = {
   onCommit?: (value: string) => void;
   /**
    * Colours to pick at a press, such as the colours of the app's areas. A tone of the data palette (`dataColorTones`)
-   * is named by its colour ("Smaragd") and drawn in its light step on a dark page; an own colour may bring its name as
+   * is named by its colour ("Emerald") and drawn in its light step on a dark page; an own colour may bring its name as
    * `{ value, label }`. A named swatch shows its name as a tip.
    */
   swatches?: readonly (string | { value: string; label: string })[];
@@ -1969,7 +1975,7 @@ const areaPercents = (attrs: Record<string, unknown>) => {
 };
 
 export type DateInputProps = {
-  /** The date as a date key ("2026-12-15") or as the locale writes it ("15.12.2026"); the field shows the second. */
+  /** The date as a date key ("2026-12-15") or as the locale writes it ("15/12/2026" in en-GB); the field shows the second. */
   value?: string;
   /**
    * A picked or typed date as a date key ("2026-12-15"), or "" when the field was emptied. Typed text applies on Enter
@@ -1985,14 +1991,14 @@ export type DateInputProps = {
   /** A name when the date stands without a Field. */
   label?: string;
   /**
-   * The zone that says which day today is, for words such as "heute" or "+3" and the calendar's today; "UTC" by
+   * The zone that says which day today is, for words such as "today" or "+3" and the calendar's today; "UTC" by
    * default. Give the person's zone, the same on the server and in the island, as for `FilterBar`.
    */
   timeZone?: string;
 };
 
 /**
- * A date field: the date typed in the order of the locale ("24.11.2026", also "heute", "+3", "Mi"), and the calendar
+ * A date field: the date typed in the order of the locale ("24/11/2026" in en-GB, also "today", "+3", "Wed"), and the calendar
  * symbol at its end opens `DatePicker` below it. Picking a day fills the field and gives the focus back to it.
  */
 export const DateInput = (incoming: DateInputProps) => {
@@ -2140,11 +2146,11 @@ export type TimeInputProps = {
 const DAY_MINUTES = 24 * 60;
 const minutesOf = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
 const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-/** "24", "24:00", "2400", "24 Uhr": the midnight that ends a day. */
+/** "24", "24:00", "2400": the midnight that ends a day. */
 const dayEndText = /^24(?:\s*[:.h]?\s*0{1,2})?(?:\s*uhr)?$/i;
 
 /**
- * A time of day: typed as people write it ("9", "930", "9:30", "14 Uhr", "2:30 pm"), shown as the locale writes it
+ * A time of day: typed as people write it ("9", "930", "9:30", "2:30 pm"), shown as the locale writes it
  * ("09:30", "9:30 AM"), sent as "HH:MM". Up and Down move it by `step` minutes. It has the metrics of `Input`, and the
  * phone offers digits where the locale's clock needs none of its words.
  */
@@ -2259,7 +2265,7 @@ export type DateTimeInputProps = {
   value?: string;
   /** The day and the time as "YYYY-MM-DDTHH:MM" once both are there, "" while one of them is missing. */
   onInput?: (value: string) => void;
-  /** The zone that says which day "heute" is in the day's field; "UTC" by default, as for `DateInput`. */
+  /** The zone that says which day "today" is in the day's field; "UTC" by default, as for `DateInput`. */
   timeZone?: string;
   /** The name a form sends the "YYYY-MM-DDTHH:MM" value under; the field's name by default. */
   name?: string;
@@ -2268,8 +2274,8 @@ export type DateTimeInputProps = {
 };
 
 /**
- * A moment as a day and a time side by side under one label, such as "Von" of a span: a `DateInput` and a `TimeInput`
- * that the field's label names as one group ("Tag" and "Uhrzeit" name each part), also side by side on the phone.
+ * A moment as a day and a time side by side under one label, such as "From" of a span: a `DateInput` and a `TimeInput`
+ * that the field's label names as one group ("Date" and "Time" name each part), also side by side on the phone.
  */
 export const DateTimeInput = (incoming: DateTimeInputProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
@@ -2529,7 +2535,7 @@ export type ChoiceOption =
       value: string;
       label: string;
       person?: Person;
-      /** The short form an `inline` choice shows, such as "Mo"; `label` still names the option ("Montag"). */
+      /** The short form an `inline` choice shows, such as "Mon"; `label` still names the option ("Monday"). */
       short?: string;
       /** The sign of the option in a `cards` choice, before its words, such as a template's symbol in its colour. */
       mark?: Pick<MarkProps, "icon" | "color">;
@@ -2750,7 +2756,7 @@ export type RatingProps =
   | {
       /**
        * Shows a given rating, such as the stars a person sent or an average of 4.2 (part of a star fills), as one
-       * small picture with its words ("4,2 von 5 Sternen"); it cannot be changed.
+       * small picture with its words ("4.2 out of 5 stars"); it cannot be changed.
        */
       readOnly: true;
       /** The rating shown, 0 to 5. */
@@ -2767,7 +2773,7 @@ const STAR_PATH = "M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6
 /**
  * Stars from 1 to 5 to rate something, such as a visit: five large stars as one radio group (one Tab stop, the arrows
  * move and choose, Space and Enter choose), each 56 px high and at least 44 px wide, in one row on the phone too. Each
- * star is named by its value ("3 von 5 Sternen"); a Field gives the question, `required`, the hint and the error. With
+ * star is named by its value ("3 out of 5 stars"); a Field gives the question, `required`, the hint and the error. With
  * `readOnly` it shows a given rating as small stars in a line, part of a star filled for an average.
  */
 export const Rating = (incoming: RatingProps) => {

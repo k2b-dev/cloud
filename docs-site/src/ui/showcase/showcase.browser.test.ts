@@ -39,7 +39,9 @@ const open = async (path: string, width = 1440, theme: "light" | "dark" = "light
   const page: Page = await browser!.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
   if (theme === "dark") await page.context().addCookies([{ name: "cloud_docs_theme", value: theme, url: origin }]);
   const errors = pageErrors(page);
-  await page.goto(`${origin}${path}`, { waitUntil: "networkidle" });
+  // A topic draws its dialogs in small windows that load when they come into view. Until then the network never counts as idle.
+  const topic = topics.some(({ href }) => href === path);
+  await page.goto(`${origin}${path}`, { waitUntil: topic ? "load" : "networkidle" });
   await page.waitForFunction(showcaseMounted);
   await settled(page);
   return { page, errors };
@@ -59,7 +61,7 @@ describe("overview", () => {
       ]);
       expect(await page.locator(".ui-show h1").innerText()).toBe("UI showcase");
       expect(await page.locator(".ui-show__crumbs").innerText()).toMatch(/UI\s*\/\s*Overview/);
-      expect(await page.locator(".ui-show__hero").getAttribute("href")).toBe("/en/ui/chart");
+      expect(await page.locator(".ui-show__hero").getAttribute("href")).toBe("/en/ui/charts");
       expect(await page.locator(".ui-show__hero svg").count()).toBeGreaterThan(0);
       const tiles = page.locator(".ui-show__tile");
       expect(await tiles.evaluateAll((links) => links.map((link) => link.getAttribute("href")))).toEqual(topics.map((topic) => topic.href));
@@ -149,103 +151,36 @@ describe("overview", () => {
   });
 });
 
-describe("Chart page", () => {
-  test("switches state and options, and its code and address follow", async () => {
-    const { page, errors } = await open("/en/ui/chart/examples");
-    try {
-      const code = page.locator(".ui-preview__code");
-      const source = async () => {
-        await page.getByRole("button", { name: "Code", exact: true }).click();
-        const text = await code.innerText();
-        await page.getByRole("button", { name: "Preview", exact: true }).click();
-        return text;
-      };
-      const state = page.getByRole("button", { name: /^State / });
-      expect(await page.locator(".ui-show__plot svg").count()).toBeGreaterThan(0);
-      expect(await source()).toContain('label: "Yesterday"');
-
-      await page.locator('.ui-show__aside a[href="#code"]').click();
-      await code.waitFor();
-      await page.getByRole("button", { name: "Preview", exact: true }).click();
-      await page.getByRole("checkbox", { name: "Points" }).check();
-      expect(await source()).toContain("points={true}");
-      expect(new URL(page.url()).searchParams.get("points")).toBe("1");
-
-      await page.goBack();
-      expect(await source()).toContain("points={false}");
-      expect(await page.getByRole("checkbox", { name: "Points" }).isChecked()).toBe(false);
-      await page.goForward();
-      expect(await source()).toContain("points={true}");
-      expect(await page.getByRole("checkbox", { name: "Points" }).isChecked()).toBe(true);
-
-      await page.getByRole("checkbox", { name: "Compare" }).uncheck();
-      expect(await source()).not.toContain("yesterday");
-
-      await state.click();
-      await page.getByRole("menuitemradio", { name: "Empty" }).click();
-      expect(await state.innerText()).toBe("Empty");
-      expect(await source()).toContain("series={[]}");
-      expect(await page.getByRole("checkbox", { name: "Points" }).isDisabled()).toBe(true);
-
-      await state.click();
-      await page.getByRole("menuitemradio", { name: "Error" }).click();
-      await page.getByRole("alert").getByText("Couldn’t load traffic data").waitFor();
-      expect(await source()).toContain("export default function Example(props:");
-      await page.getByRole("alert").getByRole("button", { name: "Try again" }).click();
-      expect(await state.innerText()).toBe("Data");
-      expect(await state.evaluate((el) => document.activeElement === el)).toBe(true);
-
-      await page.getByRole("button", { name: "Reset preview" }).click();
-      expect(new URL(page.url()).search).toBe("");
-      expect(await source()).toContain('label: "Yesterday"');
-
-      await page.evaluate(() => {
-        Object.defineProperty(navigator, "clipboard", {
-          value: {
-            writeText: (text: string) => {
-              document.body.dataset.clip = text;
-            },
-          },
-        });
-      });
-      await page.getByRole("button", { name: "Code", exact: true }).click();
-      await code.getByRole("button").click();
-      await page.waitForFunction(() => Boolean(document.body.dataset.clip));
-      const copied = await page.locator("body").getAttribute("data-clip");
-      expect(copied).toContain("export default function Example()");
-      expect(copied).toContain('label: "Yesterday"');
-      expect(await code.locator("code span").count()).toBeGreaterThan(0);
-      expect(copied).toBe((await code.locator("code").allTextContents()).map((line) => line.trimEnd()).join("\n"));
-      await page.reload();
-      await code.waitFor();
-      expect(errors).toEqual([]);
-    } finally {
-      await page.close();
+describe("Charts", () => {
+  test("shared links to the former chart pages reach the topic and the line chart", async () => {
+    for (const [from, to] of [
+      ["/en/ui/chart", "/en/ui/charts"],
+      ["/en/ui/chart?state=error", "/en/ui/charts"],
+      ["/en/ui/chart/examples?points=1", "/en/ui/charts/line"],
+    ] as const) {
+      const response = await fetch(origin + from);
+      expect([new URL(response.url).pathname, response.status]).toEqual([to, 200]);
     }
-  }, 60_000);
-
-  test("a reload keeps the chosen state from the server on", async () => {
-    const body = await html("/en/ui/chart?state=error&points=1");
-    expect(body).toContain("Couldn’t load traffic data");
-    expect(body).toContain("Try again");
-    expect(body).not.toContain("TrafficError.tsx");
   });
 
-  test("its outline names every section, and each link has its target", async () => {
-    const { page, errors } = await open("/en/ui/chart/examples");
+  test("the index draws every kind on the server, without an island or a second focus stop", async () => {
+    const { page, errors } = await open("/en/ui/charts");
     try {
-      const targets = await page
-        .locator(".ui-show__aside .fibel-outline a")
-        .evaluateAll((links) =>
-          links.map((link) => [link.textContent, Boolean(document.getElementById((link as HTMLAnchorElement).hash.slice(1)))]),
-        );
-      expect(targets).toEqual([
-        ["Live example", true],
-        ["Code", true],
-        ["Line chart props", true],
-        ["Empty and error states", true],
-        ["Related examples", true],
-      ]);
+      const thumbs = page.locator(".ui-chart-thumb");
+      expect(await thumbs.count()).toBe(chartLinks.length);
+      const drawn = await thumbs.evaluateAll((items) =>
+        items.map((item) => {
+          const content = item.firstElementChild!;
+          const box = content.getBoundingClientRect();
+          return {
+            kind: item.getAttribute("data-kind"),
+            drawn: box.height > 10 && content.querySelector("svg, table, i, p, span") !== null,
+          };
+        }),
+      );
+      expect(drawn.filter((item) => !item.drawn)).toEqual([]);
+      expect(await page.locator("main solid-island").count()).toBe(0);
+      expect(await thumbs.evaluateAll((items) => items.every((item) => (item as HTMLElement).inert))).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -290,73 +225,61 @@ describe("topic pages", () => {
 });
 
 describe("navigation", () => {
-  test("the chart index links every kind and the active branch can fold separately", async () => {
-    const { page, errors } = await open("/en/ui/chart");
+  test("Charts is a topic of Components and only the active page exposes its children", async () => {
+    const { page, errors } = await open("/en/ui/charts");
     try {
-      const links = page.locator(".ui-component-card");
+      const links = page.locator(".ui-component-card a");
       expect(await links.evaluateAll((cards) => cards.map((card) => card.getAttribute("href")))).toEqual(
         chartLinks.map((link) => link.href),
       );
-      expect(
-        await links.locator("svg[viewBox='0 0 160 86']").evaluateAll((items) => items.every((item) => item.childElementCount > 0)),
-      ).toBe(true);
       const side = page.locator("[data-sidebar]");
       expect(await side.locator("details.group[open] > summary").allInnerTexts()).toEqual(["Start", "Components"]);
-      const children = side.locator(".ui-subnav a");
-      expect(await children.allTextContents()).toEqual([...chartLinks.map((link) => link.label), "Examples"]);
-      const toggle = side.locator('summary[aria-label="Toggle Charts pages"]');
-      await toggle.click();
-      await children.first().waitFor({ state: "hidden" });
-      await toggle.press("Enter");
-      await children.first().waitFor({ state: "visible" });
+      const children = side.locator(".fibel-subnav a");
+      expect(await children.allTextContents()).toEqual([
+        ...chartLinks.map((link) => link.label),
+        "Newsletter dashboard",
+        "Liquidity dashboard",
+      ]);
+      const charts = side.locator('details a.fibel-sidebar-link[href="/en/ui/charts"]');
+      expect((await charts.innerText()).trim()).toBe("Charts");
+      expect(await side.locator("details details, [aria-label^='Toggle ']").count()).toBe(0);
+      expect(await page.locator(".ui-show__crumbs").innerText()).toContain("Components");
       await links.filter({ hasText: "Line chart" }).click();
       await page.waitForURL("**/en/ui/charts/line");
-      expect(await side.locator('.ui-subnav [aria-current="page"]').innerText()).toBe("Line chart");
-      await side.locator(".ui-subnav a").last().click();
-      await page.waitForURL("**/en/ui/chart/examples");
+      expect(await side.locator('.fibel-subnav [aria-current="page"]').innerText()).toBe("Line chart");
+      await side.locator(".fibel-subnav a").last().click();
+      await page.waitForURL("**/en/ui/charts/dashboards/liquidity");
+      await side.locator('a[href="/en/ui/v2/forms-and-input"]').click();
+      await page.waitForURL("**/en/ui/v2/forms-and-input");
+      expect(await side.locator(".fibel-subnav").count()).toBe(1);
+      expect(await side.locator('.fibel-subnav a[href^="/en/ui/charts/"]').count()).toBe(0);
+      expect(await side.locator('.fibel-subnav a[href$="/input"]').count()).toBe(1);
+      await page.goBack();
+      expect(await side.locator('.fibel-subnav [aria-current="page"]').innerText()).toBe("Liquidity dashboard");
       expect(errors).toEqual([]);
     } finally {
       await page.close();
     }
   }, 60_000);
 
-  test("forms show individual controls before complete examples", async () => {
+  test("a topic shows its components as pictures and leads to each and to the examples", async () => {
     const { page, errors } = await open("/en/ui/v2/forms-and-input");
     try {
       const branch = collections.find((group) => group.topic.slug === "forms-and-input")!;
-      const cards = page.locator(".ui-form-grid .ui-component-card a");
-      expect(await cards.allTextContents()).toEqual(branch.components.map((part) => part.label));
-      expect(await page.locator(".ui-example,iframe").count()).toBe(0);
-      expect(await page.locator(".ui-form-sample input").count()).toBeGreaterThan(8);
-      expect(await page.locator(".ui-subnav a").last().innerText()).toBe("Examples");
+      const cards = page.locator(".ui-component-card a");
+      expect(await cards.allTextContents()).toEqual(branch.groups.flatMap((group) => group.names));
+      expect(await page.locator(".ui-component-sample input").count()).toBeGreaterThan(8);
       await cards.first().click();
       await page.waitForURL("**/en/ui/v2/forms-and-input/input");
       await page.waitForFunction(showcaseMounted);
-      const preview = page.locator(".ui-form-demo");
-      const control = preview.getByRole("textbox", { name: "Project name" });
-      await control.fill("Southwind");
-      await preview.getByText("Code", { exact: true }).click();
-      const code = preview.locator(".ui-preview__code");
-      await code.waitFor();
-      expect(await code.innerText()).toContain("export default function Example()");
-      expect(await code.innerText()).not.toContain(".tsx");
-      expect(await code.getByRole("button").count()).toBe(1);
-      await preview.getByText("Preview", { exact: true }).click();
-      expect(await control.inputValue()).toBe("Southwind");
-      await preview.getByRole("button", { name: "Reset preview" }).click();
-      expect(await control.inputValue()).toBe("");
-      await preview.getByRole("button", { name: /^Variant / }).click();
-      await page.getByRole("menuitemradio", { name: "Password" }).click();
-      await preview.locator("input[type=password]").waitFor();
-      expect(new URL(page.url()).searchParams.get("variant")).toBe("PasswordInput");
-      await page.reload();
-      await preview.locator("input[type=password]").waitFor();
-      await page.locator(".ui-subnav a").last().click();
+      await page.locator(".ui-demo").waitFor();
+      expect(await page.locator(".fibel-subnav a").last().innerText()).toBe("Examples");
+      await page.locator(".fibel-subnav a").last().click();
       await page.waitForURL("**/forms-and-input/examples");
       await page.locator('main a[href="/en/ui/v2/screens/form-detail"]').click();
       await page.waitForURL("**/en/ui/v2/screens/form-detail");
       await page.locator("figure.ui-example").waitFor();
-      expect(await page.locator(".ui-subnav [aria-current=location]").innerText()).toBe("Examples");
+      expect(await page.locator(".fibel-subnav [aria-current=location]").innerText()).toBe("Examples");
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -364,9 +287,7 @@ describe("navigation", () => {
   }, 60_000);
 
   for (const [pageName, url] of [
-    ["input", "/en/ui/v2/forms-and-input/input"],
-    ["live chart", "/en/ui/chart/examples"],
-    ["chart table", "/en/ui/charts/table"],
+    ["chart dashboard", "/en/ui/charts/dashboards/newsletter"],
     ["screen", "/en/ui/v2/screens/form-detail"],
     ["catalog", "/en/ui/content/charts"],
   ] as const) {
@@ -388,7 +309,10 @@ describe("navigation", () => {
         await settled(page);
         expect((await stages.boundingBox())!.width).toBeLessThanOrEqual(390);
         expect(await devices.getByRole("radio", { name: "Smartphone" }).getAttribute("aria-checked")).toBe("true");
-        await panel.getByRole("button", { name: "Code", exact: true }).first().click();
+        await panel
+          .getByRole("button", { name: pageName === "chart dashboard" ? "JSON" : "Code", exact: true })
+          .first()
+          .click();
         await panel.locator(".ui-preview__code").waitFor();
         await stages.waitFor({ state: "hidden" });
         await panel.getByRole("button", { name: "Preview", exact: true }).first().click();
@@ -405,7 +329,7 @@ describe("navigation", () => {
       const page = await browser!.newPage({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
       const errors = pageErrors(page);
       try {
-        for (const path of ["v2/lists-and-tables", "charts/line", "charts/table", "v2/forms-and-input/input"]) {
+        for (const path of ["v2/lists-and-tables", "charts/dashboards/newsletter"]) {
           await page.goto(`${origin}/en/ui/${path}`, { waitUntil: "networkidle" });
           await page.waitForFunction(showcaseMounted);
           if (path === "v2/lists-and-tables") {
@@ -448,33 +372,33 @@ describe("navigation", () => {
     }, 60_000);
   }
 
-  test("a narrow touch preview keeps all six digits inside the input and the props table reachable", async () => {
-    const page = await browser!.newPage({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
+  test("a narrow touch preview keeps all six digits inside the input and shows the props whole", async () => {
+    const page = await browser!.newPage({ viewport: { width: 360, height: 844 }, hasTouch: true, isMobile: true });
     try {
-      await page.goto(origin + "/en/ui/v2/forms-and-input/code-input", { waitUntil: "networkidle" });
+      await page.goto(origin + "/en/ui/stage/code-input", { waitUntil: "networkidle" });
       await page.waitForFunction(showcaseMounted);
       await settled(page);
       const input = page.getByRole("textbox", { name: "Verification code" });
       const last = await page.locator(".k2-code-box").last().boundingBox();
       await page.touchscreen.tap(last!.x + last!.width / 2, last!.y + last!.height / 2);
       expect(await input.evaluate((el) => document.activeElement === el)).toBe(true);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+      await page.goto(origin + "/en/ui/v2/forms-and-input/code-input", { waitUntil: "networkidle" });
+      await page.waitForFunction(showcaseMounted);
       const table = page.locator(".ui-props__scroll").first();
-      await table.focus();
-      expect(await table.evaluate((el) => document.activeElement === el)).toBe(true);
-      await page.keyboard.press("ArrowRight");
-      await page.waitForFunction(() => document.querySelector(".ui-props__scroll")!.scrollLeft > 0);
+      // On a phone each prop is a block of its own: nothing is left to scroll to.
+      expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     } finally {
       await page.close();
     }
   }, 60_000);
 
   test("the SQL example has just the field's focus ring", async () => {
-    const { page, errors } = await open("/en/ui/v2/forms-and-input/code-field");
+    const { page, errors } = await open("/en/ui/stage/code-field");
     try {
       const field = page.getByRole("textbox", { name: "Query" });
-      const keywords = page.locator('.ui-form-live [data-kind="keyword"]');
-      expect(await keywords.allTextContents()).toEqual(["SELECT", "FROM", "ORDER BY"]);
+      const keywords = page.locator('.ui-stage [data-kind="keyword"]');
+      expect(await keywords.allTextContents()).toEqual(["SELECT", "FROM", "LIMIT"]);
       await field.click();
       await settled(page);
       expect(await field.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
@@ -488,123 +412,52 @@ describe("navigation", () => {
     }
   });
 
-  test("the code input takes a click on a digit, keeps the value behind Code and resets each variant", async () => {
-    const { page, errors } = await open("/en/ui/v2/forms-and-input/code-input", 390);
+  test("the code input takes a click on a digit and keeps only the characters it allows", async () => {
+    const { page, errors } = await open("/en/ui/stage/code-input", 390);
     try {
-      const demo = page.locator(".ui-form-demo");
-      const control = demo.getByRole("textbox", { name: "Verification code" });
+      const control = page.getByRole("textbox", { name: "Verification code" });
+      await page.getByText("Type or paste the whole code.", { exact: true }).waitFor();
       await control.click({ position: { x: 16, y: 16 } });
       await page.keyboard.type("12a3456");
       expect(await control.inputValue()).toBe("123456");
-      await demo.getByText("Code", { exact: true }).click();
-      await demo.getByText("Preview", { exact: true }).click();
-      expect(await control.inputValue()).toBe("123456");
-      const reset = demo.getByRole("button", { name: "Reset preview" });
-      await reset.click();
-      expect(await control.inputValue()).toBe("");
-      await demo.getByRole("button", { name: /^Variant / }).click();
-      await page.getByRole("menuitemradio", { name: "Alphanumeric" }).click();
-      const pairing = demo.getByRole("textbox", { name: "Pairing code" });
-      await pairing.click({ position: { x: 16, y: 16 } });
-      await page.keyboard.type("1A2B");
-      expect(await pairing.inputValue()).toBe("1A2B");
-      await reset.click();
-      expect(await pairing.inputValue()).toBe("");
+      await page.getByText("Checking 123456…", { exact: true }).waitFor();
+      await control.press("Backspace");
+      await page.getByText("Type or paste the whole code.", { exact: true }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await page.close();
     }
   });
 
-  test("the example tabs sit on the page and the code lines share one background", async () => {
-    const { page, errors } = await open("/en/ui/v2/forms-and-input/textarea");
+  test("an edited draft reveals the save bar inside its pane, and Discard restores the text", async () => {
+    const { page, errors } = await open("/en/ui/stage/unsaved-bar?variant=nothing-changed", 390);
     try {
-      const demo = page.locator(".ui-form-demo");
-      const transparent = "rgba(0, 0, 0, 0)";
-      expect(await demo.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(transparent);
-      expect(await demo.locator(".ui-preview__bar").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(transparent);
-      await demo.getByText("Code", { exact: true }).click();
-      const code = demo.locator(".ui-preview__code");
-      await code.waitFor();
-      expect(
-        await code
-          .locator("code")
-          .first()
-          .evaluate((el) => getComputedStyle(el).backgroundColor),
-      ).toBe(transparent);
-      expect(await code.innerText()).toContain("export default function Example()");
-      expect(await code.innerText()).not.toContain("Notes.tsx");
-      expect(errors).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  });
-
-  test("all form demos mount and their previews and code fit narrow dark screens", async () => {
-    const { page, errors } = await open("/en/ui/v2/forms-and-input", 390, "dark");
-    try {
-      const hrefs = await page.locator(".ui-form-grid a").evaluateAll((anchors) => anchors.map((a) => (a as HTMLAnchorElement).href));
-      expect(hrefs.length).toBeGreaterThan(20);
-      for (const href of hrefs) {
-        await page.goto(href, { waitUntil: "domcontentloaded" });
-        const demo = page.locator(".ui-form-demo");
-        await page.waitForFunction(showcaseMounted);
-        await demo.locator(".ui-form-live > *").first().waitFor({ state: "attached" });
-        await settled(page);
-        expect(await overflow(page), href).toBeLessThanOrEqual(0);
-        await demo.getByText("Code", { exact: true }).click();
-        await demo.locator(".ui-preview__code").waitFor({ timeout: 5000 });
-        const code = await demo.locator(".ui-preview__code").innerText();
-        expect(code, href).toContain("@k2b/ui/v2");
-        expect(code, href).toContain("export default function Example()");
-        expect(code, href).not.toContain(".tsx");
-        expect(await overflow(page), href).toBeLessThanOrEqual(0);
-        expect(errors, href).toEqual([]);
-      }
-    } finally {
-      await page.close();
-    }
-  }, 150_000);
-  test("a setting fits its pane and an edited draft reveals real save and discard actions", async () => {
-    const { page, errors } = await open("/en/ui/v2/forms-and-input/setting", 390);
-    try {
-      const live = page.locator(".ui-form-live");
-      const label = live.locator(".k2-field-label");
-      const toggle = live.getByRole("switch");
-      await toggle.waitFor();
-      await settled(page);
-      const name = await label.boundingBox();
-      const box = await toggle.boundingBox();
-      expect(name!.width).toBeGreaterThan(80);
-      expect(name!.y + name!.height).toBeLessThanOrEqual(box!.y);
-      await page.goto(origin + "/en/ui/v2/forms-and-input/unsaved-bar");
-      await page.waitForFunction(showcaseMounted);
-      const field = live.getByRole("textbox", { name: "Project" });
+      const field = page.getByRole("textbox", { name: "Name" });
+      expect(await field.inputValue()).toBe("Northwind");
       await field.fill("Northwind Studio");
-      const bar = live.locator('[data-k2-part="UnsavedBar"]');
+      const bar = page.locator('[data-k2-part="UnsavedBar"]');
       await bar.waitFor();
       await settled(page);
-      const region = await live.boundingBox();
-      const actions = await bar.boundingBox();
-      expect(actions!.x).toBeGreaterThanOrEqual(region!.x);
-      expect(actions!.x + actions!.width).toBeLessThanOrEqual(region!.x + region!.width);
+      const box = await bar.boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
       await bar.getByRole("button", { name: "Discard" }).click();
       expect(await field.inputValue()).toBe("Northwind");
       expect(errors).toEqual([]);
     } finally {
       await page.close();
     }
-  }, 40_000);
+  });
   test("groups components by topic with examples at the end of each branch", async () => {
     const page = await browser!.newPage({ javaScriptEnabled: false, viewport: { width: 1440, height: 900 } });
     try {
-      await page.goto(origin + "/en/ui/chart");
+      await page.goto(origin + "/en/ui/charts");
       const groups = page.locator("[data-sidebar] details.group");
-      expect(await groups.locator(":scope > summary").allInnerTexts()).toEqual(["Start", "Components", "PWA", "Chart gallery", "Existing"]);
+      expect(await groups.locator(":scope > summary").allInnerTexts()).toEqual(["Start", "Components", "PWA", "Existing"]);
       const components = groups.filter({ has: page.locator("summary", { hasText: "Components" }) });
       expect(await components.locator("a.fibel-sidebar-link").allInnerTexts()).toEqual([
-        "Charts",
         ...topics.map((topic) => topic.parsed.title),
+        "Charts",
         "All examples",
       ]);
     } finally {
@@ -614,12 +467,66 @@ describe("navigation", () => {
 });
 
 describe("iPad showcase", () => {
+  test("saved iPad links open the same workflow in the article and in a standalone window", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1180, height: 820 }, reducedMotion: "reduce" });
+    const errors = pageErrors(page);
+    try {
+      for (const [old, current] of [
+        ["retouren", "returns"],
+        ["empfang", "reception"],
+        ["einlass", "admission"],
+        ["rundgang", "inspection"],
+        ["bon", "order"],
+      ]) {
+        const response = await app.fetch(new Request(`${origin}/en/ui/pwa/examples?flow=${old}`));
+        expect(await response.text()).toContain(`/assets/pwa/flows.html#${current}`);
+      }
+      await page.goto(origin + "/en/ui/pwa/examples?flow=empfang");
+      const frame = page.frameLocator(".ui-pwa iframe");
+      await frame.locator("#pageTitle").waitFor();
+      expect(await page.locator(".ui-pwa iframe").getAttribute("data-scene")).toBe("reception");
+      expect(new URL(page.url()).search).toBe("?flow=reception");
+      await page.goto(origin + "/assets/pwa/flows.html#einlass");
+      await page.getByRole("heading", { name: "Admission", level: 1 }).waitFor();
+      await page.goto(origin + "/assets/pwa/showcase.html#bauplan");
+      await page.getByRole("heading", { name: "Implementation notes", level: 1 }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Back and Forward restore a person and the selection in the standalone list", async () => {
+    const page = await browser!.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+    const errors = pageErrors(page);
+    try {
+      await page.goto(origin + "/assets/pwa/showcase.html#list");
+      const selected = page.getByRole("checkbox", { name: "Lina Vogt", exact: true });
+      await selected.tap();
+      await page.getByRole("button", { name: "Details for Lina Vogt" }).tap();
+      const detail = page.getByRole("heading", { level: 1, name: "Detail" });
+      await detail.waitFor();
+      const address = page.url();
+      expect(new URL(address).hash).toMatch(/^#detail-person-\d+$/);
+      await page.goBack();
+      await selected.waitFor();
+      expect(await selected.isChecked()).toBe(true);
+      expect(new URL(page.url()).hash).toBe("#list");
+      await page.goForward();
+      await detail.waitFor();
+      expect(page.url()).toBe(address);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("signature strokes added after a device switch stay visible on return", async () => {
     const wide = { width: 1180, height: 820 };
     const narrow = { width: 390, height: 844 };
     const page = await browser!.newPage({ viewport: wide, hasTouch: true });
     const errors = pageErrors(page);
-    const pad = page.locator("#ink");
+    const pad = page.locator(".k2-signature-pad > svg");
     const resize = async (size: typeof wide) => {
       await page.setViewportSize(size);
       await settled(page);
@@ -645,6 +552,7 @@ describe("iPad showcase", () => {
       });
     try {
       await page.goto(origin + "/assets/pwa/showcase.html#signatureinput");
+      await page.getByRole("button", { name: "Sign", exact: true }).tap();
       await pad.waitFor();
       await settled(page);
       await draw(0.22, 0.55);
@@ -657,7 +565,7 @@ describe("iPad showcase", () => {
       await draw(0.8, 0.65);
       await resize(narrow);
       expect(await strokes()).toEqual([true, true, true]);
-      const undo = page.getByRole("button", { name: "Letzten Strich zurücknehmen" });
+      const undo = page.getByRole("button", { name: "Undo last stroke" });
       await undo.tap();
       await undo.tap();
       await settled(page);
@@ -673,17 +581,97 @@ describe("iPad showcase", () => {
     const page = await browser!.newPage({ viewport: { width: 820, height: 1180 }, hasTouch: true });
     page.setDefaultTimeout(7500);
     try {
-      await page.route("**/assets/pwa/showcase.js", (route) => route.abort(), { times: 1 });
+      await page.route("**/assets/generated/pwa/touch.js", (route) => route.abort(), { times: 1 });
       await page.goto(origin + "/assets/pwa/showcase.html#list");
-      await page.getByRole("link", { name: "Neu laden" }).tap();
+      await page.getByRole("link", { name: "Reload" }).tap();
       await page.getByRole("heading", { name: "List", level: 1 }).waitFor();
-      await page.getByRole("button", { name: "Menü öffnen" }).tap();
-      await page.getByRole("dialog", { name: "Menü" }).waitFor();
+      await page.getByRole("button", { name: "Open menu" }).tap();
+      await page.getByRole("dialog", { name: "Menu" }).waitFor();
       expect(await page.locator("#startup").count()).toBe(0);
     } finally {
       await page.close();
     }
   }, 30_000);
+
+  test("the iPad menu changes the Fibel page, direct link and source together", async () => {
+    const { page, errors } = await open("/en/ui/pwa?component=table");
+    const frame = page.frameLocator(".ui-pwa iframe");
+    try {
+      for (const [label, path, title, source, target] of [
+        ["Examples", "/en/ui/pwa/examples", "Returns", "function Returns", "flows.html#returns"],
+        ["Components", "/en/ui/pwa", "List", "function People", "showcase.html#list"],
+      ]) {
+        await frame.getByRole("button", { name: "Open menu" }).click();
+        await frame.getByRole("link", { name: label, exact: true }).click();
+        await frame.getByRole("heading", { name: title, level: 1, exact: true }).waitFor();
+        expect(page.url()).toBe(origin + path);
+        expect(await page.locator(".ui-preview__open").getAttribute("href")).toEndWith("/assets/pwa/" + target);
+        await page.locator(".ui-pwa .ui-preview__tabs").getByText("Code", { exact: true }).click();
+        expect(await page.locator(".ui-pwa .ui-preview__code").innerText()).toContain(source);
+        await page.reload();
+        await frame.getByRole("heading", { name: title, level: 1, exact: true }).waitFor();
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Code follows the iPad menu, preserves a normal draft and ends a hidden guest visit", async () => {
+    const { page, errors } = await open("/en/ui/pwa");
+    const frame = page.frameLocator(".ui-pwa iframe");
+    const tab = (name: string) => page.locator(".ui-pwa .ui-preview__tabs").getByText(name, { exact: true }).click();
+    const code = page.locator(".ui-pwa .ui-preview__code");
+    const choose = async (label: string) => {
+      await frame.getByRole("button", { name: "Open menu" }).click();
+      await frame.locator("#query").fill(label);
+      await frame.locator("#query").press("Enter");
+    };
+    try {
+      const lina = frame.getByRole("checkbox", { name: "Lina Vogt", exact: true });
+      await lina.check();
+      await tab("Code");
+      expect(await code.innerText()).toContain("createCollectionSelection");
+      expect(await code.innerText()).toContain("@k2b/ui/v2");
+      await code.getByRole("button").waitFor();
+      await tab("Preview");
+      expect(await lina.isChecked()).toBe(true);
+      for (const [title, snippet] of [
+        ["Bar", "<Bar"],
+        ["Stepper", "function Stepper"],
+        ["Summary", "function Summary"],
+      ]) {
+        await choose(title);
+        await frame.getByRole("heading", { name: title, exact: true }).waitFor();
+        await tab("Code");
+        expect(await code.innerText()).toContain(snippet);
+        await tab("Preview");
+      }
+      await choose("SignatureInput");
+      await frame.getByRole("button", { name: "Sign", exact: true }).waitFor();
+      await tab("Code");
+      expect(await code.innerText()).toContain("<SignatureInput");
+      expect(await code.innerText()).not.toContain("createCollectionSelection");
+      await tab("Preview");
+      // Start the guest visit online, including in an isolated WebKit container.
+      // The visit tests exercise the separate path where the network drops.
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+      });
+      await page.goto(origin + "/en/ui/pwa/examples?flow=reception");
+      await frame.getByRole("button", { name: "Save rejected" }).click();
+      await frame.getByRole("button", { name: "Sign", exact: true }).click();
+      await frame.locator(".k2-signature-pad").waitFor();
+      await tab("Code");
+      expect(await code.innerText()).toContain("function Reception");
+      await tab("Preview");
+      await frame.getByText("Session ended.", { exact: true }).waitFor();
+      expect(await frame.locator(".k2-signature, .k2-signature-pad").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
   for (const [width, height] of [
     [1180, 820],
@@ -709,7 +697,7 @@ describe("iPad showcase", () => {
         await settled(page);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         expect(await frame.locator("body").getAttribute("data-theme")).toBe(width === 768 ? "dark" : "light");
-        const drawer = frame.locator('#dock [data-cmd="drawer"]');
+        const drawer = frame.getByRole("button", { name: "Open menu" });
         const area = await drawer.boundingBox();
         const host = await page.locator(".ui-pwa iframe").boundingBox();
         expect(area!.width).toBeGreaterThanOrEqual(44);
@@ -721,40 +709,42 @@ describe("iPad showcase", () => {
         expect(host!.height).toBeLessThan(height - 120);
         expect(area!.y).toBeGreaterThan(host!.y + host!.height - 125);
         expect(area!.x - host!.x).toBeLessThan(45);
-        const row = frame.locator("#people .personRow").first();
+        const row = frame.getByRole("checkbox", { name: "Lina Vogt", exact: true });
         await row.tap();
-        expect(await row.getAttribute("aria-checked")).toBe("true");
+        expect(await row.isChecked()).toBe(true);
         expect(await frame.locator("#pageTitle").innerText()).toBe("List");
         const devices = page.getByRole("radiogroup", { name: "Preview device" });
         await devices.getByRole("radio", { name: "Smartphone" }).tap();
         await settled(page);
         expect((await page.locator(".ui-pwa iframe").boundingBox())!.width).toBeLessThanOrEqual(390);
-        expect(await row.getAttribute("aria-checked")).toBe("true");
+        expect(await row.isChecked()).toBe(true);
         await devices.getByRole("radio", { name: "Browser" }).tap();
-        expect(await row.getAttribute("aria-checked")).toBe("true");
+        expect(await row.isChecked()).toBe(true);
         await devices.getByRole("radio", { name: "Tablet" }).tap();
-        expect(await row.getAttribute("aria-checked")).toBe("true");
-        await frame.locator('#people [data-cmd^="person:"]').first().tap();
+        expect(await row.isChecked()).toBe(true);
+        await frame.getByRole("button", { name: "Details for Lina Vogt" }).tap();
         await frame.getByRole("heading", { level: 1, name: "Detail" }).waitFor();
-        await frame.locator('#dock [data-cmd="back"]').tap();
+        await frame.getByRole("button", { name: "Back", exact: true }).tap();
         await frame.getByRole("heading", { level: 1, name: "List" }).waitFor();
         await drawer.tap();
         await frame.locator("#query").fill("SignatureInput");
         await frame.locator("#query").press("Enter");
-        await frame.locator("#ink").waitFor();
+        const sign = frame.getByRole("button", { name: "Sign", exact: true });
+        await sign.waitFor();
         await page.waitForURL("**/en/ui/pwa?component=signatureinput");
         expect(await page.locator(".ui-preview__open").getAttribute("href")).toEndWith("/assets/pwa/showcase.html#signatureinput");
         await page.reload();
-        await frame.locator("#ink").waitFor();
-        const ink = await frame.locator("#ink").boundingBox();
+        await sign.tap();
+        await frame.locator(".k2-signature-pad > svg").waitFor();
+        const ink = await frame.locator(".k2-signature-pad > svg").boundingBox();
         await page.mouse.move(ink!.x + 20, ink!.y + 30);
         await page.mouse.down();
         await page.mouse.move(ink!.x + 70, ink!.y + 60, { steps: 5 });
         await page.mouse.up();
-        await frame.locator("#ink path").waitFor();
+        await frame.locator(".k2-signature-pad > svg path").waitFor();
         await devices.getByRole("radio", { name: "Smartphone" }).tap();
         await settled(page);
-        expect(await frame.locator("#ink path").count()).toBeGreaterThan(0);
+        expect(await frame.locator(".k2-signature-pad > svg path").count()).toBeGreaterThan(0);
         expect(remote).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
@@ -766,7 +756,8 @@ describe("iPad showcase", () => {
     const { page, errors } = await open("/en/ui/pwa/components");
     page.setDefaultTimeout(8000);
     try {
-      expect(await page.locator("[data-sidebar] details.group[open] > summary").allInnerTexts()).toEqual(["Start", "PWA"]);
+      expect(await page.locator("[data-sidebar] details.group[open] > summary").allInnerTexts()).toEqual(["Start", "Components", "PWA"]);
+      expect(await page.locator("[data-sidebar] .fibel-subnav a").allInnerTexts()).toEqual(["Component index", "Examples"]);
       const links = page.locator(".ui-pwa-links a");
       expect(await links.allTextContents()).toHaveLength(pwa.catalog.length);
       await links.filter({ has: page.locator("strong", { hasText: /^Lookup$/ }) }).click();
@@ -777,7 +768,7 @@ describe("iPad showcase", () => {
         await frame.locator("body").evaluate((body, slug) => {
           body.ownerDocument.defaultView!.location.hash = slug;
         }, entry.slug);
-        await frame.locator("#demo-" + entry.id).waitFor();
+        await frame.locator("#demo-" + entry.id + " #pageTitle").waitFor();
         expect(await frame.locator("#pageTitle").innerText()).toBe(entry.title);
       }
       await page.goto(origin + "/en/ui/pwa?component=detail-person-1");
@@ -785,9 +776,9 @@ describe("iPad showcase", () => {
       expect(await page.locator(".ui-pwa iframe").getAttribute("data-scene")).toBe("detail-person-1");
       for (const [name] of pwa.flows) {
         await page.goto(`${origin}/en/ui/pwa/examples?flow=${name}`);
-        await frame.locator("#view > *").first().waitFor();
+        await frame.locator("#pageTitle").waitFor();
         expect(await page.locator('.ui-pwa-flows [aria-current="page"]').getAttribute("data-flow")).toBe(name);
-        expect(await page.locator(".ui-pwa iframe").getAttribute("data-scene")).toBe(name === "bon" ? "cafe" : name);
+        expect(await page.locator(".ui-pwa iframe").getAttribute("data-scene")).toBe(name === "order" ? "cafe" : name);
       }
       expect(errors).toEqual([]);
     } finally {
@@ -797,7 +788,7 @@ describe("iPad showcase", () => {
 });
 
 describe("phone and dark", () => {
-  for (const path of ["/en/ui", "/en/ui/chart", "/en/ui/v2/lists-and-tables", "/en/ui/v2/screens", "/en/ui/v2/rules"])
+  for (const path of ["/en/ui", "/en/ui/charts", "/en/ui/v2/lists-and-tables", "/en/ui/v2/screens", "/en/ui/v2/rules"])
     test(`${path} fits 390 px, folds On this page under the lead`, async () => {
       const { page, errors } = await open(path, 390);
       try {
@@ -810,8 +801,8 @@ describe("phone and dark", () => {
       }
     }, 60_000);
 
-  test("the chart's stage follows the dark theme", async () => {
-    const { page, errors } = await open("/en/ui/chart/examples", 1440, "dark");
+  test("a dashboard's stage follows the dark theme", async () => {
+    const { page, errors } = await open("/en/ui/charts/dashboards/newsletter", 1440, "dark");
     try {
       expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(true);
       const bar = page.locator(".ui-preview__bar");
@@ -835,7 +826,7 @@ describe.if(Boolean(shots))("pictures for the mockup comparison", () => {
     ["overview", "/en/ui"],
     ["pwa", "/en/ui/pwa"],
     ["pwa-flows", "/en/ui/pwa/examples"],
-    ["chart", "/en/ui/chart"],
+    ["chart", "/en/ui/charts"],
     ["topic", "/en/ui/v2/lists-and-tables"],
     ["forms", "/en/ui/v2/forms-and-input"],
     ["input", "/en/ui/v2/forms-and-input/input"],

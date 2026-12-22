@@ -240,7 +240,7 @@ A mockup ports mechanically when it already speaks the library's language.
   each with a title of a few words (at most 60 characters) and at most one
   sentence (at most 160). Where the gallery reads a `captions.txt`, it is
   one block per frame, blocks split by a blank line:
-  `01-list: Liste heute` on the first line, the sentence on the second.
+  `01-list: List today` on the first line, the sentence on the second.
 
 Start from the kit beside the skill, not from an empty file:
 

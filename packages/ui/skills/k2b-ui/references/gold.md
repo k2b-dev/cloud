@@ -23,7 +23,7 @@ decides.
    one exists (a small chart beside it: about 32 px high in a list column,
    up to 56 px in a statement across the page); no chart that answers
    nothing. When its data failed to load
-   it says so ("–", "Stand unbekannt"), never an old number.
+   it says so ("–", "State unknown"), never an old number.
 3. **Identity.** The app's colour where it means something (hero, the
    open object's tinted head, the selected row, the active nav entry);
    every thing has its sign (a mark in its kind's colour, a person's
@@ -163,12 +163,12 @@ and preview) and the edge on the open row.
 ![Mail mailbox at 1440 px](../gold/mail-mailbox-1440.png)
 ![Mail mailbox at 390 px](../gold/mail-mailbox-390.png)
 
-- **The hero answers the question.** "5 brauchen dich heute" with the
+- **The hero answers the question.** "5 need you today" with the
   incoming mail of 14 days as a small chart. That is the first thing the
   eye lands on, and it is a number the person acts on.
 - **Rows carry identity and only the exceptions.** An avatar in the
   sender's colour, a bold name for unread mail, a quiet preview, and a
-  word at the end only where it matters ("Wartet 2 T.", "Entwurf").
+  word at the end only where it matters ("Waiting 2 days", "Draft").
 - **The open item has a tinted head with facts.** State, assignee, link
   and tags stand as label and value pairs, with the actions in reach. The
   AI summary and the internal note are quiet toned boxes, not cards in
@@ -184,7 +184,7 @@ and preview) and the edge on the open row.
   as one connected choice. The page reads in seconds.
 - **The default is one connected row of choices with hints.** Exceptions
   per group are one quiet line with a link, not a second form.
-- **The side column earns its place.** "Zuletzt geändert" says who changed
+- **The side column earns its place.** "Recently changed" says who changed
   what and when; sections are split by one line, and nothing is boxed.
 
 ### A note: room for the content, one floating tool

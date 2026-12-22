@@ -14,12 +14,14 @@ const { v1Pointer } = await import("./v1-pointers");
 
 describe("recipes", () => {
   test("every screen has a home in exactly one topic and each child page has its own address", async () => {
-    const { collections, uiBranches } = await import("../showcase/collections");
+    const { collections, chartLinks } = await import("../showcase/collections");
     const assigned = collections.flatMap((group) => group.examples.map((screen) => screen.recipe));
     expect(assigned.sort()).toEqual([...recipeNames].sort());
-    const children = uiBranches.flatMap((branch) => branch.children.map((item) => item.href));
+    const children = [
+      ...chartLinks.map((link) => link.href),
+      ...collections.flatMap(({ components, examplesHref }) => [...components.map((item) => item.href), examplesHref]),
+    ];
     expect(new Set(children).size).toBe(children.length);
-    for (const branch of uiBranches) expect(branch.children.at(-1)?.label).toBe("Examples");
     for (const group of collections) {
       expect(group.examples.length).toBeGreaterThan(0);
       expect(group.components.length).toBeGreaterThan(0);

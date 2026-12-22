@@ -32,13 +32,13 @@ afterAll(async () => {
 });
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const receipt = (page: Page, id: string) => page.locator(`a[href="#/belege/${id}"]:visible`);
-const links = (page: Page) => page.locator('a[href^="#/belege/"]:visible');
+const receipt = (page: Page, id: string) => page.locator(`a[href="#/receipts/${id}"]:visible`);
+const links = (page: Page) => page.locator('a[href^="#/receipts/"]:visible');
 const count = (page: Page, text: string) =>
-  page.getByRole("group", { name: "Filter" }).getByText(text, { exact: true }).locator("visible=true");
+  page.getByRole("group", { name: "Filters" }).getByText(text, { exact: true }).locator("visible=true");
 const group = (page: Page, name: string) => page.locator("[data-group][data-virtual-index]:visible").filter({ has: button(page, name) });
 const headers = (page: Page) => page.getByRole("columnheader").allTextContents();
-const retry = (page: Page) => button(page, "Erneut versuchen");
+const retry = (page: Page) => button(page, "Retry");
 const viewport = (page: Page, width: number) => page.locator(width < 660 ? ".k2-pane > .k2-scroll" : ".k2-table-scroll");
 
 async function checkGroup(page: Page, name: string, total: string, gross: string) {
@@ -65,7 +65,7 @@ async function example(scene: keyof typeof states | "", width: number, exercise:
     await page.route("https://example.test/**", (route) =>
       route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${css}
+        body: `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${css}
         html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }
         .ti { display: inline-block; width: 1em; height: 1em; }
         </style></head><body class="k2-ui" data-theme="${phone ? "dark" : "light"}"><div id="root" data-scene="${scene}">${server.html}</div></body></html>`,
@@ -74,9 +74,9 @@ async function example(scene: keyof typeof states | "", width: number, exercise:
     await page.goto(`https://example.test/recipe?state=${scene}`);
     // Both server forms contain just the first page. Its last group continues on the next page.
     expect(await links(page).count()).toBe(18);
-    expect(await headers(page)).toEqual(phone ? [] : ["Beleg", "Gegenseite", "Fällig", "Status", "Brutto"]);
-    expect(await count(page, "112 Belege").count()).toBe(1);
-    await checkGroup(page, "Nächste 7 Tage", "15", "10.399,65 €");
+    expect(await headers(page)).toEqual(phone ? [] : ["Receipt", "Counterparty", "Due", "Status", "Gross"]);
+    expect(await count(page, "112 receipts").count()).toBe(1);
+    await checkGroup(page, "Next 7 days", "15", "€10,399.65");
     await hydrate(page);
     expect(await describeV2Page(page, "#root")).not.toContain("Problems");
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
@@ -93,35 +93,35 @@ for (const width of [1440, 390]) {
     () =>
       example("", width, async (page) => {
         expect(await page.locator('[data-k2-part="Tabs"]').count()).toBe(0);
-        await count(page, "112 Belege").waitFor({ state: "visible" });
-        await checkGroup(page, "Überfällig", "4", "1.886,40 €");
-        await checkGroup(page, "Heute", "3", "5.112,50 €");
-        const total = group(page, "Überfällig").getByText("1.886,40 €", { exact: true });
+        await count(page, "112 receipts").waitFor({ state: "visible" });
+        await checkGroup(page, "Overdue", "4", "€1,886.40");
+        await checkGroup(page, "Today", "3", "€5,112.50");
+        const total = group(page, "Overdue").getByText("€1,886.40", { exact: true });
         const end = await total.evaluate((el) => {
           const row = el.closest("[data-group]")!;
           return row.getBoundingClientRect().right - el.getBoundingClientRect().right;
         });
         expect(end).toBeGreaterThanOrEqual(8);
         expect(end).toBeLessThanOrEqual(24);
-        const first = receipt(page, "RE-2026-1840");
+        const first = receipt(page, "IN-2026-1840");
         const entry = width === 390 ? page.getByRole("listitem") : page.getByRole("row");
         const row = entry.filter({ has: first });
-        expect(await row.textContent()).toContain("Falk & Söhne");
-        expect(await row.textContent()).toContain("1.240 €");
-        expect(await row.textContent()).toContain(width === 390 ? "Offen · 12.12." : "12.12.2026");
+        expect(await row.textContent()).toContain("Falk & Sons");
+        expect(await row.textContent()).toContain("€1,240");
+        expect(await row.textContent()).toContain(width === 390 ? "Open · 12 Dec" : "12 Dec 2026");
         const search = page.getByRole("searchbox");
         await search.fill("Falk");
-        await count(page, "10 von 112").waitFor();
-        await checkGroup(page, "Später", "8", "10.228 €");
-        await search.fill("GS-2026-1729");
-        await receipt(page, "GS-2026-1729").waitFor();
-        await checkGroup(page, "Später", "1", "247,90 €");
-        await search.fill("Nichts gefunden");
-        await count(page, "0 von 112").waitFor();
+        await count(page, "10 of 112").waitFor();
+        await checkGroup(page, "Later", "8", "€10,228");
+        await search.fill("CN-2026-1729");
+        await receipt(page, "CN-2026-1729").waitFor();
+        await checkGroup(page, "Later", "1", "€247.90");
+        await search.fill("Nothing found");
+        await count(page, "0 of 112").waitFor();
         await page.setViewportSize({ width: width === 390 ? 1440 : 390, height: 720 });
         await settled(page);
-        expect(await count(page, "0 von 112").count()).toBe(1);
-        await button(page, "setz Suche und Filter zurück").click();
+        expect(await count(page, "0 of 112").count()).toBe(1);
+        await button(page, "reset search and filters").click();
         await first.waitFor();
         expect(await search.evaluate((node) => node === document.activeElement)).toBe(true);
       }),
@@ -144,28 +144,28 @@ for (const width of [1440, 390]) {
           return (await (desktop ? header.locator("td") : header).boundingBox())!;
         };
         expect(await view.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-        const box = await groupBox("Überfällig");
+        const box = await groupBox("Overdue");
         expect(box.y).toBeCloseTo(await top());
-        const third = page.getByRole(desktop ? "row" : "listitem").filter({ has: receipt(page, "RE-2026-1838") });
+        const third = page.getByRole(desktop ? "row" : "listitem").filter({ has: receipt(page, "IN-2026-1838") });
         expect((await third.boundingBox())!.y).toBeCloseTo(box.y + box.height);
         await view.evaluate((element) => {
           element.scrollTop = 350;
         });
         await settled(page);
-        expect((await groupBox("Heute")).y).toBeCloseTo(await top());
-        await button(page, "Heute").press("Space");
-        expect(await receipt(page, "RE-2026-1835").count()).toBe(0);
-        const link = receipt(page, "RE-2026-1832");
+        expect((await groupBox("Today")).y).toBeCloseTo(await top());
+        await button(page, "Today").press("Space");
+        expect(await receipt(page, "IN-2026-1835").count()).toBe(0);
+        const link = receipt(page, "IN-2026-1832");
         await link.focus();
         const before = await view.evaluate((element) => element.scrollTop);
         await link.press("Enter");
         const detail = page.getByRole("dialog");
-        await detail.getByText("Möbelwerk West").waitFor();
-        expect(new URL(page.url()).hash).toBe("#/belege/RE-2026-1832");
+        await detail.getByText("West Furniture").waitFor();
+        expect(new URL(page.url()).hash).toBe("#/receipts/IN-2026-1832");
         await page.goBack();
         await detail.waitFor({ state: "hidden" });
         await settled(page);
-        expect(await button(page, "Heute").getAttribute("aria-expanded")).toBe("false");
+        expect(await button(page, "Today").getAttribute("aria-expanded")).toBe("false");
         expect(await view.evaluate((element) => element.scrollTop)).toBe(before);
         expect(await link.evaluate((node) => node === document.activeElement)).toBe(true);
       }),
@@ -177,16 +177,16 @@ for (const width of [1440, 390]) {
     () =>
       example("pageError", width, async (page) => {
         await retry(page).waitFor();
-        await checkGroup(page, "Nächste 7 Tage", "15", "10.399,65 €");
-        expect(await receipt(page, "RE-2026-1823").count()).toBe(1);
-        expect(await receipt(page, "RE-2026-1824").count()).toBe(0);
-        await count(page, "112 Belege").waitFor({ state: "visible" });
+        await checkGroup(page, "Next 7 days", "15", "€10,399.65");
+        expect(await receipt(page, "IN-2026-1823").count()).toBe(1);
+        expect(await receipt(page, "IN-2026-1824").count()).toBe(0);
+        await count(page, "112 receipts").waitFor({ state: "visible" });
         if (width === 390) await retry(page).tap();
         else await retry(page).press("Enter");
-        await receipt(page, "RE-2026-1824").waitFor();
-        await checkGroup(page, "Nächste 7 Tage", "15", "10.399,65 €");
-        await checkGroup(page, "Später", "90", "76.068,70 €");
-        expect(await receipt(page, "RE-2026-1823").count()).toBe(1);
+        await receipt(page, "IN-2026-1824").waitFor();
+        await checkGroup(page, "Next 7 days", "15", "€10,399.65");
+        await checkGroup(page, "Later", "90", "€76,068.70");
+        expect(await receipt(page, "IN-2026-1823").count()).toBe(1);
         expect(await retry(page).count()).toBe(0);
       }),
     15000,
@@ -199,36 +199,36 @@ test(
     example("sticky", 1440, async (page) => {
       await button(page, "Filter").click();
       await page.getByRole("menuitem", { name: "Status" }).click();
-      await page.getByRole("option", { name: "Offen" }).click();
+      await page.getByRole("option", { name: "Open" }).click();
       await page.keyboard.press("Escape");
-      await count(page, "68 von 112").waitFor();
-      await checkGroup(page, "Überfällig", "3", "1.496,90 €");
+      await count(page, "68 of 112").waitFor();
+      await checkGroup(page, "Overdue", "3", "€1,496.90");
       await button(page, "Filter").click();
-      await page.getByRole("menuitem", { name: "Betrag" }).click();
-      const lower = page.getByLabel(/^Von/);
+      await page.getByRole("menuitem", { name: "Amount" }).click();
+      const lower = page.getByLabel(/^From/);
       await lower.fill("500");
       await lower.press("Enter");
       await page.keyboard.press("Escape");
-      await count(page, "22 von 112").waitFor();
-      await checkGroup(page, "Später", "17", "36.002 €");
+      await count(page, "22 of 112").waitFor();
+      await checkGroup(page, "Later", "17", "€36,002");
       await page.waitForURL((url) => url.searchParams.get("amount") === "500..");
       expect(new URL(page.url()).searchParams.get("state")).toBe("sticky");
       await page.reload();
       await hydrate(page);
-      await count(page, "22 von 112").waitFor();
-      await checkGroup(page, "Nächste 7 Tage", "3", "6.545,50 €");
-      await button(page, "Filter Betrag entfernen").click();
-      await count(page, "68 von 112").waitFor();
-      await button(page, "Zurücksetzen").click();
-      await count(page, "112 Belege").waitFor();
+      await count(page, "22 of 112").waitFor();
+      await checkGroup(page, "Next 7 days", "3", "€6,545.50");
+      await button(page, "Remove filter Amount").click();
+      await count(page, "68 of 112").waitFor();
+      await button(page, "Reset").click();
+      await count(page, "112 receipts").waitFor();
     }),
   15000,
 );
 
 test("a slow receipt sort retains the group, rows and focus through failure and retries the requested order", () =>
   example("sortError", 1440, async (page) => {
-    const table = page.getByRole("table", { name: "Alle Belege" });
-    const sort = table.getByRole("button", { name: "Brutto", exact: true });
+    const table = page.getByRole("table", { name: "All receipts" });
+    const sort = table.getByRole("button", { name: "Gross", exact: true });
     const before = await links(page).first().getAttribute("href");
     const url = page.url();
     await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });
@@ -236,10 +236,10 @@ test("a slow receipt sort retains the group, rows and focus through failure and 
     await sort.press("Enter");
     await page.clock.runFor(250);
     expect(await sort.getAttribute("data-sorting")).toBe("");
-    expect(await table.locator("th[aria-sort]").textContent()).toBe("Fällig");
+    expect(await table.locator("th[aria-sort]").textContent()).toBe("Due");
     expect(await table.locator("tr[data-loading]").count()).toBe(0);
     expect(await links(page).first().getAttribute("href")).toBe(before);
-    await checkGroup(page, "Nächste 7 Tage", "15", "10.399,65 €");
+    await checkGroup(page, "Next 7 days", "15", "€10,399.65");
     await page.clock.runFor(350);
     await page.clock.resume();
     await retry(page).waitFor();
@@ -249,38 +249,35 @@ test("a slow receipt sort retains the group, rows and focus through failure and 
     expect(page.url()).toBe(url);
     await retry(page).press("Enter");
     await page.waitForURL((url) => url.searchParams.get("sort") === "amount.desc");
-    expect(await table.locator('th[aria-sort="descending"]').textContent()).toBe("Brutto");
+    expect(await table.locator('th[aria-sort="descending"]').textContent()).toBe("Gross");
     expect(await retry(page).count()).toBe(0);
-    await checkGroup(page, "Nächste 7 Tage", "15", "10.399,65 €");
+    await checkGroup(page, "Next 7 days", "15", "€10,399.65");
   }));
 
 test(
   "group by kind or person, then sort the ungrouped ledger and reveal its hidden sort column",
   () =>
     example("", 1440, async (page) => {
-      await button(page, "Gruppierung: Fälligkeit").click();
-      await page.getByRole("menuitemradio", { name: "Belegart" }).click();
-      await checkGroup(page, "Gutschrift", "13", "8.148,10 €");
-      await checkGroup(page, "Rechnung", "99", "85.319,15 €");
-      await button(page, "Gruppierung: Belegart").click();
-      await page.getByRole("menuitemradio", { name: "Gegenseite" }).click();
-      await checkGroup(page, "Antiquariat Nord", "9", "1.953 €");
-      await checkGroup(page, "Atelier Sand", "10", "2.164 €");
-      await button(page, "Gruppierung: Gegenseite").click();
-      await page.getByRole("menuitemradio", { name: "Keine Gruppen" }).click();
-      await page
-        .getByRole("columnheader", { name: /Brutto/ })
-        .getByRole("button")
-        .click();
-      await receipt(page, "RE-2026-1739").waitFor();
-      expect(await links(page).first().getAttribute("href")).toBe("#/belege/RE-2026-1739");
+      await button(page, "Group: Due date").click();
+      await page.getByRole("menuitemradio", { name: "Receipt type" }).click();
+      await checkGroup(page, "Credit note", "13", "€8,148.10");
+      await checkGroup(page, "Invoice", "99", "€85,319.15");
+      await button(page, "Group: Receipt type").click();
+      await page.getByRole("menuitemradio", { name: "Counterparty" }).click();
+      await checkGroup(page, "Cherry family", "9", "€4,437");
+      await checkGroup(page, "Clara Brandt", "9", "€17,208");
+      await button(page, "Group: Counterparty").click();
+      await page.getByRole("menuitemradio", { name: "No groups" }).click();
+      await page.getByRole("columnheader", { name: /Gross/ }).getByRole("button").click();
+      await receipt(page, "IN-2026-1739").waitFor();
+      expect(await links(page).first().getAttribute("href")).toBe("#/receipts/IN-2026-1739");
       expect(await page.locator("[data-group][data-virtual-index]:visible").count()).toBe(0);
-      await button(page, "Spalten").click();
-      await page.getByRole("checkbox", { name: "Brutto" }).uncheck();
-      await button(page, "Fertig").click();
-      expect(await headers(page)).not.toContain("Brutto");
-      await button(page, "Sortierte Spalte Brutto einblenden").click();
-      expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Brutto");
+      await button(page, "Columns").click();
+      await page.getByRole("checkbox", { name: "Gross" }).uncheck();
+      await button(page, "Done").click();
+      expect(await headers(page)).not.toContain("Gross");
+      await button(page, "Show sorted column Gross").click();
+      expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Gross");
       expect(await storedCookie(page, "k2_table_layouts")).toBeUndefined();
     }),
   15000,
@@ -292,8 +289,8 @@ for (const width of [320, 390, 700]) {
     () =>
       example("", width, async (page) => {
         const filter = button(page, "Filter");
-        const total = count(page, "112 Belege");
-        const grouping = button(page, "Gruppierung: Fälligkeit");
+        const total = count(page, "112 receipts");
+        const grouping = button(page, "Group: Due date");
         await grouping.waitFor();
         const [input, funnel, number, choice] = await Promise.all(
           [page.getByRole("searchbox"), filter, total, grouping].map((target) => target.boundingBox()),
@@ -318,16 +315,16 @@ for (const width of [320, 390, 700]) {
           ).toBe(true);
         }
         await grouping.tap();
-        await page.getByRole("menuitemradio", { name: "Keine Gruppen" }).tap();
-        await button(page, "Gruppieren").waitFor();
+        await page.getByRole("menuitemradio", { name: "No groups" }).tap();
+        await button(page, "Group by").waitFor();
         expect(new URL(page.url()).searchParams.get("group")).toBe("none");
         await page.getByRole("searchbox").fill("Falk");
-        await count(page, "10 von 112").waitFor();
+        await count(page, "10 of 112").waitFor();
         await settled(page);
         expect(await page.getByRole("searchbox").evaluate((field) => field.clientWidth >= field.scrollWidth)).toBe(true);
-        await button(page, "Gruppieren").tap();
-        await page.getByRole("menuitemradio", { name: "Fälligkeit" }).tap();
-        await checkGroup(page, "Später", "8", "10.228 €");
+        await button(page, "Group by").tap();
+        await page.getByRole("menuitemradio", { name: "Due date" }).tap();
+        await checkGroup(page, "Later", "8", "€10,228");
         expect(await page.getByRole("searchbox").inputValue()).toBe("Falk");
       }),
     20000,
@@ -340,20 +337,20 @@ test(
     example("", 390, async (page) => {
       await button(page, "Filter").tap();
       const sheet = page.getByRole("dialog");
-      await sheet.getByRole("button", { name: /Gruppierung/ }).tap();
-      await sheet.getByRole("option", { name: "Keine Gruppen" }).tap();
-      await button(page, "112 Belege zeigen").tap();
+      await sheet.getByRole("button", { name: /Group/ }).tap();
+      await sheet.getByRole("option", { name: "No groups" }).tap();
+      await button(page, "Show 112 receipts").tap();
       await sheet.waitFor({ state: "hidden" });
-      await page.getByRole("button", { name: /Sortierung/ }).tap();
-      await page.getByRole("menuitemradio", { name: "Brutto ↓" }).tap();
-      await receipt(page, "RE-2026-1739").waitFor();
-      expect(await links(page).first().getAttribute("href")).toBe("#/belege/RE-2026-1739");
+      await page.getByRole("button", { name: /Sort/ }).tap();
+      await page.getByRole("menuitemradio", { name: "Gross ↓" }).tap();
+      await receipt(page, "IN-2026-1739").waitFor();
+      expect(await links(page).first().getAttribute("href")).toBe("#/receipts/IN-2026-1739");
       await page.setViewportSize({ width: 700, height: 720 });
       await settled(page);
-      expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Brutto");
+      expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Gross");
       expect(new URL(page.url()).searchParams.get("group")).toBe("none");
-      expect(await count(page, "112 Belege").count()).toBe(1);
-      await button(page, "Spalten").waitFor({ state: "visible" });
+      expect(await count(page, "112 receipts").count()).toBe(1);
+      await button(page, "Columns").waitFor({ state: "visible" });
     }),
   15000,
 );
@@ -363,23 +360,23 @@ test(
   () =>
     example("paging", 1440, async (page) => {
       const view = viewport(page, 1440);
-      await receipt(page, "RE-2026-1824").waitFor();
-      await checkGroup(page, "Nächste 7 Tage", "15", "10.399,65 €");
-      for (const id of ["RE-2026-1806", "RE-2026-1788", "RE-2026-1770", "RE-2026-1752", "RE-2026-1731"]) {
+      await receipt(page, "IN-2026-1824").waitFor();
+      await checkGroup(page, "Next 7 days", "15", "€10,399.65");
+      for (const id of ["IN-2026-1806", "IN-2026-1788", "IN-2026-1770", "IN-2026-1752", "IN-2026-1731"]) {
         await view.evaluate((element) => {
           element.scrollTop = element.scrollHeight;
         });
         await receipt(page, id).waitFor();
       }
-      await checkGroup(page, "Später", "90", "76.068,70 €");
+      await checkGroup(page, "Later", "90", "€76,068.70");
       expect(await links(page).count()).toBeLessThan(112);
-      expect(await receipt(page, "RE-2026-1840").count()).toBe(0);
+      expect(await receipt(page, "IN-2026-1840").count()).toBe(0);
       expect(await view.locator("[data-more]").count()).toBe(0);
-      await page.getByRole("searchbox").fill("Rechnung");
-      await count(page, "99 von 112").waitFor();
+      await page.getByRole("searchbox").fill("Invoice");
+      await count(page, "99 of 112").waitFor();
       await settled(page);
       expect(await view.evaluate((element) => element.scrollTop)).toBe(0);
-      expect(await links(page).first().getAttribute("href")).toBe("#/belege/RE-2026-1840");
+      expect(await links(page).first().getAttribute("href")).toBe("#/receipts/IN-2026-1840");
     }),
   20000,
 );
@@ -393,17 +390,17 @@ test(
       await page.clock.pauseAt(new Date("2026-12-20T12:00:01Z"));
       await retry(page).press("Enter");
       await page.locator('tr[data-more][aria-busy="true"]').waitFor();
-      expect(await receipt(page, "RE-2026-1823").count()).toBe(1);
+      expect(await receipt(page, "IN-2026-1823").count()).toBe(1);
       const search = page.getByRole("searchbox");
-      await search.fill("GS-2026-1729");
+      await search.fill("CN-2026-1729");
       await page.clock.runFor(1000);
-      await count(page, "1 von 112").waitFor();
-      await page.getByRole("status").getByText("1 Beleg gefunden").waitFor();
+      await count(page, "1 of 112").waitFor();
+      await page.getByRole("status").getByText("1 receipt found").waitFor();
       expect(await links(page).count()).toBe(1);
-      expect(await receipt(page, "GS-2026-1729").count()).toBe(1);
+      expect(await receipt(page, "CN-2026-1729").count()).toBe(1);
       expect(await retry(page).count()).toBe(0);
       expect(await search.evaluate((node) => node === document.activeElement)).toBe(true);
-      expect(new URL(page.url()).searchParams.get("q")).toBe("GS-2026-1729");
+      expect(new URL(page.url()).searchParams.get("q")).toBe("CN-2026-1729");
     }),
   15000,
 );

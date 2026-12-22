@@ -1,7 +1,6 @@
 import { pwaHref, pwaLinks } from "../pwa/pages";
-import { chartLinks, collections } from "../showcase/collections";
+import { chartHref, chartLinks, collections } from "../showcase/collections";
 import ShowcaseCatalog from "../showcase/ShowcaseCatalog.island";
-import { chartHref } from "../showcase/traffic";
 import { type OutlineItem, UiArticle } from "../showcase/UiArticle";
 import { screenLinks, screensHref } from "./screens";
 import { topics } from "./topics";
@@ -21,7 +20,7 @@ export const overviewMarkdown = () =>
     "",
     "## Charts",
     "",
-    `[Browse chart types](${chartHref}) or try the [interactive chart gallery](/en/ui/charts).`,
+    `[Find a chart](${chartHref}) by the question it answers.`,
     "",
     "## Browse by topic",
     "",

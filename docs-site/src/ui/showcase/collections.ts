@@ -1,21 +1,21 @@
-import type { SidebarBranch } from "../../../plugins/app-navigation";
 import { chartShowcaseKinds } from "../demo-sections/charts/examples";
 import { v2Props } from "../topics/build-results";
 import type { RecipeName } from "../topics/recipes";
 import { screens } from "../topics/screens";
 import { propsMarkdown, type TopicSubsection } from "../topics/topic-markdown";
 import { type Topic, topics } from "../topics/topics";
+import { showcases } from "./components";
 import { type FormName, formGroups, formVariants } from "./form-groups";
-import { chartHref } from "./traffic";
+import { partSlug } from "./slug";
 
 export const uiSection = "Components";
 export const existingSection = "Existing";
-export const gallerySection = "Chart gallery";
 export const pwaSection = "PWA";
-export const uiFolded = [uiSection, pwaSection, gallerySection, existingSection];
+export const uiFolded = [pwaSection, existingSection];
 
-export const chartLinks = chartShowcaseKinds.map(({ slug, title }) => ({ label: title, href: `/en/ui/charts/${slug}` }));
-export const chartExamplesHref = `${chartHref}/examples`;
+export const chartPath = "/charts";
+export const chartHref = `/en/ui${chartPath}`;
+export const chartLinks = chartShowcaseKinds.map(({ slug, title }) => ({ label: title, href: `${chartHref}/${slug}` }));
 
 // Most examples already live in the topic's Markdown. These screens only appear in the directory.
 const moreExamples: Record<string, RecipeName[]> = {
@@ -40,23 +40,21 @@ const topicExamples = (topic: Topic) => {
 };
 
 // The section name is the public component name. Guidance without a props declaration stays on the topic.
-const partSlug = (heading: string) =>
-  heading
-    .replace(/([a-z])([A-Z])/g, "$1-$2")
-    .replace(/[^a-zA-Z0-9]+/g, "-")
-    .toLowerCase();
 const component = (topic: Topic, part: TopicSubsection, form?: FormName) => {
   const label = form ?? part.heading;
   const variant = form && formVariants.get(form);
   const blocks = part.blocks.filter((block) => block.kind !== "example").filter((block) => !variant || block.kind === "props");
   if (variant) blocks.unshift({ kind: "markdown", text: variant.lead });
-  const path = `${topic.path}/${partSlug(label)}`;
+  const slug = partSlug(label);
+  if (!showcases[slug])
+    throw new Error(`${label} (${topic.slug}) has no example. Add showcase/components/${slug}.tsx, see the README beside it.`);
+  const path = `${topic.path}/${slug}`;
   const markdown = [
     `# ${label}`,
     ...blocks.flatMap((block) => (block.kind === "markdown" ? [block.text] : block.names.map((name) => propsMarkdown(v2Props[name]!)))),
     `[Examples](${topic.href}/examples)`,
   ].join("\n\n");
-  return { label, form, blocks, href: `/en/ui${path}`, path, markdown };
+  return { slug, label, blocks, href: `/en/ui${path}`, path, markdown };
 };
 export type ComponentPage = ReturnType<typeof component>;
 
@@ -72,8 +70,13 @@ export const collections = topics.map((topic) => {
           }),
         )
       : parts.filter((part) => part.blocks.some((block) => block.kind === "props")).map((part) => component(topic, part));
+  // Where a topic has many components, its index shows them in groups.
+  const groups: readonly { id: string; title: string; names: readonly string[] }[] =
+    topic.slug === "forms-and-input"
+      ? formGroups
+      : [{ id: "components", title: "Components", names: components.map((part) => part.label) }];
   const examples = topicExamples(topic);
-  return { topic, components, examples, examplesHref: `${topic.href}/examples` };
+  return { topic, components, groups, examples, examplesHref: `${topic.href}/examples` };
 });
 export type Collection = (typeof collections)[number];
 
@@ -85,15 +88,6 @@ export function screenTopic(screen: (typeof screens)[number]) {
   );
   return { owner, notes: section?.blocks.filter((block) => block.kind === "markdown") ?? [] };
 }
-
-export const uiBranches: SidebarBranch[] = [
-  { href: chartHref, label: "Charts", children: [...chartLinks, { label: "Examples", href: chartExamplesHref }] },
-  ...collections.map(({ topic, components, examples, examplesHref }) => ({
-    href: topic.href,
-    label: topic.parsed.title,
-    children: [...components, { label: "Examples", href: examplesHref, related: examples.map((screen) => screen.href) }],
-  })),
-];
 
 export const componentLinks = (collection: Collection) =>
   collection.components.map(({ label, href }) => `- [${label}](${href})`).join("\n");

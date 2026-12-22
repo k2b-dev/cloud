@@ -103,13 +103,13 @@ values, give `search` a `fields` list and omit `statements`.
 
 | Kind | Statement | Editor |
 | --- | --- | --- |
-| `choice` | "Status ist Eingegangen oder Geprüft" | listbox with checks (one tick with `multiple: false`), counts with `counts: true` |
-| `lookup` | "Lieferant ist Beispiel GmbH" | `Lookup`: search, 200 ms wait, abort, placeholders, empty, failed with retry |
-| `numberRange` | "Preis ab 500 €", "500 € bis 2.000 €" | presets and two fields, applied on Enter or leaving the field |
-| `dateRange` | "Eingang letzte 30 Tage" | Presets, calendar, and two dates in the shared period panel. Apply commits the draft. |
-| `timeRange` | "Start letzte 15 Minuten" | Presets and a `DatePicker` for each bound, with hour and minute. Apply confirms the time. |
-| `bool` | "2FA ist aus" | yes or no |
-| `text` | "Request-ID ist 7f3a9c" | one field |
+| `choice` | "Status is Received or Checked" | listbox with checks (one tick with `multiple: false`), counts with `counts: true` |
+| `lookup` | "Supplier is Example Ltd" | `Lookup`: search, 200 ms wait, abort, placeholders, empty, failed with retry |
+| `numberRange` | "Price from 500 €", "500 € to 2,000 €" | presets and two fields, applied on Enter or leaving the field |
+| `dateRange` | "Received last 30 days" | Presets, calendar, and two dates in the shared period panel. Apply commits the draft. |
+| `timeRange` | "Start last 15 minutes" | Presets and a `DatePicker` for each bound, with hour and minute. Apply confirms the time. |
+| `bool` | "2FA is off" | yes or no |
+| `text` | "Request-ID is 7f3a9c" | one field |
 
 A field with `required` (a log's time range) is framed like a field and has
 no × at its default; changed, it is tinted and × returns it to the default.
@@ -168,7 +168,7 @@ from sorting and resizing. The bar still works when the column is hidden.
 - A value the address cannot hold is refused at its field; nothing is
   written.
 - A grouping is `group: { key: { label, head? } }`: `label` names it in the
-  menu ("Termin"), `head` gives the head's words ("Nach Tag"; "Nach {label}"
+  menu ("Appointment"), `head` gives the head's words ("By day"; "By {label}"
   without it). A list that had a grouping of its own keeps its address:
   `groupParam` names its parameter (`groupBy`, `group` by default), and
   `groupDefault` is the grouping without a parameter, no grouping then being

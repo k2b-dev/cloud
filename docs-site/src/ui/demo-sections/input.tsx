@@ -155,21 +155,21 @@ const deviceCategories: readonly AutocompleteSelectOption[] = [
   {
     value: "551",
     label: "Notebooks",
-    description: "Geräte > Computer > Notebooks",
+    description: "Devices > Computers > Laptops",
     icon: "ti ti-device-laptop",
     groups: ["recommended", "hardware"],
   },
-  { value: "553", label: "Eingabestifte", description: "Geräte > Zubehör > Eingabestifte", icon: "ti ti-pencil", groups: ["hardware"] },
+  { value: "553", label: "Styluses", description: "Devices > Accessories > Styluses", icon: "ti ti-pencil", groups: ["hardware"] },
   {
     value: "557",
-    label: "Drucker",
-    description: "Geräte > Zubehör > Drucker",
+    label: "Printers",
+    description: "Devices > Accessories > Printers",
     icon: "ti ti-printer",
     groups: ["recommended", "hardware"],
   },
-  { value: "619", label: "Router", description: "Geräte > Netzwerk > Router", icon: "ti ti-router", groups: ["hardware"] },
-  { value: "870", label: "Kameras", description: "Geräte > Video > Kameras", icon: "ti ti-camera", groups: ["recommended", "media"] },
-  { value: "901", label: "Bürosoftware", description: "Software > Büro", icon: "ti ti-apps", groups: ["software"] },
+  { value: "619", label: "Router", description: "Devices > Network > Routers", icon: "ti ti-router", groups: ["hardware"] },
+  { value: "870", label: "Cameras", description: "Devices > Video > Cameras", icon: "ti ti-camera", groups: ["recommended", "media"] },
+  { value: "901", label: "Office software", description: "Software > Office", icon: "ti ti-apps", groups: ["software"] },
 ];
 
 const deviceCategoryGroups = [
@@ -775,7 +775,7 @@ const DateDemo = () => {
         { kind: "component", name: "DateTimePicker", from: "@k2b/ui" },
         { kind: "component", name: "DateRangePicker", from: "@k2b/ui" },
       ]}
-      description="Date, date-time, and range pickers share one controlled, timezone-aware calendar interaction with clear and preset support. Date fields take typed dates too, such as 11.11., morgen, wed or +14, and the line below says which day that means before it is saved. Every calendar marks today in its time zone; the empty Due picker opens on it. The Deadline picker keeps a date and adds a time only on request."
+      description="Date, date-time, and range pickers share one controlled, timezone-aware calendar interaction with clear and preset support. Date fields take typed dates too, such as 11.11., tomorrow, wed or +14, and the line below says which day that means before it is saved. Every calendar marks today in its time zone; the empty Due picker opens on it. The Deadline picker keeps a date and adds a time only on request."
       code={`<DatePicker label="Release date" value={date()} onValueChange={setDate} clearable />
 <DatePicker label="In July" min="2026-07-01" max="2026-07-31" value={inJuly()} onValueChange={setInJuly} />
 <DatePicker label="Created" value="2026-07-14" readOnly />
@@ -1323,7 +1323,7 @@ const search = async (query, signal, group) => {
     >
       <AutocompleteSelect
         label="Device category"
-        description="Try druck, skulptur, or an abbreviated label. Arrow keys and Enter select a fuzzy suggestion explicitly."
+        description="Try printer, camera, or an abbreviated label. Arrow keys and Enter select a fuzzy suggestion explicitly."
         value={category}
         onValueChange={setCategory}
         selectedOption={deviceCategories.find((option) => option.value === category())}
@@ -1397,7 +1397,7 @@ const ComboboxDemo = () => (
   </DemoCard>
 );
 
-const streets = ["Frauenstraße 28", "Frauenstraße 2", "Frauengraben 28", "Münsterplatz 1"];
+const streets = ["28 Baker Street", "2 Baker Street", "28 Baker Lane", "1 Minster Square"];
 const FreeTextComboboxDemo = () => {
   const [street, setStreet] = createSignal("");
   return (
@@ -2041,7 +2041,7 @@ const accept = (id: string) => setAccepted((ids) => [...ids, id]);
     label="VAT rate"
     value={vat}
     onValueChange={setVat}
-    options={[{ value: "19", label: "19 %" }, { value: "7", label: "7 %" }]}
+    options={[{ value: "19", label: "19%" }, { value: "7", label: "7%" }]}
     suggestion={{
       id: "inv-4471:v1:vat",
       state: "ready",
@@ -2099,9 +2099,9 @@ const accept = (id: string) => setAccepted((ids) => [...ids, id]);
               value={vat}
               onValueChange={setVat}
               options={[
-                { value: "19", label: "19 %" },
-                { value: "7", label: "7 %" },
-                { value: "0", label: "0 %" },
+                { value: "19", label: "19%" },
+                { value: "7", label: "7%" },
+                { value: "0", label: "0%" },
               ]}
               suggestion={suggest("vat", { confidence: "low", reason: "The invoice shows no VAT." })}
               onSuggestionAccept={accept}

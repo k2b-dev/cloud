@@ -42,11 +42,28 @@ describe("@k2b/ui complete Cloud UI migrations", () => {
     );
     expect(html).toContain("<a ");
     expect(html).toContain('href="/belege"');
-    expect(html).toContain('aria-label="Details"');
-    const id = html.match(/aria-describedby="([^"]+)"/)?.[1];
+    // Both visible lines name a link. A second description would read the subtitle twice.
+    expect(html).not.toMatch(/<a [^>]*aria-(?:label|describedby)/);
+    expect(
+      html
+        .replace(/<[^>]*>/g, " ")
+        .trim()
+        .replace(/\s+/g, " "),
+    ).toBe("Details Den Beleg öffnen");
+    const option = renderToString(() =>
+      createComponent(current.TileButton, {
+        type: "checkbox" as const,
+        label: "Details",
+        description: "Den Beleg öffnen",
+        checked: false,
+        onChange: () => {},
+      }),
+    );
+    expect(option).toContain('aria-label="Details"');
+    const id = option.match(/aria-describedby="([^"]+)"/)?.[1];
     expect(id).toBeTruthy();
-    expect(html).toContain(`id="${id}"`);
-    expect(html).toContain("Den Beleg öffnen");
+    expect(option).toContain(`id="${id}"`);
+    expect(option).toContain("Den Beleg öffnen");
   });
 
   test("only the shared SettingsDialog opens settings in a window", async () => {

@@ -136,8 +136,8 @@ test("the starter wraps a word wider than its line inside titles and table names
               contentType: "text/html",
               body: starter
                 .replaceAll(assets.url.href, "/dist/")
-                .replaceAll("Heizung im Lager 3 fällt nachts aus", longWord)
-                .replaceAll(">Dichtung<", `>${longWord}<`),
+                .replaceAll("Warehouse 3 heating fails at night", longWord)
+                .replaceAll(">Seal<", `>${longWord}<`),
             });
       });
       await page.goto(`http://mockup.test/${hash}`);

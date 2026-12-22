@@ -69,7 +69,7 @@ type Sharing = "team" | "link" | "private";
 const sharing = {
   team: { icon: "users", label: "Team" },
   link: { icon: "link", label: "Link" },
-  private: { icon: "lock", label: "Nur ich" },
+  private: { icon: "lock", label: "Only me" },
 };
 
 type Entry = {
@@ -87,116 +87,116 @@ type Entry = {
 
 const entries: Entry[] = [
   {
-    key: "aufmass",
-    name: "Aufmaß",
+    key: "measurements",
+    name: "Survey",
     kind: "folder",
     folder: true,
     owner: people.felix,
     sharing: "team",
-    changed: "heute, 08:10",
-    size: "6 Dateien",
+    changed: "today, 08:10",
+    size: "6 files",
   },
   {
-    key: "fotos",
-    name: "Fotos Baustelle",
+    key: "photos",
+    name: "Site photos",
     kind: "folder",
     folder: true,
     owner: people.jonas,
     sharing: "link",
-    changed: "gestern",
-    size: "48 Dateien",
+    changed: "yesterday",
+    size: "48 files",
   },
   {
     key: "front",
-    name: "Ansicht Front Eiche.jpg",
+    name: "Oak front view.jpg",
     kind: "photo",
     image: thumbs.oak,
     owner: people.felix,
     sharing: "link",
-    changed: "heute, 09:42",
-    size: "4,2 MB",
+    changed: "today, 09:42",
+    size: "4.2 MB",
   },
   {
-    key: "angebot",
-    name: "Angebot 2026-118.pdf",
+    key: "quote",
+    name: "Quote 2026-118.pdf",
     kind: "pdf",
     image: thumbs.page,
     badge: "PDF",
     owner: people.mira,
     sharing: "link",
-    changed: "heute, 08:31",
+    changed: "today, 08:31",
     size: "312 KB",
   },
   {
     key: "dxf",
-    name: "Aufmaß Küche Lindqvist.dxf",
+    name: "Lindqvist kitchen survey.dxf",
     kind: "plan",
     image: thumbs.plan,
     badge: "DXF",
     owner: people.felix,
     sharing: "team",
-    changed: "gestern, 17:05",
-    size: "1,8 MB",
+    changed: "yesterday, 17:05",
+    size: "1.8 MB",
   },
   {
-    key: "vorher",
-    name: "Bestand Küche vorher.jpg",
+    key: "before",
+    name: "Kitchen before.jpg",
     kind: "photo",
     image: thumbs.kitchen,
     owner: people.jonas,
     sharing: "team",
-    changed: "gestern, 15:20",
-    size: "5,6 MB",
+    changed: "yesterday, 15:20",
+    size: "5.6 MB",
   },
   {
     key: "material",
-    name: "Materialliste.xlsx",
+    name: "Material list.xlsx",
     kind: "sheet",
     image: thumbs.sheet,
     badge: "XLS",
     owner: people.sami,
     sharing: "team",
-    changed: "gestern, 11:48",
+    changed: "yesterday, 11:48",
     size: "48 KB",
   },
   {
-    key: "granit",
-    name: "Muster Arbeitsplatte Granit.jpg",
+    key: "granite",
+    name: "Granite worktop sample.jpg",
     kind: "photo",
     image: thumbs.stone,
     owner: people.felix,
     sharing: "team",
-    changed: "22.11.2026",
-    size: "3,1 MB",
+    changed: "22 Nov 2026",
+    size: "3.1 MB",
   },
   {
-    key: "fenster",
-    name: "Fenster Nordseite.jpg",
+    key: "window",
+    name: "North side window.jpg",
     kind: "photo",
     image: thumbs.window,
     owner: people.jonas,
     sharing: "team",
-    changed: "19.11.2026",
-    size: "2,7 MB",
+    changed: "19 Nov 2026",
+    size: "2.7 MB",
   },
   {
-    key: "notizen",
-    name: "Notizen Kundentermin.md",
+    key: "notes",
+    name: "Customer meeting notes.md",
     kind: "text",
     badge: "MD",
     owner: people.mira,
     sharing: "private",
-    changed: "20.11.2026",
+    changed: "20 Nov 2026",
     size: "3 KB",
   },
   {
-    key: "rundgang",
-    name: "Rundgang Aufmaß.mp4",
+    key: "tour",
+    name: "Survey walkthrough.mp4",
     kind: "video",
     badge: "2:14",
     owner: people.jonas,
     sharing: "team",
-    changed: "20.11.2026",
+    changed: "20 Nov 2026",
     size: "164 MB",
   },
 ];
@@ -206,11 +206,11 @@ export const fileQuery = defineListQuery({
   key: "files",
   fields: {
     kind: field.choice({
-      label: "Art",
+      label: "Type",
       options: [
-        { value: "photo", label: "Bild" },
+        { value: "photo", label: "Image" },
         { value: "pdf", label: "PDF" },
-        { value: "sheet", label: "Tabelle" },
+        { value: "sheet", label: "Table" },
       ],
       common: true,
     }),
@@ -225,7 +225,7 @@ export const fileQuery = defineListQuery({
     }),
   },
   sort: {
-    options: { name: { label: "Name", directions: ["asc", "desc"] }, changed: { label: "Geändert", directions: ["desc", "asc"] } },
+    options: { name: { label: "Name", directions: ["asc", "desc"] }, changed: { label: "Changed", directions: ["desc", "asc"] } },
     default: { field: "name", direction: "asc" },
   },
 });
@@ -244,73 +244,73 @@ export default function Folder(props: Props) {
       sidebar={
         <Nav
           primary={{
-            label: "Neu",
+            label: "New",
             icon: "plus",
             items: [
-              { label: "Hochladen", icon: "upload" },
-              { label: "Neuer Ordner", icon: "folder-plus" },
+              { label: "Upload", icon: "upload" },
+              { label: "New folder", icon: "folder-plus" },
             ],
           }}
-          title="Dateien"
+          title="Files"
           icon="folders"
           groups={[
             {
               items: [
-                { label: "Zuletzt", icon: "clock" },
-                { label: "Favoriten", icon: "star" },
-                { label: "Freigaben", icon: "share", count: "2 neu", dot: "ok" },
+                { label: "Recent", icon: "clock" },
+                { label: "Favourites", icon: "star" },
+                { label: "Shared", icon: "share", count: "2 new", dot: "ok" },
               ],
             },
             {
-              label: "Ablagen",
+              label: "Drives",
               items: [
-                { label: "Meine Dateien", icon: "user", color: "#475569" },
-                { label: "Werkstatt", icon: "tool", color: "#c2410c" },
-                { label: "Küche Lindqvist", icon: "folder", nested: true, current: true },
-                { label: "Bad Oswald", icon: "folder", nested: true },
-                { label: "Büro", icon: "building-store", color: "#0f766e" },
-                { label: "Fotoarchiv", icon: "photo", color: "#db2777" },
+                { label: "My files", icon: "user", color: "#475569" },
+                { label: "Workshop", icon: "tool", color: "#c2410c" },
+                { label: "Lindqvist kitchen", icon: "folder", nested: true, current: true },
+                { label: "Oswald bathroom", icon: "folder", nested: true },
+                { label: "Office", icon: "building-store", color: "#0f766e" },
+                { label: "Photo archive", icon: "photo", color: "#db2777" },
               ],
             },
           ]}
-          quota={<NavQuota label="Werkstatt" value={38.2} of={100} text="38,2 von 100 GB" />}
-          foot={[{ label: "Papierkorb", icon: "trash" }]}
+          quota={<NavQuota label="Workshop" value={38.2} of={100} text="38.2 of 100 GB" />}
+          foot={[{ label: "Bin", icon: "trash" }]}
         />
       }
       head={
         <Bar
           start={
             <Path
-              label="Ort"
-              items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Projekte", href: "#projekte" }, { label: "Küche Lindqvist" }]}
+              label="Location"
+              items={[{ label: "Workshop", href: "#workshop" }, { label: "Projects", href: "#projects" }, { label: "Lindqvist kitchen" }]}
             />
           }
           // the end of the head: the search in this folder as its symbol; creating stands as the Nav's "+" (Nav primary)
           end={
             <>
-              <Button icon="search" label="In diesem Ordner suchen" />
+              <Button icon="search" label="Search this folder" />
             </>
           }
         />
       }
-      primary={{ label: "Hochladen", icon: "upload" }}
+      primary={{ label: "Upload", icon: "upload" }}
     >
       <Pane
-        label="Küche Lindqvist"
+        label="Lindqvist kitchen"
         status={
           selected().length > 0 ? (
             <StatusRow
               lead=""
-              select={{ label: "Alle auswählen", checked: "mixed" }}
+              select={{ label: "Select all", checked: "mixed" }}
               selection={{
-                count: `${selected().length} ausgewählt`,
+                count: `${selected().length} selected`,
                 actions: [
-                  { label: "Teilen", icon: "share" },
-                  { label: "Verschieben", icon: "folder-symlink" },
-                  { label: "Als ZIP laden", icon: "download" },
-                  { label: "Löschen", icon: "trash" },
+                  { label: "Share", icon: "share" },
+                  { label: "Move", icon: "folder-symlink" },
+                  { label: "Download as ZIP", icon: "download" },
+                  { label: "Delete", icon: "trash" },
                 ],
-                clear: { label: "Auswahl aufheben", onClick: () => setSelected([]) },
+                clear: { label: "Clear selection", onClick: () => setSelected([]) },
               }}
             />
           ) : (
@@ -319,17 +319,17 @@ export default function Folder(props: Props) {
               state={state()}
               onChange={setState}
               icons={{ kind: "file", owner: "user" }}
-              results="13 Einträge · 186 MB"
+              results="13 items · 186 MB"
               end={<ListOrder query={fileQuery} state={state()} onChange={setState} />}
-              // list or grid: a menu beside the order on the desktop, in the one menu "Ansicht" on the phone
+              // list or grid: a menu beside the order on the desktop, in the one menu "View" on the phone
               display={[
                 {
-                  title: "Darstellung",
+                  title: "Layout",
                   choice: grid() ? "grid" : "list",
                   onChoose: (value) => setGrid(value === "grid"),
                   items: [
-                    { label: "Liste", icon: "list", value: "list" },
-                    { label: "Raster", icon: "layout-grid", value: "grid" },
+                    { label: "List", icon: "list", value: "list" },
+                    { label: "Grid", icon: "layout-grid", value: "grid" },
                   ],
                 },
               ]}
@@ -338,10 +338,10 @@ export default function Folder(props: Props) {
         }
       >
         {grid() ? (
-          <Pane label="Dateien">
+          <Pane label="Files">
             <Tiles
               variant="media"
-              label="Dateien"
+              label="Files"
               select={{ selected: selected(), onChange: toggle }}
               items={files.map((entry) => ({
                 key: entry.key,
@@ -358,16 +358,16 @@ export default function Folder(props: Props) {
           </Pane>
         ) : (
           <Pane.Split>
-            <Pane label="Dateien">
+            <Pane label="Files">
               <Table
-                label="Dateien"
+                label="Files"
                 rows={entries}
                 rowKey={(row) => row.key}
-                select={{ selected: selected(), onChange: (keys) => setSelected(keys), all: "Alle Einträge", row: (row) => row.name }}
+                select={{ selected: selected(), onChange: (keys) => setSelected(keys), all: "All items", row: (row) => row.name }}
                 current="front"
                 open={(row) => ({ href: `#${row.key}` })}
                 group={(row) =>
-                  row.folder ? { key: "ordner", head: () => "Ordner", count: "2" } : { key: "dateien", head: () => "Dateien", count: "11" }
+                  row.folder ? { key: "folder", head: () => "Folder", count: "2" } : { key: "files", head: () => "Files", count: "11" }
                 }
                 phone={(row) => ({
                   lines: [row.name, `${row.size} · ${row.changed} · ${sharing[row.sharing].label}`],
@@ -381,14 +381,14 @@ export default function Folder(props: Props) {
                     cell: (row) => row.name,
                   },
                   {
-                    title: "Von",
+                    title: "From",
                     width: { min: 120, default: 140 },
                     avatar: (row) => row.owner,
                     cell: (row) => row.owner.name,
                     drop: true,
                   },
                   {
-                    title: "Freigabe",
+                    title: "Sharing",
                     width: { min: 100, default: 110 },
                     cell: (row) => (
                       <Text>
@@ -397,77 +397,73 @@ export default function Folder(props: Props) {
                     ),
                     drop: true,
                   },
-                  { title: "Geändert", width: { min: 100, default: 110 }, cell: (row) => row.changed, drop: true },
-                  { title: "Größe", width: { min: 72, default: 90 }, align: "end", cell: (row) => row.size },
+                  { title: "Changed", width: { min: 100, default: 110 }, cell: (row) => row.changed, drop: true },
+                  { title: "Size", width: { min: 72, default: 90 }, align: "end", cell: (row) => row.size },
                 ]}
               />
             </Pane>
             <Pane
               detail
-              label="Ansicht Front Eiche.jpg"
+              label="Oak front view.jpg"
               width={{ min: 320, default: 380 }}
-              back={{ label: "Küche Lindqvist", href: "#" }}
+              back={{ label: "Lindqvist kitchen", href: "#" }}
               head={
                 <Bar
                   start={
                     <Text type="body" weight="strong">
-                      Ansicht Front Eiche.jpg
+                      Oak front view.jpg
                     </Text>
                   }
                   end={
                     <>
-                      <Button variant="ghost" icon="star" label="Favorit" pressed={false} />
-                      <Button variant="ghost" icon="x" closes label="Schließen" href="#" />
+                      <Button variant="ghost" icon="star" label="Favourite" pressed={false} />
+                      <Button variant="ghost" icon="x" closes label="Close" href="#" />
                     </>
                   }
                 />
               }
             >
-              <Preview label="Vorschau von Ansicht Front Eiche.jpg" {...type.photo} image={thumbs.oak} kind="JPG" />
+              <Preview label="Preview of Oak front view.jpg" {...type.photo} image={thumbs.oak} kind="JPG" />
               <Bar
                 start={
                   <>
-                    <Button icon="external-link">Öffnen</Button>
-                    <Button icon="share">Teilen</Button>
-                    <Button icon="download">Laden</Button>
+                    <Button icon="external-link">Open</Button>
+                    <Button icon="share">Share</Button>
+                    <Button icon="download">Shop</Button>
                   </>
                 }
-                end={<Text type="meta">JPG · 4,2 MB</Text>}
+                end={<Text type="meta">JPG · 4.2 MB</Text>}
               />
               <Facts
                 items={[
                   {
-                    label: "Geändert",
+                    label: "Changed",
                     value: (
                       <>
-                        <Text href="/people/felix">Felix Thal</Text> · heute, 09:42
+                        <Text href="/people/felix">Felix Thal</Text> · today, 09:42
                       </>
                     ),
                   },
-                  { label: "Aufgenommen", value: "24.11.2026 · 4032 × 3024" },
-                  { label: "Ort", value: "Werkstatt › Projekte › Küche Lindqvist" },
+                  { label: "Taken", value: "24 Nov 2026 · 4032 × 3024" },
+                  { label: "Location", value: "Workshop › Projects › Lindqvist kitchen" },
                 ]}
               />
-              <Section title="Freigabe" count={2} actions={[{ label: "Verwalten" }]}>
-                <Row
-                  mark={{ icon: "users", color: "#c2410c" }}
-                  lines={[<Text href="/teams/workshop">Team Werkstatt</Text>]}
-                  time="Bearbeiten"
-                />
+              <Section title="Sharing" count={2} actions={[{ label: "Manage" }]}>
+                <Row mark={{ icon: "users", color: "#c2410c" }} lines={[<Text href="/teams/workshop">Workshop team</Text>]} time="Edit" />
                 <Row
                   avatar={{ name: "Petra Lindqvist" }}
                   lines={[
                     <>
                       <Text href="/people/petra">Petra Lindqvist</Text> · Link
                     </>,
-                    "Ansehen · läuft ab 15.12. · 3× geöffnet",
+                    "View · expires 15 Dec · opened 3×",
                   ]}
-                  end={<Button variant="ghost" icon="copy" label="Link kopieren" />}
+                  end={<Button variant="ghost" icon="copy" label="Copy link" />}
                 />
               </Section>
-              <Section title="Versionen" count={3} more={{ label: "Alle Versionen", href: "/files/front/versions", forward: true }}>
-                <Row avatar={people.felix} lines={["heute, 09:42"]} meta="aktuell" time="4,2 MB" />
-                <Row avatar={people.felix} lines={["gestern, 17:12"]} time="4,0 MB" />
+              <Section title="Versions" count={3} more={{ label: "All versions", href: "/files/front/versions", forward: true }}>
+                <Row avatar={people.felix} lines={["today, 09:42"]} meta="current" time="4.2 MB" />
+                <Row avatar={people.felix} lines={["yesterday, 17:12"]} time="4.0 MB" />
               </Section>
             </Pane>
           </Pane.Split>
@@ -480,5 +476,5 @@ export default function Folder(props: Props) {
 // The states that Fibel's Example offers beside the default; the recipe test renders each one as well.
 export const states = {
   grid: () => <Folder grid />,
-  selecting: () => <Folder grid selected={["front", "vorher", "granit"]} />,
+  selecting: () => <Folder grid selected={["front", "before", "granite"]} />,
 };

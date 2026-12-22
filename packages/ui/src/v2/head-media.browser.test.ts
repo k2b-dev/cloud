@@ -55,7 +55,7 @@ const withPage = async (which: Case, run: (page: Page) => Promise<void>, width =
   await page.route("http://head-media.test/**", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style><script>window.__k2HeadMediaCase = ${JSON.stringify(which)};</script></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      body: `<!doctype html><html lang="${["list", "closed", "grid", "selecting", "settings"].includes(which) ? "en-GB" : "de"}"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style><script>window.__k2HeadMediaCase = ${JSON.stringify(which)};</script></head><body class="k2-ui"><div id="root"></div></body></html>`,
     }),
   );
   try {
@@ -83,7 +83,7 @@ const rect = (page: Page, selector: string) =>
 
 // On the phone how the list shows stays in reach: the order keeps its own button, the grouping and the display wait in
 // one menu "Ansicht". One state per test, each on its own page, so a slow page never takes the budget of another.
-const ansicht = (page: Page) => page.locator(".k2-fbar-view").getByRole("button", { name: "Ansicht" });
+const ansicht = (page: Page) => page.locator(".k2-fbar-view").getByRole("button", { name: "View" });
 const order = (page: Page) => page.locator(":is(.k2-fbar-order, .k2-fbar-tail .k2-order) .k2-btn").locator("visible=true").first();
 
 test("on the phone 'Ansicht' stands at the end of the bar, inside the window and whole: the strip fades before it", async () => {
@@ -110,9 +110,9 @@ test("on the phone the order keeps its own button and 'Ansicht' holds how the li
       await ansicht(page).click();
       await settled(page);
       const menu = page.getByRole("menu");
-      expect(await menu.getByText("Darstellung", { exact: true }).count()).toBe(1);
+      expect(await menu.getByText("Layout", { exact: true }).count()).toBe(1);
       expect(await menu.getByText("Sortierung", { exact: true }).count()).toBe(0);
-      expect(await menu.getByRole("menuitemradio", { name: "Raster" }).count()).toBe(1);
+      expect(await menu.getByRole("menuitemradio", { name: "Grid" }).count()).toBe(1);
     },
     390,
   );
@@ -125,8 +125,8 @@ test("on the phone a sort chosen at the order writes the list's address, as the 
       await order(page).click();
       await settled(page);
       await page
-        .getByRole("menuitemradio", { name: /Geändert/ })
-        .or(page.getByRole("option", { name: /Geändert/ }))
+        .getByRole("menuitemradio", { name: /Changed/ })
+        .or(page.getByRole("option", { name: /Changed/ }))
         .locator("visible=true")
         .first()
         .click();
@@ -218,11 +218,11 @@ test("menu entries in their data colour: a dot or the symbol, readable on the me
 test("on the desktop the display is a menu of its own beside the order, and the phone's menu stays away", async () => {
   await withPage("list", async (page) => {
     await page.locator(".k2-fbar-view").waitFor({ state: "hidden" });
-    await page.locator(".k2-fbar-display").getByRole("button", { name: /Liste/ }).waitFor({ state: "visible" });
+    await page.locator(".k2-fbar-display").getByRole("button", { name: /List/ }).waitFor({ state: "visible" });
     // choosing the grid shows the grid
-    await page.locator(".k2-fbar-display").getByRole("button", { name: /Liste/ }).click();
+    await page.locator(".k2-fbar-display").getByRole("button", { name: /List/ }).click();
     await settled(page);
-    await page.getByRole("menu").getByRole("menuitemradio", { name: "Raster" }).click();
+    await page.getByRole("menu").getByRole("menuitemradio", { name: "Grid" }).click();
     await settled(page);
     expect(await page.locator(".k2-tiles").count()).toBe(1);
   });
@@ -246,8 +246,8 @@ test("the head has two full-width rows above list and detail: path and deeds, th
       results: element.querySelector(".k2-fbar-results")?.textContent,
       buttons: [...element.querySelectorAll(".k2-btn")].map((button) => button.textContent?.trim()),
     }));
-    expect(tail.results).toBe("13 Einträge · 186 MB");
-    expect(tail.buttons.at(-1)).toBe("Liste");
+    expect(tail.results).toBe("13 items · 186 MB");
+    expect(tail.buttons.at(-1)).toBe("List");
   });
 });
 
@@ -296,7 +296,7 @@ for (const width of [1440, 390])
       "list",
       async (page) => {
         const edges = await page
-          .locator(".k2-sec", { hasText: "Freigabe" })
+          .locator(".k2-sec", { hasText: "Sharing" })
           .locator(":scope > .k2-row .k2-row-title")
           .evaluateAll((titles) => titles.map((title) => Math.round(title.getBoundingClientRect().left)));
         expect(edges.length).toBe(2);
@@ -444,7 +444,7 @@ test("a selection takes the bar's place at the same height, so the list does not
     const bar = await rect(page, ".k2-bar[data-selecting]");
     expect(bar.height).toBe(52);
     expect((await rect(page, ".k2-tiles")).top).toBe(before);
-    expect(await page.locator(".k2-bar[data-selecting] .k2-status-lead").textContent()).toBe("3 ausgewählt");
+    expect(await page.locator(".k2-bar[data-selecting] .k2-status-lead").textContent()).toBe("3 selected");
   });
 });
 
@@ -453,6 +453,13 @@ for (const width of [390, 1440])
     await withPage(
       "grid",
       async (page) => {
+        // The English filenames fit a desktop tile in some system fonts. Measure the same face as the recipe.
+        const face = resolve(import.meta.dir, "../../node_modules/@fontsource/onest/files/onest-latin-500-normal.woff2");
+        await page.addStyleTag({
+          content: `@font-face{font-family:Onest;font-weight:500;src:url(data:font/woff2;base64,${readFileSync(face).toString("base64")})}`,
+        });
+        await page.evaluate(() => document.fonts.ready);
+        await settled(page);
         const titles = await page.evaluate(() =>
           [...document.querySelectorAll<HTMLElement>(".k2-tiles[data-variant='media'] .k2-tile-title")].map((title) => {
             // the element that holds the words is the one that cuts them, so the "…" stands on the words themselves
@@ -491,7 +498,7 @@ test("media tiles: picture 4:3, a box that shows on hover and on every tile whil
     await settled(page);
     expect(await tile.locator(".k2-tile-check").evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
     // the box is named by the tile's title and selects it
-    await page.getByRole("checkbox", { name: "Ansicht Front Eiche.jpg" }).check();
+    await page.getByRole("checkbox", { name: "Oak front view.jpg" }).check();
     await settled(page);
     const selected = await tile.evaluate((element) => ({
       on: element.hasAttribute("data-selected"),
@@ -506,7 +513,7 @@ test("media tiles: picture 4:3, a box that shows on hover and on every tile whil
       .locator(".k2-tile-check")
       .evaluateAll((elements) => elements.map((element) => getComputedStyle(element).opacity));
     expect(new Set(boxes)).toEqual(new Set(["1"]));
-    expect(await page.locator(".k2-bar[data-selecting] .k2-status-lead").textContent()).toBe("1 ausgewählt");
+    expect(await page.locator(".k2-bar[data-selecting] .k2-status-lead").textContent()).toBe("1 selected");
   });
 });
 
@@ -539,7 +546,7 @@ test("the open file shows a large preview 4:3 from edge to edge, and the list le
         edges: [Math.round(box.left - pane.left), Math.round(pane.right - box.right)],
       };
     });
-    expect(preview).toEqual({ state: "shown", name: "Vorschau von Ansicht Front Eiche.jpg", ratio: 1.33, edges: [20, 20] });
+    expect(preview).toEqual({ state: "shown", name: "Preview of Oak front view.jpg", ratio: 1.33, edges: [20, 20] });
     const cell = await page
       .locator(".k2-table tbody tr:not([data-group]) td .k2-cell-lead")
       .first()
@@ -549,7 +556,7 @@ test("the open file shows a large preview 4:3 from edge to edge, and the list le
       }));
     // a table whose rows lead with a mark: rows of 44 px, marks of 32, as the mockup's list of files
     expect(cell.mark).toBe(32);
-    expect(cell.name).toBe("Aufmaß");
+    expect(cell.name).toBe("Survey");
     expect(
       await page
         .locator(".k2-table[data-marks] tbody tr:not([data-group]) td")
@@ -572,7 +579,7 @@ for (const width of [1024, 390])
           await page.evaluate(() => document.querySelector(".k2-pane[data-detail]")?.remove());
           await settled(page);
         }
-        const file = page.locator(".k2-table-phone .k2-row", { hasText: "Ansicht Front Eiche.jpg" });
+        const file = page.locator(".k2-table-phone .k2-row", { hasText: "Oak front view.jpg" });
         await file.locator('.k2-row-lead > .k2-mk[data-image="shown"]').waitFor();
         const lead = await file.evaluate((row) => {
           const box = row.querySelector(".k2-mark-input")!.getBoundingClientRect();
@@ -604,8 +611,8 @@ for (const width of [1024, 390])
 
 test("the sidebar shows what the storage uses, as a meter with its words", async () => {
   await withPage("list", async (page) => {
-    const meter = page.getByRole("meter", { name: "Werkstatt" });
-    expect(await meter.getAttribute("aria-valuetext")).toBe("38,2 von 100 GB");
+    const meter = page.getByRole("meter", { name: "Workshop" });
+    expect(await meter.getAttribute("aria-valuetext")).toBe("38.2 of 100 GB");
     expect(await meter.getAttribute("data-status")).toBeNull();
     expect(
       await meter.locator(".k2-nav-quota-track > i").evaluate((element) => Math.round(element.getBoundingClientRect().width)),
@@ -663,7 +670,7 @@ test("a setting stands with its value beside its name, and an unsaved change say
         under: was ? was.getBoundingClientRect().top >= control.bottom : false,
       };
     });
-    expect(found).toEqual({ beside: true, width: 300, was: "geändert · vorher 12 Std.", under: true });
+    expect(found).toEqual({ beside: true, width: 300, was: "changed · was 12 h", under: true });
     // the controls of all settings stand in one line down the page
     const lefts = await page
       .locator("[data-k2-part='Setting'] > :is(.k2-input, .k2-check)")
@@ -682,7 +689,7 @@ test("a setting stands with its value beside its name, and an unsaved change say
         top: Math.abs(box.top - name.top) < 4,
       };
     });
-    expect(deed).toEqual({ name: "Auf Standard zurücksetzen", between: true, top: true });
+    expect(deed).toEqual({ name: "Reset to default", between: true, top: true });
     // the keys follow the eye: the name's deed comes first, then the value it stands before (WCAG 2.4.3)
     await page.locator("[data-k2-part='Setting'][data-action] .k2-field-action button").focus();
     await page.keyboard.press("Tab");
@@ -693,7 +700,7 @@ test("a setting stands with its value beside its name, and an unsaved change say
       });
     expect(await inValue()).toBe(true);
     await page.keyboard.press("Shift+Tab");
-    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Auf Standard zurücksetzen");
+    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Reset to default");
   });
   await withPage(
     "settings",
@@ -714,8 +721,8 @@ test("a setting stands with its value beside its name, and an unsaved change say
 
 test("the settings page keeps its change count and both actions in view across the split", async () => {
   await withPage("settings", async (page) => {
-    const bar = page.getByRole("region", { name: "Ungespeicherte Änderungen" });
-    await bar.getByText("1 Änderung", { exact: true }).waitFor();
+    const bar = page.getByRole("region", { name: "Unsaved changes" });
+    await bar.getByText("1 change", { exact: true }).waitFor();
     for (const width of [1440, 1024, 800, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
@@ -733,14 +740,14 @@ test("the settings page keeps its change count and both actions in view across t
             .map((button) => button.textContent?.trim()),
         };
       });
-      expect({ width, ...visible }).toEqual({ width, inside: true, whole: true, actions: ["Verwerfen", "Speichern"] });
+      expect({ width, ...visible }).toEqual({ width, inside: true, whole: true, actions: ["Discard", "Save"] });
     }
     const hours = page.locator('[data-k2-part="Setting"] input').first();
-    await bar.getByRole("button", { name: "Verwerfen" }).click();
+    await bar.getByRole("button", { name: "Discard" }).click();
     await bar.waitFor({ state: "detached" });
     expect(await hours.inputValue()).toBe("12");
     await hours.fill("7");
-    await bar.getByRole("button", { name: "Speichern" }).click();
+    await bar.getByRole("button", { name: "Save" }).click();
     await bar.waitFor({ state: "detached" });
     await hours.fill("6");
     await page.keyboard.press("Escape");
@@ -753,16 +760,16 @@ test("the settings page keeps the same draft when the account switches move betw
   await withPage(
     "settings",
     async (page) => {
-      const bar = page.getByRole("region", { name: "Ungespeicherte Änderungen" });
-      await bar.getByRole("button", { name: "Verwerfen" }).tap();
+      const bar = page.getByRole("region", { name: "Unsaved changes" });
+      await bar.getByRole("button", { name: "Discard" }).tap();
       await bar.waitFor({ state: "detached" });
-      const guests = page.getByRole("switch", { name: "Anmeldung für Gäste" });
+      const guests = page.getByRole("switch", { name: "Guests" });
       await guests.locator("..").tap();
-      await bar.getByText("1 Änderung", { exact: true }).waitFor();
+      await bar.getByText("1 change", { exact: true }).waitFor();
       expect(await guests.isChecked()).toBe(false);
       await page.setViewportSize({ width: 1440, height: 900 });
       await settled(page);
-      await page.locator(".k2-table").getByRole("switch", { name: "Anmeldung für Gäste" }).waitFor();
+      await page.locator(".k2-table").getByRole("switch", { name: "Guests" }).waitFor();
       expect(await guests.isChecked()).toBe(false);
       await guests.press("Space");
       await bar.waitFor({ state: "detached" });

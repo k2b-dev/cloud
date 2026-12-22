@@ -28,29 +28,29 @@ import { defineListQuery, field, type ListQueryStateOf } from "@k2b/ui/v2/list-q
 import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, Show } from "solid-js";
 
 const stages = [
-  { value: "open", label: "Offen", tone: "warn" },
-  { value: "partial", label: "Teilbezahlt", tone: "app" },
-  { value: "paid", label: "Bezahlt", tone: "new" },
+  { value: "open", label: "Open", tone: "warn" },
+  { value: "partial", label: "Partly paid", tone: "app" },
+  { value: "paid", label: "Paid", tone: "new" },
 ] as const;
-const searchLabel = "Belegnummer oder Gegenseite";
+const searchLabel = "Receipt number or counterparty";
 const receipts = defineListQuery({
   key: "receipts",
   fields: {
     status: field.choice({ label: "Status", options: stages, common: true }),
-    amount: field.numberRange({ label: "Betrag", unit: "€", common: true, presets: [{ min: 100 }, { min: 500 }] }),
+    amount: field.numberRange({ label: "Amount", unit: "€", common: true, presets: [{ min: 100 }, { min: 500 }] }),
   },
   search: { label: searchLabel },
   sort: {
     options: {
-      id: { label: "Beleg" },
-      person: { label: "Gegenseite" },
-      due: { label: "Fällig" },
+      id: { label: "Receipt" },
+      person: { label: "Counterparty" },
+      due: { label: "Due" },
       status: { label: "Status" },
-      amount: { label: "Brutto", directions: ["desc", "asc"] },
+      amount: { label: "Gross", directions: ["desc", "asc"] },
     },
     default: { field: "due", direction: "asc" },
   },
-  group: { bucket: { label: "Fälligkeit" }, kind: { label: "Belegart" }, person: { label: "Gegenseite" } },
+  group: { bucket: { label: "Due date" }, kind: { label: "Receipt type" }, person: { label: "Counterparty" } },
   groupDefault: "bucket",
 });
 type State = ListQueryStateOf<typeof receipts>;
@@ -60,28 +60,28 @@ export function readView(params: URLSearchParams) {
 }
 
 const examples = [
-  ["Falk & Söhne", 1_240_00],
-  ["Galerie Spree", 389_50],
+  ["Falk & Sons", 1_240_00],
+  ["Riverside Gallery", 389_50],
   ["Henrik Vogel", 72_00],
-  ["Atelier Sand", 184_90],
-  ["Familie Kirsch", 465_00],
+  ["Sand Studio", 184_90],
+  ["Cherry family", 465_00],
   ["Lena Weber", 3_740_00],
-  ["Haus am Park", 907_50],
+  ["Park House", 907_50],
   ["Jonas Roth", 89_00],
-  ["Möbelwerk West", 240_00],
-  ["Antiquariat Nord", 189_00],
+  ["West Furniture", 240_00],
+  ["North Rare Books", 189_00],
   ["Clara Brandt", 1_884_00],
   ["Erik Grimm", 410_75],
 ] as const;
 // The reference day in this example is always 20 December 2026. Amounts are gross cents.
-const buckets = ["Überfällig", "Heute", "Nächste 7 Tage", "Später"];
+const buckets = ["Overdue", "Today", "Next 7 days", "Later"];
 const ledger = Array.from({ length: 112 }, (_, i) => {
   const [person, cents] = examples[i % examples.length]!;
   const credit = i % 9 === 3;
   const day = i < 4 ? 12 + i * 2 : i < 7 ? 20 : i < 13 ? 21 + Math.floor((i - 7) / 2) : 24 + Math.floor((i - 13) / 3);
   return {
-    id: `${credit ? "GS" : "RE"}-2026-${1840 - i}`,
-    kind: credit ? "Gutschrift" : "Rechnung",
+    id: `${credit ? "CN" : "IN"}-2026-${1840 - i}`,
+    kind: credit ? "Credit note" : "Invoice",
     person,
     due: Date.UTC(2026, 11, day),
     bucket: day < 20 ? 0 : day === 20 ? 1 : day < 27 ? 2 : 3,
@@ -90,17 +90,17 @@ const ledger = Array.from({ length: 112 }, (_, i) => {
   };
 });
 type Receipt = (typeof ledger)[number];
-const euro = (cents: number) => `${(cents / 100).toLocaleString("de-DE", { minimumFractionDigits: cents % 100 ? 2 : 0 })} €`;
-const dueDate = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
+const euro = (cents: number) => `€${(cents / 100).toLocaleString("en-GB", { minimumFractionDigits: cents % 100 ? 2 : 0 })}`;
+const dueDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
 const date = (row: Receipt) => dueDate.format(row.due);
 const badge = (row: Receipt) => (
   <Text>
     <Dot status={row.status.tone} /> {row.status.label}
   </Text>
 );
-const address = (row: Receipt) => `#/belege/${row.id}`;
+const address = (row: Receipt) => `#/receipts/${row.id}`;
 const compare = (a: string | number, b: string | number) =>
-  typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "de");
+  typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "en");
 
 function readPage(source: State, offset = 0) {
   const { filters, search, group, sort } = source;
@@ -115,7 +115,7 @@ function readPage(source: State, offset = 0) {
     (a, b) =>
       (group && compare(a[group], b[group])) || (sort.direction === "asc" ? 1 : -1) * compare(value(a), value(b)) || compare(a.id, b.id),
   );
-  // The first page ends inside "Nächste 7 Tage". Its heading already covers all 15 receipts.
+  // The first page ends inside "Next 7 days". Its heading already covers all 15 receipts.
   const totals = new Map<string | number, { count: number; cents: number }>();
   if (group && !offset) {
     for (const row of matches) {
@@ -159,7 +159,7 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
         if (sorting || (interrupt && source === first.source)) {
           if (sorting) failSort = false;
           else interrupt = false;
-          throw new Error("Verbindung unterbrochen");
+          throw new Error("Connection lost");
         }
       }
       return readPage(source, cursor);
@@ -177,15 +177,15 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
   const rows = createMemo(() => (result() ? pages.pages().flatMap((page) => page.items) : []));
   const count = () => {
     const page = result();
-    if (!page) return "Wird gezählt";
+    if (!page) return "Counting";
     const { filters, search } = page.source;
-    return search || filters.status || filters.amount ? `${page.count} von ${ledger.length}` : `${page.count} Belege`;
+    return search || filters.status || filters.amount ? `${page.count} of ${ledger.length}` : `${page.count} receipts`;
   };
   createEffect(
     on(
       result,
       (page) => {
-        if (page) announce(`${page.count} ${page.count === 1 ? "Beleg" : "Belege"} gefunden`);
+        if (page) announce(`${page.count} ${page.count === 1 ? "receipt" : "receipts"} found`);
       },
       { defer: true },
     ),
@@ -266,19 +266,19 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
     columns: [
       {
         id: "number",
-        title: "Beleg",
+        title: "Receipt",
         cell: (row) => ({ lines: [row.id, row.kind] }),
         sort: order.by("id"),
         rest: true,
         hideable: false,
         width: { min: 178, default: 286 },
       },
-      { id: "person", title: "Gegenseite", cell: (row) => row.person, sort: order.by("person"), width: { min: 146, default: 200 } },
-      { id: "due", title: "Fällig", cell: date, sort: order.by("due"), width: { min: 128, default: 148 } },
+      { id: "person", title: "Counterparty", cell: (row) => row.person, sort: order.by("person"), width: { min: 146, default: 200 } },
+      { id: "due", title: "Due", cell: date, sort: order.by("due"), width: { min: 128, default: 148 } },
       { id: "status", title: "Status", cell: badge, sort: order.by("status"), from: 692, width: { min: 118, default: 156 } },
       {
         id: "gross",
-        title: "Brutto",
+        title: "Gross",
         cell: (row) => euro(row.amount),
         sort: order.by("amount"),
         align: "end",
@@ -297,11 +297,11 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
   return (
     <Workspace>
       <Pane
-        label="Alle Belege"
+        label="All receipts"
         scrollKey={scrollKey}
         head={
           <Bar
-            start={<Text type="lead">Alle Belege</Text>}
+            start={<Text type="lead">All receipts</Text>}
             end={
               <Show when={space() > 0 && compact()}>
                 <ListOrder query={receipts} state={state()} history="manual" onChange={change} sort="icon" grouping={false} />
@@ -325,14 +325,14 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
                 type="search"
                 icon="search"
                 label={searchLabel}
-                placeholder={space() > 0 && space() < 660 ? "Suchen" : searchLabel}
+                placeholder={space() > 0 && space() < 660 ? "Search" : searchLabel}
                 value={state().search ?? ""}
                 onInput={search}
                 end={
                   <Show when={state().search}>
                     <Button
                       variant="ghost"
-                      label="Suche leeren"
+                      label="Clear search"
                       icon="x"
                       onClick={() => {
                         search("");
@@ -358,11 +358,9 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
           />
         }
       >
-        <Show when={navigation.failed()}>
-          {(failure) => <Failed text="Die Belege konnten nicht geladen werden." onRetry={failure().retry} />}
-        </Show>
+        <Show when={navigation.failed()}>{(failure) => <Failed text="The receipts could not be loaded." onRetry={failure().retry} />}</Show>
         <Table
-          label="Alle Belege"
+          label="All receipts"
           rows={rows()}
           rowKey={(row) => row.id}
           columns={layout}
@@ -377,10 +375,10 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
           loading={!result() && { lines: 2, rows: 3 }}
           empty={{
             illustration: <Illustration name="search" />,
-            title: "Keine passenden Belege",
-            text: "Ändere die Suche oder {action}.",
+            title: "No matching receipts",
+            text: "Change your search or {action}.",
             inlineAction: {
-              label: "setz Suche und Filter zurück",
+              label: "reset search and filters",
               onClick: () => {
                 change({ filters: {}, sort: state().sort, group: state().group });
                 input?.focus();
@@ -397,18 +395,18 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
           phone={(row) => ({
             lines: [row.id, row.person],
             time: euro(row.amount),
-            marks: `${row.status.label} · ${date(row).slice(0, 6)}`,
+            marks: `${row.status.label} · ${date(row).slice(0, 6).trim()}`,
           })}
         />
       </Pane>
       <Dialog
         open={!!detail()}
-        title={detail()?.id ?? "Beleg"}
+        title={detail()?.id ?? "Receipt"}
         meta={detail()?.kind}
         onOpenChange={(open) => !open && back()}
         foot={
           <Button icon="arrow-left" onClick={back}>
-            Zurück zu allen Belegen
+            Back to all receipts
           </Button>
         }
       >
@@ -416,10 +414,10 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
           {(row) => (
             <Facts
               items={[
-                { label: "Gegenseite", value: row().person },
-                { label: "Fällig", value: date(row()) },
+                { label: "Counterparty", value: row().person },
+                { label: "Due", value: date(row()) },
                 { label: "Status", value: badge(row()) },
-                { label: "Brutto", value: euro(row().amount) },
+                { label: "Gross", value: euro(row().amount) },
               ]}
             />
           )}

@@ -57,66 +57,66 @@ const picture = (drawing: string) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 160 120"><path fill="#f3efe9" d="M0 0h160v120H0z"/><ellipse cx="80" cy="104" rx="50" ry="5" fill="#ddd5c9"/>${drawing}</svg>`)}`;
 const pieces = [
   [
-    "Kommode mit Intarsien",
-    "Kommoden",
+    "Inlaid chest of drawers",
+    "Chests of drawers",
     picture(
       '<path fill="#643c24" d="M30 30h100v8h-4v65h-8v-9H42v9h-8V38h-4z"/><path stroke="#b37a47" stroke-width="16" d="M38 47h84M38 66h84M38 85h84"/><path stroke="#f4d18c" stroke-width="5" stroke-dasharray="6 38" d="M55 47h52M55 66h52M55 85h52"/>',
     ),
   ],
   [
-    "Tischleuchte aus Messing",
-    "Leuchten",
+    "Brass table lamp",
+    "Lamps",
     picture(
       '<path fill="#977037" d="M77 36h6v51l20 12v5H57v-5l20-12z"/><path fill="#be8448" d="M57 16h46l14 42H43z"/><ellipse cx="80" cy="58" rx="37" ry="5" fill="#f2d89e"/>',
     ),
   ],
   [
-    "Kaminuhr",
-    "Uhren",
+    "Mantel clock",
+    "Clocks",
     picture(
       '<path fill="#77442a" d="M33 104V94h9V66Q80-24 118 66v28h9v10z"/><circle cx="80" cy="64" r="26" fill="#fff5db" stroke="#cda861" stroke-width="5"/><path fill="none" stroke="#352823" stroke-width="3" d="M67 55l13 9 10-17"/>',
     ),
   ],
   [
-    "Deckelvase, blau-weiß",
-    "Vasen",
+    "Lidded vase, blue and white",
+    "Vases",
     picture(
       '<path fill="#fafafa" stroke="#38668d" stroke-width="2" d="M63 27h34c-15 24 33 18 2 74H61C30 45 78 51 63 27Z"/><path fill="#38668d" d="M75 14h10l2 5 15 8H58zM50 56h60L80 82zM60 92h40v8H60z"/>',
     ),
   ],
   [
-    "Wandspiegel mit Goldrand",
-    "Spiegel",
+    "Gilt-edged wall mirror",
+    "Mirrors",
     picture(
       '<ellipse cx="80" cy="60" rx="32" ry="44" fill="#b9c9cc" stroke="#bc914b" stroke-width="9"/><path stroke="#f2f7f8" stroke-width="6" d="M64 60l24-24M72 73l20-20"/>',
     ),
   ],
   [
-    "Kamera mit Balgen",
-    "Foto & Technik",
+    "Bellows camera",
+    "Photo & tech",
     picture(
       '<path fill="#372f2b" d="M30 38h100v57H30z"/><path fill="#906449" d="M34 42h92v49H34z"/><circle cx="80" cy="66" r="24" fill="#202830" stroke="#c7a773" stroke-width="6"/><circle cx="73" cy="57" r="6" fill="#adc4cd"/>',
     ),
   ],
   [
-    "Kelch aus rosa Glas",
-    "Glas",
+    "Pink glass goblet",
+    "Glass",
     picture(
       '<path fill="#c67b82" d="M52 17h56q0 42-25 46v31l17 8H60l17-8V63Q52 59 52 17"/><ellipse cx="80" cy="17" rx="28" ry="5" fill="#edbabc"/>',
     ),
   ],
 ] as const;
-const people = ["Eva Brandt", "Thomas Müller", "Sabine Köhler", "Anton Keller", "Mara Schulz", "Henrik Berg", "Helene Böhme", "Lena Weber"];
-const locations = ["Halle 1", "Galerie", "Lager West", "Halle 2", "Laden"];
+const people = ["Eva Brandt", "Thomas Miller", "Sabine Cole", "Anton Keller", "Mara Schulz", "Henrik Berg", "Helene Boyd", "Lena Weber"];
+const locations = ["Hall 1", "Gallery", "West warehouse", "Hall 2", "Shop"];
 const articles = [
-  { value: "active", label: "Läuft" },
-  { value: "listed", label: "Erfasst" },
-  { value: "sold", label: "Verkauft" },
+  { value: "active", label: "Active" },
+  { value: "listed", label: "Recorded" },
+  { value: "sold", label: "Sold" },
 ];
 const returns = [
-  { value: "ready", label: "Abholbereit" },
-  { value: "waiting", label: "Wartet" },
-  { value: "shipping", label: "Versenden" },
+  { value: "ready", label: "Ready for pickup" },
+  { value: "waiting", label: "Waiting" },
+  { value: "shipping", label: "To ship" },
 ];
 const catalogue = (returning: boolean) =>
   Array.from({ length: 156 }, (_, index) => {
@@ -139,39 +139,39 @@ const catalogue = (returning: boolean) =>
 type Article = ReturnType<typeof catalogue>[number];
 const id = (row: Article) => row.id;
 const mark = (row: Article) => ({ icon: "photo", image: row.image });
-const price = (row: Article) => `${row.amount.toLocaleString("de-DE")} €`;
-const date = (row: Article) => new Date(row.day).toLocaleDateString("de-DE", { dateStyle: "medium", timeZone: "UTC" });
+const price = (row: Article) => `€${row.amount.toLocaleString("en-GB")}`;
+const date = (row: Article) => new Date(row.day).toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" });
 const compare = (a: string | number, b: string | number) =>
-  typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "de");
+  typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "en");
 
 type Scene = "grouped" | "returns" | "tiles" | "selected" | "readOnly" | "paging" | "pageError" | "sortError" | "initialError" | "empty";
 
 function articleList(returning: boolean) {
-  const dayLabel = returning ? "Retoure seit" : "Ende";
+  const dayLabel = returning ? "Returned since" : "Ends";
   const stages = returning ? returns : articles;
   const declaration = defineListQuery({
     key: returning ? "returns" : "articles",
     fields: {
-      status: field.choice({ label: "Stand", options: stages, common: true }),
-      amount: field.numberRange({ label: "Preis", unit: "€", common: true, presets: [{ min: 100 }, { min: 500 }] }),
+      status: field.choice({ label: "Updated", options: stages, common: true }),
+      amount: field.numberRange({ label: "Price", unit: "€", common: true, presets: [{ min: 100 }, { min: 500 }] }),
     },
-    search: { label: "Artikel, Nummer oder Person" },
+    search: { label: "Item, number or person" },
     sort: {
       options: {
-        title: { label: "Artikel" },
-        person: { label: "Einliefernde" },
-        consignment: { label: "Einlieferung" },
-        location: { label: "Ort" },
-        status: { label: "Stand" },
+        title: { label: "Items" },
+        person: { label: "Consignor" },
+        consignment: { label: "Consignment" },
+        location: { label: "Location" },
+        status: { label: "Updated" },
         day: { label: dayLabel },
-        amount: { label: "Preis", directions: ["desc", "asc"] },
+        amount: { label: "Price", directions: ["desc", "asc"] },
       },
       default: { field: "day", direction: returning ? "desc" : "asc" },
     },
     group: {
-      person: { label: "Einliefernde", head: "Nach Einliefernden" },
-      consignment: { label: "Einlieferung" },
-      category: { label: "eBay-Kategorie" },
+      person: { label: "Consignor", head: "By consignor" },
+      consignment: { label: "Consignment" },
+      category: { label: "eBay category" },
     },
   });
   return { declaration, dayLabel, stages };
@@ -195,7 +195,7 @@ export default function ArticleTable(props: {
 }) {
   const returning = props.scene === "returns";
   const writable = props.scene !== "readOnly";
-  const title = returning ? "Retouren" : "Artikel";
+  const title = returning ? "Returns" : "Items";
   const definition = returning ? returnQuery : articleQuery;
   const { declaration, dayLabel, stages } = definition;
   const [stock, setStock] = createSignal(catalogue(returning));
@@ -209,10 +209,10 @@ export default function ArticleTable(props: {
   // Real links inside the example frame. The underlying list stays mounted at its exact place on Back.
   const [address, setAddress] = createSignal("");
   const [preview, setPreview] = createSignal<Article>();
-  const personPath = (name: string) => `#retouren/an/${people.indexOf(name) + 1}`;
-  const parent = () => address().split("/artikel/")[0] ?? "";
+  const personPath = (name: string) => `#returns/to/${people.indexOf(name) + 1}`;
+  const parent = () => address().split("/items/")[0] ?? "";
   const person = createMemo(() => (returning ? people.find((name) => parent() === personPath(name)) : undefined));
-  const articlePath = (row: Article, owner?: string) => `${owner ? personPath(owner) : "#"}/artikel/${row.id}`;
+  const articlePath = (row: Article, owner?: string) => `${owner ? personPath(owner) : "#"}/items/${row.id}`;
   const current = createMemo(() =>
     stock().find((row) => (!person() || row.person === person()) && address() === articlePath(row, person())),
   );
@@ -236,7 +236,7 @@ export default function ArticleTable(props: {
   function Catalogue(list: { person?: string; scene?: Scene }) {
     const grouped = !list.person && (returning || list.scene === "grouped" || list.scene === "paging" || list.scene === "pageError");
     const initial = (!list.person && props.initial) || {
-      state: declaration.parse(grouped ? "group=person" : list.scene === "empty" ? "q=Schreibtisch" : "").state,
+      state: declaration.parse(grouped ? "group=person" : list.scene === "empty" ? "q=Desk" : "").state,
       tab: "",
       tiles: list.scene === "tiles",
     };
@@ -301,7 +301,7 @@ export default function ArticleTable(props: {
         if (sorting || (cursor && failNext)) {
           if (sorting) failSort = false;
           else failNext = false;
-          throw new Error("Verbindung unterbrochen");
+          throw new Error("Connection lost");
         }
         return page(source, cursor);
       },
@@ -402,7 +402,7 @@ export default function ArticleTable(props: {
       columns: [
         {
           id: "title",
-          title: "Artikel",
+          title: "Items",
           mark,
           cell: (row) => ({ lines: [row.title, row.id] }),
           sort: order.by("title"),
@@ -412,7 +412,7 @@ export default function ArticleTable(props: {
         },
         {
           id: "person",
-          title: "Einliefernde",
+          title: "Consignor",
           cell: (row) => row.person,
           sort: order.by("person"),
           from: 755,
@@ -420,7 +420,7 @@ export default function ArticleTable(props: {
         },
         {
           id: "consignment",
-          title: "Einlieferung",
+          title: "Consignment",
           cell: (row) => row.consignment,
           sort: order.by("consignment"),
           from: 1160,
@@ -428,7 +428,7 @@ export default function ArticleTable(props: {
         },
         {
           id: "location",
-          title: "Ort",
+          title: "Location",
           cell: (row) => row.location,
           sort: order.by("location"),
           from: 930,
@@ -436,14 +436,14 @@ export default function ArticleTable(props: {
         },
         {
           id: "status",
-          title: "Stand",
+          title: "Updated",
           cell: badge,
           sort: order.by("status"),
           hideable: false,
           width: { min: 118, default: 156 },
         },
         { id: "day", title: dayLabel, cell: date, sort: order.by("day"), from: 1060, width: { min: 128, default: 148 } },
-        { id: "amount", title: "Preis", cell: price, sort: order.by("amount"), align: "end", from: 840, width: { min: 122, default: 144 } },
+        { id: "amount", title: "Price", cell: price, sort: order.by("amount"), align: "end", from: 840, width: { min: 122, default: 144 } },
       ],
     });
     const tableWidth = () => layout.space() ?? Infinity;
@@ -453,7 +453,7 @@ export default function ArticleTable(props: {
       tableWidth() < 660 ||
       layout.columns().some((column) => column.sort?.direction && !layout.visible(column) && !layout.value().hidden?.includes(column.id));
     const open = (row: Article) => ({ href: articlePath(row, list.person), onNavigate: follow });
-    const quick = (row: Article) => ({ icon: "info-circle", label: `Schnellansicht ${row.id}`, onClick: () => setPreview(row) });
+    const quick = (row: Article) => ({ icon: "info-circle", label: `Quick view ${row.id}`, onClick: () => setPreview(row) });
     const tileRows = createMemo(() => new Map(rows().map((row) => [row.id, row])));
     const items = mapArray(
       rows,
@@ -480,7 +480,7 @@ export default function ArticleTable(props: {
         setDestination();
         selection.clear();
       });
-      toast(`Ort für ${moving.size} Artikel auf „${location}“ geändert.`, { status: "ok" });
+      toast(`Location of ${moving.size} items changed to “${location}”.`, { status: "ok" });
     };
     // Only the first item visible in the old presentation travels across the switch.
     const scrollKey = createUniqueId();
@@ -490,7 +490,7 @@ export default function ArticleTable(props: {
       if (next === tiles()) return;
       const pane = document.querySelector(`[data-scroll-preserve="${scrollKey}"]`);
       // Sticky columns and group headings can cover a link even inside the pane.
-      const link = Array.from(pane?.querySelectorAll('a[href*="/artikel/"]') ?? []).find((item) => {
+      const link = Array.from(pane?.querySelectorAll('a[href*="/items/"]') ?? []).find((item) => {
         const box = item.getBoundingClientRect();
         return box.width > 0 && item.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
       });
@@ -513,7 +513,7 @@ export default function ArticleTable(props: {
         setTab("");
         setState(declaration.reset());
       });
-    const heading = list.person ? `Retouren an ${list.person}` : title;
+    const heading = list.person ? `Returns to ${list.person}` : title;
     return (
       <Pane
         label={heading}
@@ -526,8 +526,8 @@ export default function ArticleTable(props: {
                   <Text type="lead">{heading}</Text>
                 </Show>
                 <Tabs
-                  label="Stand"
-                  items={[{ value: "", label: "Alle" }, ...stages].map(({ value, label }) => ({
+                  label="Updated"
+                  items={[{ value: "", label: "All" }, ...stages].map(({ value, label }) => ({
                     label,
                     count: failed() ? undefined : matches(value).length,
                     current: value === tab(),
@@ -544,9 +544,9 @@ export default function ArticleTable(props: {
                 <Show when={menuInHead()}>
                   <ColumnMenu layout={layout} />
                 </Show>
-                <Tools label="Ansicht">
-                  <Button variant="ghost" icon="layout-list" label="Liste" pressed={!tiles()} onClick={() => changeView(false)} />
-                  <Button variant="ghost" icon="layout-grid" label="Kacheln" pressed={tiles()} onClick={() => changeView(true)} />
+                <Tools label="View">
+                  <Button variant="ghost" icon="layout-list" label="List" pressed={!tiles()} onClick={() => changeView(false)} />
+                  <Button variant="ghost" icon="layout-grid" label="Tiles" pressed={tiles()} onClick={() => changeView(true)} />
                 </Tools>
               </>
             }
@@ -564,14 +564,14 @@ export default function ArticleTable(props: {
                 ref={input}
                 type="search"
                 icon="search"
-                label="Artikel suchen"
-                placeholder={tableWidth() < 660 ? "Suchen" : "Artikel, Nummer oder Person"}
+                label="Search items"
+                placeholder={tableWidth() < 660 ? "Search" : "Item, number or person"}
                 value={state().search ?? ""}
                 onInput={search}
               />
             }
             icons={{ status: "circle-dashed", amount: "currency-euro" }}
-            results={`${result().length} Artikel`}
+            results={`${result().length} items`}
             resultsState={failed() ? "error" : loading() ? "loading" : undefined}
             quick={<ListOrder query={declaration} state={state()} history="manual" onChange={setState} sort={false} />}
             end={
@@ -583,14 +583,14 @@ export default function ArticleTable(props: {
         }
       >
         <Show when={displayed() && pending() && pages.error()}>
-          <Failed text="Die Artikel konnten nicht neu sortiert werden." onRetry={() => void pages.refresh()} />
+          <Failed text="The items could not be sorted again." onRetry={() => void pages.refresh()} />
         </Show>
         <Switch>
           <Match when={failed()}>
             <Failed
-              title="Artikel konnten nicht geladen werden"
+              title="Items could not be loaded"
               illustration={<Illustration name="error" />}
-              text="Die Verbindung ist unterbrochen. {action}?"
+              text="The connection was lost. {action}?"
               onRetry={() => (failedStart() ? setFailedStart(false) : void pages.refresh())}
             />
           </Match>
@@ -599,10 +599,10 @@ export default function ArticleTable(props: {
           </Match>
           <Match when={!rows().length}>
             <Empty
-              title="Keine passenden Artikel"
+              title="No matching items"
               illustration={<Illustration name="search" />}
-              text="Ändere die Suche oder {action}."
-              inlineAction={{ label: "setz alle Filter zurück", onClick: reset }}
+              text="Change your search or {action}."
+              inlineAction={{ label: "reset all filters", onClick: reset }}
             />
           </Match>
           <Match when={tiles()}>
@@ -634,8 +634,8 @@ export default function ArticleTable(props: {
                   ? {
                       selected: selected(),
                       onChange: selection.replace,
-                      all: "Alle geladenen Artikel auswählen",
-                      row: (row) => `${row.title} ${row.id} auswählen`,
+                      all: "Select all loaded items",
+                      row: (row) => `Select ${row.title} ${row.id}`,
                     }
                   : undefined
               }
@@ -654,25 +654,25 @@ export default function ArticleTable(props: {
                   }
                 : undefined
             }
-            actions={[{ icon: "map-pin", label: "Ort ändern", onClick: () => setDestination("") }]}
+            actions={[{ icon: "map-pin", label: "Change location", onClick: () => setDestination("") }]}
             onClear={selection.clear}
           />
           <Dialog
-            title="Ort ändern"
-            meta={`${selection.count()} Artikel ausgewählt`}
+            title="Change location"
+            meta={`${selection.count()} items selected`}
             open={destination() !== undefined}
             onOpenChange={(open) => !open && setDestination()}
             foot={
               <>
-                <Button onClick={() => setDestination()}>Abbrechen</Button>
+                <Button onClick={() => setDestination()}>Cancel</Button>
                 <Button variant="primary" disabled={!destination()} onClick={move}>
-                  Ort ändern
+                  Change location
                 </Button>
               </>
             }
           >
             <SegmentedControl
-              label="Neuer Ort"
+              label="New location"
               value={destination()}
               onChange={setDestination}
               wide
@@ -690,12 +690,12 @@ export default function ArticleTable(props: {
       <Catalogue scene={props.scene} />
       <Dialog
         open={!!person()}
-        title={`Retouren an ${person()}`}
+        title={`Returns to ${person()}`}
         stage
         onOpenChange={(open) => !open && back("")}
         foot={
           <Button icon="arrow-left" onClick={() => back("")}>
-            Zurück zu allen Retouren
+            Back to all returns
           </Button>
         }
       >
@@ -705,7 +705,7 @@ export default function ArticleTable(props: {
       </Dialog>
       <Dialog
         open={!!(preview() || current())}
-        title={preview() ? "Schnellansicht" : "Artikelseite"}
+        title={preview() ? "Quick view" : "Item page"}
         meta={(preview() ?? current())?.id}
         wide={!preview()}
         onOpenChange={(open) => !open && closeArticle()}
@@ -714,13 +714,13 @@ export default function ArticleTable(props: {
             when={preview()}
             fallback={
               <Button icon="arrow-left" onClick={closeArticle}>
-                Zurück zu {returning ? "Retouren" : "Artikeln"}
+                Back to {returning ? "Returns" : "items"}
               </Button>
             }
           >
             {(row) => (
               <Button variant="primary" href={articlePath(row(), person())} onNavigate={follow}>
-                Zum Artikel
+                Open item
               </Button>
             )}
           </Show>
@@ -732,13 +732,13 @@ export default function ArticleTable(props: {
               <Preview label={row().title} icon="photo" image={row().image} />
               <Facts
                 items={[
-                  { label: "Artikel", value: row().title },
-                  { label: "Einliefernde", value: row().person },
-                  { label: "Einlieferung", value: row().consignment },
-                  { label: "Ort", value: row().location },
-                  { label: "Stand", value: badge(row()) },
+                  { label: "Items", value: row().title },
+                  { label: "Consignor", value: row().person },
+                  { label: "Consignment", value: row().consignment },
+                  { label: "Location", value: row().location },
+                  { label: "Updated", value: badge(row()) },
                   { label: dayLabel, value: date(row()) },
-                  { label: "Preis", value: price(row()) },
+                  { label: "Price", value: price(row()) },
                 ]}
               />
             </>

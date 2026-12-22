@@ -88,7 +88,7 @@ type Islands = { selector: string; as: "wrap" | "empty" | "remove" };
 const page = async (css: string, html: string, width: number, islands?: Islands) => {
   const opened = await browser.newPage({ viewport: { width, height: 900 } });
   await opened.setContent(
-    `<!doctype html><html lang="de"><head><style>${islandStyle}</style><style>${css}</style><style>${testCss}</style></head>` +
+    `<!doctype html><html lang="en-GB"><head><style>${islandStyle}</style><style>${css}</style><style>${testCss}</style></head>` +
       `<body class="k2-ui"><div class="frame">${html}</div></body></html>`,
   );
   if (islands)

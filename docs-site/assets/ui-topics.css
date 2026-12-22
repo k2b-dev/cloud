@@ -61,71 +61,6 @@
   padding-left: 1.1rem;
 }
 
-/* Parts: one line each; its props fold open beneath it. */
-.ui-topic__parts {
-  border-top: 1px solid var(--c-line);
-}
-.ui-topic__part {
-  border-bottom: 1px solid var(--c-line);
-}
-div.ui-topic__part,
-.ui-topic__part > summary {
-  display: grid;
-  grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr) auto;
-  gap: 1rem;
-  align-items: baseline;
-  padding: 0.7rem 0.25rem;
-}
-.ui-topic__part > summary {
-  cursor: pointer;
-  list-style: none;
-}
-.ui-topic__part > summary::-webkit-details-marker {
-  display: none;
-}
-.ui-topic__part > summary:focus-visible {
-  outline: 2px solid var(--k2b-focus-ring);
-  outline-offset: 2px;
-}
-.ui-topic__part-name {
-  font-family: var(--c-mono);
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: var(--c-ink);
-}
-.ui-topic__part-line {
-  min-width: 0;
-  color: var(--c-muted);
-}
-/* a code block in a part's line scrolls inside it; it never widens the page */
-.ui-topic__part-line pre {
-  max-width: 100%;
-  overflow-x: auto;
-}
-.ui-topic__part-tag {
-  display: inline-flex;
-  gap: 0.25rem;
-  align-items: center;
-  color: var(--c-accent-ink);
-  font-size: 0.85rem;
-}
-.ui-topic__part[open] .ui-topic__part-tag i {
-  transform: rotate(180deg);
-}
-.ui-topic__part-body {
-  padding: 0 0 1rem;
-}
-@container (max-width: 40rem) {
-  div.ui-topic__part,
-  .ui-topic__part > summary {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .ui-topic__part-line {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-}
-
 /* "Not in v2 yet" and other notes: a tinted band with a sign. */
 .ui-topic__missing {
   display: flex;
@@ -296,6 +231,9 @@ div.ui-topic__part,
 .ui-props td:first-child {
   white-space: nowrap;
 }
+.ui-props td:nth-child(2) {
+  min-width: 13rem;
+}
 .ui-props td:nth-child(2) code {
   color: var(--c-accent-ink);
 }
@@ -312,6 +250,32 @@ div.ui-topic__part,
   background: var(--c-sunken);
   color: var(--c-ink);
   font-weight: 600;
+}
+/* On a phone a prop is a block: its name, its type, then what it does. */
+@media (width < 640px) {
+  .ui-props :is(table, tbody, tr, td, th) {
+    display: block;
+  }
+  .ui-props :is(thead, .ui-props__chip) {
+    display: none;
+  }
+  .ui-props tbody tr {
+    padding: 0.6rem 0.75rem;
+  }
+  .ui-props tbody tr + tr {
+    border-top: 1px solid var(--c-line);
+  }
+  .ui-props tbody tr > :is(td, th):nth-child(n) {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .ui-props td + td {
+    margin-top: 0.2rem;
+  }
+  .ui-props tbody .ui-props__group {
+    background: var(--c-sunken);
+  }
 }
 
 /* --- UI showcase -----------------------------------------------------------------------------------------------------
@@ -487,23 +451,6 @@ div.ui-topic__part,
   font: 13px/1.7 var(--c-mono);
   overflow-wrap: anywhere;
 }
-/* the showcase's own buttons; the library's controls inside an Example keep theirs */
-:where(.ui-show__stage, .ui-show__none) button {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-:where(.ui-show__stage, .ui-show__none) button:disabled {
-  opacity: 0.42;
-  cursor: default;
-}
 
 /* "On this page": beside the column on a wide screen (Fibel marks the section in view), folded under the lead otherwise */
 .ui-show__jump {
@@ -639,9 +586,16 @@ div.ui-topic__part,
 .ui-show__none:not(:empty) {
   padding: 30px 0;
 }
+.ui-show__none button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
 .ui-show__none button,
-.ui-show__try,
-.ui-show__failed button {
+.ui-show__try {
   color: var(--ui-link);
   font-weight: 500;
 }
@@ -676,10 +630,6 @@ div.ui-topic__part,
 .ui-show__hero h3 {
   margin: 5px 0;
   font-size: 30px;
-}
-.ui-show__overline {
-  color: var(--ui-hero-ink);
-  font: 12px var(--c-mono);
 }
 .ui-show__sub {
   color: var(--ui-hero-ink);
@@ -806,8 +756,7 @@ div.ui-topic__part,
   background: var(--ui-switch-on);
   vertical-align: middle;
 }
-.ui-thumb__form em,
-.ui-show__controls input {
+.ui-thumb__form em {
   box-sizing: border-box;
   width: 28px;
   height: 17px;
@@ -821,8 +770,7 @@ div.ui-topic__part,
   display: block;
   float: right;
 }
-.ui-thumb__form em::after,
-.ui-show__controls input::after {
+.ui-thumb__form em::after {
   display: block;
   width: 11px;
   height: 11px;
@@ -1024,105 +972,12 @@ div.ui-topic__part,
   color: var(--ui-str);
   font-weight: 400;
 }
-
-/* The Chart page: the stage with its state, scene and switches, the code, the props */
-.ui-show__controls {
-  display: flex;
-  gap: 14px;
-  align-items: center;
-  padding: 8px 0;
-  color: var(--ui-muted);
-  font-size: 13px;
-}
-.ui-show__stage { padding-inline: .875rem; }
-.ui-show__scene {
-  padding: 21px 0 15px;
-}
-.ui-show__graphhead {
-  margin-bottom: 5px;
-  line-height: 1.5;
-}
-.ui-show__graphhead strong {
-  display: block;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-}
-.ui-show__graphhead small {
-  display: block;
-  color: var(--ui-soft);
-  font-size: 13px;
-}
 .ui-show__plot {
   --stdlib-chart-c1: var(--ui-chart-1);
   --stdlib-chart-c2: var(--ui-chart-2);
   --k2b-font-sans: var(--c-sans);
   min-width: 0;
   background: transparent;
-}
-.ui-show__stage .ui-show__plot {
-  color: var(--ui-muted);
-}
-.ui-show__failed {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: center;
-  justify-content: center;
-  height: 14rem;
-}
-.ui-show__controls {
-  gap: 26px;
-  border-top: 1px solid var(--ui-line);
-}
-.ui-show__controls label {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  color: var(--c-ink-2);
-  cursor: pointer;
-}
-.ui-show__controls input {
-  background: var(--ui-switch-off);
-  cursor: pointer;
-}
-.ui-show__controls input:checked {
-  background: var(--ui-switch-on);
-}
-.ui-show__controls input:not(:checked)::after {
-  margin: 0;
-}
-.ui-show__controls label:has(:disabled) {
-  opacity: 0.5;
-  cursor: default;
-}
-.ui-show__controls input:disabled {
-  cursor: default;
-}
-.ui-show__table {
-  overflow: auto;
-}
-.ui-show__table table {
-  border-collapse: collapse;
-  font-size: 14px;
-}
-.ui-show__table :is(td, th) {
-  padding: 10px;
-  border-bottom: 1px solid var(--ui-line);
-  text-align: left;
-  vertical-align: top;
-}
-.ui-show__table th {
-  font-weight: 600;
-}
-/* a prop name stays whole */
-.ui-show__table td:first-child code {
-  white-space: nowrap;
-}
-.ui-show__related {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 24px;
 }
 .ui-show .ui-show__back {
   display: inline-block;
@@ -1226,38 +1081,8 @@ div.ui-topic__part,
   .ui-show__caption svg {
     width: 13px;
   }
-  .ui-show__controls {
-    gap: 8px;
-    padding: 10px 0;
-  }
-  .ui-show__scene {
-    padding: 15px 0 3px;
-  }
-  .ui-show__graphhead {
-    padding: 0 3px;
-  }
-  .ui-show__graphhead strong {
-    font-size: 15px;
-  }
-  .ui-show__graphhead small {
-    font-size: 11px;
-  }
-  .ui-show__controls {
-    justify-content: space-between;
-    font-size: 12px;
-  }
-  .ui-show__controls label {
-    gap: 6px;
-  }
 }
 @media (max-width: 369px) {
-  .ui-show__controls {
-    gap: 4px;
-    font-size: 11px;
-  }
-  .ui-show__controls label {
-    gap: 4px;
-  }
   .ui-show .ui-show__hero {
     padding: 12px;
   }

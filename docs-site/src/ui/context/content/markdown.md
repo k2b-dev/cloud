@@ -70,7 +70,7 @@ Export the data first. **Deleting cannot be undone.**
   letter case.
 - The opening line holds `:::`, the type, and an optional plain-text title.
   The title is the visible heading. Without a title, screen readers hear the
-  type name in the render locale, such as "Warning" or "Warnung"; sighted
+  type name in the render locale, such as "Warning" or German "Warnung"; sighted
   readers see the icon and tint only. Add a title when the type matters.
 - The block ends at a line holding only `:::`, indented no deeper than the
   opener. A `:::` inside code, a list, a quote, or an HTML block does not end
@@ -138,7 +138,7 @@ A link around an image is the image: a plain anchor without pill or arrow,
 named by the image's alternative text.
 
 A reference's accessible name starts with its type in the render locale, as
-in "PDF: Brand-2026.pdf" or "Überschrift: Akzentfarbe". The type names are
+in "PDF: Brand-2026.pdf" or "Heading: Accent colour". The type names are
 PDF, Image, Design file, File, Note, Heading, Task, and Page.
 
 Hover darkens only a pill's fill and strengthens only a web link's underline;
