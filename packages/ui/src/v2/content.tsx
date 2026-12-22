@@ -35,6 +35,7 @@ import { useTip } from "./behavior/tip";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
 import {
   focusSoon,
+  overflowsVertically,
   type RowsHandle,
   shows,
   useVirtualPaging,
@@ -2166,7 +2167,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // sideways, a pane that is still short) leaves the scroll to the boxes around it.
   const scrollerOf = (element: Element) => {
     for (let parent = element.parentElement; parent; parent = parent.parentElement)
-      if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) return parent;
+      if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY) && overflowsVertically(parent)) return parent;
     return document.scrollingElement ?? undefined;
   };
   const measureDetail = (where: "desktop" | "phone") => (element: HTMLElement) => {

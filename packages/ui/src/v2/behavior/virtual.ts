@@ -39,6 +39,17 @@ export const focusSoon = (focus: () => boolean) => {
   });
 };
 
+// A table frame scrolls sideways even when it grows to the full height of its table. In that case a
+// descendant extending below the last row can add scroll height without constraining the window.
+export const overflowsVertically = (element: HTMLElement, tolerance = 0) => {
+  if (element.scrollHeight <= element.clientHeight + tolerance) return false;
+  if (!element.classList.contains("k2-table-scroll")) return true;
+  const table = element.querySelector<HTMLElement>(":scope > .k2-table");
+  if (!table) return true;
+  const style = getComputedStyle(element);
+  return table.offsetHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) > element.clientHeight + tolerance;
+};
+
 /** The element shows, at least in part: inside the page's view and inside every ancestor that clips it. */
 export const shows = (element: Element | null | undefined) => {
   if (!element?.isConnected) return false;
@@ -646,10 +657,7 @@ export const useVirtualRows = (options: {
             parent.parentElement !== null &&
             scrolls(parent.parentElement);
           // Horizontal overflow computes vertical auto too; only constrained flex scrollports own later overflow.
-          if (
-            scrolls(parent) &&
-            (parent.scrollHeight > parent.clientHeight + 1 || parent.matches(".k2-scroll, .k2-dialog-body") || tableViewport)
-          )
+          if (scrolls(parent) && (tableViewport || parent.matches(".k2-scroll, .k2-dialog-body") || overflowsVertically(parent, 1)))
             return parent;
           parent = parent.parentElement;
         }

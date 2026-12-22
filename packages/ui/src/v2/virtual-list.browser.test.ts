@@ -2616,6 +2616,40 @@ for (const mode of ["list", "table", "tree"] as const)
     });
   });
 
+test("a small overhang in a full-height table keeps the window on the surrounding pane", async () => {
+  await withPage({ mode: "table", initial: 100, total: 100 }, async (page) => {
+    const frame = scroller(page, true);
+    // As in the Files admin screen, a section wraps the table and the frame can scroll sideways.
+    await frame.evaluate((element) => {
+      const section = document.createElement("section");
+      element.before(section);
+      section.append(element);
+    });
+    await page.addStyleTag({
+      content: `
+      .k2-table-scroll { position: relative }
+      .k2-table-scroll::after { content: ""; position: absolute; bottom: -3px; height: 3px; width: 1px }
+    `,
+    });
+    await settled(page);
+    expect(await frame.evaluate((element) => getComputedStyle(element).overflowY)).toBe("auto");
+    expect(await frame.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(3);
+    await scroll(page, 100000);
+    const rows = page.locator("tbody tr[data-virtual-index]");
+    expect(await rows.last().getAttribute("data-virtual-index")).toBe("99");
+    expect(await rows.count()).toBeLessThan(40);
+    // A real height constraint on that same frame moves the scroll back inside.
+    await scroll(page, 0);
+    await frame.evaluate((element) => {
+      element.style.maxHeight = "360px";
+    });
+    await settled(page);
+    await scroll(page, 100000, true);
+    expect(await rows.last().getAttribute("data-virtual-index")).toBe("99");
+    expect(await rows.count()).toBeLessThan(20);
+  });
+});
+
 test("a Table whose scroller changes draws every frame's window and keeps its saved offset", async () => {
   await withPage({ mode: "table", initial: 100, total: 100 }, async (page) => {
     await page.evaluate(() => {
