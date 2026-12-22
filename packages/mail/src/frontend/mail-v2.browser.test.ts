@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Locator, Page, Route } from "playwright";
 import { publishedDetails } from "../../../../scripts/fixtures/panel-references";
 import { browserName, hoverInPlace, pageErrors, settled } from "../../../ui/test/browser";
@@ -2657,11 +2657,12 @@ describe("Mailbox actions and settings", () => {
       expect((await request).postDataJSON()).toMatchObject({ kind: "sync_mailbox" });
       await refreshed;
       await recent.getByText("Postfachsynchronisierung", { exact: true }).waitFor();
-      expect(await recent.getByRole("listitem").count()).toBe(1);
+      expect(await visibleCount(recent.getByRole("listitem"))).toBe(1);
       expect(await recent.textContent()).toContain("Eingeplant");
       expect(await recent.locator("time").getAttribute("datetime")).toBe(MAIL_V2_NOW);
       await page.setViewportSize({ width: 390, height: 844 });
       await settled(page);
+      expect(await visibleCount(recent.getByRole("listitem"))).toBe(1);
       expect(await recent.evaluate((element) => element.clientWidth > 0 && element.scrollWidth <= element.clientWidth)).toBe(true);
       await page.setViewportSize({ width: 1440, height: 900 });
       await dialog.getByRole("tab", { name: "Postfach", exact: true }).click();
