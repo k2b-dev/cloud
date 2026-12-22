@@ -345,16 +345,17 @@ export default function Workspace(props: {
     setCursorNotice(true);
     await workspace.navigate(first, () => commitHistory(first, { replace: true, scroll: "manual" }));
   };
+  /** Asks before a change in place closes the open document; a page swap, Back and Forward ask by themselves. */
   let editorGuard: (() => Promise<boolean>) | null = null;
   const onNavigate = async (event: LinkNavigateEvent) => {
     workspace.cancelNavigationActions();
-    if (editorGuard && !(await editorGuard())) return;
-    if (event.signal.aborted) return;
-    setCursorNotice(false);
     // "Zuletzt" (the start) is a page of @k2b/ui v2 of its own; this workspace never draws it in place.
     if (event.url.pathname !== "/app/filesv2" || leavesWorkspace(event.url.searchParams)) {
       return swapPage(event.href, { replace: event.replace });
     }
+    if (editorGuard && !(await editorGuard())) return;
+    if (event.signal.aborted) return;
+    setCursorNotice(false);
     const target = `${event.url.pathname}${event.url.search}`;
     await workspace.navigate(
       target,
@@ -370,9 +371,9 @@ export default function Workspace(props: {
   };
   const go = async (target: string, replace = false, signal?: AbortSignal) => {
     if (!signal) workspace.cancelNavigationActions();
+    if (leavesWorkspace(new URL(target, window.location.origin).searchParams)) return void swapPage(target, { replace });
     if (editorGuard && !(await editorGuard())) return;
     if (signal?.aborted) return;
-    if (leavesWorkspace(new URL(target, window.location.origin).searchParams)) return void swapPage(target, { replace });
     setCursorNotice(false);
     const intent = target === workspace.committedSource() ? undefined : beginNavigation();
     try {
@@ -457,10 +458,6 @@ export default function Workspace(props: {
           commitHistory(previous, { replace: true, scroll: "manual", viewTransition: false });
         };
         try {
-          if (editorGuard && !(await editorGuard())) {
-            if (!intent.signal.aborted) rollback();
-            return;
-          }
           await workspace.navigate(target, restore, rollback, intent.signal);
           if (!intent.signal.aborted) await resetCursor(target);
         } finally {
@@ -812,6 +809,7 @@ export default function Workspace(props: {
             launch.kind === "markdown" ? (
               <MarkdownDocument
                 launch={launch}
+                leaves={(url) => `${url.pathname}${url.search}` !== workspace.committedSource()}
                 onGuard={(guard) => {
                   editorGuard = guard;
                 }}

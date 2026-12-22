@@ -334,7 +334,7 @@ const GroupBody = (props: {
   const locale = useLocale();
   const t = () => groupsMessages.resolve([locale()]).t;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const { search, details, entries, failed, searchFor, list } = props.members;
+  const { search, shown, details, entries, failed, searchFor, list } = props.members;
   const totals = () => list.pages()[0]?.totals ?? null;
   createEffect(
     on(
@@ -356,7 +356,7 @@ const GroupBody = (props: {
   const counts = () => {
     const found = totals();
     if (!found) return undefined;
-    if (search()) return t().ofAll({ found: number(found.found), all: number(found.all) });
+    if (shown()) return t().ofAll({ found: number(found.found), all: number(found.all) });
     if (!core()) return t().fromFreeIpa;
     if (found.all === 0) return t().nobody;
     const through = found.all - found.direct;
@@ -430,10 +430,10 @@ const GroupBody = (props: {
               <Show
                 when={entries().length > 0}
                 fallback={
-                  <Show when={search()} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().nobodyYet} />}>
+                  <Show when={shown()} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().nobodyYet} />}>
                     <Empty
                       illustration={<Illustration name="search" />}
-                      text={t().noMemberMatch({ search: search() })}
+                      text={t().noMemberMatch({ search: shown() })}
                       inlineAction={{ label: t().clearSearch, onClick: () => searchFor("") }}
                     />
                   </Show>
@@ -446,7 +446,7 @@ const GroupBody = (props: {
                   // the details have a place of their own: while they show, the members are out of the page and the
                   // column takes the details' height, so the members' place stays the one they had, for the way back
                   // to them, a reload and Back
-                  restoreKey={`admin-group-members:${props.record.id}:${list.pages()[0]?.source ?? search()}${details() ? ":details" : ""}`}
+                  restoreKey={`admin-group-members:${props.record.id}:${shown()}${details() ? ":details" : ""}`}
                   marked
                   lines={1}
                   paging={list}

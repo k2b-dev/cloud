@@ -161,7 +161,8 @@ export default function PeopleScreen(props: PeopleScreenProps) {
     const next = entries()[index + 1];
     return next ? grouped() && Boolean(entries()[index]?.need) !== Boolean(next.need) : !list.hasMore();
   };
-  const listed = () => entries().length > 0 || replacing();
+  // Rows give way to placeholders of their shape; an empty result stays until the next one is here.
+  const listed = () => entries().length > 0;
   const none = () => figures()?.total === 0;
 
   const href = (next: PeopleListState) => peopleHref(query(), next);
@@ -193,28 +194,30 @@ export default function PeopleScreen(props: PeopleScreenProps) {
     navigation.navigate(next, { replace: true });
   };
 
-  const base = () => viewState(viewOf(state()));
+  const base = (of = state()) => viewState(viewOf(of));
+  /** The state whose result is on screen: one still on its way has found nothing yet. */
+  const shown = createMemo<PeopleListState>((last) => (current() ? state() : last), props.state);
   const empty = () =>
-    state().search && !Object.values(state().filters).some((value) => value !== undefined) ? (
+    shown().search && !Object.values(shown().filters).some((value) => value !== undefined) ? (
       <Empty
         illustration={<Illustration name="search" />}
-        text={t().noSearchMatch({ search: state().search ?? "" })}
+        text={t().noSearchMatch({ search: shown().search ?? "" })}
         inlineAction={{ label: t().clearSearch, onClick: () => search("") }}
       />
-    ) : narrowed() ? (
+    ) : isNarrowed(shown()) ? (
       <Empty
         illustration={<Illustration name="filter" />}
         text={t().noMatch}
         inlineAction={{
           label: t().clearFilters,
-          href: peopleHref(query(), base(), props.open?.id),
-          onNavigate: () => navigation.navigate(base(), { replace: true }),
+          href: peopleHref(query(), base(shown()), props.open?.id),
+          onNavigate: () => navigation.navigate(base(shown()), { replace: true }),
         }}
       />
     ) : (
       <Empty
         illustration={<Illustration name="welcome" />}
-        text={kind() === "agent" ? `${t().noAgents} ${t().noAgentsText}` : kind() === "guest" ? t().noGuests : t().noPeople}
+        text={{ agent: `${t().noAgents} ${t().noAgentsText}`, guest: t().noGuests, person: t().noPeople }[kindOf(shown()) ?? "person"]}
       />
     );
 

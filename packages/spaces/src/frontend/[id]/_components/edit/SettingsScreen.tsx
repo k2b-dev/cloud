@@ -1,6 +1,6 @@
 import { liveConnection } from "@k2b/cloud/browser/live";
 import { reloadOnce } from "@k2b/cloud/browser/reload";
-import { listenPopState, navigate } from "@k2b/ssr/nav";
+import { listenPopState, navigate, protectUnsavedInput } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
 import { Canvas, confirm, createSettings, describeChanges, Notice, Pane, SettingsBar, useToast, Workspace } from "@k2b/ui/v2";
@@ -91,7 +91,6 @@ export default function SettingsScreen(props: SettingsScreenProps) {
   createEffect(() => {
     if (!dirty()) setChangedElsewhere(false);
   });
-  const discardQuestion = () => confirm({ title: m.discardChanges, description: m.discardChangesConfirm, confirm: m.discard });
   const permission = () => current().permission;
   const tabs = () => visibleTabs(permission());
   const tabHref = (id: SettingsTab) => `${spaceHref}/settings${id === tabs()[0] ? "" : `?tab=${id}`}`;
@@ -99,53 +98,42 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     ({ general: m.settingsGeneral, workflow: m.settingsWorkflow, integrations: m.settingsIntegrations, access: m.access })[id];
   /** The tab an address names, and the section an address from before the four tabs named (`?tab=tags`). */
   const placeOf = (url: URL) => settingsPlaceOf(url.searchParams.get("tab")) ?? { tab: tabs()[0] ?? "workflow" };
-  /** One question at a time: a second Back or tab click while it is open asks nothing more (null). */
+  /** Only a separate item or API key editor closes with its tab; the draft of the page stays across tabs. */
+  const editorOpen = () => drafts().size > 0 || form.locked();
+  /** One question at a time: a tab or a way out chosen while it is open changes nothing. */
   let asking = false;
-  const askDiscard = async (): Promise<boolean | null> => {
-    if (asking) return null;
+  const leaveEditor = async (): Promise<boolean> => {
+    if (!editorOpen()) return true;
+    if (asking) return false;
     asking = true;
     try {
-      return await discardQuestion();
+      return await confirm({ title: m.discardChanges, description: m.discardChangesConfirm, confirm: m.discard });
     } finally {
       asking = false;
     }
   };
-  /** Only a separate item editor needs to close when changing tabs. */
   const open = async (id: SettingsTab) => {
-    if (id === tab()) return;
-    if (form.locked() || form.busy()) return;
-    if (drafts().size && (await askDiscard()) !== true) return;
+    if (id === tab() || form.busy() || !(await leaveEditor())) return;
     dropDrafts();
     setTab(id);
     navigate(tabHref(id), { scroll: "preserve" });
   };
+  protectUnsavedInput({
+    dirty: () => editorOpen() || form.busy(),
+    leaves: (url) => placeOf(url).tab !== tab(),
+    // A save in progress keeps its tab; when leaving the page, the bar asks about what it saves.
+    confirm: (url) => (form.busy() ? url.pathname !== window.location.pathname : leaveEditor()),
+  });
   onMount(() =>
     onCleanup(
-      listenPopState(async ({ url }) => {
-        if (form.locked() || form.busy()) {
-          navigate(tabHref(tab()), { replace: true, scroll: "preserve" });
-          return;
-        }
+      listenPopState(({ url }) => {
         const next = placeOf(url);
-        if (next.tab === tab() && !next.section) return;
-        // Back and forward leave a tab as a tab click does: unsaved changes go only after the person agrees, and
-        // otherwise the address returns to the tab that stays open.
-        if (next.tab !== tab() && drafts().size) {
-          const agreed = await askDiscard();
-          if (agreed === null) return;
-          if (!agreed) {
-            navigate(tabHref(tab()), { scroll: "preserve" });
-            return;
-          }
-        }
         if (next.tab !== tab()) dropDrafts();
-        // A further Back while the question was open moved the address on: the tab it names now opens.
-        const now = placeOf(new URL(window.location.href));
-        setTab(now.tab);
+        setTab(next.tab);
         // An address from before the four tabs takes the new one and shows its section.
-        if (now.section) {
-          navigate(`${tabHref(now.tab)}#${now.section}`, { replace: true, scroll: "preserve" });
-          document.getElementById(now.section)?.scrollIntoView({ block: "start" });
+        if (next.section) {
+          navigate(`${tabHref(next.tab)}#${next.section}`, { replace: true, scroll: "preserve" });
+          document.getElementById(next.section)?.scrollIntoView({ block: "start" });
         }
       }),
     ),

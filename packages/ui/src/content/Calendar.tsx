@@ -985,7 +985,7 @@ const CalendarHeader = <V extends string>(props: {
       return;
     }
     const href = props.owner.getViewHref?.(view);
-    if (href) window.location.href = href;
+    if (href) followCalendarHref(props.owner, href);
   };
   /**
    * Where the title zooms out (#924): the day and the week to the month, the month to the year, each the next larger

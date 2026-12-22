@@ -8,7 +8,7 @@ import { accountsAppService } from "@k2b/cloud/services";
 import { openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import { launchBrowser, launchHookMs, settled } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
@@ -648,12 +648,28 @@ describe("Gruppen in the Cloud shell", () => {
       const visits = await tab.evaluate(() => history.length);
       const list = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])').filter({ hasText: "Keine Gruppe passt" });
       const members = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])').filter({ hasText: "Kein Mitglied passt" });
-      await list.getByRole("button", { name: "die Suche leeren" }).press("Enter");
-      await tab.waitForURL((url) => url.search === "?member=fehlt");
-      await tab.getByRole("list", { name: "Gruppen", exact: true }).waitFor();
-      await members.getByRole("button", { name: "die Suche leeren" }).click();
-      await tab.waitForURL((url) => url.search === "");
-      await tab.getByRole("list", { name: "Mitglieder" }).waitFor();
+      // Until the answer is here, each pane still says what its last search found, never that nothing is there.
+      const clearing = async (pane: Locator, path: string, stays: string, result: Locator, address: string) => {
+        const answer = Promise.withResolvers<void>();
+        await tab.route(path, async (route) => {
+          await answer.promise;
+          await route.fallback();
+        });
+        const before = tab.url();
+        const request = tab.waitForRequest(path);
+        await pane.getByRole("button", { name: "die Suche leeren" }).press("Enter");
+        await request;
+        await tab.locator("html[data-nav-pending]").waitFor({ state: "attached" });
+        expect(await pane.innerText()).toContain(stays);
+        expect(tab.url()).toBe(before);
+        answer.resolve();
+        await result.waitFor();
+        await tab.waitForURL((url) => url.search === address);
+        expect(await pane.count()).toBe(0);
+      };
+      const groupList = tab.getByRole("list", { name: "Gruppen", exact: true });
+      await clearing(list, "**/api/admin/core/groups", "„leer“", groupList, "?member=fehlt");
+      await clearing(members, "**/api/admin/core/groups/*/members", "„fehlt“", tab.getByRole("list", { name: "Mitglieder" }), "");
       expect(await tab.evaluate(() => history.length)).toBe(visits);
       expect(errors).toEqual([]);
     } finally {

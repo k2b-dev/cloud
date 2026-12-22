@@ -1,6 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { createRoot } from "solid-js";
-import { createSettingsDraft, oneStepFailure, SaveRejected, saveFailure, settingsSaveControls } from "./settings-draft";
+import { createDomTestHarness } from "../../../ui/test/dom";
+
+const dom = createDomTestHarness();
+afterAll(() => dom.cleanup());
+const { createSettingsDraft, oneStepFailure, SaveRejected, saveFailure, settingsSaveControls } = await import("./settings-draft");
 
 type Values = { a: number; b: number };
 
@@ -65,6 +69,26 @@ describe("createSettingsDraft", () => {
     expect(draft.outcome()?.kind).toBe("unknown");
     dispose();
     expect(settingsSaveControls()).toBeNull();
+  });
+
+  test("only a changed draft asks before the page goes, not an empty form that cannot be saved yet", () => {
+    const asks = () => !dom.window.dispatchEvent(new dom.window.Event("beforeunload", { cancelable: true }));
+    const { form: draft, dispose } = createRoot((dispose) => ({
+      form: createSettingsDraft({
+        initial: { name: "" },
+        locale: () => "en",
+        validate: (value): Record<string, string> => (value.name ? {} : { name: "required" }),
+        save: async (value) => value,
+      }),
+      dispose,
+    }));
+    expect(settingsSaveControls()?.state).toBe("invalid");
+    expect(asks()).toBe(false);
+    draft.update({ name: "New" });
+    expect(asks()).toBe(true);
+    draft.discard();
+    expect(asks()).toBe(false);
+    dispose();
   });
 
   test("rebase moves untouched fields to newer stored values and keeps edits", () => {

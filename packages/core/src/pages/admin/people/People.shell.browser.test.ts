@@ -572,7 +572,18 @@ describe("Personen in the Cloud shell", () => {
       const url = new URL(tab.url());
       url.searchParams.delete("admin");
       expect(await reset.getAttribute("href")).toBe(url.pathname + url.search);
+      const answer = Promise.withResolvers<void>();
+      await tab.route("**/api/admin/core/people?**", async (route) => {
+        await answer.promise;
+        await route.fallback();
+      });
+      const request = tab.waitForRequest("**/api/admin/core/people?**");
       await reset.press("Enter");
+      await request;
+      // The empty result stays until the next one is here.
+      await tab.locator("html[data-nav-pending]").waitFor({ state: "attached" });
+      expect(await state.innerText()).toContain("Niemand passt zu diesen Filtern.");
+      answer.resolve();
       await tab.waitForURL(url.href);
       await tab.getByRole("list", { name: "Personen" }).getByText("Hannah Stein").waitFor();
       expect(documents).toEqual([]);

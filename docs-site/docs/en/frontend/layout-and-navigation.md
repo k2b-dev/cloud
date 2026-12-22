@@ -1118,7 +1118,9 @@ the bottom of the level. Put `SettingsSaveOutcome` from
 values reports each stored step with `commit`; throw `SaveRejected` when the
 server refused the write, and any other error when the outcome is unclear, so
 the person checks the current state instead of saving twice. One form per page
-registers with the head.
+registers with the head. A changed draft asks before a page swap or a document
+load leaves it. To move to another page after a save, wait until `saving()` is
+false: until then the draft counts as unsaved.
 
 ## Use anchors for navigation
 

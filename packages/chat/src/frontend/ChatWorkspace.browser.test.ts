@@ -436,6 +436,60 @@ describe("ChatWorkspace browser full view", () => {
       await page.context().close();
     }
   }, 30_000);
+  test("Back during send preparation keeps the chat and the entry it leads to", async () => {
+    const first = harness.addChat({ members: [viewer, nora], name: "First chat", count: 4, end: harness.now() });
+    const second = harness.addChat({ members: [viewer, tobias], name: "Older history", count: 150, unread: 120, end: harness.now() });
+    // Cloud's shell answers links, Back and Forward before the islands of the page.
+    const { page, errors } = await load(viewports[0]!.options, { chat: first }, false, (page) =>
+      page.evaluate(() => {
+        Object.assign(document.body.dataset, { navShell: "chat", navScope: "/app/chat", navTransition: "none" });
+        document.getElementById("root")!.dataset.navRoot = "";
+      }),
+    );
+    const gate = Promise.withResolvers<void>();
+    try {
+      await page.locator(`.k2b-app-workspace__sidebar a[href="/app/chat/c/${second}"]`).click();
+      await page.waitForURL(`**/app/chat/c/${second}`);
+      const length = await page.evaluate(() => history.length);
+      await page.route(`**/api/chat/conversations/${second}/messages`, async (route) => {
+        if (route.request().method() === "GET") await gate.promise;
+        await route.continue();
+      });
+      const reading = page.waitForRequest(
+        (request) => request.url().endsWith(`/conversations/${second}/messages`) && request.method() === "GET",
+      );
+      await page.locator('textarea:not([aria-hidden="true"])').fill("Send from the older window");
+      await page.getByRole("button", { name: "Send message", exact: true }).click();
+      await reading;
+      await page.evaluate(() => history.back());
+      await page.getByText("Your message is being prepared. Wait before switching chats.", { exact: true }).first().waitFor();
+      await page.waitForURL(`**/app/chat/c/${second}`);
+      expect(await page.locator(".chat-conversation__header").innerText()).toContain("Older history");
+      expect(await page.evaluate(() => history.length)).toBe(length);
+      // Another page would drop the message, so leaving Chat asks.
+      await page.evaluate(() => {
+        const link = document.createElement("a");
+        link.href = "/app/chat/elsewhere";
+        document.body.append(link);
+        link.click();
+        link.remove();
+      });
+      const question = page.getByText("Leave this page anyway?");
+      await question.waitFor();
+      await page.keyboard.press("Escape");
+      await question.waitFor({ state: "hidden" });
+      expect(new URL(page.url()).pathname).toBe(`/app/chat/c/${second}`);
+      gate.resolve();
+      await page.locator('[data-status="sent"]').filter({ hasText: "Send from the older window" }).waitFor();
+      await page.evaluate(() => history.back());
+      await page.waitForURL(`**/app/chat/c/${first}`);
+      await page.locator(".chat-conversation__header", { hasText: "First chat" }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      gate.resolve();
+      await page.context().close();
+    }
+  }, 30_000);
   test("sidebar navigation and browser Back change the chat without reloading", async () => {
     const first = harness.addChat({ members: [viewer, nora], name: "First chat", count: 4, end: harness.now() });
     const second = harness.addChat({ members: [viewer, tobias], name: "Second chat", count: 4, end: harness.now() });

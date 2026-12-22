@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { rule } from "./app-navigation";
 
-async function check(files: Record<string, string>) {
+async function check(files: Record<string, string>, id = "orders") {
   const root = await mkdtemp(join(tmpdir(), "cloud-app-navigation-"));
   try {
     await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: ["packages/orders"] } }));
     for (const [file, text] of Object.entries(files)) {
-      const path = join(root, "packages/orders/src", file);
+      const path = join(root, "packages", id, "src", file);
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, text);
     }
@@ -71,4 +71,39 @@ const drag = <a href={href} onDragStart={(event) => event.preventDefault()} />;
 const analytics = <a href={href} onClick={(event) => report(event.metaKey)} />;`,
   });
   expect(findings.map((f) => f.line)).toEqual([1, 2, 3]);
+});
+
+test("a Back or Forward handler never adds an entry, whether it is written inline or named", async () => {
+  const findings = await check({
+    "frontend/orders.tsx": `listenPopState(({ url }) => {
+  if (dirty()) return navigate(current(), { scroll: "preserve" });
+  void load(url).catch(() => commitHistory(shown()));
+  navigate(shown(), { replace: false });
+  navigate(shown(), { replace: back });
+});
+const onBack = async () => {
+  if (locked()) navigate(current());
+};
+function onForward() {
+  navigate(shown(), { replace: true });
+}
+listenPopState(onBack);
+listenPopState(onForward);
+navigate(next());`,
+  });
+  expect(findings.map((f) => f.line)).toEqual([2, 3, 4, 8]);
+});
+
+test("unsaved input is kept on page swaps too, also in the platform's own forms", async () => {
+  const guard = 'window.addEventListener("beforeunload", warn);';
+  const files = {
+    "frontend/form.tsx": guard,
+    "frontend/editor.tsx": `onBeforeLeave(ask);\n${guard}`,
+    "frontend/note.tsx": "protectUnsavedInput({ dirty, confirm });",
+  };
+  for (const id of ["orders", "cloud"]) {
+    const findings = await check(files, id);
+    expect(findings.map((f) => f.file.split("/").at(-1))).toEqual(["form.tsx"]);
+  }
+  expect(await check({ "shell.ts": 'window.addEventListener("popstate", update);' }, "cloud")).toEqual([]);
 });

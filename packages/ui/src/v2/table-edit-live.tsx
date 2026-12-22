@@ -1,3 +1,4 @@
+import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createSignal, createUniqueId, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 
@@ -228,9 +229,8 @@ export function TableEditLayer<T>(props: {
     event.preventDefault();
     event.stopImmediatePropagation();
   };
-  const warn = (event: BeforeUnloadEvent) => {
-    if (draft.dirty() || busy()) event.preventDefault();
-  };
+  // Back, Forward and a page swap wait for the draft the way a press outside does.
+  protectUnsavedInput({ dirty: () => draft.dirty() || busy(), confirm: leave });
   const locateCell = () => locate(props.cell);
   onMount(() => {
     options.reveal(props.cell.rowId, options.phone());
@@ -251,12 +251,10 @@ export function TableEditLayer<T>(props: {
     layer.addEventListener("keydown", tab, true);
     layer.addEventListener("keydown", key);
     for (const event of ["pointerdown", "click", "focusin"]) document.addEventListener(event, onOutside, true);
-    window.addEventListener("beforeunload", warn);
     onCleanup(() => {
       layer.removeEventListener("keydown", tab, true);
       layer.removeEventListener("keydown", key);
       for (const event of ["pointerdown", "click", "focusin"]) document.removeEventListener(event, onOutside, true);
-      window.removeEventListener("beforeunload", warn);
     });
   });
   createEffect(() => {

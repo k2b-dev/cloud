@@ -11,6 +11,8 @@ import { uploadFile } from "./uploads";
 export default function MarkdownDocument(props: {
   launch: MarkdownLaunch;
   onBack: () => void;
+  /** Whether Back or Forward to this address closes the document. */
+  leaves: (url: URL) => boolean;
   onGuard: (guard: (() => Promise<boolean>) | null) => void;
 }) {
   const t = useAssetMessages();
@@ -135,10 +137,8 @@ export default function MarkdownDocument(props: {
   };
   onMount(() => {
     void load(true);
-    let replaying = false;
     let confirmation: Promise<boolean> | undefined;
     const guard = async () => {
-      if (replaying) return true;
       if (saving()) return false;
       if (!dirty()) return true;
       confirmation ??= prompts
@@ -150,27 +150,7 @@ export default function MarkdownDocument(props: {
       return confirmation;
     };
     props.onGuard(guard);
-    protectUnsavedInput({ dirty: () => !replaying && (dirty() || saving()), confirm: guard });
-    // Shell navigation outside the workspace still has to preserve the draft.
-    const click = (event: MouseEvent) => {
-      if (replaying || (!dirty() && !saving()) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-        return;
-      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
-      if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      void guard().then((leave) => {
-        if (leave && link.isConnected) {
-          replaying = true;
-          link.click();
-          replaying = false;
-        }
-      });
-    };
-    document.addEventListener("click", click, true);
-    onCleanup(() => {
-      document.removeEventListener("click", click, true);
-    });
+    protectUnsavedInput({ dirty: () => dirty() || saving(), leaves: props.leaves, confirm: guard });
   });
   onCleanup(() => {
     request?.abort();

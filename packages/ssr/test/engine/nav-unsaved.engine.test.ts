@@ -27,6 +27,7 @@ const html = (label: string) => `<!doctype html><html><head><title>${label}</tit
 beforeAll(async () => {
   root = makeTempRoot(".ssr-unsaved-engine-");
   const nav = JSON.stringify(resolve(import.meta.dir, "../../src/nav.ts"));
+  const dialog = JSON.stringify(resolve(import.meta.dir, "../../../ui/src/feedback/dialog-core.ts"));
   const shell = join(root, "Shell.island.tsx");
   const column = join(root, "Column.island.tsx");
   writeFileSync(
@@ -38,24 +39,50 @@ beforeAll(async () => {
         onCleanup(installPageSwap());
         document.documentElement.dataset.ready = "yes";
       });
-      return <nav><a id="A" href="/app/A">A</a><a id="B" href="/app/B">B</a><a id="fail" href="/app/fail">fail</a>
+      return <nav><a id="A" href="/app/A">A</a><a id="B" href="/app/B">B</a><a id="fail" href="/app/fail">fail</a><a id="slow" href="/app/slow">slow</a>
         <a id="other" href="/other">other</a></nav>;
     }`,
   );
   writeFileSync(
     column,
-    `import { protectUnsavedInput } from ${nav};
+    `import { createSignal, onCleanup, onMount } from "solid-js";
+    import { listenPopState, navigate, protectUnsavedInput } from ${nav};
+    import { dialogCore } from ${dialog};
     export default function Column(props) {
       const d = document.documentElement.dataset;
+      const itemOf = (url) => url.searchParams.get("item") ?? "0";
+      // One open record, as a note or a contact: its address names it, and its input goes when another one opens.
+      const [item, setItem] = createSignal(itemOf(new URL(location.href)));
       protectUnsavedInput({
         dirty: () => d.dirty === "yes",
+        leaves: (url) => itemOf(url) !== item(),
         confirm: (url) => {
           d.asked = String(Number(d.asked ?? 0) + 1);
-          d.askedFor = url.pathname;
+          d.askedFor = url.pathname + url.search;
+          if (d.dialog === "yes")
+            return dialogCore.open((close) => <button id="leave" onClick={() => close(true)}>Leave</button>, { history: true, ariaLabel: "Leave" });
           return new Promise((resolve) => setTimeout(() => resolve(d.answer === "yes"), 10));
         },
       });
-      return <b data-mounted>{props.label}</b>;
+      // A second unsaved input of the same page, as a form and its save bar are.
+      protectUnsavedInput({
+        dirty: () => d.second === "yes",
+        leaves: (url) => itemOf(url) !== item(),
+        confirm: () => {
+          d.secondAsked = String(Number(d.secondAsked ?? 0) + 1);
+          if (d.dialog === "yes")
+            return dialogCore.open((close) => <button id="leave-second" onClick={() => close(true)}>Leave</button>, { history: true, ariaLabel: "Leave" });
+          return new Promise((resolve) => setTimeout(() => resolve(d.secondAnswer === "yes"), 10));
+        },
+      });
+      onMount(() => onCleanup(listenPopState(({ url }) => {
+        d.arrivals = (d.arrivals ? d.arrivals + " " : "") + url.search;
+        setItem(itemOf(url));
+      })));
+      const open = (next) => { setItem(next); navigate("?item=" + next, { viewTransition: false }); };
+      return <><b data-mounted>{props.label}</b><i id="item">{item()}</i>
+        <button id="next" onClick={() => open(String(Number(item()) + 1))}>Next</button>
+        <button id="panel" onClick={() => navigate("?item=" + item() + "&panel=open", { viewTransition: false })}>Panel</button></>;
     }`,
   );
   shellId = islandIdFromFile(shell, root);
@@ -73,6 +100,9 @@ beforeAll(async () => {
           : new Response("missing", { status: 404 });
       }
       const document = request.headers.get("sec-fetch-dest") === "document";
+      // It never answers: the browser cancels it when a newer navigation replaces the swap.
+      if (url.pathname === "/app/slow" && !document)
+        await new Promise((resolve) => request.signal.addEventListener("abort", resolve, { once: true }));
       if (url.pathname === "/app/fail" && !document) return new Response("broken", { status: 500 });
       const label = url.pathname.split("/").at(-1)!;
       return new Response(html(label), { headers: { "content-type": "text/html" } });
@@ -185,9 +215,11 @@ test(`${browserName}: Forward asks first and, when confirmed, swaps the next pag
     await page.evaluate(() => history.back());
     await shows(page, "A");
     await set(page, { dirty: "yes", answer: "yes" });
+    const before = await page.evaluate(() => history.length);
     await page.evaluate(() => history.forward());
     await shows(page, "B");
     expect(await data(page)).toMatchObject({ asked: "1", askedFor: "/app/B" });
+    expect(await page.evaluate(() => history.length)).toBe(before);
     expect(documents).toEqual([]);
   } finally {
     await context.close();
@@ -206,6 +238,27 @@ test(`${browserName}: Back that is declined returns to the page with its input`,
     await page.waitForFunction(() => document.documentElement.dataset.asked === "1");
     await page.waitForTimeout(100);
     expect(await page.evaluate(() => [location.pathname, document.querySelector("main b")?.textContent])).toEqual(["/app/B", "B"]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a newer navigation within the page ends a confirmed swap and protects the input again`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await set(page, { dirty: "yes", answer: "yes" });
+    await page.click("#slow");
+    await page.waitForFunction(() => document.querySelector("[data-nav-pending]"));
+    expect(await asksBeforeUnload(page)).toBe(false);
+    await page.click("#panel");
+    await item(page, 0, "?item=0&panel=open");
+    expect(await asksBeforeUnload(page)).toBe(true);
+    await set(page, { answer: "no" });
+    await page.click("#slow");
+    await page.waitForFunction(() => document.documentElement.dataset.asked === "2");
+    expect(await page.evaluate(() => location.pathname)).toBe("/app/A");
   } finally {
     await context.close();
   }
@@ -241,4 +294,151 @@ test(`${browserName}: a confirmed swap that falls back to a document load does n
   } finally {
     await context.close();
   }
+});
+
+const item = (page: Page, value: number, search = `?item=${value}`) =>
+  page.waitForFunction(
+    ([shown, search]) => location.search === search && document.querySelector("#item")?.textContent === shown,
+    [String(value), search],
+  );
+/** The island's own entries ?item=1 to ?item=3 follow the page's; the person stands on the second. */
+const withItems = async (run: (page: Page, length: number) => Promise<void>) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    for (const value of [1, 2, 3]) {
+      await page.click("#next");
+      await item(page, value);
+    }
+    await page.evaluate(() => history.back());
+    await item(page, 2);
+    await set(page, { arrivals: "" });
+    await run(page, await page.evaluate(() => history.length));
+  } finally {
+    await context.close();
+  }
+};
+const asksBeforeUnload = (page: Page) =>
+  page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+
+test.each([-1, 1])(`${browserName}: declining a move of %d within the page keeps the entry and both its neighbours`, async (delta) => {
+  await withItems(async (page, length) => {
+    await set(page, { dirty: "yes", answer: "no" });
+    await page.evaluate((delta) => history.go(delta), delta);
+    await page.waitForFunction(() => document.documentElement.dataset.asked === "1");
+    await page.waitForTimeout(100);
+    await item(page, 2);
+    // The island never saw the declined move, so nothing it shows had to be undone.
+    expect(await data(page)).toMatchObject({ asked: "1", askedFor: `/app/A?item=${2 + delta}`, arrivals: "" });
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    await set(page, { dirty: "no" });
+    await page.evaluate(() => history.forward());
+    await item(page, 3);
+    await page.evaluate(() => history.go(-2));
+    await item(page, 1);
+    expect(await page.evaluate(() => history.length)).toBe(length);
+  });
+});
+
+test.each([-1, 1])(`${browserName}: a confirmed move of %d within the page travels once and stays protected`, async (delta) => {
+  await withItems(async (page, length) => {
+    const documents = trackDocuments(page);
+    await set(page, { dirty: "yes", answer: "yes" });
+    await page.evaluate((delta) => history.go(delta), delta);
+    await item(page, 2 + delta);
+    expect(await data(page)).toMatchObject({ asked: "1", arrivals: `?item=${2 + delta}` });
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    // The island is still there and still holds input: the confirmation was for that one move.
+    expect(await asksBeforeUnload(page)).toBe(true);
+    await page.evaluate((delta) => history.go(delta), -delta);
+    await item(page, 2);
+    expect((await data(page)).asked).toBe("2");
+    expect(documents).toEqual([]);
+  });
+});
+
+test(`${browserName}: two unsaved inputs ask once each and Back travels once; declining the second keeps the entry`, async () => {
+  await withItems(async (page, length) => {
+    await set(page, { dirty: "yes", answer: "yes", second: "yes", secondAnswer: "no" });
+    await page.evaluate(() => history.back());
+    await page.waitForFunction(() => document.documentElement.dataset.secondAsked === "1");
+    await page.waitForTimeout(150);
+    await item(page, 2);
+    expect(await data(page)).toMatchObject({ asked: "1", secondAsked: "1", arrivals: "" });
+    expect(await asksBeforeUnload(page)).toBe(true);
+    await set(page, { secondAnswer: "yes" });
+    await page.evaluate(() => history.back());
+    await item(page, 1);
+    await page.waitForTimeout(150);
+    expect(await data(page)).toMatchObject({ asked: "2", secondAsked: "2", arrivals: "?item=1" });
+    // Both inputs are still there, and the answers were for that one move.
+    expect(await asksBeforeUnload(page)).toBe(true);
+    await set(page, { dirty: "no", second: "no" });
+    await page.evaluate(() => history.go(2));
+    await item(page, 3);
+    expect(await page.evaluate(() => history.length)).toBe(length);
+  });
+});
+
+test(`${browserName}: Back travels once after two history-backed questions, one after the other`, async () => {
+  await withItems(async (page) => {
+    await set(page, { dirty: "yes", second: "yes", dialog: "yes" });
+    await page.evaluate(() => history.back());
+    await page.click("#leave");
+    await page.click("#leave-second");
+    await item(page, 1);
+    await page.waitForTimeout(150);
+    await item(page, 1);
+    expect(await data(page)).toMatchObject({ asked: "1", secondAsked: "1", arrivals: "?item=1" });
+  });
+});
+
+test(`${browserName}: a second Back during the question neither leaves nor cuts the history`, async () => {
+  await withItems(async (page, length) => {
+    await set(page, { dirty: "yes", answer: "no" });
+    await page.evaluate(() => {
+      history.back();
+      history.back();
+    });
+    await page.waitForFunction(() => document.documentElement.dataset.asked === "1");
+    await page.waitForTimeout(150);
+    await item(page, 2);
+    expect(await data(page)).toMatchObject({ asked: "1", arrivals: "" });
+    await set(page, { dirty: "no" });
+    await page.evaluate(() => history.forward());
+    await item(page, 3);
+    expect(await page.evaluate(() => history.length)).toBe(length);
+  });
+});
+
+test(`${browserName}: a move that keeps the input is not asked`, async () => {
+  await withItems(async (page) => {
+    await set(page, { dirty: "yes", answer: "no" });
+    await page.click("#panel");
+    await item(page, 2, "?item=2&panel=open");
+    await page.evaluate(() => history.back());
+    await item(page, 2);
+    await page.waitForFunction(() => document.documentElement.dataset.arrivals === "?item=2");
+    expect((await data(page)).asked).toBeUndefined();
+  });
+});
+
+test(`${browserName}: Forward confirmed in a history-backed dialog opens its address, which that dialog cut off`, async () => {
+  await withItems(async (page) => {
+    const documents = trackDocuments(page);
+    await set(page, { dirty: "yes", dialog: "yes" });
+    await page.evaluate(() => history.forward());
+    await page.click("#leave");
+    await item(page, 3);
+    await page.waitForFunction(() => document.documentElement.dataset.asked === "1");
+    expect(documents).toEqual([]);
+    await set(page, { dirty: "no" });
+    await page.evaluate(() => history.back());
+    await item(page, 2);
+  });
 });

@@ -14,6 +14,8 @@ const css = await Bun.file(join(import.meta.dir, "v2.css")).text();
 declare global {
   interface Window {
     axe?: typeof axeCore;
+    /** Leaves for another page of the shell, as a finished action does. */
+    __swapPage?: (href: string) => Promise<void>;
   }
 }
 const root = mkdtempSync(join(tmpdir(), "editable-table-"));
@@ -330,6 +332,47 @@ test("invalid numbers, failed validation and a click outside preserve the same d
     await overlay(page).waitFor({ state: "detached" });
     expect(await row(page, "A-1042").innerText()).toContain("28,50 €");
   }));
+
+test("a page swap waits for a changed cell like a click outside, and goes once it is decided", async () => {
+  const origin = "https://orders.example.test";
+  const shell = (html: string) =>
+    html
+      .replace("<body", '<body data-nav-shell="orders" data-nav-scope="/" data-nav-transition="none"')
+      .replace('<div id="root"', '<div id="root" data-nav-root');
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(2500);
+  const errors = pageErrors(page);
+  await page.route(`${origin}/**`, (route) =>
+    route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: shell(
+        route.request().url().endsWith("/orders")
+          ? ordersDocument("", 1440)
+          : '<!doctype html><title>Start</title><body><div id="root"><h1>Start</h1></div></body>',
+      ),
+    }),
+  );
+  try {
+    await page.goto(`${origin}/orders`);
+    await page.addScriptTag({ content: bundle });
+    await page.locator("#root[data-hydrated]").waitFor();
+    await settled(page);
+    await edit(page, "gross").press("F2");
+    await textbox(page).fill("28,5");
+    await page.evaluate(() => window.__swapPage?.("/start"));
+    await overlay(page).getByText("Erst den Entwurf").waitFor();
+    expect(new URL(page.url()).pathname).toBe("/orders");
+    expect(await textbox(page).inputValue()).toBe("28,5");
+    await page.keyboard.press("Escape");
+    await overlay(page).waitFor({ state: "detached" });
+    await page.evaluate(() => window.__swapPage?.("/start"));
+    await page.getByRole("heading", { name: "Start" }).waitFor();
+    expect(new URL(page.url()).pathname).toBe("/start");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
 
 test("a clean draft permits a direct switch, a change requires a decision before another edit", () =>
   example("", async (page) => {

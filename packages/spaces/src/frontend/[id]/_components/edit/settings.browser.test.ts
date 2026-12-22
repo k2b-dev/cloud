@@ -46,6 +46,55 @@ const open = (view: View, state = "", address = "/app/spaces/Space1/settings", a
     api: async (url, route) => (await api?.(url, route)) ?? (url.pathname.endsWith("/wormholes") ? [] : undefined),
   });
 
+test("an open status editor asks before Back, Forward or a link closes it, and a declined one keeps the entries around it", async () => {
+  const { context, tab, visited } = await open(wide);
+  try {
+    for (const name of ["Workflow", "Integrations"]) await tab.getByRole("link", { name, exact: true }).click();
+    await tab.waitForURL(/tab=integrations/);
+    const length = await tab.evaluate(() => {
+      history.back();
+      return history.length;
+    });
+    await tab.waitForURL(/tab=workflow/);
+    await tab.getByRole("button", { name: "New status", exact: true }).click();
+    const name = tab.getByRole("dialog").getByRole("textbox", { name: "Name", exact: true });
+    await name.fill("Waiting");
+    const question = tab.getByRole("alertdialog", { name: "Discard changes?" });
+    const kept = async () => {
+      await question.waitFor();
+      expect(await question.count()).toBe(1);
+      await question.getByRole("button", { name: "Cancel", exact: true }).click();
+      await question.waitFor({ state: "detached" });
+      await tab.waitForURL(/tab=workflow/);
+      expect(await name.inputValue()).toBe("Waiting");
+      expect(await tab.evaluate(() => history.length)).toBe(length);
+    };
+    await tab.evaluate(() => history.back());
+    await question.waitFor();
+    // A second Back while the question is open changes nothing more.
+    await tab.evaluate(() => history.back());
+    await kept();
+    const pages = visited.length;
+    await tab.evaluate(() => {
+      const link = document.createElement("a");
+      link.href = "/app/spaces";
+      document.getElementById("root")!.append(link);
+      link.click();
+      link.remove();
+    });
+    await kept();
+    expect(visited).toHaveLength(pages);
+    await tab.evaluate(() => history.forward());
+    await question.getByRole("button", { name: "Discard", exact: true }).click();
+    await tab.waitForURL(/tab=integrations/);
+    await tab.locator("#wormholes").waitFor();
+    expect(await tab.getByRole("dialog").count()).toBe(0);
+    expect(await tab.evaluate(() => history.length)).toBe(length);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
 for (const view of [wide, phone])
   test(`${view.name}: the Wormholes notice stands as a band across its column, its sign on the band's text edge`, async () => {
     const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=integrations", (url) =>

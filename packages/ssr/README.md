@@ -353,13 +353,16 @@ const search = (text: string) => navigation.navigate(text, { replace: true });
 
 The existing query reads and owns its result. `ready` identifies the result
 that belongs to the requested source. On failure the source rolls back and
-`navigation.failed()` supplies the error and a retry. `navigation.cancel()`
-restores the committed source. When Back or Forward has already moved the
+`navigation.failed()` supplies the target, error and a retry. `navigation.cancel()`
+restores the committed source or dismisses a failure. Optional `state(source)`
+provides the history data that belongs to the confirmed entry. `follow` receives
+both its URL and its state. When Back or Forward has already moved the
 address, cancellation or failure restores the address of the visible result
 as well. This also applies when another control interrupts the read. Another
 Back or Forward owns its own entry, even when both addresses are identical.
 Returning `undefined` from `follow` leaves an unrelated traversal alone.
-Omit `replace` for selections that Back should undo.
+Omit `replace` for selections that Back should undo. Choosing the address that
+is already shown never adds an entry.
 
 For imperative reads, `beginNavigation()` returns an intent. Pass its signal
 to the request, check for abort before applying a result and call `finish()`
@@ -501,7 +504,10 @@ difference, such as inline styles, viewport, or canonical links, into the shell
 signature.
 
 For unsaved input, `protectUnsavedInput({ dirty, confirm })` asks `confirm`
-before a swap and lets the browser ask before a document load.
+before a swap and lets the browser ask before a document load. Its optional
+`leaves(url)` names the addresses of the shown page that would replace the
+input; Back and Forward to them ask the same question first. See
+[Protect unsaved input](#protect-unsaved-input).
 
 In a swap host, the loader imports modules used only outside the column
 first. A module with an instance in the column loads after them, also for its
@@ -611,7 +617,35 @@ do not trigger document navigation.
 
 ### Protect unsaved input
 
-Call `onBeforeLeave()` while an island renders or in `onMount` to protect
+Call `protectUnsavedInput()` while an island renders or in `onMount`. It asks
+your dialog before a swap leaves the page and the browser's own dialog before a
+document load:
+
+```tsx
+import { protectUnsavedInput } from "@k2b/ssr/nav";
+
+protectUnsavedInput({
+  dirty: () => draft() !== saved(),
+  // Only an address of this page that would replace the draft.
+  leaves: (url) => url.searchParams.get("note") !== openNote(),
+  confirm: () => askToDiscardChanges(),
+});
+```
+
+Back and Forward between entries of one page reach `listenPopState()` unasked,
+because most of them keep the input: a tab, a filter, a closing dialog. Return
+`true` from `leaves` for an address that would replace the input. Nav then asks
+before any `listenPopState()` handler runs. Declining travels back to the entry
+the person was on, and the entries before and after it stay. Confirming repeats
+the same move. `leaves` is optional and needs an installed page swap; the
+island asks before its own links and actions itself.
+
+Several unsaved inputs on one page, such as a form and its save bar, ask one
+after the other. Input that an earlier answer saved or discarded is not asked.
+The navigation runs once all of them agreed; when one declines, all stay
+protected.
+
+For your own decision logic, call `onBeforeLeave()` while an island renders or in `onMount` to protect
 unsaved input before an in-scope link click, `swapPage()`, or a Back/Forward
 swap leaves its page:
 

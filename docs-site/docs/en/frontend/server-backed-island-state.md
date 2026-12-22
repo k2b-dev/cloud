@@ -78,7 +78,10 @@ another module, is not seen, so review such a first load by hand.
      view with `VirtualList` or `Table virtual`, which take the infinite
      query as `paging` and load the next page before the end. The
      repository rule `v2-windowed-lists` flags such a button in a v2 screen.
-   - An empty result keeps its empty state.
+   - An empty result keeps its empty state until the next result arrives.
+     Take its text from the source of the pages on screen, not from the
+     requested one: a search that is still loading cannot say that nothing
+     matches.
 3. **A failed load shows one recovery path.**
    - `Failed` stands only where the data never loaded. That includes a
      failed read for another filter, search, range or page: rows of the old

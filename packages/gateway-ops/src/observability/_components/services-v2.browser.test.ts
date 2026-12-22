@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, BrowserContext, Route } from "playwright";
+import type { Browser, BrowserContext, Page, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import { paneStartsAtTop } from "./head-rule.test-fixture";
 
@@ -927,6 +927,44 @@ describe("the service pages of Observability on v2", () => {
     } finally {
       await context.close();
     }
+  }, 60_000);
+
+  test("a created alert opens as itself, and deleting an edited one leaves its form, both without a question", async () => {
+    const questions: string[] = [];
+    const watch = (tab: Page) =>
+      tab.on("dialog", (dialog) => {
+        questions.push(dialog.type());
+        void dialog.accept();
+      });
+    const answer = { id: "hw_status", lastStatus: "ok", lastSentAt: null, lastError: null };
+    const created = await open(desktop, "alerts", "/admin/observability/settings?webhook=new", {
+      api: (route) => route.fulfill({ json: { ...(route.request().postDataJSON() as object), ...answer } }),
+    });
+    try {
+      watch(created.tab);
+      await created.tab.getByRole("textbox", { name: /^Name/ }).fill("Statusseite");
+      await created.tab.getByRole("textbox", { name: /^URL/ }).fill("https://alerts.internal/hooks/status");
+      await created.tab.getByRole("button", { name: "Speichern" }).click();
+      await created.tab.waitForURL("**/admin/observability/settings?webhook=hw_status");
+      expect(created.errors).toEqual([]);
+    } finally {
+      await created.context.close();
+    }
+    const edited = await open(desktop, "alerts", "/admin/observability/settings?webhook=hw_bereitschaft", {
+      api: (route) => route.fulfill({ json: { success: true } }),
+    });
+    try {
+      watch(edited.tab);
+      await edited.tab.getByRole("textbox", { name: /^Name/ }).fill("Bereitschaft Nacht");
+      await edited.tab.locator(".k2-ohead").getByRole("button", { name: "Aktionen", exact: true }).click();
+      await edited.tab.getByRole("menuitem", { name: "Alarm löschen" }).click();
+      await edited.tab.getByRole("alertdialog").getByRole("button", { name: "Alarm löschen" }).click();
+      await edited.tab.waitForURL("**/admin/observability/settings");
+      expect(edited.errors).toEqual([]);
+    } finally {
+      await edited.context.close();
+    }
+    expect(questions).toEqual([]);
   }, 60_000);
 
   test("an empty schedule blocks Save; an unreadable value is replaced only after the box", async () => {

@@ -246,11 +246,23 @@ const change = (next: ListState) => navigation.navigate(next, { replace: true })
   end={<ListOrder history="manual" query={list} state={state()} onChange={change} />} />
 ```
 
+If the same URL can open from different places, use `state: (target) => …`
+to store a plain object or `null` with that entry. For example, a search hit
+can keep the previous list position instead of scrolling to its row. Read
+the entry with `navigation.follow((url, state) => …)`. The address and this
+data commit together.
+
 On failure the source rolls back. Show `navigation.failed()?.error` with its
-`retry` action. If Back or Forward already moved the address, a failure or
+`retry` action. The failure includes the requested `target` so the island
+can put the action in the correct pane. `navigation.cancel()` dismisses a
+failure or cancels an outstanding request. If Back or Forward already moved
+the address, a failure or
 cancellation restores the visible result's address too. This holds even
 when another control interrupts the read. A second Back or Forward always
-keeps its own entry. A selection that Back should undo uses `navigate(next)`.
+keeps its own entry. A selection that Back should undo uses `navigate(next)`;
+choosing the address that is already shown adds no entry. When you handle a
+failed Back or Forward yourself, a retry replaces the arriving entry too: a
+push would cut off Forward.
 Search and filters replace the current entry. With `history="manual"` the
 island alone handles history and traversal. By default the controls replace
 the address immediately for local state. Use `history="push"` to keep distinct
@@ -663,8 +675,36 @@ protectUnsavedInput({
 
 `confirm` may return a promise. Once the person confirms, the island does not
 ask again on its way out, also when the swap falls back to a document load.
-Declining keeps the page, its input and, for Back or Forward, its history
-entry.
+Declining keeps the page, its input and, for Back or Forward, the whole
+history: the entries before and after the current one stay. A `confirm` that
+throws or rejects counts as declined and is reported; the next way out asks again.
+
+Several unsaved inputs on one page, such as a form and its `UnsavedBar`, ask one
+after the other. Input that an earlier answer saved or discarded is not asked.
+The navigation runs once all of them agreed. When one declines, or another
+navigation takes over before the page changed, all of them stay protected.
+
+Back and Forward between entries of one page are not swaps. They reach
+`listenPopState()` unasked, because most of them keep the input: a tab, a
+filter, a closing dialog. When an address of the same page would replace the
+input, such as another note in the same editor, name it with `leaves`:
+
+```tsx
+protectUnsavedInput({
+  dirty: () => draft() !== saved(),
+  // Only an address of this page that would replace the draft.
+  leaves: (url) => url.searchParams.get("note") !== openNote(),
+  confirm: () => askToDiscardChanges(),
+});
+```
+
+The question then comes before any `listenPopState()` handler runs. A confirmed
+Back or Forward repeats the same move. Never undo a declined one in the
+handler: the browser already stands on the arriving entry, so a push cuts off
+Forward and a replace overwrites that entry. `leaves` is asked only while a page
+swap is installed, as Cloud does for `pageSwap` pages; a side panel's own
+document has none. Ask before the island's own links and actions with the same
+question.
 
 For your own decision logic, call `onBeforeLeave()` while an island renders or in `onMount` to protect
 unsaved input before an in-scope link click, `swapPage()`, or a Back/Forward
@@ -747,7 +787,8 @@ Document loads never ask: native links, `data-nav-document`, out-of-scope
 URLs, missing shells, `navigateTo()`, `documentNavigate()`, and
 `refreshCurrentPath()` outside a swap scope. A soft refresh does not ask
 either: it keeps unsaved input. Island-owned `Link` navigation with `onNavigate`,
-`navigate()`, raw history writes, and same-page popstates are not swaps.
+`navigate()`, raw history writes, and same-page popstates are not swaps; only
+`leaves` of `protectUnsavedInput()` asks before a same-page Back or Forward.
 bfcache `pageshow` swaps, further traversals during a pending cross-page
 traversal, and fragment claims that continue one do not ask again.
 
