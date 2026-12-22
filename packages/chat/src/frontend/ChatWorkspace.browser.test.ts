@@ -466,6 +466,19 @@ describe("ChatWorkspace browser full view", () => {
       await page.waitForURL(`**/app/chat/c/${second}`);
       expect(await page.locator(".chat-conversation__header").innerText()).toContain("Older history");
       expect(await page.evaluate(() => history.length)).toBe(length);
+      // Another page would drop the message, so leaving Chat asks.
+      await page.evaluate(() => {
+        const link = document.createElement("a");
+        link.href = "/app/chat/elsewhere";
+        document.body.append(link);
+        link.click();
+        link.remove();
+      });
+      const question = page.getByText("Leave this page anyway?");
+      await question.waitFor();
+      await page.keyboard.press("Escape");
+      await question.waitFor({ state: "hidden" });
+      expect(new URL(page.url()).pathname).toBe(`/app/chat/c/${second}`);
       gate.resolve();
       await page.locator('[data-status="sent"]').filter({ hasText: "Send from the older window" }).waitFor();
       await page.evaluate(() => history.back());

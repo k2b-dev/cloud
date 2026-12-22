@@ -2435,8 +2435,9 @@ export function ChatWorkspaceView(
     outbox = box;
     onCleanup(onPanelBeforeLeave(() => !box.unsent() && unsavedDrafts.size === 0 && !dialogCore.isOpen() && pendingSends === 0));
     setComposerReady(true);
+    const dirty = () => box.unsent() || unsavedDrafts.size > 0 || pendingSends > 0;
     protectUnsavedInput({
-      dirty: () => box.unsent() || unsavedDrafts.size > 0 || pendingSends > 0,
+      dirty,
       // Drafts and sends outlive a change of chat in place, except for the message still being prepared.
       leaves: (url) => {
         const next = parseRoute(url);
@@ -2445,7 +2446,7 @@ export function ChatWorkspaceView(
       confirm: (url) => {
         const next = parseRoute(url);
         if (next && keepsChat(next.chatId)) return false;
-        return box.unsent() || unsavedDrafts.size > 0 ? prompts.confirm(t().leaveUnsaved) : true;
+        return dirty() ? prompts.confirm(t().leaveUnsaved) : true;
       },
     });
     const failed = new Set<string>();
