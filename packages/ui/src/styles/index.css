@@ -12945,6 +12945,12 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    `scrollbar-gutter`, or take it from an end inset they already have; see
    layout-parity.css.
    scripts/checks/scrollbars.ts keeps other stylesheets from setting their own. */
+/* The repaint signal belongs to the scrollport. Inheriting it would restyle the whole list on focus and hover. */
+@property --k2b-scrollbar-revealed {
+  syntax: "*";
+  inherits: false;
+}
+
 .k2b-ui {
   --k2b-scrollbar-thumb: color-mix(in srgb, var(--k2b-neutral-500, #71717a) 45%, transparent);
   --k2b-scrollbar-thumb-hover: color-mix(in srgb, var(--k2b-neutral-500, #71717a) 80%, transparent);
@@ -21227,6 +21233,16 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .dark .k2b-ui .k2b-app-workspace__sidebar-item[data-variant="card"]:not(.is-active):not(:hover) {
   background: var(--k2b-surface-elevated);
   border-color: var(--k2b-border);
+}
+/* Only the scrollport consumes the two edges. Keep the size configurable and leave unset edges
+   undefined so the editor's scroll-padding fallback still applies when there is no fade. */
+@property --scroll-fade-top {
+  syntax: "*";
+  inherits: false;
+}
+@property --scroll-fade-bottom {
+  syntax: "*";
+  inherits: false;
 }
 .k2b-ui [data-scroll-fade] {
   --scroll-fade-size: 1rem;

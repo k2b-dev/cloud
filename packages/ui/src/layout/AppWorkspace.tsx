@@ -1649,59 +1649,86 @@ type AppWorkspaceSidebarRowProps = {
  * label keeps all the width the overlay leaves it. The stylesheet applies
  * both only while the overlay shows, and assumes its usual size until then.
  */
-function observeSidebarRowCover(row: HTMLElement): void {
-  if (isServer || typeof ResizeObserver === "undefined") return;
+function measureSidebarRowCover(row: HTMLElement) {
   // A hidden count, such as an empty status, or hidden actions have no box to measure from.
   const laidOut = (element: Element | null | undefined): element is Element => Boolean(element?.getClientRects().length);
-  const measure = () => {
-    const main = row.querySelector(":scope > .k2b-app-workspace__sidebar-item-main");
-    const label = main?.querySelector(":scope > :is(.k2b-app-workspace__sidebar-item-copy, .k2b-app-workspace__sidebar-item-label)");
-    const overlays = Array.from(
-      row.querySelectorAll(
-        ':scope > .k2b-app-workspace__sidebar-item-actions[data-visibility="hover"]:last-child, :scope > .k2b-app-workspace__sidebar-item-action[data-visibility="hover"]',
-      ),
-    ).filter((element) => laidOut(element) && getComputedStyle(element).position === "absolute");
-    if (!main || !laidOut(label) || !overlays.length) {
+  const main = row.querySelector(":scope > .k2b-app-workspace__sidebar-item-main");
+  const label = main?.querySelector(":scope > :is(.k2b-app-workspace__sidebar-item-copy, .k2b-app-workspace__sidebar-item-label)");
+  const overlays = Array.from(
+    row.querySelectorAll(
+      ':scope > .k2b-app-workspace__sidebar-item-actions[data-visibility="hover"]:last-child, :scope > .k2b-app-workspace__sidebar-item-action[data-visibility="hover"]',
+    ),
+  ).filter((element) => laidOut(element) && getComputedStyle(element).position === "absolute");
+  if (!main || !laidOut(label) || !overlays.length) {
+    return () => {
       row.style.removeProperty("--k2b-sidebar-item-cover");
       row.style.removeProperty("--k2b-sidebar-item-label-trail");
-      return;
-    }
-    // Lengths along the inline axis, measured toward the row's end.
-    const rtl = getComputedStyle(row).direction === "rtl";
-    const end = (element: Element) => {
-      const box = element.getBoundingClientRect();
-      return rtl ? -box.left : box.right;
     };
-    const start = Math.min(
-      ...overlays.map((element) => {
-        const box = element.getBoundingClientRect();
-        return rtl ? -box.right : box.left;
-      }),
-    );
-    const meta = main.querySelector(":scope > .k2b-app-workspace__sidebar-item-meta");
-    const content = end(laidOut(meta) ? meta : label);
-    row.style.setProperty("--k2b-sidebar-item-cover", `${Math.max(0, content - start)}px`);
-    row.style.setProperty("--k2b-sidebar-item-label-trail", `${Math.max(0, content - end(label))}px`);
+  }
+  // Lengths along the inline axis, measured toward the row's end.
+  const rtl = getComputedStyle(row).direction === "rtl";
+  const end = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    return rtl ? -box.left : box.right;
   };
-  const resized = new ResizeObserver(measure);
+  const start = Math.min(
+    ...overlays.map((element) => {
+      const box = element.getBoundingClientRect();
+      return rtl ? -box.right : box.left;
+    }),
+  );
+  const meta = main.querySelector(":scope > .k2b-app-workspace__sidebar-item-meta");
+  const content = end(laidOut(meta) ? meta : label);
+  const cover = Math.max(0, content - start);
+  const trail = Math.max(0, content - end(label));
+  return () => {
+    row.style.setProperty("--k2b-sidebar-item-cover", `${cover}px`);
+    row.style.setProperty("--k2b-sidebar-item-label-trail", `${trail}px`);
+  };
+}
+
+const sidebarCoverObservers = new WeakMap<Document, ResizeObserver>();
+
+function observeSidebarRowCover(row: HTMLElement): void {
+  if (isServer || typeof ResizeObserver === "undefined") return;
+  let observer = sidebarCoverObservers.get(row.ownerDocument);
+  if (!observer) {
+    // Read every affected row before writing any masks. A separate observer per row
+    // forces layout between rows whenever the sidebar mounts or changes width.
+    observer = new ResizeObserver((entries) => {
+      const rows = new Set<HTMLElement>();
+      for (const { target } of entries) {
+        const owner = target.closest<HTMLElement>(".k2b-app-workspace__sidebar-item");
+        if (owner) rows.add(owner);
+      }
+      const writes = Array.from(rows, measureSidebarRowCover);
+      for (const write of writes) write();
+    });
+    sidebarCoverObservers.set(row.ownerDocument, observer);
+  }
+  const resized = observer;
+  let watched: Element[] = [];
+  const stop = () => {
+    replaced.disconnect();
+    for (const element of watched) resized.unobserve(element);
+  };
   // The label, the count, and the actions can be replaced while the row stays.
   const replaced = new MutationObserver(() => observe());
   const observe = () => {
+    stop();
+    replaced.observe(row, { childList: true });
     const main = row.querySelector(":scope > .k2b-app-workspace__sidebar-item-main");
     if (main) replaced.observe(main, { childList: true });
-    resized.disconnect();
-    resized.observe(row);
-    for (const element of row.querySelectorAll(
-      ":scope > .k2b-app-workspace__sidebar-item-main > :is(.k2b-app-workspace__sidebar-item-copy, .k2b-app-workspace__sidebar-item-label, .k2b-app-workspace__sidebar-item-meta), :scope > :is(.k2b-app-workspace__sidebar-item-actions, .k2b-app-workspace__sidebar-item-action)",
-    ))
-      resized.observe(element);
+    watched = [
+      row,
+      ...row.querySelectorAll(
+        ":scope > .k2b-app-workspace__sidebar-item-main > :is(.k2b-app-workspace__sidebar-item-copy, .k2b-app-workspace__sidebar-item-label, .k2b-app-workspace__sidebar-item-meta), :scope > :is(.k2b-app-workspace__sidebar-item-actions, .k2b-app-workspace__sidebar-item-action)",
+      ),
+    ];
+    for (const element of watched) resized.observe(element);
   };
-  replaced.observe(row, { childList: true });
   observe();
-  onCleanup(() => {
-    replaced.disconnect();
-    resized.disconnect();
-  });
+  onCleanup(stop);
 }
 
 /** Shared visual and semantic row frame for flat sidebar items and tree items. */
