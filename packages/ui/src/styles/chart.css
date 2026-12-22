@@ -301,10 +301,10 @@
 :is(.k2b-ui, .k2-ui) .k2b-chart[data-inspecting="category"]::before {
   content: "";
   position: absolute;
-  left: var(--k2b-chart-band-left);
-  top: var(--k2b-chart-band-top);
-  width: var(--k2b-chart-band-width);
-  height: var(--k2b-chart-band-height);
+  left: var(--k2b-chart-band-left, 0);
+  top: var(--k2b-chart-band-top, 0);
+  width: var(--k2b-chart-band-width, 0);
+  height: var(--k2b-chart-band-height, 0);
   z-index: -1;
   border-radius: 3px;
   background: color-mix(in srgb, currentColor 7%, transparent);
@@ -322,7 +322,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: var(--k2b-chart-inspection-x);
+  left: var(--k2b-chart-inspection-x, 0);
   border-left: 1px dashed currentColor;
   opacity: 0.3;
   pointer-events: none;
@@ -540,7 +540,7 @@
 :is(.k2b-ui, .k2-ui) .k2b-chart[data-chart-kind="map"] .stdlib-chart-map-point { transform-box: fill-box; transform-origin: center; scale: var(--k2b-map-inverse-scale); vector-effect: non-scaling-stroke; }
 
 :is(.k2b-ui, .k2-ui) .k2b-chart[data-inspecting="series"]::after { top: var(--k2b-chart-plot-top, 0); bottom: var(--k2b-chart-plot-bottom, 0); }
-:is(.k2b-ui, .k2-ui) .k2b-chart[data-cursor-source="true"][data-inspecting="series"]::before { content: ""; position: absolute; left: var(--k2b-chart-plot-left, 0); right: var(--k2b-chart-plot-right, 0); top: var(--k2b-chart-inspection-y); border-top: 1px dashed currentColor; opacity: .3; pointer-events: none; }
+:is(.k2b-ui, .k2-ui) .k2b-chart[data-cursor-source="true"][data-inspecting="series"]::before { content: ""; position: absolute; left: var(--k2b-chart-plot-left, 0); right: var(--k2b-chart-plot-right, 0); top: var(--k2b-chart-inspection-y, 0); border-top: 1px dashed currentColor; opacity: .3; pointer-events: none; }
 :is(.k2b-ui, .k2-ui) .k2b-chart__tooltip-title { display: block; margin-bottom: .375rem; font-weight: 600; }
 :is(.k2b-ui, .k2-ui) .k2b-chart__tooltip-row { display: flex; align-items: center; gap: .5rem; line-height: 1.6; }
 :is(.k2b-ui, .k2-ui) .k2b-chart__tooltip-row > i { width: .625rem; height: .625rem; border-radius: .125rem; flex: none; }

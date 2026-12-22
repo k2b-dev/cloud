@@ -46,7 +46,7 @@ type CategoryBand = { entry: Entry; left: number; right: number; top: number; bo
 
 /** An element's box on screen; one name for the many reads below keeps the framework-free entry small. */
 const box = (element: Element) => element.getBoundingClientRect();
-const chartStyle = (element: HTMLElement | SVGElement, name: string, value: string | number | null = null) =>
+const chartStyle = (element: HTMLElement | SVGElement, name: string, value: string | number = "") =>
   element.style.setProperty(`--k2b-chart-${name}`, typeof value === "number" ? `${value}px` : value);
 
 /** Enhances existing SVG nodes. Pointer/focus changes never rebuild the chart. */
@@ -130,7 +130,7 @@ export function createChartInspector(options: {
   const selectData = (selected: readonly ChartDatumRef[]) => {
     for (const entry of records()) {
       const matches = selected.some((datum) => sameChartDatum(datum, entry.datum));
-      chartStyle(entry.element, "selection-color", matches ? highlightColor(entry) : null);
+      chartStyle(entry.element, "selection-color", matches ? highlightColor(entry) : "");
       entry.element.toggleAttribute("data-selected", matches);
     }
   };

@@ -19,6 +19,7 @@ const appRoot = resolve(import.meta.dir, "../../..");
 installSsrTransform(appRoot);
 const { default: preferences } = await import("./notifications.page");
 const path = "/me/notifications";
+const now = Date.parse("2026-12-01T10:00:00Z");
 const preferencesFixture = structuredClone(notificationPreferences);
 preferencesFixture.availableChannels.push("signal");
 Object.assign(preferencesFixture.definitions[1]!, {
@@ -37,7 +38,7 @@ const spies = [
 ];
 let app: PageSwapApp;
 beforeAll(async () => {
-  setSystemTime(new Date("2026-12-01T10:00:00Z"));
+  setSystemTime(now);
   app = await startPageSwapApp({
     appRoot,
     componentRoots: [resolve(appRoot, "src/pages/me")],
@@ -69,7 +70,7 @@ test("notification topics keep required and excluded channels, undo a refusal an
   page.setDefaultTimeout(10_000);
   const errors = pageErrors(page);
   await page.context().addCookies([{ name: "cloud.timezone", value: "UTC", url: app.origin }]);
-  await page.addInitScript(pinPageClock, Date.now()); // server time pinned in beforeAll
+  await page.addInitScript(pinPageClock, now);
   const writes: string[] = [];
   const data = structuredClone(preferencesFixture);
   await page.route("**/api/me/notifications/preferences**", async (route) => {
