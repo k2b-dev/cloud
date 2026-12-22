@@ -2311,6 +2311,7 @@ describe("Mail on the v2", () => {
     const page = await open(MAIL_V2_PATH);
     try {
       await page.emulateMedia({ reducedMotion: "no-preference" });
+      await settled(page);
       await page.evaluate(() => {
         document.documentElement.dataset.mailTransitions = "0";
         // Switching folders in one mailbox never moves its sticky root. Reading it here forces the new list to lay out.
