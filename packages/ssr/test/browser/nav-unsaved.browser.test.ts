@@ -62,6 +62,34 @@ test("a declined question keeps protecting and navigates nowhere", async () => {
   expect(asksBeforeUnload()).toBe(true);
 });
 
+test("a question that fails keeps the input and the next way out asks again", async () => {
+  const reported = spyOn(globalThis, "reportError").mockImplementation(() => {});
+  try {
+    const failure = new Error("dialog unavailable");
+    let asked = 0;
+    disposers.push(
+      protectUnsavedInput({
+        dirty: () => true,
+        confirm: async () => {
+          if (++asked === 1) throw failure;
+          return true;
+        },
+      }),
+    );
+    expect(leave()).toBe(false);
+    await settle();
+    expect(reported.mock.calls).toEqual([[failure]]);
+    expect(swapped).not.toHaveBeenCalled();
+    expect(asksBeforeUnload()).toBe(true);
+    expect(leave()).toBe(false);
+    await settle();
+    expect(asked).toBe(2);
+    expect(swapped.mock.calls).toEqual([[target]]);
+  } finally {
+    reported.mockRestore();
+  }
+});
+
 test("an answer after disposal navigates nowhere", async () => {
   const answer = Promise.withResolvers<boolean>();
   const go = spyOn(history, "go").mockImplementation(() => {});

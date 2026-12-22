@@ -78,6 +78,8 @@ test("a Back or Forward handler never adds an entry, whether it is written inlin
     "frontend/orders.tsx": `listenPopState(({ url }) => {
   if (dirty()) return navigate(current(), { scroll: "preserve" });
   void load(url).catch(() => commitHistory(shown()));
+  navigate(shown(), { replace: false });
+  navigate(shown(), { replace: back });
 });
 const onBack = async () => {
   if (locked()) navigate(current());
@@ -89,7 +91,7 @@ listenPopState(onBack);
 listenPopState(onForward);
 navigate(next());`,
   });
-  expect(findings.map((f) => f.line)).toEqual([2, 3, 6]);
+  expect(findings.map((f) => f.line)).toEqual([2, 3, 4, 8]);
 });
 
 test("unsaved input is kept on page swaps too, also in the platform's own forms", async () => {

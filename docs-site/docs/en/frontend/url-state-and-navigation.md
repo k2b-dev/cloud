@@ -676,7 +676,8 @@ protectUnsavedInput({
 `confirm` may return a promise. Once the person confirms, the island does not
 ask again on its way out, also when the swap falls back to a document load.
 Declining keeps the page, its input and, for Back or Forward, the whole
-history: the entries before and after the current one stay.
+history: the entries before and after the current one stay. A `confirm` that
+throws or rejects counts as declined and is reported; the next way out asks again.
 
 Back and Forward between entries of one page are not swaps. They reach
 `listenPopState()` unasked, because most of them keep the input: a tab, a

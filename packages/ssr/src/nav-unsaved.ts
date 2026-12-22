@@ -84,7 +84,12 @@ export function protectUnsavedInput(options: UnsavedInputOptions): () => void {
       event.preventDefault();
       const open = waiting !== undefined;
       waiting = event;
-      if (!open) void ask().catch((error: unknown) => globalThis.reportError(error));
+      if (!open)
+        void ask().catch((error: unknown) => {
+          // A question that failed is no answer: the input stays, and the next way out asks again.
+          waiting = undefined;
+          globalThis.reportError(error);
+        });
     },
     () => !disposed && options.dirty(),
   );

@@ -68,8 +68,15 @@ function entriesAdded(handler: ts.Node): ts.Node[] {
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && /^(?:navigate|commitHistory)$/.test(node.expression.text)) {
       const options = node.arguments[1];
-      const literal = !options || ts.isObjectLiteralExpression(options) ? options : undefined;
-      if ((!options || literal) && !literal?.properties.some((property) => property.name?.getText() === "replace")) added.push(node);
+      const replace =
+        options && ts.isObjectLiteralExpression(options)
+          ? options.properties.find((property) => property.name?.getText() === "replace")
+          : undefined;
+      // Options from elsewhere and a computed `replace` stay with the reviewer.
+      const pushes = replace
+        ? ts.isPropertyAssignment(replace) && replace.initializer.kind === ts.SyntaxKind.FalseKeyword
+        : !options || ts.isObjectLiteralExpression(options);
+      if (pushes) added.push(node);
     }
     ts.forEachChild(node, visit);
   };
