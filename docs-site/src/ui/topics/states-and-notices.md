@@ -142,6 +142,8 @@ For grouped lists, `groups` gives each group's row count and replaces `rows`. Nu
 <Loading groups={[{ rows: 2, head: "section" }, { rows: 3, head: "section" }]} lines={2} lead="mark" action />
 ```
 
+When refreshing a flat virtual table, pass the current row count in `loading` and keep the rows in place. The table draws placeholders in the same window and preserves the space above and below it. An explicit placeholder count that differs from the current count still reserves the requested number of rows.
+
 A `Table` with existing grouped rows keeps the place of its group heads and each group’s row count during later loads. Set `loading` on the table: its data rows become skeletons, and each group head becomes one bar over its words, count and action, which nobody sees or reaches until the new rows arrive. The column head stays, as the columns do not change.
 On the phone, existing rows supply their avatar or picture, time, and marks to the loading shape, with or without groups. The selection box takes the place of an avatar and stays beside a product picture. Extra loading rows repeat the last row's shape. Without data, the table reserves two text lines and space for the selection box if present.
 

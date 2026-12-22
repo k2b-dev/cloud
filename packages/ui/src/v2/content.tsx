@@ -1659,7 +1659,8 @@ type TableBase<T> = {
   /**
    * While the rows load: the head stays and square placeholders hold the place of the rows, so nothing moves when they
    * come; `rows` (3 when not set) and `lines` (1 or 2) say how many and how high. With existing grouped rows,
-   * the visible group heads and their row counts stay during later loads. Existing phone rows supply their lead,
+   * the visible group heads and their row counts stay during later loads. A flat virtual table without expandable
+   * rows keeps its window when the loading count matches the existing row count. Existing phone rows supply their lead,
    * time and marks. Extra loading rows repeat the last shape. A selection box replaces a person's avatar
    * and sits beside a product picture. It keeps its place even before the first page arrives.
    */
@@ -2084,7 +2085,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const shape = props.loading;
     return shape === true ? { rows: 3, lines: 1 as const } : shape ? { rows: shape.rows ?? 3, lines: shape.lines ?? 1 } : undefined;
   };
-  const retainingGroups = () => !!(loading() && props.group && !props.tree && props.rows.length > 0);
+  // Keep the window and its spacers when the placeholders replace the same number of rows.
+  // Drawing every placeholder as well as the window's tail would count offscreen rows twice.
+  const retainingRows = () => {
+    const shape = loading();
+    return (
+      !!shape &&
+      !props.tree &&
+      props.rows.length > 0 &&
+      (!!props.group || (virtualized() && !expandConfig() && shape.rows === props.rows.length))
+    );
+  };
   // A thing's picture stays beside its box. A person's avatar gives way to it.
   const PhonePlaceholder = (shape: { form?: ReturnType<NonNullable<TableProps<T>["phone"]>> }) => {
     const time = resolveChildren(() => shape.form?.time);
@@ -3652,10 +3663,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 </td>
               </tr>
             </Show>
-            <Show when={!retainingGroups() && loading()}>
+            <Show when={!retainingRows() && loading()}>
               {(shape) => <For each={Array.from({ length: shape().rows }, (_, index) => index)}>{() => loadingRow()}</For>}
             </Show>
-            <For each={loading() && !retainingGroups() ? [] : visibleItems()}>
+            <For each={loading() && !retainingRows() ? [] : visibleItems()}>
               {(item) => (
                 <>
                   <Show when={windowed.gap(itemPositions().get(item) ?? 0) > 0}>
@@ -3673,7 +3684,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         <td colSpan={span()}>
                           {/* while the rows load again the head is the old result's: its place stays, its words go
                               under a bar and out of reach */}
-                          <TableGroupRow group={item.group} folds={folds} held={retainingGroups()} />
+                          <TableGroupRow group={item.group} folds={folds} held={retainingRows()} />
                         </td>
                       </tr>
                     ) : "detail" in item ? (
@@ -3757,7 +3768,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         const ownName = createUniqueId();
                         const nameId = () => (unfolded() ? `${detailId}-name` : ownName);
                         return (
-                          <Show when={!retainingGroups()} fallback={loadingRow(itemPositions().get(item))}>
+                          <Show when={!retainingRows()} fallback={loadingRow(itemPositions().get(item))}>
                             <tr
                               data-virtual-index={virtualized() ? itemPositions().get(item) : undefined}
                               data-last={virtualized() && ends(itemPositions().get(item), items()) ? "" : undefined}
@@ -3883,7 +3894,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 </>
               )}
             </For>
-            <Show when={windowed.tail() > 0}>
+            <Show when={(!loading() || retainingRows()) && windowed.tail() > 0}>
               <tr class="k2-virtual-gap" aria-hidden="true">
                 <td colSpan={span()} style={{ height: `${windowed.tail()}px` }} />
               </tr>
@@ -3917,7 +3928,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         {(phone) => (
           // biome-ignore lint/a11y/noStaticElementInteractions: delegates linear navigation from the nested list row controls.
           <div
-            class={retainingGroups() ? "k2-table-phone k2-loading" : "k2-table-phone"}
+            class={retainingRows() ? "k2-table-phone k2-loading" : "k2-table-phone"}
             onKeyDown={(event) => {
               closeOnEscape(event, true);
               virtualKey(event, true);
@@ -3950,11 +3961,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               <Show when={phoneWindow.previousFailed()}>
                 <Failed text={virtualWords().failed} onRetry={phoneWindow.retryPrevious} />
               </Show>
-              <Show when={retainingGroups()}>
+              <Show when={retainingRows()}>
                 <LoadingStatus />
               </Show>
               <Show
-                when={!loading() || retainingGroups()}
+                when={!loading() || retainingRows()}
                 fallback={
                   <Show when={props.rows.length > 0} fallback={<LoadingRows rows={loading()?.rows} lines={2} selection={!!selection()} />}>
                     <div class="k2-list k2-loading" data-k2-part="Loading">
@@ -3996,7 +4007,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-group=""
                               data-virtual-index={virtualized() ? phonePositions().get(item) : undefined}
                             >
-                              <TableGroupRow group={item.group} folds={folds} held={retainingGroups()} />
+                              <TableGroupRow group={item.group} folds={folds} held={retainingRows()} />
                             </div>
                           ) : "detail" in item ? (
                             (() => {
@@ -4050,7 +4061,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               );
                               const nameId = () => (openKey() === key(current(), item.index) ? `${phoneDetailId}-name` : ownName);
                               const row = () => (
-                                <Show when={!retainingGroups()} fallback={<PhonePlaceholder form={form()} />}>
+                                <Show when={!retainingRows()} fallback={<PhonePlaceholder form={form()} />}>
                                   <PhoneRow
                                     shortcut={props.rowAction?.(current())}
                                     deeds={

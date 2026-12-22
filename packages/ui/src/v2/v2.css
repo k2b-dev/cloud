@@ -3320,7 +3320,8 @@
 }
 /* Rule 9: lines separate groups, not the items of a group. No line under the head, none between its rows. */
 .k2-ui :is(.k2-sec, .k2-sec-body) > .k2-row,
-.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-list > .k2-row {
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-list > .k2-row,
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-virtual > .k2-virtual-item > .k2-row {
   border-bottom: 0;
 }
 /* A section owns exactly one line, as a band does: a bar (a filter, an add at its end), a notice or cells in it draw
