@@ -1,3 +1,4 @@
+import { swapPage } from "@k2b/ssr/nav";
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import type { JSX } from "solid-js";
 import { createMemo, Show } from "solid-js";
@@ -79,7 +80,7 @@ export const placeCalendarPopover = (anchor: Element | DOMRect, popover: HTMLEle
 /** Follows a calendar link the way the calendar's own links do: through the host's navigation when it has one. */
 export const followCalendarHref = (owner: CalendarOwner, href: string): void => {
   if (owner.onNavigateHref) owner.onNavigateHref(href);
-  else window.location.assign(href);
+  else void swapPage(href);
 };
 
 export const EventChip = (props: {

@@ -189,6 +189,9 @@ beside them takes a second row; it never covers an arrow. The button opens its l
 switches views before any script runs. `getDateHref`, `getViewHref`, and
 `getEventHref` keep navigation functional in the server response.
 `onNavigate` progressively enhances those links after mount.
+For commands that follow a view or date URL, `onNavigateHref` takes precedence.
+Otherwise the calendar uses the installed `@k2b/ssr/nav` page swap in its scope
+and opens a document outside that scope or without a page swap.
 
 ### Add a view
 
