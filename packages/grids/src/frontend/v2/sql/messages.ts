@@ -125,8 +125,6 @@ export const sqlMessages = i18n.define({
       cutTime: ({ rows }: { rows: number }) => `The result is cut after 30 s. There may be more than the ${rowsEn(rows)} here.`,
       cutHint: "Narrow the query down with WHERE or LIMIT. The CSV holds exactly these rows; the whole base comes with",
       exportBase: "Export",
-      moreRows: ({ count, cut }: { count: number; cut: boolean }) =>
-        `${count.toLocaleString("en")} more loaded rows${cut ? " · cut after them" : " · all in the CSV"}`,
       problem: (p: SqlProblem) => `${placeEn(p)}${problemEn(p)}`,
       didYouMean: "Did you mean",
       insert: "Insert",
@@ -206,8 +204,6 @@ export const sqlMessages = i18n.define({
       cutTime: ({ rows }: { rows: number }) => `Das Ergebnis ist nach 30 s abgeschnitten. Es kann mehr als die ${rowsDe(rows)} hier geben.`,
       cutHint: "Schränke die Abfrage mit WHERE oder LIMIT ein. Die CSV enthält genau diese Zeilen; die ganze Base holst du über",
       exportBase: "Exportieren",
-      moreRows: ({ count, cut }: { count: number; cut: boolean }) =>
-        `${count.toLocaleString("de")} weitere geladene Zeilen${cut ? " · danach abgeschnitten" : " · alle in der CSV"}`,
       problem: (p: SqlProblem) => `${placeDe(p)}${problemDe(p)}`,
       didYouMean: "Meintest du",
       insert: "Einsetzen",

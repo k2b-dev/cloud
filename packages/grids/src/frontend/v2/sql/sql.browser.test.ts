@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { text as streamText } from "node:stream/consumers";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import { WERKSTATT_BASE } from "../_fixtures/bases";
@@ -240,22 +241,50 @@ describe("Grids v2 SQL console", () => {
     }
   }, 30_000);
 
-  test("a result over 1 MB says it is cut and draws the first 1,000 rows", async () => {
-    const { context, tab, errors } = await openConsole(wide, `${CONSOLE}?draft`, async (tab) => {
-      await serve(tab);
-    });
-    try {
-      await editor(tab).fill("SELECT r.nr, p.value ->> 'bezeichnung' AS bezeichnung\nFROM rechnungen AS r, json_each(r.positionen) AS p");
-      await runButton(tab).click();
-      await tab.getByText("Das Ergebnis ist bei 1 MB abgeschnitten.", { exact: false }).waitFor();
-      expect(await tab.locator(".sq-tbl tbody tr").count()).toBe(1001);
-      expect(await tab.locator(".sq-tbl tr.more").innerText()).toContain("5.214 weitere geladene Zeilen");
-      await shoot(tab, "sql-cut-1440");
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 30_000);
+  for (const view of [wide, phone]) {
+    test(`a result over 1 MB scrolls through every returned row and exports the same rows (${view.name})`, async () => {
+      let calls: Call[] = [];
+      const { context, tab, errors } = await openConsole(view, `${CONSOLE}?draft`, async (tab) => {
+        calls = await serve(tab);
+      });
+      try {
+        await editor(tab).fill("SELECT r.nr, p.value ->> 'bezeichnung' AS bezeichnung\nFROM rechnungen AS r, json_each(r.positionen) AS p");
+        await runButton(tab).click();
+        await tab.getByText("Das Ergebnis ist bei 1 MB abgeschnitten.", { exact: false }).waitFor();
+        const region = tab.getByRole("region", { name: "Ergebnis", exact: true });
+        const rows = region.locator("tbody tr");
+        const first = region.getByText("RE-2026-00001", { exact: true });
+        const last = region.getByText("RE-2026-03107", { exact: true });
+        await first.nth(1).waitFor();
+        expect(await rows.count()).toBeLessThan(100);
+        expect(await region.locator("table").getAttribute("aria-rowcount")).toBe("6215");
+        const columns = () => region.locator("th").evaluateAll((heads) => heads.map((head) => head.getBoundingClientRect().width));
+        const widths = await columns();
+        await shoot(tab, `sql-cut-${view.name}`);
+        await region.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        await last.nth(1).waitFor();
+        expect(await region.locator('tr[aria-rowindex="6215"]').innerText()).toContain("RE-2026-03107");
+        expect(await first.count()).toBe(0);
+        expect(await rows.count()).toBeLessThan(100);
+        expect(await columns()).toEqual(widths);
+        await region.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        await first.nth(1).waitFor();
+        expect(await last.count()).toBe(0);
+        expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+        const [download] = await Promise.all([tab.waitForEvent("download"), tab.getByRole("button", { name: "CSV" }).click()]);
+        const lines = (await streamText(await download.createReadStream())).split("\r\n");
+        expect(lines).toHaveLength(6215);
+        expect(lines.at(-1)).toStartWith("RE-2026-03107,");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+  }
 
   test("a table's name stands in its colour also quoted or in other letters; a quoted keyword or another name does not", async () => {
     const { context, tab, errors } = await openConsole(wide, CONSOLE, async (tab) => {

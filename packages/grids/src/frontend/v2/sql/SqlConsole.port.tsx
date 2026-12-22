@@ -17,6 +17,7 @@ import {
   Text,
   useLocale,
   useToast,
+  VirtualTableBody,
 } from "@k2b/ui/v2";
 import { batch, createMemo, createSignal, For, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import { v2Messages } from "../messages";
@@ -26,7 +27,6 @@ import { SqlCallError, sqlApi } from "./api";
 import { sqlMessages } from "./messages";
 import {
   csvOf,
-  ROWS_SHOWN,
   type SavedSql,
   type SqlConsoleData,
   type SqlFieldInfo,
@@ -515,16 +515,13 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
             </Show>
             {/* a keyboard reaches the table to scroll it sideways and down */}
             <div class="sq-tbl" tabIndex={0} role="region" aria-label={t().resultTable}>
-              <table>
+              <table aria-rowcount={state().rows.length + 1}>
                 <thead>
                   <tr>
                     <th class="idx sq-wide">#</th>
                     <For each={state().columns}>
                       {(column) => (
-                        <th
-                          title={column.name.length > 40 ? column.name : undefined}
-                          classList={{ num: column.type === "INTEGER" || column.type === "REAL" }}
-                        >
+                        <th title={column.name} classList={{ num: column.type === "INTEGER" || column.type === "REAL" }}>
                           {column.name}{" "}
                           <Show when={column.type}>
                             <span class="ty sq-wide">{column.type}</span>
@@ -534,38 +531,33 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                     </For>
                   </tr>
                 </thead>
-                <tbody>
-                  <For each={state().rows.slice(0, ROWS_SHOWN)}>
-                    {(row, index) => (
-                      <tr>
-                        <td class="idx sq-wide">{index() + 1}</td>
-                        <For each={row}>
-                          {(value) => (
-                            <td
-                              title={typeof value === "string" && value.length > 60 ? value : undefined}
-                              classList={{
-                                num: typeof value === "number",
-                                mono: typeof value === "string" && monoText(value),
-                              }}
-                            >
-                              <Show when={value !== null} fallback={<span class="nul">NULL</span>}>
-                                {typeof value === "string" || typeof value === "number" ? String(value) : JSON.stringify(value)}
-                              </Show>
-                            </td>
-                          )}
-                        </For>
-                      </tr>
-                    )}
-                  </For>
-                  <Show when={state().rows.length > ROWS_SHOWN}>
-                    <tr class="more">
-                      <td class="idx sq-wide" />
-                      <td colSpan={state().columns.length}>
-                        {t().moreRows({ count: state().rows.length - ROWS_SHOWN, cut: !!state().truncated })}
-                      </td>
+                {/* SQL can return identical rows. Their ordinals are permanent within this immutable run. */}
+                <VirtualTableBody
+                  items={state().rows.map((values, ordinal) => ({ key: `${runId}:${ordinal}`, values }))}
+                  rowKey={(row) => row.key}
+                  columns={state().columns.length + 1}
+                  estimate={() => 34}
+                  row={(row, index) => (
+                    <tr>
+                      <td class="idx sq-wide">{index() + 1}</td>
+                      <For each={row().values}>
+                        {(value) => (
+                          <td
+                            title={typeof value === "string" ? value : undefined}
+                            classList={{
+                              num: typeof value === "number",
+                              mono: typeof value === "string" && monoText(value),
+                            }}
+                          >
+                            <Show when={value !== null} fallback={<span class="nul">NULL</span>}>
+                              {typeof value === "string" || typeof value === "number" ? String(value) : JSON.stringify(value)}
+                            </Show>
+                          </td>
+                        )}
+                      </For>
                     </tr>
-                  </Show>
-                </tbody>
+                  )}
+                />
               </table>
             </div>
           </>
