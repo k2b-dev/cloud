@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { launchBrowser, pageErrors, settled } from "../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../packages/ui/test/ssr-test-plugin";
+import { showcaseMounted } from "./showcase/preview.browser-fixture";
 
 // Both dashboards render on the server, start without a console error into the same markup, and keep every frame in
 // place while the state switch walks through data, loading, empty, error and stale, on a desktop and a phone. The
@@ -144,12 +145,8 @@ const frames = (page: Page, scope: string) =>
       ),
     scope,
   );
-/** The shared menu is ready once the island has replaced its server markup. */
 const pick = async (page: Page, group: string, label: string) => {
   const trigger = page.getByRole("button", { name: new RegExp(`^${group} `) });
-  await page.waitForFunction(
-    () => document.querySelector(".ui-preview")?.closest("solid-island")?.firstChild?.nodeType === Node.ELEMENT_NODE,
-  );
   if ((await trigger.innerText()).trim() !== label) {
     await trigger.click();
     await page.getByRole("menuitemradio", { name: label, exact: true }).click();
@@ -169,6 +166,7 @@ const open = async (path: string, width: number) => {
     if (message.type() === "error" || (message.type() === "warning" && /hydrat/i.test(message.text()))) errors.push(message.text());
   });
   await page.goto(`${origin}${path}`, { waitUntil: "networkidle" });
+  await page.waitForFunction(showcaseMounted);
   await settled(page);
   expect(server.length).toBeGreaterThan(0);
   expect(await islands(page)).toEqual(server);
@@ -183,8 +181,8 @@ test("both dashboards keep every panel in place in every state", async () => {
         const before = await frames(page, ".k2b-dashboard-section__grid > .k2b-dashboard-frame, .k2b-stat-cell");
         expect(before.length, dashboard.slug).toBeGreaterThan(4);
         // Every panel keeps its title and its controls on one row, also in a third of the grid and on a phone.
-        const wrapped = await page.$$eval(".k2b-chart-explorer > .k2b-chart-explorer__header", (headers) =>
-          headers.flatMap((header) => {
+        const wrapped = await page.evaluate(() =>
+          [...document.querySelectorAll(".k2b-chart-explorer > .k2b-chart-explorer__header")].flatMap((header) => {
             const parts = [...header.children].map((part) => part.getBoundingClientRect());
             return parts.length > 1 && parts.at(-1)!.top >= parts[0]!.bottom - 2
               ? [header.querySelector(".k2b-chart-explorer__title")?.textContent ?? ""]

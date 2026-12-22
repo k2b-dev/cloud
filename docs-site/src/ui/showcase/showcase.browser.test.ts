@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
 import pwa from "../../../assets/pwa/catalog.json" with { type: "json" };
+import { showcaseMounted } from "./preview.browser-fixture";
 
 // The UI showcase from the real server, as in the approved mockup: the overview with its search, the Chart page with its
 // stage and code, the frame of every UI page ("On this page", breadcrumb), its navigation, the phone and dark.
@@ -41,6 +42,7 @@ const open = async (path: string, width = 1440, theme: "light" | "dark" = "light
   // A topic draws its dialogs in small windows that load when they come into view. Until then the network never counts as idle.
   const topic = topics.some(({ href }) => href === path);
   await page.goto(`${origin}${path}`, { waitUntil: topic ? "load" : "networkidle" });
+  await page.waitForFunction(showcaseMounted);
   await settled(page);
   return { page, errors };
 };
@@ -269,6 +271,7 @@ describe("navigation", () => {
       expect(await page.locator(".ui-component-sample input").count()).toBeGreaterThan(8);
       await cards.first().click();
       await page.waitForURL("**/en/ui/v2/forms-and-input/input");
+      await page.waitForFunction(showcaseMounted);
       await page.locator(".ui-demo").waitFor();
       expect(await page.locator(".fibel-subnav a").last().innerText()).toBe("Examples");
       await page.locator(".fibel-subnav a").last().click();
@@ -294,15 +297,6 @@ describe("navigation", () => {
         const panel = page.locator(".ui-preview").first();
         const stages = panel.locator(".ui-preview__stage");
         const devices = panel.getByRole("radiogroup", { name: "Preview device" });
-        // The large catalog can finish downloading before Solid replaces the server markup.
-        // Wait for the live article, after the island has consumed its serialized props comment.
-        if (pageName === "catalog") {
-          await page.waitForFunction(() => {
-            const island = document.querySelector(".ui-preview")?.closest("solid-island");
-            return island?.firstChild?.nodeType === Node.ELEMENT_NODE;
-          });
-        }
-        await settled(page);
         const actual = await panel.evaluate((element) => {
           const bar = getComputedStyle(element.querySelector(".ui-preview__bar")!);
           const style = getComputedStyle(element);
@@ -337,6 +331,7 @@ describe("navigation", () => {
       try {
         for (const path of ["v2/lists-and-tables", "charts/dashboards/newsletter"]) {
           await page.goto(`${origin}/en/ui/${path}`, { waitUntil: "networkidle" });
+          await page.waitForFunction(showcaseMounted);
           if (path === "v2/lists-and-tables") {
             // The page can finish downloading before the examples replace their server markup.
             await page.waitForFunction(() => !document.querySelector(".ui-example:not([data-measured])"));
@@ -381,6 +376,7 @@ describe("navigation", () => {
     const page = await browser!.newPage({ viewport: { width: 360, height: 844 }, hasTouch: true, isMobile: true });
     try {
       await page.goto(origin + "/en/ui/stage/code-input", { waitUntil: "networkidle" });
+      await page.waitForFunction(showcaseMounted);
       await settled(page);
       const input = page.getByRole("textbox", { name: "Verification code" });
       const last = await page.locator(".k2-code-box").last().boundingBox();
@@ -388,6 +384,7 @@ describe("navigation", () => {
       expect(await input.evaluate((el) => document.activeElement === el)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
       await page.goto(origin + "/en/ui/v2/forms-and-input/code-input", { waitUntil: "networkidle" });
+      await page.waitForFunction(showcaseMounted);
       const table = page.locator(".ui-props__scroll").first();
       // On a phone each prop is a block of its own: nothing is left to scroll to.
       expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
@@ -790,6 +787,7 @@ describe.if(Boolean(shots))("pictures for the mockup comparison", () => {
             // Keep the development reload badge out of the comparison.
             await page.addInitScript(() => Object.defineProperty(window, "__ssr_reload", { value: true }));
             await page.goto(`${origin}${path}`, { waitUntil: "networkidle" });
+            await page.waitForFunction(showcaseMounted);
             await settled(page);
             await page.screenshot({ path: join(folder, `${name}-${theme}-${width}.png`) });
             await page.screenshot({ path: join(folder, `${name}-${theme}-${width}-full.png`), fullPage: true });

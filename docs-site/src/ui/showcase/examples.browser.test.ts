@@ -3,6 +3,7 @@ import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
+import { showcaseMounted } from "./preview.browser-fixture";
 
 // Every example file at once: a new one needs no test of its own. Each variant renders on a wide screen and a phone
 // without an error and without scrolling sideways, and its code compiles.
@@ -38,6 +39,7 @@ const open = async (path: string, width = 1440) => {
   const page: Page = await browser!.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
   const errors = pageErrors(page);
   await page.goto(`${origin}${path}`, { waitUntil: "networkidle" });
+  await page.waitForFunction(showcaseMounted);
   await settled(page);
   return { page, errors };
 };
@@ -138,6 +140,7 @@ describe("the frame", () => {
       expect(await code.innerText()).toContain('<Button variant="ghost">Send</Button>');
       await page.waitForURL(/p\.text=Send/);
       await page.reload({ waitUntil: "networkidle" });
+      await page.waitForFunction(showcaseMounted);
       await stageOf(page).getByRole("button", { name: "Send" }).waitFor();
       expect(await code.innerText()).toContain('<Button variant="ghost">Send</Button>');
 
