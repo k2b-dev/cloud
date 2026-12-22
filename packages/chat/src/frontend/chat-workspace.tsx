@@ -2437,7 +2437,16 @@ export function ChatWorkspaceView(
     setComposerReady(true);
     protectUnsavedInput({
       dirty: () => box.unsent() || unsavedDrafts.size > 0 || pendingSends > 0,
-      confirm: () => prompts.confirm(t().leaveUnsaved),
+      // Drafts and sends outlive a change of chat in place, except for the message still being prepared.
+      leaves: (url) => {
+        const next = parseRoute(url);
+        return !!next && pendingSends > 0 && next.chatId !== route().chatId;
+      },
+      confirm: (url) => {
+        const next = parseRoute(url);
+        if (next && keepsChat(next.chatId)) return false;
+        return box.unsent() || unsavedDrafts.size > 0 ? prompts.confirm(t().leaveUnsaved) : true;
+      },
     });
     const failed = new Set<string>();
     onCleanup(
@@ -2463,6 +2472,7 @@ export function ChatWorkspaceView(
           .then((token) => (token === null ? "superseded" : open(next)))
           .then((result) => {
             if (result === "failed") refreshCurrentPath();
+            // A send began while the list was loading: its chat stays, and the entry that arrived shows it.
             if (result === "blocked") {
               const current = route();
               navigate(listHref(current.chatId ? panelHref(current.chatId, current.panel, current.messageId, current.view) : undefined), {
