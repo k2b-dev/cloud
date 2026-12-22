@@ -50,6 +50,7 @@ const mount = (options: { draft?: boolean; content?: AiDraftContentPart[] } = {}
     reload: async () => {
       calls.push("reload");
     },
+    generation: () => 0,
     hasDraft: () => options.draft ?? false,
     putIntoField: (id, parts) => {
       calls.push(`field:${id}:${parts.map((part) => (part.type === "text" ? part.text : "")).join("")}`);
@@ -75,7 +76,7 @@ const mount = (options: { draft?: boolean; content?: AiDraftContentPart[] } = {}
   );
   const button = (id: string, name: string) =>
     dom.root.querySelector<HTMLButtonElement>(`[data-entry="${id}"] button[aria-label="${name}"]`)!;
-  return { dom, calls, fieldContents, button, sendingId, failedIds, busy, setEntries };
+  return { host, dom, calls, fieldContents, button, sendingId, failedIds, busy, setEntries };
 };
 
 test("Send now holds the ring until Cloud answers, then reads the queue again", async () => {
@@ -146,6 +147,20 @@ test("Edit moves one's own entry into the field, and asks first when the field h
   await flush();
   expect(cancel).toHaveBeenCalledWith("chat01", "q1");
   expect(empty.calls).toEqual([`field:chat01:${own.text}`, "reload"]);
+});
+
+test("Edit returns to its original chat and preserves edits made during removal", async () => {
+  const request = Promise.withResolvers<void>();
+  const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockReturnValue(request.promise);
+  cleanup.push(() => cancel.mockRestore());
+  const { host, button } = mount();
+  const put = spyOn(host, "putIntoField");
+  button("q1", "Bearbeiten").click();
+  host.conversationId = () => "chat02";
+  host.generation = () => 1;
+  request.resolve();
+  await flush();
+  expect(put).toHaveBeenCalledWith("chat01", content, true);
 });
 
 test("Edit returns checked quotes together with the person's words to the composer", async () => {
