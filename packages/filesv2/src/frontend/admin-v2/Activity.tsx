@@ -56,6 +56,7 @@ import { useHistoryMessages } from "../history-messages";
 import { type ActivityWhen, activityRequest } from "../history-requests";
 import { read } from "./actions";
 import { lostAdminAccess } from "./admin-pages";
+import { State } from "./drawing";
 import { filesAdminMessages } from "./messages";
 import { PendingEvents } from "./PendingEvents";
 
@@ -316,7 +317,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
     };
   };
   /** The tone of what happened: a final deletion is bad, a deviation waits. */
-  const whatTone = (row: ReturnType<typeof rows>[number]) =>
+  const whatTone = (row: HistoryRowModel): "bad" | "warn" | undefined =>
     row.lead.action === "item.purge"
       ? "bad"
       : row.lead.action === "item.differs" || row.lead.action === "item.missing"
@@ -342,20 +343,10 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
       actor: adminWho(row.lead, h(), a(), env()),
       text: (
         <>
-          <Show when={status}>
-            {(value) => (
-              <span class="fa-state" data-tone={STATUS_TONE[value().tone]}>
-                {value().label}
-              </span>
-            )}
-          </Show>
+          <Show when={status}>{(value) => <State tone={STATUS_TONE[value().tone]}>{value().label}</State>}</Show>
           {status ? " · " : ""}
           <Show when={whatTone(row)} fallback={adminWhat(row, a())}>
-            {(tone) => (
-              <span class="fa-state" data-tone={tone()}>
-                {adminWhat(row, a())}
-              </span>
-            )}
+            {(tone) => <State tone={tone()}>{adminWhat(row, a())}</State>}
           </Show>
           {" · "}
           <Text weight="strong">{adminItem(row, a()) ?? "–"}</Text>

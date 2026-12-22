@@ -221,10 +221,7 @@ Until they are fixed, use the nearest part and write `// k2b-ui gap: …` at tha
 - Put the app's places in `Nav` and its views in `Tabs`. Use `Nav primary` to create an entry. If several lists share a sidebar, place the create button at the end of the list pane's title row with `floats` (see "No head without a reason"). An open record has one tinted primary button in its header with `floats`. Pass the current action to `Workspace primary` for the phone.
 - Render the detail only while the address names an entry, and give its `back` the list's address.
 - Declare `detail` on the workspace when a detail opens beside the list. While nothing is open, the workspace shows "Nichts ausgewählt" in that place by itself ([Nothing selected](/en/ui/v2/states-and-notices)); pass no `detailEmpty` text or icon. `detailEmpty` may carry a `hero`: a picture of the place as a whole, such as a [`Heat`](/en/ui/v2/content) of the mails received per day with a line that sums it up. With `detailEmpty={{ widen: true }}` nothing stands there: while nothing is open, the list takes the free width and its rows of three lines stand on one line of 44 px, like a table (a mailbox). When an entry opens, the list takes its own width again. The sidebar does not move, and the phone does not change.
-- Give a long list a `scrollKey`, so back and forward return to where it was.
-- When the stacked panes scroll together on a phone, give `Pane.Split` its own `scrollKey`.
-  Use a different key for each view. Changing it starts the stack at the top.
-  Back and Forward restore the saved position for that entry.
+- Give a long list a `scrollKey` so Back and Forward restore the saved position. If the panes scroll together on a phone, set `scrollKey` on `Pane.Split` with a different value for each view. A new key starts the stack at the top.
 
 ### Don't
 

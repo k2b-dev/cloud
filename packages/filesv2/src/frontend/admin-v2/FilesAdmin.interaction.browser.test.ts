@@ -10,6 +10,7 @@ import { activityRange, adminRowId, shareRange, storageRange, templateRange, upl
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 let sent: { method: string; path: string; body: unknown }[] = [];
+const pendingEvent = "[data-virtual-key] > [data-k2-part=Loading]";
 beforeAll(async () => {
   const ui = resolve(import.meta.dir, "../../../../ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -521,7 +522,7 @@ test.each([1440, 390])(
       await pending.waitFor();
       await settled(page);
       expect(await rows.count()).toBeLessThan(50);
-      expect(await pending.locator(".fa-pending-event").count()).toBeGreaterThan(0);
+      expect(await pending.locator(pendingEvent).count()).toBeGreaterThan(0);
       expect(await pending.innerHTML()).not.toContain("saved-version-");
       expect(await pending.innerHTML()).not.toContain("Stand 500");
       expect(await pending.getByRole("button").count()).toBe(0);
@@ -559,10 +560,10 @@ test.each([1440, 390])(
       for (const phase of ["first", "later"]) {
         // On a phone reopening presents a sheet. Compare within that presentation.
         const before = (await table.boundingBox())!;
-        expect((await table.locator(".fa-pending-event").textContent())?.trim()).toBe("Wird geladen...");
+        expect((await table.locator(pendingEvent).textContent())?.trim()).toBe("Wird geladen...");
         expect(await table.getByRole("button").count()).toBe(0);
-        const placeholder = table.locator(".fa-pending-event");
-        expect(await placeholder.locator('[data-k2-part="Loading"]').count()).toBe(1);
+        const placeholder = table.locator(pendingEvent);
+        expect(await placeholder.count()).toBe(1);
         const marker = placeholder.locator("[data-timeline] .k2-row-lead .k2-skel");
         expect(await marker.count()).toBe(1);
         const reserved = await marker.boundingBox();
@@ -613,7 +614,7 @@ test.each([1440, 390])(
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
       await dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" }).waitFor();
       const table = dialog.locator(".fa-events");
-      const row = table.locator('[data-k2-part="Digest.Entry"], .fa-pending-event');
+      const row = table.locator(`[data-k2-part="Digest.Entry"], ${pendingEvent}`);
       await settled(page);
       const loaded = await row.boundingBox();
       expect(loaded!.height).toBeGreaterThan(40);
@@ -626,7 +627,7 @@ test.each([1440, 390])(
       await settled(page);
       expect(await row.boundingBox()).toEqual(loaded);
       expect(await table.innerHTML()).not.toContain("gemeinsame Projektverwaltung");
-      expect((await table.locator(".fa-pending-event").textContent())?.trim()).toBe("Wird geladen...");
+      expect((await table.locator(pendingEvent).textContent())?.trim()).toBe("Wird geladen...");
       await gate.release();
       await dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" }).waitFor();
     } finally {
@@ -705,7 +706,7 @@ test.each([1024, 1440])(
       await settled(page);
       const rows = () =>
         table
-          .locator('[data-k2-part="Digest.Entry"], .fa-pending-event')
+          .locator(`[data-k2-part="Digest.Entry"], ${pendingEvent}`)
           .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
       const pending = await rows();
       const before = (await table.boundingBox())!.height;
@@ -889,7 +890,7 @@ const activityLoading = async (width: number) => {
     await page.setViewportSize({ width, height: 900 });
     await settled(page);
     expect(sent).toEqual([]);
-    const selector = ".fa-events [data-virtual-key] > .k2-event, .fa-pending-event";
+    const selector = `.fa-events [data-virtual-key] > .k2-event, ${pendingEvent}`;
     const block = page.locator(".fa-events [data-group], " + selector);
     const shape = () =>
       block.evaluateAll((nodes) =>
@@ -928,15 +929,15 @@ const activityLoading = async (width: number) => {
     expect(await page.locator(".fa").getByRole("status").count()).toBe(1);
     expect(await shape()).toEqual(loaded);
     expect(await page.locator('.fa-events [data-k2-part="Digest.Entry"]').count()).toBe(0);
-    expect(await page.locator(".fa-pending-event [data-timeline] .k2-row-lead .k2-skel").count()).toBe(count);
-    expect(await page.locator(".fa-pending-event [data-k2-part=Loading]").count()).toBe(count);
+    expect(await page.locator(`${pendingEvent} [data-timeline] .k2-row-lead .k2-skel`).count()).toBe(count);
+    expect(await page.locator(pendingEvent).count()).toBe(count);
     expect((await page.locator(".fa-events").textContent())?.replaceAll("Wird geladen...", "").trim()).toBe("");
     expect(await page.locator(".fa").innerHTML()).not.toContain("Ansicht Front Eiche.jpg");
     expect(await page.locator(".fa").innerHTML()).not.toContain("Mira Sommer");
     await shot(page, "activity-placeholders", width);
     await gate.release();
     await page.getByText("Nichts gefunden", { exact: true }).waitFor();
-    expect(await page.locator(".fa-pending-event").count()).toBe(0);
+    expect(await page.locator(pendingEvent).count()).toBe(0);
   } finally {
     gate.close();
     await page.close();

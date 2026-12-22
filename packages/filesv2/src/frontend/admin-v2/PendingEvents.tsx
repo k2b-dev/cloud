@@ -19,11 +19,7 @@ export function PendingEvents(props: { label: string; count?: number; groups?: r
         items={slots()}
         rowKey={(slot) => slot.key}
         group={props.groups?.length ? (slot) => ({ key: slot.group, label: "" }) : undefined}
-        row={() => (
-          <div class="fa-pending-event">
-            <Loading rows={1} lines={2} lead="timeline" />
-          </div>
-        )}
+        row={() => <Loading rows={1} lines={2} lead="timeline" />}
       />
     </div>
   );

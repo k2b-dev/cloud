@@ -62,7 +62,11 @@ export default function ItemsPane(props: Props) {
       scrollKey={`spaces-${props.currentView}-${props.space.id}`}
       status={content().status()}
     >
-      {content().body()}
+      {content().body((list) => (
+        <Canvas label={t.list}>
+          <ItemList {...list} />
+        </Canvas>
+      ))}
     </Pane>
   );
 }
@@ -243,7 +247,7 @@ function createItemsContent(props: Props, currentView: Props["currentView"]) {
         />
       </Show>
     ),
-    body: () => (
+    body: (List: typeof ItemList) => (
       <>
         {/* A failed load stands once, red, at the head of the rows; rows of another address leave instead of passing for its result. */}
         <Show when={view.error()}>
@@ -288,25 +292,23 @@ function createItemsContent(props: Props, currentView: Props["currentView"]) {
           >
             {/* The list is ported from the approved mockup (space-list.port.css): its drawing stands in the pane's Canvas. */}
             <Show when={!isTable}>
-              <Canvas label={t.list}>
-                <ItemList
-                  items={result().items}
-                  groupCounts={result().groupCounts}
-                  columns={props.space.columns}
-                  tags={props.space.tags}
-                  spaceId={props.space.id}
-                  selectedItemId={selectedItemId()}
-                  groupBy={filter().groupBy}
-                  baseUrl={view.current().source}
-                  dateConfig={props.dateConfig}
-                  canWrite={props.canWrite}
-                  currentUserId={props.currentUserId}
-                  leaving={leaving}
-                  host={pane}
-                  color={props.space.color}
-                  toast={toast}
-                />
-              </Canvas>
+              <List
+                items={result().items}
+                groupCounts={result().groupCounts}
+                columns={props.space.columns}
+                tags={props.space.tags}
+                spaceId={props.space.id}
+                selectedItemId={selectedItemId()}
+                groupBy={filter().groupBy}
+                baseUrl={view.current().source}
+                dateConfig={props.dateConfig}
+                canWrite={props.canWrite}
+                currentUserId={props.currentUserId}
+                leaving={leaving}
+                host={pane}
+                color={props.space.color}
+                toast={toast}
+              />
             </Show>
             <Show when={isTable}>
               <ItemsTable
