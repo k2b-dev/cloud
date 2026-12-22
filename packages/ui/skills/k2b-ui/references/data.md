@@ -28,7 +28,8 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
   Focus and open menus stay.
 - "Load more" adds placeholder rows after the loaded rows, never in their
   place.
-- An empty result keeps its empty state during a load. Never guess a
+- An empty result keeps its empty state during a load, with the words of
+  the search it belongs to, not of the one on its way. Never guess a
   page-size count of placeholders.
 
 ## Failed loads

@@ -54,9 +54,9 @@ export default function GroupsScreen(props: GroupsScreenProps) {
   const admin = () => props.nav !== null;
   const [asking, setAsking] = createSignal(false);
   const { groups, members } = createGroupDirectory(props.search, props.first, props.open, t);
-  const { search, searchFor, list, current, failed, entries } = groups;
-  const replacing = () => !failed() && !current() && list.pages().length > 0;
-  const listed = () => entries().length > 0 || replacing();
+  const { search, shown, searchFor, list, current, failed, entries } = groups;
+  // Rows give way to placeholders of their shape; an empty result stays until the next one is here.
+  const listed = () => entries().length > 0;
   const totals = () => list.pages()[0]?.totals ?? { core: 0, freeipa: 0 };
   const total = () => totals().core + totals().freeipa;
   const lastOf = (index: number) => {
@@ -90,10 +90,10 @@ export default function GroupsScreen(props: GroupsScreenProps) {
     </Show>
   );
   const empty = () =>
-    search() ? (
+    shown() ? (
       <Empty
         illustration={<Illustration name="search" />}
-        text={t().noSearchMatch({ search: search() })}
+        text={t().noSearchMatch({ search: shown() })}
         inlineAction={{ label: t().clearSearch, onClick: () => searchFor("") }}
       />
     ) : (
@@ -154,12 +154,12 @@ export default function GroupsScreen(props: GroupsScreenProps) {
         <Show when={listed()} fallback={empty()}>
           <Canvas label={t().groups}>
             <div class="pl pl-list" data-beside={props.open ? "" : undefined}>
-              <Show when={!replacing()} fallback={<GroupPlaceholders rows={Math.min(entries().length, 40)} />}>
+              <Show when={current()} fallback={<GroupPlaceholders rows={Math.min(entries().length, 40)} />}>
                 <VirtualList
                   label={t().groups}
                   items={entries()}
                   rowKey={(entry) => entry.id}
-                  restoreKey={`admin-groups:${list.pages()[0]?.source ?? search()}`}
+                  restoreKey={`admin-groups:${shown()}`}
                   marked
                   // two lines beside an open group
                   lines={props.open ? 2 : 1}

@@ -28,6 +28,8 @@ function searchList<T extends Page>(
     }),
     getNextCursor: (page) => page.next,
   });
+  /** The search whose result is on screen: one still on its way has found nothing yet. */
+  const shown = () => list.pages()[0]?.source ?? search();
   const current = () => list.pages()[0]?.source === search();
   const entries = createMemo(() => {
     const seen = new Set<string>();
@@ -45,6 +47,7 @@ function searchList<T extends Page>(
     list,
     entries,
     search,
+    shown,
     current,
     ready: () => !enabled() || current(),
     error: () => !current() && list.error(),
