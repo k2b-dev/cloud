@@ -68,7 +68,6 @@ packages/cloud/src/ssr/profile-actions.ts | title | messages().markedTitle
 packages/cloud/src/ssr/profile-actions.ts | untitled | messages().failed
 packages/cloud/src/ssr/profile-actions.ts | untitled | messages().unmarked
 packages/cloud/src/ssr/profile-actions.ts | untitled | preferences.messages().signOutFailed
-packages/contacts/src/frontend/_components/AdminBookActions.island.tsx | untitled | error.message
 packages/contacts/src/frontend/_components/BookSettingsForm.tsx | untitled | successMessage
 packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error instanceof Error ? error.message : t().moveContactFailed
 packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error instanceof Error ? error.message : t().removeMemberFailed
