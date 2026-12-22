@@ -425,7 +425,7 @@ const ensureContainer = (): HTMLElement | null => {
   container = document.createElement("div");
   container.id = K2B_TOAST_CONTAINER_ID;
   container.setAttribute(CONTAINER_ATTRIBUTE, "");
-  container.setAttribute("popover", "manual");
+  if (typeof container.showPopover === "function") container.setAttribute("popover", "manual");
   container.setAttribute("role", "region");
   container.setAttribute("aria-label", `${messages.notifications}, ${STACK_SHORTCUT}`);
   container.setAttribute("aria-keyshortcuts", STACK_SHORTCUT);
@@ -436,7 +436,7 @@ const ensureContainer = (): HTMLElement | null => {
   container.style.cssText =
     "position:fixed;left:var(--k2b-toast-rail-left,auto);right:env(safe-area-inset-right,0px);" +
     "top:var(--k2b-toast-rail-top,auto);bottom:var(--k2b-toast-rail-bottom,env(safe-area-inset-bottom,0px));" +
-    "z-index:50;box-sizing:border-box;display:block;" +
+    "z-index:50;box-sizing:border-box;" +
     "width:var(--k2b-toast-rail-width,min(25.5rem,calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px))));" +
     "height:0px;max-width:100vw;max-height:none;" +
     "margin:0;padding:var(--k2b-toast-rail-padding,0.75rem 1rem 1rem);border:0;background:transparent;overflow:visible;" +
@@ -565,6 +565,8 @@ const layoutRail = (rail: HTMLElement): void => {
     (child): child is HTMLElement => child instanceof HTMLElement && child.matches(".k2b-toast-slot"),
   );
   const present = slots.filter((slot) => slot.dataset.state !== "closing");
+  // Keep the last card's rail in place while it fades. Its removal closes the popover and schedules the empty layout.
+  if (!present.length && slots.length) return;
   // Natural heights, read in one go before anything is written.
   const heights = new Map(present.map((slot) => [slot, slotCard(slot)?.offsetHeight ?? 0]));
   // A message too long for its toast scrolls inside it; there a finger scrolls it instead of swiping vertically.

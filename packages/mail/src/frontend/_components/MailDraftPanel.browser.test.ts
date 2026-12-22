@@ -9,9 +9,9 @@ import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
 import { draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 import type { MailDraftPanelDelivery } from "./MailDraftPanel.island";
 
-// Ten WebKit runs (30 Mail cases): p50 7.802 s, p95 8.474 s, max 9.353 s.
-// Max + one 5 s action budget rounds up to 15 s; individual locators retain 5 s.
-const roundtripTimeout = 15_000;
+// This round trip opens the panel three times, edits, reviews, sends, fails Undo, and retries.
+// Give the whole flow room for the WebKit reloads while retaining the 5 s budget for each control.
+const roundtripTimeout = 30_000;
 const now = "2026-10-11T10:00:00.000Z";
 // Pin only Date: autosave, leases, request deadlines and animation frames retain their real timers.
 const pinDate = (page: Page) =>
@@ -225,6 +225,16 @@ afterAll(async () => {
   server?.stop(true);
 });
 
+// Gustav opens a provider document first. Wait for that handoff separately from mounting the editor inside it.
+const openDraft = async (page: Page) => {
+  await pinDate(page);
+  await page.goto(`${server.url.href}?resource=mail.draft&resourceId=Draft1`);
+  await page.getByRole("button", { name: draft.subject }).click();
+  const frame = page.frameLocator(".assistant-resource-tab iframe");
+  await frame.locator('[data-cloud-panel-page][data-panel-provider="mail"]').waitFor({ state: "attached" });
+  return frame;
+};
+
 // The toolbar wraps on phones so that all four formatting actions stay directly accessible.
 for (const width of [1440, 390, 320])
   test(
@@ -244,10 +254,7 @@ for (const width of [1440, 390, 320])
       page.setDefaultTimeout(5000);
       const errors = pageErrors(page);
       try {
-        await pinDate(page);
-        await page.goto(`${server.url.href}?resource=mail.draft&resourceId=Draft1`);
-        await page.getByRole("button", { name: draft.subject }).click();
-        const frame = page.frameLocator(".assistant-resource-tab iframe");
+        const frame = await openDraft(page);
         await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
         // Send can appear before the reactive suggestion attribute is committed.
         // Measure the suggestion layout itself, rather than a different control’s readiness.
@@ -319,10 +326,12 @@ for (const width of [1440, 390, 320])
             sendRoomBelow: foot.getBoundingClientRect().bottom - send.getBoundingClientRect().bottom,
             sendRight: window.innerWidth - send.getBoundingClientRect().right,
             tools: tools.map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim()),
-            // every tool, the status and Send whole inside the bar, none on another
+            // Ordinary saves stay silent. A visible status must fit alongside the tools and Send.
+            saved: foot.querySelector('.mail-compose-window-status[data-mail-save-status="saved"]')?.textContent?.trim(),
             inBar: (() => {
               const bar = foot.getBoundingClientRect();
-              const parts = [...tools, foot.querySelector(".mail-compose-window-status")!, send, options()].map((part) =>
+              const status = foot.querySelector(".mail-compose-window-status")!;
+              const parts = [...tools, ...(status.hasChildNodes() ? [status] : []), send, options()].map((part) =>
                 part.getBoundingClientRect(),
               );
               const inside = parts.every(
@@ -398,6 +407,7 @@ for (const width of [1440, 390, 320])
           "Discard draft",
           "More",
         ]);
+        expect(framed.saved).toBe("");
         expect(framed.inBar).toEqual({ inside: true, overlaps: false, sendWidth: expect.any(Number), sendScroll: 0 });
         expect(framed.inBar.sendWidth).toBeGreaterThan(60);
         // Keep room for the focus ring and limit the toolbar to two rows on a phone.
@@ -510,10 +520,7 @@ test(
     page.setDefaultTimeout(5000);
     const errors = pageErrors(page);
     try {
-      await pinDate(page);
-      await page.goto(`${server.url.href}?resource=mail.draft&resourceId=Draft1`);
-      await page.getByRole("button", { name: draft.subject }).click();
-      const frame = page.frameLocator(".assistant-resource-tab iframe");
+      const frame = await openDraft(page);
       await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
       // the window the browser opens, as Mail asks for it: its address is where the draft goes
       await frame.locator("body").evaluate(() => {
@@ -558,10 +565,7 @@ test(
     page.setDefaultTimeout(5000);
     const errors = pageErrors(page);
     try {
-      await pinDate(page);
-      await page.goto(`${server.url.href}?resource=mail.draft&resourceId=Draft1`);
-      await page.getByRole("button", { name: draft.subject }).click();
-      const frame = page.frameLocator(".assistant-resource-tab iframe");
+      const frame = await openDraft(page);
       await frame.getByRole("button", { name: "Send", exact: true }).click();
       await frame.getByText("Review temporarily unavailable").first().waitFor();
       expect(sends).toHaveLength(0);

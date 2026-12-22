@@ -262,6 +262,29 @@ test("a toast lands clear of the control just pressed, and one under the resting
   }
 }, 30_000);
 
+test("the last toast fades in place and the empty rail closes without moving through the page", async () => {
+  const page = await open({ reducedMotion: "no-preference" });
+  try {
+    await page.evaluate(() => (window as unknown as ToastWindow).toast("Message copied", { duration: 0 }));
+    await arrived(page);
+    const rail = page.locator("[data-k2b-toast-container]");
+    const before = await rail.boundingBox();
+    if (!before) throw new Error("The toast rail did not appear");
+    await page.evaluate(() => (window as unknown as ToastWindow).toast.dismissAll());
+    // Measure on the next painted frame while the card is leaving, before the removal timer fires.
+    const leaving = await rail.evaluate(async (element) => {
+      await new Promise(requestAnimationFrame);
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    });
+    expect(leaving).toEqual(before);
+    await rail.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => !document.documentElement.style.getPropertyValue("--k2-stack-rail"));
+  } finally {
+    await page.context().close();
+  }
+});
+
 test("a lifted stack stays whole in the window when the window shrinks: it falls back to its place at rest", async () => {
   const page = await open();
   try {

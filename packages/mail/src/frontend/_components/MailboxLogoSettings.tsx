@@ -3,7 +3,7 @@ import { toBase64 } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { Button, FileDropzone, InlineGuidance, NumberInput, Paper, Placeholder, toast, useLocale } from "@k2b/ui";
 import { Canvas, createDraft, describeChanges, Field, Input, Section, useSettingsDialog } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, createUniqueId, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, createUniqueId, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
 import { type MailboxComposeLogo, mailboxLogoDisplayHeight } from "../../contracts";
@@ -55,9 +55,12 @@ export default function MailboxLogoSettings(props: { mailboxId: string; canManag
   const altText = () => draft.value().altText;
   const setAltText = (text: string) => draft.set("altText", text);
   const adoptLogo = (current: Logo | null, preserveDetails = false) => {
-    setLogo(current);
     const fields = { displayWidth: current?.displayWidth ?? DEFAULT_DISPLAY_WIDTH, altText: current?.altText ?? "" };
-    draft.saved(fields, preserveDetails && current ? draft.stored() : draft.value());
+    // Validate the new logo with its own text. A transient missing-text error also moves a scrolled panel in WebKit.
+    batch(() => {
+      setLogo(current);
+      draft.saved(fields, preserveDetails && current ? draft.stored() : draft.value());
+    });
   };
   createEffect(
     on(logoQuery.data, (data) => {

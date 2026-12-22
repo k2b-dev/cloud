@@ -142,12 +142,7 @@ export function parseIncomingInvoiceXml(xml: string, options?: InvoiceParseOptio
     checkCurrency(settlement, currency, taxCurrency);
     const sum = r.one(settlement, "SpecifiedTradeSettlementHeaderMonetarySummation");
     const taxTotals = new Map<string, string>();
-    for (const node of r.many(sum, "TaxTotalAmount")) {
-      const code = r.requiredAttr(node, "currencyID");
-      if (code !== currency && code !== taxCurrency) fail(node, "Unexpected VAT accounting currency.");
-      if (taxTotals.has(code)) fail(node, "Duplicate VAT total currency.");
-      taxTotals.set(code, r.decimal(node));
-    }
+    for (const node of r.many(sum, "TaxTotalAmount")) r.taxTotal(node, taxTotals, currency, taxCurrency);
     const groups = r.many(settlement, "ApplicableTradeTax").map((node) => {
       const tax = r.tax(node, true),
         taxAmount = r.amount(node, "CalculatedAmount", currency);

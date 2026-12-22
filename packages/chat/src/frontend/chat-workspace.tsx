@@ -2148,15 +2148,25 @@ export function ChatWorkspaceView(
   // message carries them instead of leaving them behind in the emptied field (#3702). The chain resolves with the
   // quotes whose code did not load. They stay with their draft until its next send or a later load, so that send never
   // goes out without them unasked (#3999).
-  type QuoteRequest = { item: ChatFeedItem; text: string; draft: string | null };
+  type QuoteRequest = { item: ChatFeedItem; text: string; draft: string | null; dismissNotice?: () => void };
   let quotesOnTheWay: Promise<readonly QuoteRequest[]> | undefined;
-  const loadQuoteCode = () => importOnDemand(() => import("./chat-quote-selection"));
+  const loadQuoteCode = (request?: QuoteRequest) =>
+    importOnDemand(
+      () => import("./chat-quote-selection"),
+      (dismiss) => {
+        // The draft needs a notice until a failed send offers its own recovery controls. Retry already has them.
+        if (request) request.dismissNotice = dismiss;
+        else dismiss();
+      },
+    );
   const quote = (item: ChatFeedItem, text: string) => {
     const draft = draftId(route());
     const landed = (quotesOnTheWay ?? Promise.resolve<readonly QuoteRequest[]>([])).then(async (missing) => {
-      const requests = [...missing.filter((request) => request.draft === draft), { item, text, draft }];
-      const module = await loadQuoteCode();
+      const pending: QuoteRequest = { item, text, draft };
+      const requests = [...missing.filter((request) => request.draft === draft), pending];
+      const module = await loadQuoteCode(pending);
       if (!module) return requests;
+      for (const request of requests) request.dismissNotice?.();
       if (draftId(route()) !== draft) return [];
       for (const request of requests) {
         const next = module.addQuote(quotes(), reply(), request.item, request.text, t().quotesReplaced);
@@ -2302,6 +2312,10 @@ export function ChatWorkspaceView(
         if (missing.length) {
           heldForQuotes.set(sent.clientId, held);
           outbox.fail(sent.clientId);
+          for (const request of missing) {
+            request.dismissNotice?.();
+            delete request.dismissNotice;
+          }
         } else outbox.release(sent.clientId, target(held.answered, held.quoted));
       }
       if (id !== null && (sent.quotes.length || heldForQuotes.has(sent.clientId))) sendDrafts.set(sent.clientId, id);

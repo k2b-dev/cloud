@@ -1154,7 +1154,7 @@ describe("Cloud app approval UI", () => {
     button(footer(), "Cancel request").click();
     await flush();
     expect(changeCancel).toHaveBeenCalledTimes(2);
-    expect(toasts(dom)).not.toBe("");
+    expect(toasts(dom)).toContain("The request was not cancelled; reload the page to cancel it.");
     expect(JSON.parse(dom.window.sessionStorage.getItem(`cloud.app-device-revoke:${id}`)!).changeId).toBe(changeId);
   });
   test("a late revocation of a closed dialog is withdrawn when a newer dialog for the device follows another request", async () => {

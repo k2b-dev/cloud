@@ -315,6 +315,7 @@ export default function DevicesSection(props: {
                 userId={pairing().userId}
                 device={current().device}
                 resume={current().resume}
+                onCancelFailed={() => toast(t().cancelToast, { status: "bad" })}
                 onClose={() => {
                   setRevoking(undefined);
                   setReadIntent("confirm");

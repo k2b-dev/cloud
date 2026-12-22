@@ -221,6 +221,12 @@ the release cannot load code it has not loaded yet, and a dropped connection
 fails the same way. `importOnDemand` then resolves `undefined` and shows a
 toast that offers a reload, so the action only has to end.
 
+If the action can recover in place, pass a second callback to `importOnDemand`.
+It receives a function that dismisses that particular reload notice. Call it
+when the local recovery controls appear, so the notice cannot cover them.
+For example, Chat keeps a failed message in the conversation with its own
+retry button.
+
 Keep content that the page renders on mount in static imports; a dynamic
 import there only delays it. Import types with `import type`; they never reach
 the browser.

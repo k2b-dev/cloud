@@ -159,6 +159,9 @@ Changes to Grids or shared platform inputs trigger Grids certification.
 Its three jobs distribute whole phases. The first two share the browser tests
 so that they can run alongside the long database tests in the third job.
 Each Grids file runs exactly once in certification. A skipped test fails the job.
+Each shard and the nightly run start a dedicated Garage bucket for attachments,
+transfers and finalisation. The runner checks access before it creates a test
+database. The job removes the bucket and its volumes even if a test fails.
 
 The path-filtered `stdlib` job runs when `packages/stdlib` changed. It checks
 the finance generators of `@k2b/stdlib` against independent validators: the

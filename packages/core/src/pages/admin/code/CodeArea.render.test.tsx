@@ -336,10 +336,10 @@ test("policy, groups and effective rights render their rows with values and sour
   expect(words).not.toContain("silent: shared");
   expect(words).toContain("Sendet · Löscht · Nicht rückgängig");
   expect(words).toContain("Zuletzt geändert");
-  expect(words).toContain("Jana Probe · Sendet (Praktikum), Ins Internet (Praktikum) 2 Änderungen");
+  expect(words).toContain("Sendet (Praktikum), Ins Internet (Praktikum) 2 Änderungen Jana Probe · 30.10.");
   expect(policy).toContain('data-k2-part="Digest.Entry"');
   expect(policy).toContain('datetime="2026-10-30T14:00:00.000Z"');
-  expect(words).toMatch(/Ben Schulz · [^·]*2 Änderungen/);
+  expect(words).toContain("Voreinstellung, Für andere sichtbar 2 Änderungen Ben Schulz · 28.10.");
   expect(policy.match(/role="radiogroup"/g)?.length).toBe(10);
   expect(policy).toContain('href="/admin/code?sec=history"');
   const groups = text(render({ sec: "groups", id: data.FIXTURE_GROUPS.buchhaltung }));

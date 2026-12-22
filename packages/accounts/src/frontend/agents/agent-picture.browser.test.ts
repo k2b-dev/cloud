@@ -177,11 +177,10 @@ describe("changing an agent's picture in a browser", () => {
 
           await dialog.getByRole("tab", { name: t.antenna }).click();
           await dialog.getByRole("radio", { name: t.option({ part: "antenna", id: "double" }) }).click();
-          await dialog.getByRole("tab", { name: t.colours }).click();
-          await dialog
-            .getByRole("radiogroup", { name: t.casing })
-            .getByRole("radio", { name: t.option({ part: "color", id: "coral" }) })
-            .click();
+          const casing = dialog.getByRole("radiogroup", { name: t.casing });
+          expect(await casing.isVisible()).toBe(true);
+          await casing.getByRole("radio", { name: t.option({ part: "color", id: "coral" }) }).click();
+          expect(await dialog.getByRole("tab", { name: t.antenna }).getAttribute("aria-selected")).toBe("true");
           await dialog.getByText(t.unsaved).waitFor();
           await settled(tab);
           await shoot(tab, `${view.name}-${lang}-2-changed`);

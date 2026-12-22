@@ -10,20 +10,24 @@ bun run --cwd packages/grids test:all
 
 Use the Bun version in the root `packageManager` field. The command needs local
 PostgreSQL with permission to create databases, NATS with JetStream, Valkey,
-Gotenberg and rsql. It reads the root `.env` and uses:
+Gotenberg, rsql and a dedicated S3 bucket. Set the test variables explicitly.
 
-- `DATABASE_URL` for PostgreSQL;
-- `REDIS_URL` for Valkey;
-- `CLOUD_TEST_NATS_SERVERS` for NATS (for example `nats://127.0.0.1:4222`);
+- `CLOUD_TEST_DATABASE_URL` for a PostgreSQL database ending in `_test`
+- `CLOUD_TEST_VALKEY_URL` for Valkey
+- `CLOUD_TEST_NATS_SERVERS` for NATS (for example `nats://127.0.0.1:4222`)
 - `CLOUD_TEST_NATS_CREDS_FILE` for the NATS test identity on the development
   broker (the absolute path of `.local/nats/test.creds` in the checkout that
-  runs the development stack);
-- `CLOUD_TEST_GOTENBERG_URL` for Gotenberg (for example `http://localhost:3001`);
+  runs the development stack)
+- `CLOUD_TEST_GOTENBERG_URL` for Gotenberg (for example `http://localhost:3001`)
 - `CLOUD_TEST_RSQL_URL` and `RSQL_API_TOKEN` for rsql 1.2.1 or later, which the
-  engine's integration suites use (`src/engine/engine.integration.test.ts`).
+  engine's integration suites use (`src/engine/engine.integration.test.ts`)
+- `CLOUD_TEST_S3_ENDPOINT` and `CLOUD_TEST_S3_BUCKET` for a local bucket ending in
+  `-test`, together with `CLOUD_TEST_S3_ACCESS_KEY_ID`, `CLOUD_TEST_S3_SECRET_ACCESS_KEY`
+  and `CLOUD_TEST_S3_REGION` from the
+  [integration test setup](../../../docs-site/docs/en/contributing/testing-integration.md)
 
-The runner rejects remote PostgreSQL, NATS and Gotenberg URLs. It checks database,
-JetStream and renderer readiness before creating the test database. Missing
+The runner rejects remote PostgreSQL, NATS, Gotenberg and S3 URLs. It checks service
+readiness and bucket access before creating the test database. Missing
 infrastructure fails verification.
 
 Use dedicated test services when the development stack is busy. CI supplies its
@@ -32,8 +36,8 @@ repository's Compose files. Separate test databases do not isolate connection
 capacity from other applications using the same PostgreSQL instance.
 
 The runner creates a temporary database, migrates it, and seeds a synthetic user.
-It never runs tests against the database named in `DATABASE_URL`. It removes its
-temporary database after success or failure; Sync tests use disposable namespaces.
+It never runs tests against the database named in `CLOUD_TEST_DATABASE_URL`. It removes its
+temporary database after success or failure. Sync tests use disposable namespaces.
 
 Every phase must pass without skipped tests. Every Grids test file runs in
 exactly one phase. The runner finds test files as `bun run test` does. Files that

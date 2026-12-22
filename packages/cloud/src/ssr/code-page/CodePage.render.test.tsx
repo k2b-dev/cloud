@@ -550,7 +550,7 @@ describe("Code page: versions (Bilder 23, 24)", () => {
       "Eingeschaltet",
       "Ersetzt",
       "Abgelehnt",
-      "heute, 13:41 · Lea Muster",
+      "Version 5 · Bereit, noch aus Lea Muster · heute, 13:41",
     ])
       expect(page).toContain(words);
     expect(page).toContain("Den Code der eingeschalteten Version zeigt der Tab „Code“, nur zum Lesen.");

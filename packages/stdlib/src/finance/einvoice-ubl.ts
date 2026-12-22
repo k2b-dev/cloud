@@ -207,11 +207,7 @@ export function readUblInvoice(root: Node, xml: string): ParsedIncomingInvoice {
   const groups: IncomingInvoice["totals"]["taxGroups"] = [];
   const taxPointDate = r.date(root, "TaxPointDate");
   for (const total of r.many(root, "TaxTotal", cac)) {
-    const amount = r.one(total, "TaxAmount");
-    const code = r.requiredAttr(amount, "currencyID");
-    if (code !== currency && code !== taxCurrency) fail(amount, "Unexpected VAT accounting currency.");
-    if (taxTotals.has(code)) fail(amount, "Duplicate VAT total currency.");
-    taxTotals.set(code, r.decimal(amount));
+    const code = r.taxTotal(r.one(total, "TaxAmount"), taxTotals, currency, taxCurrency);
     for (const node of r.many(total, "TaxSubtotal", cac)) {
       if (code !== currency) fail(node, "Expected VAT breakdown in invoice currency.");
       groups.push({

@@ -288,10 +288,12 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(await (await pages.request(`/${made.id}/invoices${search}`)).json()).toEqual({ kind: "table", titles: ["Alt", "Ohne Datum"] });
   });
 
-  finalTest("competing number previews lose atomically; concurrent finalising leaves no gaps", async () => {
+  attachmentTest("competing number previews lose atomically; concurrent finalising leaves no gaps", async () => {
     const id = await base();
     const drafts = await Promise.all(Array.from({ length: 8 }, () => createRecord(id, "entries", values, manager).then(must)));
-    const documents = await Promise.all(drafts.map((_, i) => upload(id, `entry-${i}.pdf`)));
+    // Each signed upload temporarily unfreezes the process clock. Only the finalisations race.
+    const documents: string[] = [];
+    for (const i of drafts.keys()) documents.push(await upload(id, `entry-${i}.pdf`));
     const competing = await Promise.all(
       drafts.slice(0, 2).map(({ record }, i) =>
         updateRecord(

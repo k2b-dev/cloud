@@ -90,6 +90,14 @@ export class IncomingReader {
     if (declared !== undefined && declared !== currency) fail(node, "Amount currency differs from invoice currency.");
     return this.decimal(node);
   }
+  /** Both invoice formats allow one VAT total per declared currency. */
+  taxTotal(node: Node, totals: Map<string, string>, currency: string, taxCurrency?: string) {
+    const code = this.requiredAttr(node, "currencyID");
+    if (code !== currency && code !== taxCurrency) fail(node, "Unexpected VAT accounting currency.");
+    if (totals.has(code)) fail(node, "Duplicate VAT total currency.");
+    totals.set(code, this.decimal(node));
+    return code;
+  }
   optionalAmount(parent: Node, name: string, currency: string): string | undefined {
     const node = this.optional(parent, name);
     return node ? this.amountNode(node, currency) : undefined;

@@ -289,11 +289,17 @@ describe("navigation: real links that may open their page in place", () => {
     await withPage(async (page) => {
       await setState(page, "loaded");
       await page.getByRole("link", { name: "Holzwerk Brandt" }).click();
+      // These are six independent navigations. Each transition must have delivered its callback before the next one.
+      await seenCount(page, 1);
       await page.getByRole("link", { name: "Ungelesen" }).click();
+      await seenCount(page, 2);
       await page.getByRole("link", { name: "Posteingang" }).click();
+      await seenCount(page, 3);
       await page.getByRole("link", { name: "1 verknüpft" }).click();
+      await seenCount(page, 4);
       // anywhere on a table row: the row hands the click on to its link
       await page.locator(".k2-table td", { hasText: "617,00 €" }).click();
+      await seenCount(page, 5);
       await page.getByRole("link", { name: "Alle" }).focus();
       await page.keyboard.press("Enter");
       await seenCount(page, 6);

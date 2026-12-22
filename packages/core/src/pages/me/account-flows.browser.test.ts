@@ -6,6 +6,7 @@ import { describeV2Page } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page, Request } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { pinPageClock } from "./account-pages.test-fixture";
 
 // The deeds of the account screens on v2, end to end in a browser: the screens render from frozen fixtures
 // and the test answers the API itself, so every request's address and payload is checked. Only presentation changed
@@ -114,23 +115,6 @@ const eventually = async (check: () => boolean, timeoutMs = 5_000) => {
 };
 
 const PINNED = "2026-11-24T10:00:00.000Z";
-/** Pins only `Date` in the page to `at`, flowing from there; timers and frames stay real. */
-const pinPageClock = (at: number) => {
-  const RealDate = Date;
-  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
-  class PinnedDate extends RealDate {
-    constructor(...args: ConstructorParameters<DateConstructor> | []) {
-      if (args.length === 0)
-        super(RealDate.now() + offset); // real clock: flows from the pinned instant
-      else super(...(args as ConstructorParameters<DateConstructor>));
-    }
-    static override now() {
-      return RealDate.now() + offset; // real clock: flows from the pinned instant
-    }
-  }
-  globalThis.Date = PinnedDate as DateConstructor;
-};
-
 const dialog = (tab: Page) => tab.locator('[data-k2-part="Dialog"]');
 
 describe("account deeds on v2", () => {
@@ -353,6 +337,8 @@ describe("account deeds on v2", () => {
       const target = new URL(navigations[0]!, origin);
       const redirect = target.searchParams.get("redirectTo");
       expect(redirect).toBe("/me/security?view=keys&create=api-key&reauthenticate=1");
+      // The intercepted request precedes the browser's navigation. Return only after the login document has loaded.
+      await tab.waitForURL(target.href);
       await tab.goto(origin + redirect);
       await dialog(tab).getByText("1 hour", { exact: true }).waitFor();
       expect(await dialog(tab).getByRole("textbox").inputValue()).toBe("Preview");

@@ -12,7 +12,7 @@ import {
 } from "../../../../../scripts/fixtures/page-swap-app";
 import { launchHookMs, pageErrors } from "../../../../ui/test/browser";
 import { axeViolations, user } from "../admin/people/directory-shell.test-fixture";
-import { notificationPreferences, runtimeApps } from "./account-pages.test-fixture";
+import { notificationPreferences, pinPageClock, runtimeApps } from "./account-pages.test-fixture";
 
 setDefaultTimeout(90_000);
 const appRoot = resolve(import.meta.dir, "../../..");
@@ -69,7 +69,7 @@ test("notification topics keep required and excluded channels, undo a refusal an
   page.setDefaultTimeout(10_000);
   const errors = pageErrors(page);
   await page.context().addCookies([{ name: "cloud.timezone", value: "UTC", url: app.origin }]);
-  await page.clock.install({ time: new Date("2026-12-01T10:00:00Z") });
+  await page.addInitScript(pinPageClock, Date.now()); // server time pinned in beforeAll
   const writes: string[] = [];
   const data = structuredClone(preferencesFixture);
   await page.route("**/api/me/notifications/preferences**", async (route) => {
