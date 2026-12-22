@@ -328,6 +328,25 @@ its container to start the read immediately without a view capture. Set the
 attribute on the navigation shell to include menus rendered in portals and
 programmatic `navigate()` calls. An explicit `viewTransition` takes precedence.
 
+Links and GET forms inherit `<base target>` unless they specify their own
+target. Both `target=""` and `target="_self"` select the current frame.
+Reserved target names are case-insensitive.
+
+For a delegated event on existing HTML, import `linkClick` or `getFormUrl`
+from `@k2b/ssr/nav`. Both leave the event untouched.
+
+- `linkClick(event)` returns the anchor for a plain click or press in the
+  current frame. Check its origin and route before taking the click.
+  Modified clicks, prevented events, downloads, other targets and links
+  marked `data-nav-document` or `rel="external"` return `undefined`.
+  A leave guard that also needs to see these last two kinds of links can
+  call `linkClick(event, { includeDocument: true })`.
+- `getFormUrl(event, accepts?)` builds the URL for a same-origin GET
+  with text fields. The optional predicate checks the action URL before
+  the browser collects fields. Fields replace the query in document order.
+  Leave the submission to the browser on `undefined`, including for files,
+  named submit buttons, submit overrides and other targets.
+
 If the link lives in an overlay with its own history entry, pass
 `beforeNavigate={closeOverlay}`. The pending indicator starts with the
 click. Close the overlay and await the return to the underlying entry

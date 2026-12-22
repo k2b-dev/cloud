@@ -1,3 +1,4 @@
+import { Link as NavigationLink } from "@k2b/ssr/nav";
 import { suppressTextSelection } from "@k2b/ui";
 import { fromJSON, toJSON } from "seroval";
 import type { Component, JSX, ParentProps } from "solid-js";
@@ -191,34 +192,8 @@ export type DesktopLinkProps = Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>,
   onClick?: JSX.EventHandlerUnion<HTMLAnchorElement, MouseEvent>;
 };
 
-const shouldHandleClick = (event: MouseEvent, anchor: HTMLAnchorElement): boolean => {
-  if (event.defaultPrevented || event.button !== 0) return false;
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
-  if (anchor.target && anchor.target !== "_self") return false;
-  if (anchor.hasAttribute("download")) return false;
-  return new URL(anchor.href, window.location.href).origin === window.location.origin;
-};
-
 export function Link(props: DesktopLinkProps) {
-  const rest = () => {
-    const { href: _href, replace: _replace, onClick: _onClick, ...anchorProps } = props;
-    return anchorProps;
-  };
-
-  return (
-    <a
-      {...rest()}
-      href={props.href}
-      onClick={(event) => {
-        if (typeof props.onClick === "function") {
-          props.onClick(event as MouseEvent & { currentTarget: HTMLAnchorElement; target: Element });
-        }
-        if (!shouldHandleClick(event, event.currentTarget)) return;
-        event.preventDefault();
-        desktop.navigate(props.href, { replace: props.replace });
-      }}
-    />
-  );
+  return <NavigationLink {...props} viewTransition={false} onNavigate={({ url, replace }) => desktop.navigate(url.href, { replace })} />;
 }
 
 type ContextMenuState = {

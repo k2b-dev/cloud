@@ -23,7 +23,7 @@ render(() => createComponent(Calendar, {
     ? {
         getDateHref: (date, view) => "/calendar?view=" + view + "&date=" + key(date),
         getViewHref: (view) => "/calendar?view=" + view,
-        onNavigateHref: () => {},
+        onNavigateHref: (href) => api.changes.push(["link", href]),
       }
     : {
         onViewChange: (view) => api.changes.push(["view", view]),
@@ -74,6 +74,10 @@ const pinDate = (at: number) => {
 
 const open = async (options: Options): Promise<Page> => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, timezoneId: "Europe/Berlin", reducedMotion: "reduce" });
+  if (options.links) {
+    await page.route("https://calendar.test/**", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+    await page.goto("https://calendar.test/calendar");
+  }
   await page.setContent(
     `<!doctype html><html lang="en"><head><style>${css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>(${pinDate})(${Date.parse("2026-10-09T08:48:00Z")});window.zoomOptions = ${JSON.stringify(options)}</script><script>${script}</script></body></html>`,
   );
@@ -126,6 +130,35 @@ for (const [view, target] of [
       await linked.close();
     }
   }, 20_000);
+
+test("zooming leaves another window to the browser and takes a same-frame link exactly once", async () => {
+  const page = await open({ view: "day", links: true });
+  try {
+    const zoom = page.locator("a.k2b-calendar-header__zoom");
+    const handled = await zoom.evaluate((link) => {
+      document.head.insertAdjacentHTML("beforeend", '<base target="_blank">');
+      let taken = false;
+      window.addEventListener(
+        "click",
+        (event) => {
+          taken = event.defaultPrevented;
+          event.preventDefault();
+        },
+        { once: true },
+      );
+      link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      return taken;
+    });
+    expect(handled).toBe(false);
+    expect((await recorded(page)).changes).toEqual([]);
+    await zoom.evaluate((link) => link.setAttribute("target", "_SELF"));
+    await zoom.click();
+    expect((await recorded(page)).changes).toEqual([["link", "/calendar?view=month&date=2026-10-09"]]);
+    expect(page.url()).toBe("https://calendar.test/calendar");
+  } finally {
+    await page.close();
+  }
+}, 20_000);
 
 test("the year's title opens Go to, and a day without a month view zooms to the year", async () => {
   const page = await open({ view: "year" });

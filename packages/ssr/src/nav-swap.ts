@@ -12,6 +12,7 @@ import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
 import { cancelIntent, hasIntent } from "./nav-intent";
 import { installPrefetch, islandOwnsLink, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
+import { browsingTarget, getFormUrl, parseUrl, sameTabLink } from "./nav-target";
 import { allowsLeave, carriedPass, guardedIslands, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
 import { PROPS_COMMENT } from "./props-comment";
 import { composingField, composingIn, focusTypedField, swapField, typedField } from "./typed-fields";
@@ -273,20 +274,6 @@ const hashJump = (url: URL): boolean =>
   url.search === window.location.search &&
   // `href="#"` has an empty hash but still jumps natively.
   (url.hash !== "" || url.href.endsWith("#"));
-const sameTabAnchor = (event: MouseEvent) => {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  // The composed path reaches an anchor inside a shadow root, where event.target is the host.
-  const anchor = event.composedPath().find((node) => node instanceof HTMLAnchorElement && node.hasAttribute("href"));
-  if (!(anchor instanceof HTMLAnchorElement) || anchor.hasAttribute("download")) return;
-  // An explicit target="" means this tab even under <base target>; reserved names are case-insensitive.
-  const target = (
-    anchor.hasAttribute("target") ? anchor.getAttribute("target") : document.querySelector("base[target]")?.getAttribute("target")
-  )
-    ?.trim()
-    .toLowerCase();
-  if (target && !["_self", "_top", "_parent"].includes(target)) return;
-  return { anchor, target };
-};
 /** The base URL of a parsed page: its own <base href>, resolved against the response URL, as the browser would. */
 const baseOf = (doc: Document, url: URL): string => new URL(doc.querySelector("base[href]")?.getAttribute("href") ?? url.href, url).href;
 /** A fetched page keeps the current head, so its <base> must already match, also where it resolves to. */
@@ -526,17 +513,12 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     }
   }
   const captureClick = (event: MouseEvent): void => {
-    const link = sameTabAnchor(event);
+    const link = sameTabLink(event);
     if (!link) return;
     // stopPropagation can hide a native click from the bubble listener; wait until handlers can prevent it.
     if (state.active || state.pendingScroll) state.native = { event, controller: state.active };
-    let url: URL;
-    try {
-      url = new URL(link.anchor.href);
-    } catch {
-      return;
-    }
-    if (!hashJump(url)) return;
+    const url = parseUrl(link.anchor.href);
+    if (!url || !hashJump(url)) return;
     const fragment = { event, href: url.href };
     state.fragment = fragment;
     // Native fragment activation finishes before the next task.
@@ -545,16 +527,11 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     }, 0);
   };
   const click = (event: MouseEvent): void => {
-    if (event.defaultPrevented) return;
-    const link = sameTabAnchor(event);
+    const link = sameTabLink(event);
     if (!link) return;
-    const { anchor, target } = link;
-    let url: URL;
-    try {
-      url = new URL(anchor.href);
-    } catch {
-      return;
-    }
+    const { anchor } = link;
+    const url = parseUrl(anchor.href);
+    if (!url) return;
     if (hashJump(url)) {
       // A native jump on this page is still a newer navigation than a pending swap or a waiting refresh.
       cancelIntent();
@@ -563,9 +540,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       return;
     }
     const context = shellContext(document);
-    const eligible =
-      (!target || target === "_self") && !/(^|\s)external(\s|$)/i.test(anchor.rel) && !anchor.hasAttribute("data-nav-document");
-    if (eligible && context && inScope(url, context)) {
+    if (link.target === "self" && context && inScope(url, context)) {
       event.preventDefault();
       // The activation of the pressed link may take the request its press started.
       void runSwap(url.href, { replace: url.href === window.location.href || anchor.hasAttribute("data-nav-replace"), activation: anchor });
@@ -578,28 +553,11 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
   // Server-rendered searches can opt in without a client island. Listen after the form's own handlers.
   const submitSearch = (event: SubmitEvent): void => {
     const form = event.target;
-    if (event.defaultPrevented || !event.cancelable || !(form instanceof HTMLFormElement) || !form.hasAttribute("data-nav-replace")) return;
-    if (
-      form.hasAttribute("data-nav-document") ||
-      (form.getAttribute("method") ?? "get").toLowerCase() !== "get" ||
-      (form.getAttribute("enctype") ?? "application/x-www-form-urlencoded").toLowerCase() !== "application/x-www-form-urlencoded" ||
-      /(^|\s)external(\s|$)/i.test(form.getAttribute("rel") ?? "") ||
-      event.submitter?.matches("[formaction],[formmethod],[formenctype],[formtarget],[name],input[type=image],[data-nav-document]")
-    )
-      return;
-    const target = form.getAttribute("target") ?? document.querySelector("base[target]")?.getAttribute("target");
-    if (target && target.toLowerCase() !== "_self") return;
-    const action = form.getAttribute("action") || window.location.href;
-    const url = parseUrl(action);
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-nav-replace")) return;
     const context = shellContext(document);
-    if (!url || !context || !inScope(url, context)) return;
-    // GET replaces the action query. Preserve repeated fields, omit disabled controls and leave file forms native.
-    const params = new URLSearchParams();
-    for (const [name, value] of new FormData(form)) {
-      if (typeof value !== "string") return;
-      params.append(name, value);
-    }
-    url.search = params.toString();
+    if (!context) return;
+    const url = getFormUrl(event, (action) => inScope(action, context));
+    if (!url) return;
     event.preventDefault();
     void swapPage(url.href, { replace: true });
   };
@@ -609,15 +567,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     if (!(form instanceof HTMLFormElement)) return;
     const method = event.submitter?.hasAttribute("formmethod") ? event.submitter.getAttribute("formmethod") : form.getAttribute("method");
     if (method?.trim().toLowerCase() === "dialog") return;
-    const target = (
-      event.submitter?.hasAttribute("formtarget")
-        ? event.submitter.getAttribute("formtarget")
-        : form.hasAttribute("target")
-          ? form.getAttribute("target")
-          : document.querySelector("base[target]")?.getAttribute("target")
-    )
-      ?.trim()
-      .toLowerCase();
+    const target = browsingTarget(form, event.submitter);
     if (target && !["_self", "_top", "_parent"].includes(target)) return;
     // Capture survives stopPropagation; defer cancellation until later handlers can prevent the submission.
     state.native = { event, controller: state.active };
@@ -871,20 +821,9 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
   };
   // The same links a click would swap, minus the ones marked for no prefetch and the page already shown.
   const prefetchTarget = (anchor: HTMLAnchorElement) => {
-    if (shared[swapKey] !== state || anchor.hasAttribute("download") || anchor.hasAttribute("data-nav-document")) return;
-    if (/(^|\s)external(\s|$)/i.test(anchor.rel) || anchor.closest('[data-nav-prefetch="off"]') || islandOwnsLink(anchor)) return;
-    const target = (
-      anchor.hasAttribute("target") ? anchor.getAttribute("target") : document.querySelector("base[target]")?.getAttribute("target")
-    )
-      ?.trim()
-      .toLowerCase();
-    if (target && target !== "_self") return;
-    let url: URL;
-    try {
-      url = new URL(anchor.href);
-    } catch {
-      return;
-    }
+    if (shared[swapKey] !== state || anchor.closest('[data-nav-prefetch="off"]') || islandOwnsLink(anchor)) return;
+    const url = parseUrl(anchor.href);
+    if (!url) return;
     const context = shellContext(document);
     if (!context || !inScope(url, context) || hashJump(url) || url.href.split("#")[0] === window.location.href.split("#")[0]) return;
     return { url, scope: context.scope };
@@ -951,19 +890,11 @@ export async function swapPage(href: string, options: SwapPageOptions = {}): Pro
   );
 }
 
-const parseUrl = (href: string): URL | undefined => {
-  try {
-    return new URL(href, document.baseURI || window.location.href);
-  } catch {
-    return undefined;
-  }
-};
-
 async function runSwap(href: string, options: RunOptions, traversal?: Traversal): Promise<void> {
   if (typeof window === "undefined") return;
   if (options.startFocus === undefined) options = { ...options, startFocus: document.activeElement };
   const state = shared[swapKey];
-  const requested = parseUrl(href);
+  const requested = parseUrl(href, document.baseURI || window.location.href);
   const context = shellContext(document);
   const swaps = requested !== undefined && state?.document === document && context !== undefined && inScope(requested, context);
   // Retrying the page from code should leave the same Back destination as clicking its link.

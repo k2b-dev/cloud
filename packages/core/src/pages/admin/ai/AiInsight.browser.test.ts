@@ -134,7 +134,7 @@ test("a run opens beside the runs in place, keeps its address, and closes again;
   expect(await main().innerText()).toContain("44444444-0000-4000-8000-000000000002");
   expect(fixture.requests.length).toBe(requestsBefore);
   await main().getByRole("button", { name: "Copy details", exact: true }).click();
-  await page.getByText("Details copied", { exact: true }).waitFor();
+  await page.locator(".k2-toast").getByText("Details copied", { exact: true }).waitFor();
   if (browserName === "chromium")
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Run ID: 44444444-0000-4000-8000-000000000002");
   await main().getByRole("link", { name: "Close", exact: true }).click();

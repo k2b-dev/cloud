@@ -32,7 +32,8 @@ const render = (props: Partial<AppWorkspaceSidebarSwitcherProps> = {}, locale = 
 describe("AppWorkspace.SidebarSwitcher", () => {
   test("one container is a link marked current with a visible check and no search", () => {
     const html = render();
-    expect(html).toMatch(/<a [^>]*href="#work"[^>]*aria-current="true"/);
+    const link = html.match(/<a [^>]*href="#work"[^>]*>/)?.[0];
+    expect(link).toContain('aria-current="true"');
     expect(html).toContain('class="ti ti-check k2b-dropdown__check" aria-hidden="true"');
     expect(html).not.toContain('type="search"');
     expect(html).toContain('class="ti ti-notebook"');

@@ -1,6 +1,15 @@
 import { publishPageContext } from "@k2b/cloud/browser/panel";
 import { registerSearchNavigation } from "@k2b/cloud/browser/search";
-import { navigate as commitHistory, listenPopState, onBeforeLeave, replaceUrl, swapPage, trackNavigation } from "@k2b/ssr/nav";
+import {
+  navigate as commitHistory,
+  getFormUrl,
+  linkClick,
+  listenPopState,
+  onBeforeLeave,
+  replaceUrl,
+  swapPage,
+  trackNavigation,
+} from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { Button, NoticeCard, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
@@ -273,11 +282,11 @@ export default function BookController(props: Props) {
     );
     let previewLoading = false;
     const onClick = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const target = event.target instanceof Element ? event.target : null;
       // A query's page buttons turn its page in the address, so a reload or a live change shows the same rows.
       const pager = target?.closest<HTMLButtonElement>("button[data-query-page]");
       if (pager && article?.contains(pager)) {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         const line = Number(pager.dataset.queryLine);
         const page = Number(pager.dataset.queryPage);
@@ -301,22 +310,15 @@ export default function BookController(props: Props) {
       }
       // The tree's chevron sits inside its row link; the tree folds the branch and cancels that link itself.
       if (target?.closest("[data-k2b-nav-tree-toggle]")) return;
-      const anchor = target?.closest<HTMLAnchorElement>("a[href]") ?? null;
-      if (
-        !anchor ||
-        // Book's own links: the reading surface, its navigation and its head (v1 shell or v2 workspace)
-        !anchor.closest("[data-k2-workspace]") ||
-        anchor.hasAttribute("download") ||
-        (anchor.target && anchor.target !== "_self")
-      )
-        return;
+      const anchor = linkClick(event);
+      if (!anchor?.closest("[data-k2-workspace]")) return;
       if (anchor.getAttribute("href")?.startsWith("#")) {
         saveScroll();
         return;
       }
       // An attachment, also an image of one, opens its preview in the Lightbox. The previews load on the first use, so
       // reading never waits for them.
-      const href = anchor.getAttribute("href") ?? "";
+      const href = anchor.href;
       const attachment = article?.contains(anchor) ? attachmentFromContentUrl(href, window.location.href) : null;
       if (attachment) {
         event.preventDefault();
@@ -336,7 +338,7 @@ export default function BookController(props: Props) {
           });
         return;
       }
-      const url = bookNavigationTarget(anchor.href, window.location.href, props.notebookId);
+      const url = bookNavigationTarget(href, window.location.href, props.notebookId);
       if (!url) return;
       // Notebook entry applies homepage/last-note redirects on the server.
       if (url.pathname.replace(/\/$/, "") === `/app/notebooks/${props.notebookId}`) return;
@@ -350,15 +352,9 @@ export default function BookController(props: Props) {
       navigate(url, "push");
     };
     const onSubmit = (event: SubmitEvent) => {
-      const form = event.target;
-      if (event.defaultPrevented || !(form instanceof HTMLFormElement) || !article?.contains(form) || form.method.toLowerCase() !== "get")
-        return;
-      const url = new URL(form.action, window.location.href);
-      const values = new FormData(form);
-      url.search = "";
-      values.forEach((value, key) => {
-        if (typeof value === "string") url.searchParams.append(key, value);
-      });
+      if (!(event.target instanceof HTMLFormElement) || !article?.contains(event.target)) return;
+      const url = getFormUrl(event);
+      if (!url) return;
       const target = bookNavigationTarget(url.href, window.location.href, props.notebookId);
       if (!target) return;
       event.preventDefault();

@@ -7,7 +7,7 @@
  * to the page itself. After returning, the row that led down is marked.
  */
 
-import { swapPage } from "@k2b/ssr/nav";
+import { linkClick, swapPage } from "@k2b/ssr/nav";
 import { PAGE_TRAIL_EVENT, readPageTrail } from "@k2b/ui";
 import { registerContextAwareCommand } from "../browser/command-bridge";
 import { PAGE_UP_EVENT, type PageUpDetail } from "./layout-runtime";
@@ -309,10 +309,8 @@ export const installPageTrailRuntime = (labels: PageUpLabels): (() => void) => {
     if (event.key === "Enter") rememberPage();
   };
   const onClick = (event: MouseEvent) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const link = (event.target as Element | null)?.closest?.<HTMLAnchorElement>(TRAIL_LINK);
-    if (!link || (link.target && link.target !== "_self")) return;
-    if (goUp(link.href)) event.preventDefault();
+    const link = linkClick(event);
+    if (link?.matches(TRAIL_LINK) && goUp(link.href)) event.preventDefault();
   };
   document.addEventListener("click", onCapture, true);
   document.addEventListener("keydown", onKey, true);

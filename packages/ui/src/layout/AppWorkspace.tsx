@@ -2,7 +2,7 @@ import { AppWorkspaceSidebarItemStatus, type AppWorkspaceSidebarItemStatusProps 
 
 export type { AppWorkspaceSidebarItemStatusProps } from "./AppWorkspaceSidebarItemStatus";
 
-import { Link, type LinkNavigateEvent, type NavigationScrollMode } from "@k2b/ssr/nav";
+import { Link, type LinkNavigateEvent, linkClick, type NavigationScrollMode } from "@k2b/ssr/nav";
 import {
   children,
   createContext,
@@ -2613,7 +2613,7 @@ function AppWorkspaceHead(props: { sidebarId: () => string; nested: boolean; hea
                     onClick={
                       props.head?.onReset
                         ? (event) => {
-                            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                            if (!linkClick(event)) return;
                             event.preventDefault();
                             props.head?.onReset?.();
                           }

@@ -1,3 +1,4 @@
+import { linkClick } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import {
   createEffect,
@@ -423,7 +424,7 @@ export default function Timeline(props: TimelineProps): JSX.Element {
       return;
     }
     // A modified click on a link keeps its browser meaning, such as opening a new tab.
-    if (!props.onActivate || (entry.item.href && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey))) return;
+    if (!props.onActivate || (entry.item.href && !linkClick(event))) return;
     event.preventDefault();
     props.onActivate(entry.item);
   };

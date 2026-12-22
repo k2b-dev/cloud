@@ -20,6 +20,7 @@ import {
 } from "./nav-history";
 import { prepareIntent } from "./nav-intent";
 import { registerLink } from "./nav-prefetch";
+import { linkTarget, parseUrl } from "./nav-target";
 
 export {
   beginNavigation,
@@ -37,6 +38,7 @@ export {
 } from "./nav-history";
 export { type NavigationIntent, trackNavigation } from "./nav-intent";
 export { createNavigation, type QueryNavigationOptions } from "./nav-query";
+export { getFormUrl, linkClick } from "./nav-target";
 
 type AnchorProps = JSX.AnchorHTMLAttributes<HTMLAnchorElement>;
 
@@ -103,17 +105,6 @@ export type LinkProps = Omit<AnchorProps, "href" | "onClick"> & {
   onNavigate?: (event: LinkNavigateEvent) => void | Promise<void>;
 };
 
-const shouldEnhanceClick = (event: MouseEvent, anchor: HTMLAnchorElement): boolean => {
-  if (event.defaultPrevented || event.button !== 0) return false;
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
-  if (anchor.target && anchor.target !== "_self") return false;
-  if (anchor.hasAttribute("download")) return false;
-  if (anchor.hasAttribute("data-nav-document") || /(^|\s)external(\s|$)/i.test(anchor.rel)) return false;
-
-  const url = new URL(anchor.href);
-  return url.origin === window.location.origin;
-};
-
 const callUserClick = (handler: LinkProps["onClick"], event: MouseEvent, anchor: HTMLAnchorElement): void => {
   if (!handler) return;
   const typedEvent = event as MouseEvent & { currentTarget: HTMLAnchorElement; target: Element };
@@ -146,11 +137,11 @@ export function Link(props: LinkProps) {
     callUserClick(local.onClick, event, event.currentTarget);
     const onNavigate = local.onNavigate;
     if (!onNavigate) return;
-    if (!shouldEnhanceClick(event, event.currentTarget)) return;
+    if (linkTarget(event, event.currentTarget) !== "self") return;
+    const url = parseUrl(event.currentTarget.href);
+    if (!url || url.origin !== window.location.origin) return;
 
     const href = local.href;
-    const url = new URL(event.currentTarget.href);
-
     const scroll = local.scroll ?? "top";
     const replace = Boolean(local.replace);
     event.preventDefault();

@@ -188,7 +188,7 @@ describe("@k2b/ui Cloud content contract", () => {
     expect(html).toMatch(/role="gridcell" tabindex="0" aria-description="Wednesday, July 1, 2026" aria-selected="false"/);
     expect(html).not.toContain('aria-label="Open Wednesday, July 1, 2026"');
     expect(html).toMatch(
-      /<a class="k2b-calendar-month__week-link[^"]*"[^>]*aria-label="Week 27, open week" href="\/calendar\?view=week&amp;date=2026-06-29/,
+      /<a [^>]*class="k2b-calendar-month__week-link[^"]*"[^>]*aria-label="Week 27, open week" href="\/calendar\?view=week&amp;date=2026-06-29/,
     );
     expect(html).toContain('<span class="k2b-calendar-event__time">09:00</span><span class="k2b-calendar-event__title">Review</span>');
     expect(html).not.toContain("k2b-calendar-month__day-target");
@@ -364,8 +364,8 @@ describe("@k2b/ui Cloud content contract", () => {
       }),
     );
 
-    expect(html).toMatch(/<a role="radio" aria-checked="true"[^>]*href="\/calendar\?view=timeline">Timeline<\/a>/);
-    expect(html).toMatch(/<a role="radio" aria-checked="false"[^>]*href="\/calendar\?view=month">Month<\/a>/);
+    expect(html).toMatch(/<a [^>]*role="radio" aria-checked="true"[^>]*href="\/calendar\?view=timeline"\s*>Timeline<\/a>/);
+    expect(html).toMatch(/<a [^>]*role="radio" aria-checked="false"[^>]*href="\/calendar\?view=month"\s*>Month<\/a>/);
     expect(html).not.toContain("view=year");
     expect(html).toContain("Wednesday, July 15, 2026");
     expect(html).toContain('href="/calendar?view=timeline&amp;date=2026-07-14"');

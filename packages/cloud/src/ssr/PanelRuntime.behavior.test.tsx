@@ -115,6 +115,14 @@ else {
       expect(h.navigations()).toEqual([]);
     });
   }
+  test("inherits the page target and keeps same-frame document links under the host's leave guard", () => {
+    const h = mount();
+    document.head.insertAdjacentHTML("beforeend", '<base target="_blank">');
+    expect(h.click("/app/other").defaultPrevented).toBe(false);
+    expect(h.navigations()).toEqual([]);
+    expect(h.click("/app/other", {}, { target: "_SELF", "data-nav-document": "" }).defaultPrevented).toBe(true);
+    expect(h.navigations()).toHaveLength(1);
+  });
   test("cross-origin links stay native", () => {
     const h = mount();
     expect(h.click("https://elsewhere.test/app/other").defaultPrevented).toBe(false);
