@@ -3,6 +3,7 @@ import {
   focusSoon,
   type RowsHandle,
   shows,
+  useRowHeights,
   useVirtualPaging,
   useVirtualRows,
   type VirtualOptions,
@@ -82,10 +83,11 @@ export type VirtualListProps<T> = VirtualOptions &
      * height of their own (a screen ported from its mockup); not an estimate. The window, a restored place and the end
      * of the list use it instead of the height of `lines`. It is the slot's least height and the row fills it: where the
      * row's own styles make every row taller at a width (a port's container query on a narrow screen), the slots take
-     * that height in the server's markup already, and the list measures it. Leave it out for `Row`s: they take the
+     * that height in the server's markup already, and the list measures it. Use `"auto"` for rows that expand:
+     * `lines` gives the closed height and each visible row is measured by key. Leave it out for `Row`s: they take the
      * height of their `lines`. A value of 0 or less counts as left out.
      */
-    rowHeight?: number;
+    rowHeight?: number | "auto";
   };
 
 /** Whether a group's head says and does the same: its words, its count and every part of its action, its menu too. */
@@ -165,8 +167,15 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     return { index, position };
   });
   const [measuredHeight, setMeasuredHeight] = createSignal<number>();
-  const rowHeight = () => ((props.rowHeight ?? 0) > 0 ? props.rowHeight : undefined);
-  const height = () => measuredHeight() ?? rowHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
+  const rowHeight = () => {
+    const value = props.rowHeight;
+    return typeof value === "number" && value > 0 ? value : undefined;
+  };
+  const automatic = () => props.rowHeight === "auto";
+  const height = () =>
+    (automatic() ? undefined : measuredHeight()) ??
+    rowHeight() ??
+    (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
   let root: HTMLDivElement | undefined;
   let end: HTMLDivElement | undefined;
   const left = useRowFocusLeft();
@@ -203,7 +212,12 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       }),
     );
   });
+  const sizes = useRowHeights(
+    () => root,
+    () => places().position,
+  );
   const measure = () => {
+    if (automatic()) return sizes.measure();
     const sample = root?.querySelector<HTMLElement>(".k2-virtual-item:not([data-group])");
     const measured = sample?.getBoundingClientRect().height;
     if (measured) setMeasuredHeight(measured);
@@ -214,7 +228,11 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       const entry = entries()[index];
       return entry ? identity(entry) : undefined;
     },
-    height: (index) => ("group" in entries()[index]! ? 44 : height()),
+    height: (index) => {
+      const entry = entries()[index]!;
+      if ("group" in entry) return 44;
+      return (automatic() ? sizes.get(entry.key) : undefined) ?? height();
+    },
     endHeight: () => (continuation()?.hasMore() ? virtualTailHeight(height(), paging.failed()) : 0),
     root: () => root,
     sticky: (index) => "group" in entries()[index]!,
@@ -237,6 +255,12 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     undefined,
     { equals: (a, b) => a.length === b.length && a.every((key, at) => key === b[at]) },
   );
+  // A new window can have the same total height while different rows are open.
+  createEffect(() => {
+    if (!automatic()) return;
+    shown();
+    untrack(sizes.measure);
+  });
   const paging = useVirtualPaging({
     rows: () => props.items,
     key: (row) => props.rowKey(row),
@@ -348,7 +372,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       data-full-dividers={messages || props.fullDividers ? "" : undefined}
       data-marked={props.marked ? "" : undefined}
       data-grouped={props.group ? "" : undefined}
-      data-row-height={rowHeight() ? "" : undefined}
+      data-row-height={automatic() ? "auto" : rowHeight() ? "" : undefined}
       style={rowHeight() ? { "--k2-virtual-row": `${rowHeight()}px` } : undefined}
       role="list"
       aria-label={props.label}

@@ -221,6 +221,45 @@ export const VIRTUAL_FIRST_VIEW_PX = 1_600;
 // nothing after it moves, so the engine needs no measure of it (#6131).
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
 
+/** Variable slots in lists and tables share the mounted measurements. Estimates for unseen rows belong to the caller. */
+export const useRowHeights = (element: () => HTMLElement | undefined, positions: () => ReadonlyMap<string, number>) => {
+  // Drawn heights by key; a new width (the phone layout) measures again.
+  const measured = new Map<string, number>();
+  let measuredWidth: number | undefined;
+  const [version, setVersion] = createSignal(0);
+  let previous: ReadonlyMap<string, number> | undefined;
+  const measure = () => {
+    const root = element();
+    if (!root) return;
+    const width = root.getBoundingClientRect().width;
+    let changed = false;
+    if (width !== measuredWidth) {
+      changed = measured.size > 0;
+      measured.clear();
+      measuredWidth = width;
+    }
+    const keys = positions();
+    if (previous !== keys) {
+      for (const key of measured.keys()) if (!keys.has(key)) measured.delete(key);
+      previous = keys;
+    }
+    for (const row of root.querySelectorAll<HTMLElement>(":scope > [data-virtual-key]")) {
+      const height = row.getBoundingClientRect().height;
+      const key = row.dataset.virtualKey!;
+      // a row out of the page's layout (hidden) says nothing about its height
+      if (!height || Math.abs((measured.get(key) ?? 0) - height) < 0.5) continue;
+      measured.set(key, height);
+      changed = true;
+    }
+    if (changed) setVersion((value) => value + 1);
+  };
+  const get = (key: string) => {
+    version();
+    return measured.get(key);
+  };
+  return { measure, get };
+};
+
 export type VirtualOptions = {
   /** Show this loaded row below any sticky headings, unless a saved place takes precedence. */
   initialKey?: string;

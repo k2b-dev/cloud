@@ -4875,6 +4875,13 @@
   height: auto;
   min-height: var(--k2-virtual-row);
 }
+/* The event keeps its two lines. An expanded detail adds only to the height of its own slot. */
+.k2-ui .k2-virtual[data-row-height="auto"] > .k2-virtual-item > .k2-event[data-virtual-event] {
+  height: auto;
+}
+.k2-ui .k2-virtual[data-row-height="auto"] .k2-event[data-virtual-event] > .k2-row[data-activity] {
+  height: var(--k2-virtual-row);
+}
 .k2-ui .k2-virtual-item > .k2-row {
   height: 100%;
   min-height: 0;

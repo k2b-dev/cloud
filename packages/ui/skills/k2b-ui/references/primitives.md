@@ -2081,7 +2081,7 @@ screens. Compact buttons keep 28 px.
   connected={hasNextInGroup} />` in `VirtualList` with `lines={2}`.
   Use `<Loading lines={2} lead="timeline" />` for the first page and
   `loadingShape={{ lead: "timeline" }}` on the list for later pages.
-  Expandable events need variable heights. Escape returns focus to
+  For expandable events set `rowHeight="auto"` on the list. It measures each row by key. Escape returns focus to
   the disclosure button in a timeline. Store `open`
   by event ID and update it in `onOpenChange` when rows can unmount.
 - The standard list with search uses `FilterBar search={…} statements="below"`

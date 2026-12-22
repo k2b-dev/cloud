@@ -7,7 +7,7 @@ type Refresh = "same" | "changedLink" | "duplicates" | "noDetails";
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    virtualDigest?: boolean;
+    virtualDigest?: boolean | "expand";
     refreshDigest: (state?: Refresh) => void;
   }
 }
@@ -59,6 +59,8 @@ const timeline = () => [
 ];
 
 const Stream = () => {
+  const expand = window.virtualDigest === "expand";
+  const [open, setOpen] = createSignal(false);
   const rows = Array.from({ length: 200 }, (_, index) => String(index + 1));
   return (
     <VirtualList
@@ -66,6 +68,7 @@ const Stream = () => {
       items={rows}
       rowKey={(id) => id}
       lines={2}
+      rowHeight={expand ? "auto" : undefined}
       row={(id, index) => (
         <Digest.Event
           virtual
@@ -82,6 +85,9 @@ const Stream = () => {
             time: "09:52",
             place: "Messe und Ausstellungen im kommenden Jahr",
             href: "#vorgang-" + id(),
+            ...(expand && id() === "2"
+              ? { open: open(), onOpenChange: setOpen, detail: () => <Button variant="text">Protokoll</Button> }
+              : {}),
           }}
         />
       )}
