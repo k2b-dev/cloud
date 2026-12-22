@@ -84,6 +84,13 @@ try {
     label: "Install packed @k2b/ui consumer",
   });
 
+  // The explicit archive overrides peer resolution. Check the published contract against the actual install.
+  const ssrPeer = manifest.peerDependencies?.["@k2b/ssr"];
+  const ssr = await Bun.file(join(consumer, "node_modules", "@k2b", "ssr", "package.json")).json();
+  if (typeof ssrPeer !== "string" || !Bun.semver.satisfies(ssr.version, ssrPeer)) {
+    throw new Error(`Packed @k2b/ui declares @k2b/ssr peer ${ssrPeer}, installed ${ssr.version}`);
+  }
+
   // Install retries may remove node_modules; keep the extracted artifact outside it until they finish.
   mkdirSync(join(consumer, "node_modules", "@k2b"), { recursive: true });
   renameSync(extractedPackage, installedUi);
