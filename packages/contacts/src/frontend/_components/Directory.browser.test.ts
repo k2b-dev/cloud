@@ -352,6 +352,7 @@ for (const width of [1440, 1024, 1023, 390])
           .getByRole("link", { name: /Persönlich/ })
           .first()
           .click();
+      if (width >= 1024) await page.waitForURL(/contacts\/Book02/);
       const before = page.url();
       await choose(page, "Jonas");
       await page.waitForURL(/contact=Cont02/);
@@ -402,15 +403,16 @@ test("a fast global hit opens the card without mounting a temporary loading pane
     const field = port.getByRole("combobox");
     await field.fill("Jonas");
     await port.getByRole("option").filter({ hasText: "Jonas" }).waitFor();
-    // The URL and the request commit immediately, before the loading delay expires.
+    // Start the request immediately. The old address and pane stay until the directory confirms the selection.
     await page.clock.pauseAt(new Date("2026-01-15T12:01:00Z"));
     const request = page.waitForRequest("**/directory/Book01/Cont02");
     await field.press("Enter");
     await request;
-    expect(new URL(page.url()).searchParams.get("contact")).toBe("Cont02");
+    expect(new URL(page.url()).searchParams.get("contact")).toBeNull();
     expect(await page.locator('[data-k2-part="Pane"][data-detail]').count()).toBe(0);
     release.resolve();
     await page.locator('[data-k2-part="RecordHead"]').filter({ hasText: "Jonas Bach" }).waitFor({ state: "attached" });
+    expect(new URL(page.url()).searchParams.get("contact")).toBe("Cont02");
     await page.clock.resume();
     await port.waitFor({ state: "detached" });
     expect(await opener.evaluate((el) => el === document.activeElement)).toBeTrue();
@@ -523,7 +525,46 @@ test("local selection, edit, cancel and save use one document", async () => {
   }
 }, 30000);
 
-test("selecting a contact commits its URL in the click even with motion enabled", async () => {
+test("a failed selection adds no history entry and a retry adds exactly one", async () => {
+  const { page, errors } = await open(1440);
+  const release = Promise.withResolvers<void>();
+  try {
+    const first = page.url();
+    const length = await page.evaluate(() => history.length);
+    await page.route(
+      "**/directory/Book01/Cont02",
+      async (route) => {
+        await release.promise;
+        await route.fulfill({ status: 503 });
+      },
+      { times: 1 },
+    );
+    const requested = page.waitForRequest("**/directory/Book01/Cont02");
+    await page.getByRole("link", { name: "Jonas Bach", exact: true }).click();
+    await requested;
+    const during = page.url();
+    release.resolve();
+    const retry = page.getByRole("button", { name: /Erneut/ }).first();
+    await retry.waitFor();
+    expect(page.url()).toBe(first);
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    expect(during).toBe(first);
+    await retry.click();
+    await page.waitForURL(/contact=Cont02/);
+    expect(await page.evaluate(() => history.length)).toBe(length + 1);
+    await page.goBack();
+    await page.waitForURL(first);
+    await page.locator('[data-k2-part="RecordHead"]').filter({ hasText: "Malin Adler" }).waitFor();
+    await page.goForward();
+    await page.locator('[data-k2-part="RecordHead"]').filter({ hasText: "Jonas Bach" }).waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    release.resolve();
+    await page.close();
+  }
+}, 30_000);
+
+test("selecting a contact starts in the click and commits its URL with the record even with motion enabled", async () => {
   const { page, errors } = await open(1440);
   try {
     await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -533,8 +574,9 @@ test("selecting a contact commits its URL in the click even with motion enabled"
       element.click();
       return new URL(location.href).searchParams.get("contact");
     });
-    expect(selected).toBe("Cont02");
+    expect(selected).toBe("Cont01");
     await page.locator('[data-k2-part="RecordHead"]').filter({ hasText: "Jonas Bach" }).waitFor();
+    expect(new URL(page.url()).searchParams.get("contact")).toBe("Cont02");
     await page.goBack();
     await page.locator('[data-k2-part="RecordHead"]').filter({ hasText: "Malin Adler" }).waitFor();
     expect(errors).toEqual([]);
@@ -708,12 +750,14 @@ test("book navigation waits for the list before publishing its new context", asy
       await response.promise;
       await route.fulfill({ json: { items: [], next: null } });
     });
+    const before = page.url();
     const request = page.waitForRequest(directory);
     await page
       .getByRole("link", { name: /Persönlich/ })
       .first()
       .click();
     await request;
+    expect(page.url()).toBe(before);
     expect(await context(page)).toEqual(initial);
     expect(await page.locator("html").getAttribute("data-nav-pending")).toBe("");
     response.resolve();

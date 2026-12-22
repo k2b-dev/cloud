@@ -4,7 +4,7 @@ import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { registerSearchNavigation } from "@k2b/cloud/browser/search";
 import type { GeoAvailabilityData } from "@k2b/cloud/contracts/geo";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
-import { listenPopState, navigate, trackNavigation } from "@k2b/ssr/nav";
+import { createNavigation, navigate } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { createDelayedLoading } from "@k2b/ui";
 import {
@@ -52,6 +52,8 @@ import { directoryMessages } from "./directory-messages";
 const isSearchEntry = (state: unknown) =>
   typeof state === "object" && state !== null && "contactsSearch" in state && state.contactsSearch === true;
 
+type Visit = { href: string; fromSearch: boolean; applied?: boolean };
+
 type Props = {
   href: string;
   navigation: Navigation;
@@ -68,7 +70,7 @@ export default function Directory(props: Props) {
     d = () => detailMessages.resolve([locale()]).t;
   // A list click returns focus to its row. A global hit can be thousands of rows away,
   // so its history entry leaves the saved list position alone.
-  const [visit, setVisit] = createSignal({ href: props.href, fromSearch: !isServer && isSearchEntry(history.state) });
+  const [visit, setVisit] = createSignal<Visit>({ href: props.href, fromSearch: !isServer && isSearchEntry(history.state) });
   const route = createMemo(() => directoryRoute(visit().href));
   const list = createMemo(() => route().list);
   const filters = createMemo(() => directoryRoute(list()).filters);
@@ -107,42 +109,6 @@ export default function Directory(props: Props) {
   const phone = usePhone();
   let handle: RowsHandle | undefined;
   const returnRow = () => (visit().fromSearch ? undefined : selection()?.contactId);
-  let confirmed = { href: route().reader, fromSearch: visit().fromSearch };
-  const [failure, setFailure] = createSignal<{ target: typeof confirmed; message: string }>();
-  // An error above a long list would put Retry far outside the viewport.
-  const failedDetail = createMemo(() => {
-    const failed = failure();
-    return failed && !selection() && directoryRoute(failed.target.href).selected ? failed : undefined;
-  });
-  const retryChange = () => {
-    const failed = failure();
-    if (failed) change(failed.target.href, { replace: true, fromSearch: failed.target.fromSearch });
-  };
-  const change = (next: string, options: { replace?: boolean; force?: boolean; fromSearch?: boolean } = {}) => {
-    if (locked() && !options.force) {
-      toast(t().editing);
-      return;
-    }
-    if (visit().href === next) return;
-    setFailure(undefined);
-    // Opening and closing the editor keeps the history origin of the same reader.
-    const fromSearch = options.fromSearch ?? (visit().fromSearch && directoryRoute(next).reader === route().reader);
-    // The directory renders the selection itself. Commit history in the same click, before a second selection.
-    navigate(next, {
-      replace: options.replace,
-      scroll: "manual",
-      viewTransition: false,
-      state: fromSearch ? { contactsSearch: true } : null,
-    });
-    setVisit({ href: next, fromSearch });
-  };
-  const follow = ({ href }: { href: string }) => change(href);
-  const back = () => {
-    const id = returnRow();
-    if (failedDetail()) return setFailure(undefined);
-    change(list());
-    if (id) handle?.reveal(id);
-  };
   const create = (bookId?: string) => {
     const book = bookId ?? defaultBook()?.id;
     if (!book || !canWrite(book)) return toast(d().noWritableBookHint, { status: "bad" });
@@ -199,11 +165,47 @@ export default function Directory(props: Props) {
     },
   });
   const currentDetail = () => detail.data()?.source === selection();
-  trackNavigation(
-    () =>
-      (!current() && (pages.loading() || pages.refreshing())) ||
-      (!!selection() && !currentDetail() && (detail.loading() || detail.refreshing())),
-  );
+  // The list and the detail share one URL. A 403/404 is an authoritative empty detail.
+  // A completed edit or deletion already changed the source, so a failed refresh cannot undo it.
+  const visits = createNavigation({
+    source: visit,
+    setSource: (next) => {
+      const row = returnRow();
+      const previous = list();
+      setVisit(next);
+      if (row && !selection() && list() === previous) handle?.reveal(row);
+    },
+    href: (next) => next.href,
+    state: (next) => (next.fromSearch ? { contactsSearch: true } : null),
+    ready: () => visit().applied || (current() && (!selection() || currentDetail())),
+    error: () => {
+      if (visit().applied) return;
+      if (!current()) return pages.error();
+      if (selection() && !currentDetail()) return detail.error();
+    },
+  });
+  const failure = visits.failed;
+  // An error above a long list would put Retry far outside the viewport.
+  const failedDetail = createMemo(() => {
+    const failed = failure();
+    return failed && !selection() && directoryRoute(failed.target.href).selected ? failed : undefined;
+  });
+  const retryChange = () => failure()?.retry();
+  const change = (next: string, options: { replace?: boolean; applied?: boolean; fromSearch?: boolean } = {}) => {
+    if (locked() && !options.applied) {
+      toast(t().editing);
+      return;
+    }
+    if (visit().href === next) return;
+    // Opening and closing the editor keeps the history origin of the same reader.
+    const fromSearch = options.fromSearch ?? (visit().fromSearch && directoryRoute(next).reader === route().reader);
+    visits.navigate({ href: next, fromSearch, applied: options.applied }, { replace: options.replace });
+  };
+  const follow = ({ href }: { href: string }) => change(href);
+  const back = () => {
+    if (failedDetail()) return visits.cancel();
+    change(list());
+  };
   // Phones switch screens immediately. Beside the list, skip the temporary pane for a fast response.
   // Once open, keep the pane between contacts, showing only the new request's state.
   const placeholder = createDelayedLoading(() => !!selection() && !phone() && !currentDetail(), { minimum: 0 });
@@ -220,15 +222,14 @@ export default function Directory(props: Props) {
       (editing() && (route().create || !!contact())) ||
       !!(route().address && canWrite(route().selected?.bookId) && contact()?.addresses.some((a) => a.id === route().address)),
   );
-  // On transport failure keep the last confirmed address and allow an explicit retry.
-  createEffect(() => {
-    if (locked()) return;
-    const error = !current() ? pages.error() : selection() && !currentDetail() ? detail.error() : null;
-    if (error && confirmed.href !== visit().href) {
-      const target = visit();
-      change(confirmed.href, { replace: true, force: true, fromSearch: confirmed.fromSearch });
-      setFailure({ target, message: error.message });
-    } else if (current() && (!selection() || !!contact())) confirmed = { href: route().reader, fromSearch: visit().fromSearch };
+  visits.follow((url, state) => {
+    const href = url.pathname + url.search;
+    if (locked() && href !== visit().href) {
+      navigate(visit().href, { scroll: "manual", viewTransition: false, state: visit().fromSearch ? { contactsSearch: true } : null });
+      toast(t().editing);
+      return;
+    }
+    return { href, fromSearch: isSearchEntry(state) };
   });
   const refresh = async () => {
     await Promise.all([pages.refresh(), stats.refresh(), ...(selection() && !locked() ? [detail.refresh()] : [])]);
@@ -244,11 +245,7 @@ export default function Directory(props: Props) {
     if (result?.deleted) {
       const scope = filters().book ?? tags.find((tag) => tag.id === filters().tag)?.bookId;
       const next = scope === bookId ? root : selection()?.bookId === bookId ? list() : undefined;
-      if (next) {
-        // A failed read must never restore a deleted book.
-        confirmed = { href: next, fromSearch: false };
-        change(next, { replace: true, force: true });
-      }
+      if (next) change(next, { replace: true, applied: true });
       // A new list URL loads automatically. Only a cross-book list needs a refresh in place.
       await Promise.all([navigation.refresh(), stats.refresh(), !scope && pages.refresh()]);
     } else if (result?.workspaceChanged) await shell();
@@ -272,7 +269,7 @@ export default function Directory(props: Props) {
   const changed = (updated: Contact | null) => {
     const sourceBook = route().create ? filters().book : selection()?.bookId;
     const base = updated && filters().book && updated.bookId !== sourceBook ? root + "/" + updated.bookId : list();
-    change(updated ? buildContactDetailHref(base, updated.id, updated.bookId) : base, { replace: true, force: true });
+    change(updated ? buildContactDetailHref(base, updated.id, updated.bookId) : base, { replace: true, applied: true });
     void refresh();
   };
   let deferred = false;
@@ -296,20 +293,6 @@ export default function Directory(props: Props) {
     };
     window.addEventListener("beforeunload", block);
     onCleanup(() => window.removeEventListener("beforeunload", block));
-    onCleanup(
-      listenPopState(({ url, state }) => {
-        const next = url.pathname + url.search;
-        if (locked() && next !== visit().href) {
-          navigate(visit().href, { scroll: "manual", viewTransition: false, state: visit().fromSearch ? { contactsSearch: true } : null });
-          toast(t().editing);
-          return;
-        }
-        const id = returnRow();
-        setFailure(undefined);
-        setVisit({ href: next, fromSearch: isSearchEntry(state) });
-        if (id && !selection()) handle?.reveal(id);
-      }),
-    );
     onCleanup(
       registerSearchNavigation(({ href }) => {
         const url = new URL(href, location.origin);
@@ -337,7 +320,7 @@ export default function Directory(props: Props) {
         action: { search: contactsSearchOptions(locale()) },
       }),
     );
-    // History changes on click. Only confirmed reads can change the panel's resource.
+    // Only confirmed reads can change the panel's resource.
     const accepted = createMemo((previous: { book?: string; selected: ReturnType<typeof selection> } | undefined) => {
       if (selection() && currentDetail() && !contact()) return { book: current() ? filters().book : undefined, selected: null };
       if (!current() || (selection() && !currentDetail())) return previous;
@@ -504,7 +487,7 @@ export default function Directory(props: Props) {
       })),
     })),
   ];
-  const cancel = () => change(route().reader, { replace: true, force: true });
+  const cancel = () => change(route().reader, { replace: true, applied: true });
   const ready = () => route().create || !!contact();
   return (
     <>
@@ -558,7 +541,7 @@ export default function Directory(props: Props) {
               </Show>
             }
           >
-            <Show when={!showingDetail() && failure()}>{(error) => <Failed text={error().message} onRetry={retryChange} />}</Show>
+            <Show when={!showingDetail() && failure()}>{(error) => <Failed text={error().error.message} onRetry={retryChange} />}</Show>
             <Show when={navigation.error() || stats.error()}>
               {(error) => <Failed text={error().message} onRetry={() => void shell()} />}
             </Show>
@@ -630,7 +613,7 @@ export default function Directory(props: Props) {
                         fallback={
                           <>
                             <Failed
-                              text={failedDetail()?.message ?? detail.error()?.message ?? t().unavailable}
+                              text={failedDetail()?.error.message ?? detail.error()?.message ?? t().unavailable}
                               onRetry={() => (failedDetail() ? retryChange() : void detail.refresh())}
                             />
                             <Button onClick={back}>{t().close}</Button>
@@ -648,7 +631,7 @@ export default function Directory(props: Props) {
                       fallback={
                         <DirectoryDetail
                           contact={c}
-                          error={failure()?.message ?? detail.error()?.message}
+                          error={failure()?.error.message ?? detail.error()?.message}
                           onRetry={() => (failure() ? retryChange() : void detail.refresh())}
                           navigation={nav()}
                           canWrite={canWrite(c.bookId)}
