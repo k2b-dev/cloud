@@ -153,7 +153,6 @@ const mount = ({ pending: initialPending = true, locale = "en" } = {}) => {
         <Show when={sync.ended()}>
           {(ended) => (
             <SyncEndedBar
-              notebookId="Book01"
               sync={sync}
               ended={ended()}
               markdown={() => mirror.editorView()!.state.doc.toString()}
@@ -1050,68 +1049,44 @@ describe("sync ended editor recovery", () => {
     expect(editor.confirmed).toHaveBeenCalledTimes(2);
   });
 
-  test.each(["mount", "navigation"])("cancelled popstate restores the shown note URL after %s", async (source) => {
-    using editor = await mountNoteEditor({ pending: source === "mount" });
-    const shownHref = source === "mount" ? editorHref : `${otherHref}#heading-other`;
-    if (source === "navigation") {
-      await loaded!.requestSoftNoteNavigation(shownHref);
-      editor.setPending(true);
-      routeGet.mockClear();
-    }
-    const instance = editor.providers.at(-1)!;
-    const view = editor.view();
-    const text = view.state.doc.toString();
-    editor.end();
-    const observedHrefs: string[] = [];
-    const followUrl = () => observedHrefs.push(window.location.pathname + window.location.search + window.location.hash);
-    window.addEventListener("popstate", followUrl);
-    try {
-      window.history.replaceState({ back: true }, "", "/app/notebooks/Book01/notes/Third1?mode=write&view=favorites");
-      window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
-      await flush();
-      expect(observedHrefs).toEqual(["/app/notebooks/Book01/notes/Third1?mode=write&view=favorites", shownHref]);
-    } finally {
-      window.removeEventListener("popstate", followUrl);
-    }
-    expect(editor.confirmed).toHaveBeenCalledTimes(1);
-    expect(routeGet).not.toHaveBeenCalled();
-    expect(window.location.pathname + window.location.search + window.location.hash).toBe(shownHref);
-    expect(window.history.state).toEqual({ back: true });
-    expect(instance.dispose).not.toHaveBeenCalled();
-    expect(editor.view()).toBe(view);
-    expect(view.state.doc.toString()).toBe(text);
-  });
+  // note-preview.browser.test.ts covers the question itself: the page navigation asks before the editor hears of a traversal.
+  const arrive = (href: string) => {
+    window.history.replaceState({ back: true }, "", href);
+    window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+  };
 
-  test("two cancelled popstates sharing a prompt restore the shown URL only once", async () => {
+  test("a Back or Forward that was let through opens its note without asking again", async () => {
     using editor = await mountNoteEditor();
     editor.end();
-    const answer = Promise.withResolvers<boolean>();
-    editor.confirmed.mockImplementation(() => answer.promise);
     const length = window.history.length;
-    const shownHref = window.location.href;
-    window.history.replaceState({ back: true }, "", otherHref);
-    window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
-    window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
-    expect(editor.confirmed).toHaveBeenCalledTimes(1);
-    answer.resolve(false);
-    await flush();
-    await flush();
-    expect(window.history.length).toBe(length + 1);
-    expect(window.location.href).toBe(shownHref);
-    expect(beforeUnloadPrevented()).toBe(true);
+    arrive(otherHref);
+    await waitFor(() => editor.providers.length === 2, 3000);
+    expect(editor.confirmed).not.toHaveBeenCalled();
+    expect(routeGet).toHaveBeenCalledTimes(1);
+    expect(editor.providers[0]!.dispose).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname + window.location.search).toBe(otherHref);
+    expect(window.history.state).toEqual({ back: true });
+    expect(window.history.length).toBe(length);
   });
 
-  test("a cancelled popstate keeps a sidebar filter chosen after the note opened", async () => {
-    using editor = await mountNoteEditor();
-    editor.end();
+  test("a failed Back gives its entry to the open note, with the filter chosen since, until the retry replaces it", async () => {
+    using editor = await mountNoteEditor({ pending: false });
+    const view = editor.view();
     const filtered = "/app/notebooks/Book01/notes/Note01?mode=write&view=recents#heading-keep-me";
     window.history.replaceState(window.history.state, "", filtered);
     window.dispatchEvent(new Event(SIDEBAR_FILTER_CHANGED_EVENT));
-    window.history.replaceState({ back: true }, "", "/app/notebooks/Book01/notes/Third1?mode=write");
-    window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
-    await flush();
-    expect(editor.confirmed).toHaveBeenCalledTimes(1);
+    const length = window.history.length;
+    routeGet.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+    arrive(otherHref);
+    const retry = () => Array.from(editor.dom.root.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Retry");
+    await waitFor(() => !!retry(), 3000);
     expect(window.location.pathname + window.location.search + window.location.hash).toBe(filtered);
+    expect(editor.view()).toBe(view);
+    retry()!.click();
+    await waitFor(() => window.location.pathname + window.location.search === otherHref, 3000);
+    expect(window.location.pathname + window.location.search).toBe(otherHref);
+    expect(window.history.state).toEqual({ back: true });
+    expect(window.history.length).toBe(length);
   });
 
   test("a cancelled request that manages its own history leaves the address and history alone", async () => {
@@ -1223,7 +1198,6 @@ describe("sync ended editor recovery", () => {
     editor.dom.root.append(link);
     link.click();
     await flush();
-    // Notebook links reach their normal handlers rather than being stopped and replayed by the bar.
     expect(clicked).toHaveBeenCalledTimes(1);
     expect(editor.confirmed).toHaveBeenCalledTimes(1);
     expect(editor.view()).toBe(view);
@@ -1323,39 +1297,25 @@ describe("sync ended editor recovery", () => {
     expect(reader.confirmed).not.toHaveBeenCalled();
   });
 
-  test("concurrent leave guards share one promise and confirmation bypasses later guards", async () => {
+  test("a confirmed leave asks no later guard again", async () => {
     using editor = mount();
     expect(await editor.sync.confirmLeave()).toBe(true);
     editor.end("NOTE_LOCKED");
-    let answer!: (leave: boolean) => void;
-    editor.confirmed.mockImplementation(
-      () =>
-        new Promise<boolean>((resolve) => {
-          answer = resolve;
-        }),
-    );
-    const first = editor.sync.confirmLeave();
-    expect(editor.sync.confirmLeave()).toBe(first);
-    expect(editor.confirmed).toHaveBeenCalledTimes(1);
-    answer(true);
-    expect(await first).toBe(true);
+    editor.confirmed.mockResolvedValue(true);
+    expect(await editor.sync.confirmLeave()).toBe(true);
     expect(await editor.sync.confirmLeave()).toBe(true);
     expect(editor.confirmed).toHaveBeenCalledTimes(1);
-    const event = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
+    expect(editor.sync.shouldConfirmLeave()).toBe(false);
   });
 
-  test("confirmed Reload does not also prevent beforeunload", async () => {
+  test("a confirmed Reload is not asked about again", async () => {
     using editor = mount();
     editor.end("NOTE_LOCKED");
     editor.confirmed.mockResolvedValue(true);
     editor.button("Reload").click();
     await flush();
     expect(refreshCurrentPath).toHaveBeenCalledTimes(1);
-    const event = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
+    expect(editor.sync.shouldConfirmLeave()).toBe(false);
     expect(editor.confirmed).toHaveBeenCalledTimes(1);
   });
 
@@ -1497,41 +1457,21 @@ describe("sync ended editor recovery", () => {
     expect(document.activeElement).toBe(outside);
   });
 
-  test("leaving the note for another route with unsent changes asks first", async () => {
+  test("a link to another app follows its normal way, and the browser asks about unsent changes", async () => {
     using editor = await mountNoteEditor();
     const link = document.createElement("a");
     link.href = "/app/settings";
-    let followed = 0;
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      followed++;
-    });
+    const followed = mock((event: Event) => event.preventDefault());
+    link.addEventListener("click", followed);
     editor.dom.root.append(link);
     editor.end();
-    expect(beforeUnloadPrevented()).toBe(true);
     link.click();
     await flush();
-    expect(editor.confirmed).toHaveBeenCalledWith("Leave the note? Changes that are not saved will be lost.", {
-      title: "Leave",
-      icon: "ti ti-logout",
-      variant: "danger",
-      confirmText: "Leave",
-    });
-    expect(followed).toBe(0);
-    expect(editor.confirmed).toHaveBeenCalledTimes(1);
-    editor.confirmed.mockResolvedValue(true);
-    link.click();
-    await flush();
-    expect(followed).toBe(1);
-    expect(beforeUnloadPrevented()).toBe(false);
-    expect(editor.confirmed).toHaveBeenCalledTimes(2);
-
-    editor.setPending(false);
-    editor.confirmed.mockClear();
-    expect(beforeUnloadPrevented()).toBe(false);
-    link.click();
-    expect(followed).toBe(2);
+    expect(followed).toHaveBeenCalledTimes(1);
     expect(editor.confirmed).not.toHaveBeenCalled();
+    expect(beforeUnloadPrevented()).toBe(true);
+    editor.setPending(false);
+    expect(beforeUnloadPrevented()).toBe(false);
   });
 
   test("non-sign-in errors do not resume on focus", () => {

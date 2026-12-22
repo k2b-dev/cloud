@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { toJSON } from "seroval";
 import type { ComponentProps } from "solid-js";
 import { createComponent, renderToString } from "solid-js/web";
@@ -108,6 +108,8 @@ let server: ReturnType<typeof Bun.serve>;
 /** The note of the page served last; its collaboration socket starts from that note's saved state, as Cloud's does. */
 let servedSnapshot = notes.markdown.snapshot;
 let openedId = "note01";
+/** The server cannot open another note for now. */
+let routeStateDown = false;
 
 beforeAll(async () => {
   const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
@@ -189,7 +191,8 @@ beforeAll(async () => {
           ) ?? "markdown"
         ];
       // Only the page itself names the note; other requests, such as the icon, fall through to the default one.
-      if (url.pathname === "/") {
+      const inShell = url.pathname === "/app/notebooks/book01/notes/note01";
+      if (url.pathname === "/" || inShell) {
         servedSnapshot = served;
         openedId = "note01";
       }
@@ -235,8 +238,11 @@ beforeAll(async () => {
         },
       } satisfies ComponentProps<typeof NoteEditor>;
       if (url.pathname === "/api/notebooks/book01/route-state") {
-        const href = "/app/notebooks/book01/notes/note02";
-        const note = { id: "note02", title: "Agenda", contentMd: "# Agenda\n\n", lockedAt: null, historyIncomplete: false };
+        if (routeStateDown) return new Response(null, { status: 503 });
+        const id = url.searchParams.get("href")?.includes("/notes/note01") ? "note01" : "note02";
+        const href = `/app/notebooks/book01/notes/${id}`;
+        const own = id === "note01" ? { title: props.noteTitle, contentMd: markdown } : { title: "Agenda", contentMd: "# Agenda\n\n" };
+        const note = { id, ...own, lockedAt: null, historyIncomplete: false };
         servedSnapshot = snapshot(note.contentMd);
         openedId = note.id;
         const detail = { ...props.initialDetail, noteId: note.id, noteTitle: note.title, contentMd: note.contentMd };
@@ -248,7 +254,7 @@ beforeAll(async () => {
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0"><div id="layout"><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main">
+        </head><body class="k2b-ui" style="margin:0"><div id="layout"${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root>
         <div class="notebook-document-surface flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
         </main></div><script type="module" src="/editor.js"></script></body></html>`,
         {
@@ -325,6 +331,112 @@ const collectErrors = (page: Page) => {
   });
   return errors;
 };
+
+/** The note in the Cloud shell, between an entry for another note and one for a heading of this note. */
+const openBetweenEntries = async (page: Page) => {
+  const current = `${server.url.origin}/app/notebooks/book01/notes/note01`;
+  const hrefs = { before: `${server.url.origin}/app/notebooks/book01/notes/note02`, current, next: `${current}#heading-next` };
+  await page.goto(current);
+  const editable = page.locator('.cm-content[contenteditable="true"]');
+  await editable.waitFor();
+  const length = await page.evaluate(({ before, current, next }) => {
+    history.replaceState({ note: "before" }, "", before);
+    history.pushState({ note: "current" }, "", current);
+    history.pushState({ note: "next" }, "", next);
+    return history.length;
+  }, hrefs);
+  await page.evaluate(() => history.back());
+  await page.waitForURL(current);
+  const entry = () => page.evaluate(() => ({ note: history.state?.note, length: history.length }));
+  return { hrefs, editable, entry, length };
+};
+const typeDraft = async (page: Page, editable: Locator) => {
+  await editable.focus();
+  await page.keyboard.press("Control+End");
+  // The test server never confirms an edit, so leaving waits for it and then asks.
+  await page.keyboard.type("keep this draft");
+};
+
+test("a declined Back keeps the editor, the draft and both neighbouring entries", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+  const errors = collectErrors(page);
+  try {
+    const { hrefs, editable, entry, length } = await openBetweenEntries(page);
+    await typeDraft(page, editable);
+    // A second Back while the first one is still held asks nothing more.
+    await page.evaluate(() => history.back());
+    await page.waitForTimeout(300);
+    await page.evaluate(() => history.back());
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor({ timeout: 15_000 });
+    expect(await dialog.count()).toBe(1);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForURL(hrefs.current);
+    expect(await entry()).toEqual({ note: "current", length });
+    expect(await editable.textContent()).toContain("keep this draft");
+    // A heading of the same note keeps the editor, so neither direction asks.
+    await page.evaluate(() => history.forward());
+    await page.waitForURL(hrefs.next);
+    expect(await entry()).toEqual({ note: "next", length });
+    await page.evaluate(() => history.back());
+    await page.waitForURL(hrefs.current);
+    expect(await entry()).toEqual({ note: "current", length });
+    expect(await dialog.count()).toBe(0);
+    expect(await editable.textContent()).toContain("keep this draft");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a confirmed Back opens the other note and leaves the way forward", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+  const errors = collectErrors(page);
+  try {
+    const { hrefs, editable, entry, length } = await openBetweenEntries(page);
+    await typeDraft(page, editable);
+    await page.evaluate(() => history.back());
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Leave", exact: true }).click({ timeout: 15_000 });
+    await dialog.waitFor({ state: "hidden" });
+    await editable.filter({ hasText: "Agenda" }).waitFor();
+    expect(page.url()).toBe(hrefs.before);
+    expect(await entry()).toEqual({ note: "before", length });
+    await page.evaluate(() => history.forward());
+    await editable.filter({ hasText: "Wochenplan" }).waitFor();
+    expect(page.url()).toBe(hrefs.current);
+    expect(await entry()).toEqual({ note: "current", length });
+    expect(await dialog.count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a Back that cannot load its note keeps the open one, and its retry leaves the way forward", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+  try {
+    const { hrefs, editable, entry, length } = await openBetweenEntries(page);
+    routeStateDown = true;
+    await page.evaluate(() => history.back());
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await retry.waitFor();
+    expect(page.url()).toBe(hrefs.current);
+    expect(await editable.textContent()).toContain("Wochenplan");
+    routeStateDown = false;
+    await retry.click();
+    await editable.filter({ hasText: "Agenda" }).waitFor();
+    expect(page.url()).toBe(hrefs.before);
+    expect(await entry()).toEqual({ note: "before", length });
+    await page.evaluate(() => history.forward());
+    await editable.filter({ hasText: "Wochenplan" }).waitFor();
+    expect(await entry()).toEqual({ note: "current", length });
+  } finally {
+    routeStateDown = false;
+    await page.close();
+  }
+}, 60_000);
 
 for (const width of [390, 1280]) {
   test(`the slash menu accepts a choice on the last line of a short note (${width}px)`, async () => {

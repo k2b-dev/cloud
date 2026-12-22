@@ -110,7 +110,13 @@ import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
-import { createNoteNavigationCoordinator, headingFromHash, resolveSameNotebookNoteTarget } from "./note-navigation";
+import {
+  createNoteNavigationCoordinator,
+  type HistoryWrite,
+  headingFromHash,
+  type NoteNavigationTarget,
+  resolveSameNotebookNoteTarget,
+} from "./note-navigation";
 import { NOTE_PREVIEW_ID } from "./note-preview";
 import { createNotePrintCopy } from "./note-print-copy";
 import { isBlankNoteText } from "./page-templates";
@@ -213,7 +219,6 @@ export default function NoteEditor(props: NoteEditorProps) {
     initialHeading ? { noteId: initialEditorProps.noteId, id: initialHeading } : null,
   );
   let shownHref = window.location.href;
-  let restoringShownHref = false;
   let leaveGuard: LeaveGuard | undefined;
   let pendingGuardedNavigations = 0;
   const registerLeaveGuard = (guard: LeaveGuard) => {
@@ -227,13 +232,14 @@ export default function NoteEditor(props: NoteEditorProps) {
     currentNoteShortId: () => current().noteId,
     currentHref: () => `${window.location.pathname}${window.location.search}${window.location.hash}`,
     setSource: setRouteSource,
-    pushHistory: (href) => navigate(href, { scroll: "manual", viewTransition: false }),
+    writeHistory: (href, write) => navigate(href, { replace: write === "replace", scroll: "manual", viewTransition: false }),
     showHeading: (noteId, id) => setLinkedHeading(id ? { noteId, id } : null),
   });
 
   // A page swap owns the next URL, even while the last note request is still in flight.
   onBeforeLeave(() => navigation.cancel());
-  const [retryHref, setRetryHref] = createSignal<string>();
+  /** The note that failed to load for now. A failed Back or Forward leaves its entry to the open note, so its retry replaces it. */
+  const [retry, setRetry] = createSignal<{ href: string; write: HistoryWrite }>();
   const requestNote = async (href: string, abortSignal: AbortSignal): Promise<LoadedNote> => {
     const res = await apiClient[":id"]["route-state"]
       .$get(
@@ -244,11 +250,11 @@ export default function NoteEditor(props: NoteEditorProps) {
         { init: { signal: abortSignal } },
       )
       .catch((error: unknown) => {
-        if (!abortSignal.aborted) setRetryHref(href);
+        if (!abortSignal.aborted) setRetry({ href, write: "push" });
         throw error;
       });
     if (!res.ok) {
-      if (res.status >= 500 && !abortSignal.aborted) setRetryHref(href);
+      if (res.status >= 500 && !abortSignal.aborted) setRetry({ href, write: "push" });
       throw new Error(`Request failed: ${res.status}`);
     }
     const payload = await res.json();
@@ -331,26 +337,24 @@ export default function NoteEditor(props: NoteEditorProps) {
     }
   });
 
-  /** `traversal`: Back or Forward already moved the history, so a cancel has to restore the shown note's address. */
-  const navigateSoft = async (href: string, push: boolean, traversal = false): Promise<SoftNavigationResult> => {
-    setRetryHref(undefined);
+  const modeOf = (target: NoteNavigationTarget | null) =>
+    target ? requestedPresentationMode(new URL(target.canonicalHref, window.location.href).searchParams) : undefined;
+  /** The open editor stays for its own note in the same mode, such as a link to one of its headings. */
+  const keepsEditor = (target: NoteNavigationTarget | null) => {
+    const mode = modeOf(target);
+    return target?.noteShortId === current().noteId && (!mode || mode === (props.readOnly ? "readonly" : "write"));
+  };
+  /** Back or Forward to this address replaces the open editor, so its unsent text asks first. */
+  const leavesNote = (url: URL) =>
+    url.href !== shownHref && !keepsEditor(resolveSameNotebookNoteTarget(url.href, url.href, props.notebookId));
+
+  /** `traversal`: Back or Forward already moved the history, and the page navigation asked before it let them through. */
+  const navigateSoft = async (href: string, write?: HistoryWrite, traversal = false): Promise<SoftNavigationResult> => {
+    setRetry(undefined);
     const target = resolveSameNotebookNoteTarget(href, window.location.href, props.notebookId);
-    const mode = target ? requestedPresentationMode(new URL(target.canonicalHref, window.location.href).searchParams) : undefined;
-    const keepsEditor = target && target.noteShortId === current().noteId && (!mode || mode === (props.readOnly ? "readonly" : "write"));
-    const guard = keepsEditor ? undefined : leaveGuard;
-    if (guard && !(await guard.confirmLeave())) {
-      if (traversal && window.location.href !== shownHref) {
-        // Without a history index, restoring the shown URL with pushState drops forward entries after it.
-        navigate(shownHref, { scroll: "manual", state: window.history.state, viewTransition: false });
-        restoringShownHref = true;
-        try {
-          window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
-        } finally {
-          restoringShownHref = false;
-        }
-      }
-      return { kind: "superseded" };
-    }
+    const mode = modeOf(target);
+    const guard = keepsEditor(target) ? undefined : leaveGuard;
+    if (guard && !traversal && !(await guard.confirmLeave())) return { kind: "superseded" };
     if (!target) return { kind: "fallback" };
     if (props.readOnly) {
       // Read-only opens another note through the shell; the open note stays, so a link to its heading opens in place.
@@ -358,11 +362,11 @@ export default function NoteEditor(props: NoteEditorProps) {
     } else if (mode && mode !== "write") return { kind: "fallback" };
     if (!traversal) stayOnNotebookPage(shownHref);
     if (guard) pendingGuardedNavigations++;
-    const result = await navigation.navigate(target, push);
+    const result = await navigation.navigate(target, write);
     if (guard) pendingGuardedNavigations--;
-    if (result.kind === "fallback" && retryHref() === target.canonicalHref) {
+    if (result.kind === "fallback" && retry()?.href === target.canonicalHref) {
       guard?.releaseLeave();
-      setRetryHref(target.canonicalHref + target.hash);
+      setRetry({ href: target.canonicalHref + target.hash, write: traversal || write === "replace" ? "replace" : "push" });
       if (traversal) navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
       return { kind: "superseded" };
     }
@@ -401,21 +405,22 @@ export default function NoteEditor(props: NoteEditorProps) {
         return;
       }
       event.preventDefault();
-      void navigateSoft(href, true).then((result) => {
+      void navigateSoft(href, "push").then((result) => {
         if (result.kind === "fallback") void swapPage(`${target.canonicalHref}${target.hash}`);
       });
     };
 
     const onPopState = () => {
-      if (restoringShownHref) return;
       // A Back that lands on the address already shown, such as a closing sheet leaving its history entry, moves
       // nothing: no heading jump, no reload. A note still loading from an earlier Back is dropped, so the editor stays
       // with the address.
       if (window.location.href === shownHref) {
         navigation.cancel();
+        // The entry a failed Back or Forward arrived on is left behind: its retry adds one here.
+        setRetry((failed) => failed && { ...failed, write: "push" });
         return;
       }
-      void navigateSoft(window.location.href, false, true).then((result) => {
+      void navigateSoft(window.location.href, undefined, true).then((result) => {
         if (result.kind === "fallback") window.location.reload();
       });
     };
@@ -433,8 +438,8 @@ export default function NoteEditor(props: NoteEditorProps) {
         const noteTarget = resolveSameNotebookNoteTarget(target, window.location.href, props.notebookId);
         const mode = requestedPresentationMode(new URL(target, window.location.href).searchParams);
         if (noteTarget && !props.readOnly && (!mode || mode === "write")) {
-          const result = await navigateSoft(target, true);
-          if (result.kind === "fallback" || retryHref() === target) {
+          const result = await navigateSoft(target, "push");
+          if (result.kind === "fallback" || retry()?.href === target) {
             // Search reports the failure and the note stays open, so a confirmed leave must not outlive it.
             leaveGuard?.releaseLeave();
             throw new Error("Note navigation failed");
@@ -448,7 +453,7 @@ export default function NoteEditor(props: NoteEditorProps) {
         return false;
       }),
     );
-    const offSoftRequests = handleSoftNoteNavigationRequests((href, options) => navigateSoft(href, options.push));
+    const offSoftRequests = handleSoftNoteNavigationRequests((href, options) => navigateSoft(href, options.push ? "push" : undefined));
     onCleanup(() => {
       document.removeEventListener("click", onClick);
       stopFollowing();
@@ -470,22 +475,23 @@ export default function NoteEditor(props: NoteEditorProps) {
               linkedHeading={linkedHeading}
               startPosition={startPosition}
               registerLeaveGuard={registerLeaveGuard}
+              leavesNote={leavesNote}
               keepEditing={keepEditing}
             />
           );
         }}
       </Show>
-      <Show when={retryHref()}>
-        {(href) => (
+      <Show when={retry()}>
+        {(failed) => (
           <EditorNotice
             tone="bad"
             title={t().loadNoteFailed}
             action={{
               label: t().retry,
               onClick: () => {
-                const target = href();
-                void navigateSoft(target, true).then((result) => {
-                  if (result.kind === "fallback") void swapPage(target);
+                const { href, write } = failed();
+                void navigateSoft(href, write).then((result) => {
+                  if (result.kind === "fallback") void swapPage(href, { replace: write === "replace" });
                 });
               },
             }}
@@ -511,6 +517,7 @@ function EditorInstance(
     linkedHeading: Accessor<LinkedHeading | null>;
     startPosition: ReadingPosition | null;
     registerLeaveGuard: (guard: LeaveGuard) => () => void;
+    leavesNote: (url: URL) => boolean;
     keepEditing: () => void;
   },
 ) {
@@ -546,12 +553,15 @@ function EditorInstance(
     for (const resolve of sentWaiters) resolve();
     sentWaiters.clear();
   };
-  onCleanup(
-    props.registerLeaveGuard({
-      confirmLeave: () => (holdsLeave() ? leaveAfterSent() : syncEnded.confirmLeave()),
-      releaseLeave: syncEnded.releaseLeave,
-    }),
-  );
+  let leaving: Promise<boolean> | undefined;
+  /** One wait and one question at a time, whether a note link or the page navigation asks. */
+  const confirmLeave = (): Promise<boolean> => {
+    leaving ??= (holdsLeave() ? leaveAfterSent() : syncEnded.confirmLeave()).finally(() => {
+      leaving = undefined;
+    });
+    return leaving;
+  };
+  onCleanup(props.registerLeaveGuard({ confirmLeave, releaseLeave: syncEnded.releaseLeave }));
   // The sync-ended bar replaces the toolbar, so a toolbar mounted again starts from the panel's current state.
   const [panelOpen, setPanelOpen] = createSignal(props.initialPanelOpen);
   const onPanelState = (event: Event) => {
@@ -1479,7 +1489,8 @@ function EditorInstance(
     });
     protectUnsavedInput({
       dirty: () => holdsLeave() || syncEnded.shouldConfirmLeave(),
-      confirm: () => (holdsLeave() ? leaveAfterSent() : syncEnded.confirmLeave()),
+      leaves: props.leavesNote,
+      confirm: confirmLeave,
     });
     window.addEventListener(TOC_SCROLL_EVENT, onScrollToHeading);
     window.addEventListener(NAMED_BLOCK_SCROLL_EVENT, onScrollToNamedBlock);
@@ -1762,7 +1773,6 @@ function EditorInstance(
         >
           {(ended) => (
             <SyncEndedBar
-              notebookId={props.notebookId}
               ended={ended()}
               sync={syncEnded}
               markdown={() => (collabActive() ? provider?.recoveryInput().text : undefined) ?? currentText()}
