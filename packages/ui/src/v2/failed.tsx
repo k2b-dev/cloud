@@ -93,7 +93,8 @@ const focusWhatComes = (state: HTMLElement) => {
   const before = state.previousSibling;
   const after = state.nextSibling;
   const follows = (node: Node, anchor: Node | null) =>
-    !anchor?.isConnected || !!(anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+    // A descendant follows its ancestor in document order. It still belongs to the preceding content.
+    !anchor?.isConnected || (!anchor.contains(node) && !!(anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING));
   const precedes = (node: Node, anchor: Node | null) =>
     !anchor?.isConnected || !!(anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING);
   const inPlace = (node: Node) => follows(node, before) && precedes(node, after) && !state.contains(node);

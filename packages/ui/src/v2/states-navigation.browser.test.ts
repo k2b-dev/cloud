@@ -223,6 +223,15 @@ describe("states: loading, empty and failed stand where the data will stand", ()
       expect(await failed.getAttribute("role")).toBe("alert");
       expect(await failed.locator(".k2-sign").getAttribute("data-tone")).toBe("bad");
       expect((await places(page)).status).toEqual(before.status);
+      // A failure can stand after an already loaded table. Its links are not the incoming rows.
+      await failed.evaluate((state) => {
+        const previous = document.createElement("section");
+        const link = document.createElement("a");
+        link.href = "#earlier";
+        link.textContent = "Vorheriger Eintrag";
+        previous.append(link);
+        state.before(previous);
+      });
       await failed.getByRole("button", { name: "Erneut versuchen" }).focus();
       await page.keyboard.press("Enter");
       await settled(page);

@@ -301,12 +301,14 @@ test("a network that fails says so in fixed words, for the access and for deleti
 for (const width of [1440, 390]) {
   test(`${width}: a failed continuation keeps the window and retries the same filtered page, including its detail links`, async () => {
     const page = await open("/admin/notebooks?pages=2&view=quiet&search=Archiv", width);
+    const more = Promise.withResolvers<void>();
     try {
       const queries: string[] = [];
       await page.route("**/api/notebooks/admin/activity?*", async (route) => {
         const params = new URL(route.request().url()).searchParams;
         queries.push([params.get("page"), params.get("view"), params.get("search")].join("/"));
         if (queries.length === 1) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+        await more.promise;
         const items = Array.from({ length: 25 }, (_, i) => ({
           id: "nb" + String(99 + i).padStart(4, "0"),
           name: "Archiv " + (99 + i),
@@ -330,8 +332,13 @@ for (const width of [1440, 390]) {
       const retry = page.locator('[data-k2-part="Failed"] button');
       await retry.waitFor({ timeout: 5000 });
       expect(await row(page, "Archiv 99").count()).toBe(1);
+      const previousHeight = await list.evaluate((node) => node.scrollHeight);
       await retry.click();
       await retry.waitFor({ state: "detached" });
+      // The retry clears the error before the new rows arrive. Scroll only once the list has grown.
+      expect(await row(page, "Archiv 99").count()).toBe(1);
+      more.resolve();
+      await page.waitForFunction((height) => document.querySelector(".nb-admin")!.scrollHeight > height, previousHeight);
       await bottom();
       const last = row(page, "Archiv 123").locator("a");
       await last.waitFor({ timeout: 5000 });
@@ -344,6 +351,7 @@ for (const width of [1440, 390]) {
       await row(page, "Archiv 0").waitFor({ timeout: 5000 });
       expect(await last.count()).toBe(0);
     } finally {
+      more.resolve();
       await page.close();
     }
   }, 60_000);
