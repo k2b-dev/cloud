@@ -256,6 +256,9 @@ describe("Files template picker", () => {
         await option.waitFor();
         await settled(tab);
         expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        const search = await dialog.getByRole("search").locator(".k2-input").boundingBox();
+        const mark = await option.locator(".k2-row-lead").boundingBox();
+        expect(Math.abs(mark!.x - search!.x)).toBeLessThanOrEqual(1);
         if (shots) await tab.screenshot({ path: `${shots}/templates-${width}.png`, scale: "css" });
         if (options.hasTouch) await option.tap();
         else {
