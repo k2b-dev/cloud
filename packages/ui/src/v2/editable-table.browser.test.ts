@@ -496,15 +496,31 @@ test("the date trigger names its value and selectable days in adjacent months ar
 
 test("the day picker retains calendar dates, and Escape closes the picker before the draft", () =>
   example("date", async (page) => {
+    // The first focus in the popup must already be on the chosen day. A late move lets
+    // ArrowRight and Enter reach the previous-month button while the grid is visible.
+    await page.evaluate(() => {
+      document.addEventListener("focusin", (event) => {
+        const target = event.target;
+        if (target instanceof HTMLElement && target.closest(".k2-dpop")) {
+          document.body.dataset.firstFocus ??= target.dataset.value ?? target.className;
+        }
+      });
+    });
     await edit(page, "due").press("Enter");
     const days = page.getByRole("grid");
-    await days.waitFor();
+    const chosen = days.locator('.k2-cal-day[data-value="2026-11-28"]:focus');
+    await chosen.waitFor();
+    expect(await page.locator("body").getAttribute("data-first-focus")).toBe("2026-11-28");
     await page.keyboard.press("Escape");
     await days.waitFor({ state: "hidden" });
-    await overlay(page).waitFor({ state: "visible" });
-    await overlay(page).locator(".k2-cell-date").click();
-    await days.waitFor();
+    const trigger = overlay(page).locator(".k2-cell-date");
+    await overlay(page).locator(".k2-cell-date:focus").waitFor();
+    await page.evaluate(() => delete document.body.dataset.firstFocus);
+    await trigger.click();
+    await chosen.waitFor();
+    expect(await page.locator("body").getAttribute("data-first-focus")).toBe("2026-11-28");
     await page.keyboard.press("ArrowRight");
+    await days.locator('.k2-cal-day[data-value="2026-11-29"]:focus').waitFor();
     await page.keyboard.press("Enter");
     await days.waitFor({ state: "hidden" });
     expect(await overlay(page).innerText()).toContain("29.11.2026");

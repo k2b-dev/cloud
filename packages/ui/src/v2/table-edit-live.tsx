@@ -45,11 +45,18 @@ function DateField(props: { label: string; value: string; clearable?: boolean; c
         <span>{display()}</span>
         <Icon name="calendar" />
       </popover.Trigger>
-      <popover.Popup class="k2-pop k2-dpop" data-k2-part="Popover" side="bottom" align="start" sideOffset={4} collisionPadding={8}>
+      <popover.Popup
+        class="k2-pop k2-dpop"
+        data-k2-part="Popover"
+        side="bottom"
+        align="start"
+        sideOffset={4}
+        collisionPadding={8}
+        initialFocus='.k2-cal-day[tabindex="0"]'
+      >
         <DatePicker
           value={props.value}
           label={props.label}
-          autoFocus
           onPick={pick}
           onClear={props.clearable && props.value ? () => pick("") : undefined}
         />
