@@ -17,6 +17,7 @@ import { createStore } from "solid-js/store";
 import type { FileChooserPlace } from "../contracts/file-chooser-place";
 import type { FileProviderContext, FileProviderEntry, FileProviderTag } from "../contracts/file-provider";
 import { deviceFilesProblem } from "./choice-limits";
+import { fileActionMessages } from "./file-action-messages";
 import { fileChooserMessages } from "./file-chooser-messages";
 import { type FileChooserPlaceState, placeOf } from "./file-chooser-place";
 import { FileChooserPreview } from "./file-chooser-preview";
@@ -153,6 +154,7 @@ export function FileChooser(props: {
 }): JSX.Element {
   const locale = useLocale();
   const t = () => fileChooserMessages.resolve([locale()]).t;
+  const limitText = () => fileActionMessages.resolve([locale()]).t;
   const multiple = props.options.multiple ?? false;
   const bytes = (value: number) => text.pprintBytes(value, { locale: locale() });
   let deviceInput: HTMLInputElement | undefined;
@@ -291,8 +293,8 @@ export function FileChooser(props: {
   /** Why the selection cannot be added, or `undefined` when it fits. */
   const overLimit = () => {
     const most = multiple ? maxFiles : 1;
-    if (most !== undefined && chosen().length > most) return t().tooMany({ count: most });
-    if (maxTotal !== undefined && total() > maxTotal) return t().tooLargeTogether({ limit: bytes(maxTotal) });
+    if (most !== undefined && chosen().length > most) return limitText().tooMany({ count: most });
+    if (maxTotal !== undefined && total() > maxTotal) return limitText().tooLargeTogether({ limit: bytes(maxTotal) });
     return undefined;
   };
   /** The consumer's limits in one line, for the drop zone and the status before anything is chosen. */
@@ -605,7 +607,7 @@ export function FileChooser(props: {
                         <Match when={item.state === "done"}>{t().ready}</Match>
                         <Match when={item.state === "error" && item.reason === "size"}>{t().tooLarge({ limit: bytes(limit()) })}</Match>
                         <Match when={item.state === "error" && item.reason === "total" && maxTotal !== undefined}>
-                          {t().tooLargeTogether({ limit: bytes(maxTotal ?? 0) })}
+                          {limitText().tooLargeTogether({ limit: bytes(maxTotal ?? 0) })}
                         </Match>
                         <Match when={item.state === "error" && item.reason === "type"}>{t().wrongType}</Match>
                         <Match when={item.state === "error"}>{t().readFailed}</Match>

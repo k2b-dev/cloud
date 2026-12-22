@@ -239,7 +239,8 @@ const STATEMENTS = {
   home: 8,
   "home today": 8,
   "home upcoming": 8,
-  list: 35,
+  // Deadline groups are disjoint, so their counts also give the list total.
+  list: 34,
   table: 34,
   kanban: 34,
   "kanban filtered": 34,
@@ -249,7 +250,7 @@ const STATEMENTS = {
   week: 31,
   day: 41,
   // The detail reads the task and comments. Only settings load the list of members.
-  "list with item": 50,
+  "list with item": 49,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
   settings: 25,
   // Only Integrations reads destination columns: fixed for 6 or 100 reachable Spaces.

@@ -62,7 +62,7 @@ export default function ItemList(props: ItemListProps) {
     return after === -1 ? items.length : after;
   };
 
-  const Rows = (rowsProps: { items: SpaceItem[] }) => (
+  const Rows = (rowsProps: { items: SpaceItem[]; later?: boolean }) => (
     <For each={rowsProps.items}>
       {(item) => (
         <ItemRow
@@ -74,7 +74,7 @@ export default function ItemList(props: ItemListProps) {
           dateConfig={props.dateConfig}
           canWrite={props.canWrite}
           currentUserId={props.currentUserId}
-          agenda={props.groupBy === "deadline"}
+          agenda={props.groupBy === "deadline" && !rowsProps.later}
           isListed={isListed}
           leaving={props.leaving}
           list={props.host}
@@ -120,7 +120,7 @@ export default function ItemList(props: ItemListProps) {
               <ul class="sl-lst" aria-label={group.label}>
                 <Show
                   when={props.groupBy === "deadline" && group.key === todayKey()}
-                  fallback={<Rows items={grouped().itemsByGroup[group.key] ?? []} />}
+                  fallback={<Rows items={grouped().itemsByGroup[group.key] ?? []} later={group.key === "later"} />}
                 >
                   {(() => {
                     const items = () => grouped().itemsByGroup[group.key] ?? [];
