@@ -47,8 +47,6 @@ describe("a Space on v2", () => {
       }
     }, 30_000);
   }
-  // k2b-ui gap: on the phone the shell's Back cuts a Space name near the 100-character limit, and the floating main
-  // action, which the rules require, covers a field of a long item at rest; the phone test below checks the rest.
   for (const view of [wide, narrow, phone])
     for (const [address, state] of [
       ["/app/spaces/Space1?view=list", "usual"],
@@ -66,49 +64,23 @@ describe("a Space on v2", () => {
       ["/app/spaces/Space1?view=kanban", "worst"],
       ["/app/spaces/Space1?view=list&item=Item01", "worst"],
     ] as const)
-      if (view === phone && address.includes("item=")) {
-        // The first picture of an open item on the phone has no loading and no page error, like every other picture.
-        test(`${view.name} ${address.split("?")[1]} ${state}: shows no loading on the first picture and no page error`, async () => {
-          // The page brings the open item: a load after the first picture would be a loading state, however short.
-          const loads: string[] = [];
-          const { context, tab, errors } = await open(view, address, state, {
-            api: (url) => void (url.pathname.endsWith("/detail") && loads.push(url.pathname)),
-          });
-          try {
+      test(`${view.name} ${address.split("?")[1]} ${state}: keeps the v2 rules and shows no loading on the first picture`, async () => {
+        const loads: string[] = [];
+        const { context, tab, errors } = await open(view, address, state, {
+          api: (url) => void (url.pathname.endsWith("/detail") && loads.push(url.pathname)),
+        });
+        try {
+          if (view === phone && address.includes("item=")) {
             expect(await tab.locator('[data-k2-part="Pane"][data-detail]').count()).toBe(1);
-            expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
             expect(loads).toEqual([]);
-            expect(errors).toEqual([]);
-          } finally {
-            await context.close();
           }
-        }, 60_000);
-        // An open item on the phone is its own page without the list's floating action (coordinator, 26.11.); since
-        // #4373 the v2 outline knows that a detail on the phone is the page. The worst case still meets the phone gap
-        // named above: the shell's Back cuts a Space name near 100 characters ("Jahresinventur Nordlager mit …").
-        if (state === "worst")
-          test.todo(`${view.name} ${address.split("?")[1]} ${state}: keeps the v2 layout rules (waits for the shell's Back for a 100-character Space name)`, () => {});
-        else
-          test(`${view.name} ${address.split("?")[1]} ${state}: keeps the v2 layout rules`, async () => {
-            const { context, tab, errors } = await open(view, address, state);
-            try {
-              expect(await layoutProblems(tab)).toEqual([]);
-              expect(errors).toEqual([]);
-            } finally {
-              await context.close();
-            }
-          }, 60_000);
-      } else
-        test(`${view.name} ${address.split("?")[1]} ${state}: keeps the v2 rules and shows no loading on the first picture`, async () => {
-          const { context, tab, errors } = await open(view, address, state);
-          try {
-            expect(await layoutProblems(tab)).toEqual([]);
-            expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
-            expect(errors).toEqual([]);
-          } finally {
-            await context.close();
-          }
-        }, 60_000);
+          expect(await layoutProblems(tab)).toEqual([]);
+          expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
 
   test("1,000 items stay one page of 50 rows, ready at once", async () => {
     const started = performance.now();
