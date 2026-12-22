@@ -1974,7 +1974,7 @@ test("a fragment navigation during a pending traversal belongs to the arriving p
 });
 
 test("a hash navigation after a dialog Back that nav never saw departs from the page entry", () => {
-  const navigation = Object.assign(new EventTarget(), { currentEntry: { key: "page", index: 4 } });
+  const navigation = Object.assign(new EventTarget(), { currentEntry: { key: "page", index: 4 }, entries: () => [] });
   Object.defineProperty(window, "navigation", { configurable: true, value: navigation });
   const navigate = (navigationType: string, key: string, hashChange: boolean) =>
     navigation.dispatchEvent(Object.assign(new Event("navigate"), { navigationType, destination: { key }, hashChange }));

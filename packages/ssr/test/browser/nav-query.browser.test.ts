@@ -158,6 +158,19 @@ test("traversal does not add entries, rolls back on failure, and loses to a newe
   expect(pending()).toBe(false);
 });
 
+test("choosing the shown item again ends the pending choice without another entry", () => {
+  const { nav, source, show } = fixture();
+  const length = history.length;
+  nav.navigate("b");
+  nav.navigate("a");
+  expect(source()).toBe("a");
+  expect(history.length).toBe(length);
+  expect(location.search).toBe("?item=a");
+  expect(pending()).toBe(false);
+  show("b");
+  expect(location.search).toBe("?item=a");
+});
+
 test("cancellation and disposal never leave progress behind", () => {
   const { nav, source } = fixture();
   nav.navigate("b");

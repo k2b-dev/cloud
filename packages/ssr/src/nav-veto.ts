@@ -16,7 +16,9 @@ export type BeforeLeaveEvent = {
   preventDefault(): void;
 };
 
-type Check = { check: (event: BeforeLeaveEvent) => void; element?: HTMLElement; unsaved?: () => boolean };
+/** `inPage`: Back or Forward stays on the shown page. Only protectUnsavedInput() may have to ask then. */
+type LeaveCheck = (event: BeforeLeaveEvent, inPage: boolean) => void;
+type Check = { check: LeaveCheck; element?: HTMLElement; unsaved?: () => boolean };
 const vetoKey = Symbol.for("@k2b/ssr/nav-veto");
 const shared: typeof globalThis & { [vetoKey]?: Set<Check> } = globalThis;
 
@@ -25,11 +27,16 @@ const shared: typeof globalThis & { [vetoKey]?: Set<Check> } = globalThis;
  * onMount: the registration ends with the island's owner (onCleanup). The returned function also ends it.
  */
 export function onBeforeLeave(check: (event: BeforeLeaveEvent) => void): () => void {
-  return registerLeaveCheck(check);
+  return registerLeaveCheck((event, inPage) => {
+    if (!inPage) check(event);
+  });
 }
 
-/** onBeforeLeave for protectUnsavedInput, which also tells a soft refresh whether its island holds unsaved input. */
-export const registerLeaveCheck = (check: (event: BeforeLeaveEvent) => void, unsaved?: () => boolean): (() => void) => {
+/**
+ * onBeforeLeave for protectUnsavedInput, which also hears Back and Forward within the page and tells a soft refresh
+ * whether its island holds unsaved input.
+ */
+export const registerLeaveCheck = (check: LeaveCheck, unsaved?: () => boolean): (() => void) => {
   if (typeof window === "undefined") return () => {};
   const owner = getOwner();
   const registration: Check = { check, element: owner ? islandOf(owner) : undefined, ...(unsaved ? { unsaved } : {}) };
@@ -74,8 +81,8 @@ export const holdsUnsavedInput = (root: Node): boolean => {
   return false;
 };
 
-/** Internal swap gate: returns a veto's restoration resolver, or undefined when all checks allow leaving. */
-export const allowsLeave = (root: HTMLElement, url: URL, delta?: number): (() => void) | undefined => {
+/** Internal gate: returns a veto's restoration resolver, or undefined when all checks allow leaving. */
+export const allowsLeave = (root: HTMLElement, url: URL, delta?: number, inPage = false): (() => void) | undefined => {
   let restore = () => {};
   const restored = new Promise<void>((resolve) => {
     restore = resolve;
@@ -86,14 +93,17 @@ export const allowsLeave = (root: HTMLElement, url: URL, delta?: number): (() =>
     if (!checks?.has(registration) || (element && (!element.isConnected || !root.contains(element)))) continue;
     let prevented = false;
     try {
-      check({
-        url: new URL(url.href),
-        delta,
-        restored,
-        preventDefault: () => {
-          prevented = true;
+      check(
+        {
+          url: new URL(url.href),
+          delta,
+          restored,
+          preventDefault: () => {
+            prevented = true;
+          },
         },
-      });
+        inPage,
+      );
     } catch (error) {
       // Even a check that prevented before throwing must not trap the person on this page.
       globalThis.reportError(error);

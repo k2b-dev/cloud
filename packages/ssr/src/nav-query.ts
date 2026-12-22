@@ -90,7 +90,11 @@ export function createNavigation<T>(options: QueryNavigationOptions<T>) {
       }
       committed = request.target;
       if (request.restore) request.restore();
-      else commitHistory(request.href, { replace: request.replace, scroll: "preserve", viewTransition: false, ...entryState(committed) });
+      else {
+        // Choosing the shown result again only ends the request before it; like a link to this page it adds no entry.
+        const replace = request.replace || request.href === window.location.href;
+        commitHistory(request.href, { replace, scroll: "preserve", viewTransition: false, ...entryState(committed) });
+      }
     });
   });
   onCleanup(() => pending()?.intent.finish());

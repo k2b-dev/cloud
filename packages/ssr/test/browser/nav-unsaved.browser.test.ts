@@ -106,6 +106,42 @@ test("one question at a time; its answer applies to the newest navigation", asyn
   }
 });
 
+test("a traversal within the page asks only where it would leave the input, and each time again", async () => {
+  const asked: string[] = [];
+  const go = spyOn(history, "go").mockImplementation(() => {});
+  const move = (href: string, delta: number) => {
+    const restore = allowsLeave(document.querySelector("main")!, new URL(href, target), delta, true);
+    restore?.();
+    return restore === undefined;
+  };
+  try {
+    disposers.push(onBeforeLeave((event) => event.preventDefault()));
+    disposers.push(protectUnsavedInput({ dirty: () => true, confirm: () => true }));
+    expect(move("?note=2", -1)).toBe(true);
+    disposers.push(
+      protectUnsavedInput({
+        dirty: () => true,
+        leaves: (url) => url.searchParams.has("note"),
+        confirm: (url) => {
+          asked.push(url.search);
+          return true;
+        },
+      }),
+    );
+    expect(move("?tab=list", -1)).toBe(true);
+    expect(move("?note=2", -1)).toBe(false);
+    await settle();
+    expect(go.mock.calls).toEqual([[-1]]);
+    expect(move("?note=2", -1)).toBe(true);
+    expect(asksBeforeUnload()).toBe(true);
+    expect(move("?note=2", -1)).toBe(false);
+    await settle();
+    expect(asked).toEqual(["?note=2", "?note=2"]);
+  } finally {
+    go.mockRestore();
+  }
+});
+
 test("clean input is never asked and a document load passes", async () => {
   let asked = 0;
   disposers.push(

@@ -757,7 +757,40 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       return "page";
     }
     const entry = marker(event.state);
-    if (entry?.page === state.currentPage) {
+    const inPage = entry?.page === state.currentPage;
+    // Navigation indices shift when old entries are evicted; marker positions stay in their own coordinate system.
+    const departIndex =
+      matched?.kind === "traverse" && matched.from !== undefined
+        ? navigation?.entries().findIndex((entry) => entry.key === matched.from)
+        : undefined;
+    const key = departIndex !== undefined && departIndex >= 0 ? matched?.from : undefined;
+    const arrived = navigation?.currentEntry;
+    const delta =
+      key !== undefined && arrived && departIndex !== undefined
+        ? arrived.index - departIndex
+        : entry === undefined
+          ? undefined
+          : entry.position - shown.position;
+    const context = shellContext(document);
+    const url = new URL(window.location.href);
+    // Pending cross-page traversals were already allowed; an unknown or zero delta cannot be rolled back.
+    if (!pending && delta && context && (inPage || inScope(url, context))) {
+      const writes = state.writes;
+      const restored = allowsLeave(context.root, url, delta, inPage);
+      if (restored) {
+        absorb(event);
+        if (state.writes !== writes) {
+          state.rollback = undefined;
+          console.error(
+            "[@k2b/ssr/nav] A leave check wrote history during Back or Forward; wait for event.restored. Loading the document.",
+          );
+          reportFallback("history", window.location.href);
+          window.location.reload();
+        } else rollback(delta, shown, restored, key);
+        return "nav";
+      }
+    }
+    if (inPage) {
       // Back or Forward within this page moves the person on: a waiting refresh ends. A vetoed traversal never gets here.
       state.deferred?.stop();
       state.currentEntry = entry;
@@ -810,38 +843,6 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       });
       decisions.set(event, "page");
       return "page";
-    }
-    // Navigation indices shift when old entries are evicted; marker positions stay in their own coordinate system.
-    const departIndex =
-      matched?.kind === "traverse" && matched.from !== undefined
-        ? navigation?.entries().findIndex((entry) => entry.key === matched.from)
-        : undefined;
-    const key = departIndex !== undefined && departIndex >= 0 ? matched?.from : undefined;
-    const arrived = navigation?.currentEntry;
-    const delta =
-      key !== undefined && arrived && departIndex !== undefined
-        ? arrived.index - departIndex
-        : entry === undefined
-          ? undefined
-          : entry.position - shown.position;
-    const context = shellContext(document);
-    const url = new URL(window.location.href);
-    // Pending cross-page traversals were already allowed; an unknown or zero delta cannot be rolled back.
-    if (!pending && delta && context && inScope(url, context)) {
-      const writes = state.writes;
-      const restored = allowsLeave(context.root, url, delta);
-      if (restored) {
-        absorb(event);
-        if (state.writes !== writes) {
-          state.rollback = undefined;
-          console.error(
-            "[@k2b/ssr/nav] A leave check wrote history during Back or Forward; wait for event.restored. Loading the document.",
-          );
-          reportFallback("history", window.location.href);
-          window.location.reload();
-        } else rollback(delta, shown, restored, key);
-        return "nav";
-      }
     }
     claim(event, entry ?? { position: basePosition() });
     return "nav";
