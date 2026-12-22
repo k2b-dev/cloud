@@ -37,13 +37,14 @@ test("Cloud tooltip text and background follow the theme of the page", async () 
       <span style="background:var(--ui-tooltip-surface);color:var(--ui-tooltip-text)">Inbox</span>
       <i style="background:var(--ui-surface-raised);color:var(--ui-text-secondary)"></i>`);
     for (const dark of [false, true]) {
-      const [tip, surface] = await page.evaluate((dark) => {
-        document.documentElement.classList.toggle("dark", dark);
+      await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), dark);
+      await settled(page);
+      const [tip, surface] = await page.evaluate(() => {
         return Array.from(document.querySelectorAll("span, i"), (el) => {
           const { backgroundColor, color } = getComputedStyle(el);
           return [backgroundColor, color];
         });
-      }, dark);
+      });
       expect(tip).toEqual(surface);
     }
   } finally {

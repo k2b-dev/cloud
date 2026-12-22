@@ -877,8 +877,9 @@ test("tip: hovering the button shows its hint above it after a moment; the butto
     // Let the pointer cross the gap to read the preview and move back without dismissing it.
     await page.mouse.move(b.x + b.width / 2, h.y > b.y ? b.y + b.height + 2 : b.y - 2);
     await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    // Keep the pointer over the hint beyond its 150 ms dismissal delay.
     await page.waitForTimeout(250);
-    expect(await tip.isVisible()).toBe(true);
+    await tip.waitFor({ state: "visible" });
     await button.hover();
     await page.keyboard.press("Escape");
     await tip.waitFor({ state: "hidden" });
