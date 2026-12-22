@@ -27,7 +27,6 @@ try {
 
   await Bun.write(join(staging, referenceFile), JSON.stringify(await uiV2Reference()));
   await mkdir(join(staging, "assets"), { recursive: true });
-  await cp(join(root, "agent-skills"), join(staging, "agent-skills"), { recursive: true, force: true });
   await cp(join(root, ".fibel"), join(staging, ".fibel"), { recursive: true, force: true });
   await cp(join(root, "assets"), join(staging, "assets"), { recursive: true, force: true });
 

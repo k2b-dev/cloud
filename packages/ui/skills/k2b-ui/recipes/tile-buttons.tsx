@@ -3,34 +3,34 @@ import { Bar, Inline, Pane, Section, SectionBody, StatusRow, Text, TileButton, W
 import { createSignal, For } from "solid-js";
 
 const places = [
-  { name: "Laden", icon: "building-store", description: "Im Verkaufsraum" },
-  { name: "Lager", icon: "building-warehouse", description: "Zur Abholung" },
-  { name: "Werkstatt", icon: "tools", description: "Zur Reparatur" },
+  { name: "Shop", icon: "building-store", description: "In the showroom" },
+  { name: "Warehouse", icon: "building-warehouse", description: "For pickup" },
+  { name: "Workshop", icon: "tools", description: "For repair" },
 ];
 
 export default function Dispatch() {
-  const [place, setPlace] = createSignal("Laden");
+  const [place, setPlace] = createSignal("Shop");
   const [receipt, setReceipt] = createSignal(true);
   const [photos, setPhotos] = createSignal(false);
   const [report, setReport] = createSignal(false);
   const [preview, setPreview] = createSignal(false);
-  const [result, setResult] = createSignal("Kein Beleg erstellt");
+  const [result, setResult] = createSignal("No document created");
   const summary = (label: string) =>
-    [label, place(), receipt() && "Quittung", photos() && "Fotos", place() === "Werkstatt" && report() && "Prüfbericht"]
+    [label, place(), receipt() && "Receipt", photos() && "Photos", place() === "Workshop" && report() && "Inspection report"]
       .filter(Boolean)
       .join(" · ");
   return (
-    <Workspace head={<Bar start={<Text type="body">Abholung vorbereiten</Text>} />}>
-      <Pane label="Abholung" status={<StatusRow lead={preview() ? summary("Vorschau") : result()} />}>
-        <Section title="Ort">
+    <Workspace head={<Bar start={<Text type="body">Prepare pickup</Text>} />}>
+      <Pane label="Pickup" status={<StatusRow lead={preview() ? summary("Preview") : result()} />}>
+        <Section title="Location">
           <SectionBody>
-            <div role="radiogroup" aria-label="Ort">
+            <div role="radiogroup" aria-label="Location">
               <Inline wrap>
                 <For each={places}>
                   {(item) => (
                     <TileButton
                       type="radio"
-                      name="ort"
+                      name="place"
                       value={item.name}
                       checked={place() === item.name}
                       onChange={setPlace}
@@ -44,41 +44,41 @@ export default function Dispatch() {
             </div>
           </SectionBody>
         </Section>
-        <Section title="Mitschicken">
+        <Section title="Include">
           <Inline wrap>
             <TileButton
               type="checkbox"
               icon="receipt"
-              label="Quittung"
-              description="Als PDF anhängen"
+              label="Receipt"
+              description="Attach as PDF"
               checked={receipt()}
               onChange={setReceipt}
             />
             <TileButton
               type="checkbox"
               icon="photo"
-              label="Fotos"
-              description="Als Bilder anhängen"
+              label="Photos"
+              description="Attach as images"
               checked={photos()}
               onChange={setPhotos}
             />
             <TileButton
               type="checkbox"
               icon="certificate"
-              label="Prüfbericht"
-              description="Nur in der Werkstatt"
-              disabled={place() !== "Werkstatt"}
-              checked={place() === "Werkstatt" && report()}
+              label="Inspection report"
+              description="Only in the workshop"
+              disabled={place() !== "Workshop"}
+              checked={place() === "Workshop" && report()}
               onChange={setReport}
             />
           </Inline>
         </Section>
-        <Section title="Beleg erstellen">
+        <Section title="Create document">
           <Inline wrap>
             <For
               each={[
-                { label: "Rechnung", icon: "file-invoice", description: "Für einen Verkauf" },
-                { label: "Lieferschein", icon: "truck-delivery", description: "Für die Übergabe" },
+                { label: "Invoice", icon: "file-invoice", description: "For a sale" },
+                { label: "Delivery note", icon: "truck-delivery", description: "For the handover" },
               ]}
             >
               {(kind) => (
@@ -93,7 +93,7 @@ export default function Dispatch() {
                 />
               )}
             </For>
-            <TileButton icon="printer" label="Druckvorschau" pressed={preview()} onClick={() => setPreview(!preview())} />
+            <TileButton icon="printer" label="Print preview" pressed={preview()} onClick={() => setPreview(!preview())} />
           </Inline>
         </Section>
       </Pane>

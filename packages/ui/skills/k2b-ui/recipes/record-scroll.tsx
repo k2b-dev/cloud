@@ -4,15 +4,15 @@
 // changes its height. On the phone the head scrolls away whole and no line comes: the way back stays and carries the
 // head's deeds at its end, room for two and "…". A deed or a fact the phone does without is not there
 // (`Button wideOnly`, `Menu wideOnly`, `RecordFact.wideOnly`), and the app keeps it in its "…" or its foot.
-// `paged`: opened from a filtered list of 17, the head pages through it (`RecordHead pager`): "‹ 3 von 17 ›" before the
-// deeds, "3 von 17" back to the list, ← and → as well; the line of the head that scrolled away carries it too.
+// `paged`: opened from a filtered list of 17, the head pages through it (`RecordHead pager`): "‹ 3 of 17 ›" before the
+// deeds, "3 of 17" back to the list, ← and → as well; the line of the head that scrolled away carries it too.
 // `way`: the service request's progress under its facts (`RecordHead steps`), across on a wide screen and down on the phone.
 import { Button, Facts, Menu, Nav, Pane, RecordHead, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
 
 const lists = { done: "#4f46e5" };
 const stacks = [
-  { title: "Zentrale · 14 Geräte", state: "Installiert am 23. Nov.", lists: ["Büro 101", "Büro 102", "Büro 103", "Büro 104"] },
-  { title: "Außenstelle · 11 Geräte", state: "Installation geplant", lists: ["Büro 201", "Büro 202", "Büro 203", "Büro 204"] },
+  { title: "Head office · 14 devices", state: "Installed on 23 Nov", lists: ["Office 101", "Office 102", "Office 103", "Office 104"] },
+  { title: "Branch · 11 devices", state: "Installation planned", lists: ["Office 201", "Office 202", "Office 203", "Office 204"] },
 ];
 
 export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }) {
@@ -20,16 +20,16 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
     <Workspace
       sidebar={
         <Nav
-          title="IT-Service"
+          title="IT support"
           icon="device-tablet"
           groups={[
             {
               label: "Service",
               items: [
-                { label: "Serviceanfragen", icon: "package", current: true, count: 10 },
-                { label: "Abrechnen", icon: "calculator", count: 6 },
-                { label: "Standorte", icon: "list-details", count: 10 },
-                { label: "Geräte", icon: "tag" },
+                { label: "Service requests", icon: "package", current: true, count: 10 },
+                { label: "Bill", icon: "calculator", count: 6 },
+                { label: "Locations", icon: "list-details", count: 10 },
+                { label: "Devices", icon: "tag" },
               ],
             },
           ]}
@@ -39,37 +39,37 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
       <Pane
         detail
         headScrolls
-        label="Serviceanfrage SR-2611-00038"
-        back={{ label: "Serviceanfragen", href: "#serviceanfragen" }}
+        label="Service request SR-2611-00038"
+        back={{ label: "Service requests", href: "#service-requests" }}
         head={
           <RecordHead
             mark={{ icon: "package", color: "#0e7490" }}
-            name="Serviceanfrage SR-2611-00038"
-            meta="Erika Brandl · IT-Team"
+            name="Service request SR-2611-00038"
+            meta="Erika Brandl · IT team"
             facts={[
-              { label: "Stand", value: "In Bearbeitung" },
-              { label: "Voraussichtlich", value: "ca. 612,40 €" },
-              { label: "Standorte", value: "1 von 2 fertig" },
-              // the contract also stands under "Angaben": on the phone the head leaves it out
-              { label: "Vertrag", value: <Text href="#vertrag">VT-2610-00012</Text>, wideOnly: true },
+              { label: "Updated", value: "In progress" },
+              { label: "Expected", value: "approx. €612.40" },
+              { label: "Locations", value: "1 of 2 done" },
+              // the contract also stands under "Details": on the phone the head leaves it out
+              { label: "Contract", value: <Text href="#contract">CT-2610-00012</Text>, wideOnly: true },
             ]}
             steps={
               props.way
                 ? {
-                    label: "Weg der Serviceanfrage SR-2611-00038",
+                    label: "Progress of service request SR-2611-00038",
                     items: [
-                      { label: "Erfasst", meta: "12. Nov.", state: "done" },
-                      { label: "Geplant", meta: "1 von 2 Standorten", state: "partial", share: 1 / 2 },
-                      { label: "Installiert", state: "next" },
-                      { label: "Abgerechnet", state: "next" },
-                      { label: "Bezahlt", state: "next" },
+                      { label: "Recorded", meta: "12 Nov", state: "done" },
+                      { label: "Planned", meta: "1 of 2 locations", state: "partial", share: 1 / 2 },
+                      { label: "Installed", state: "next" },
+                      { label: "Billed", state: "next" },
+                      { label: "Paid", state: "next" },
                     ],
                   }
                 : undefined
             }
             problem={
               <>
-                Einem Gerät fehlt noch der Standort. <Text href="#klaeren">Klären</Text>
+                One device has no location yet. <Text href="#clarify">Resolve</Text>
               </>
             }
             pager={
@@ -77,7 +77,7 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
                 ? {
                     index: 3,
                     total: 17,
-                    list: { href: "#serviceanfragen" },
+                    list: { href: "#service-requests" },
                     prev: { href: "#SR-2611-00037" },
                     next: { href: "#SR-2611-00039" },
                   }
@@ -86,18 +86,18 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
             // in place, not a made element: the line draws its own copy of the deeds
             actions={
               <>
-                <Button icon="printer">Einsatzplan</Button>
-                <Menu label="Weitere Aktionen" items={[{ label: "Stornieren", icon: "x" }]} />
+                <Button icon="printer">Service plan</Button>
+                <Menu label="More actions" items={[{ label: "Cancel", icon: "x" }]} />
               </>
             }
             tabs={
               <Tabs
-                label="Bereiche"
+                label="Sections"
                 items={[
-                  { label: "Übersicht", icon: "layout-grid", current: true },
-                  { label: "Geräte", icon: "tag", count: 25 },
-                  { label: "Abrechnung", icon: "receipt", count: 1 },
-                  { label: "Rückfragen", icon: "arrow-back-up", count: 5 },
+                  { label: "Overview", icon: "layout-grid", current: true },
+                  { label: "Devices", icon: "tag", count: 25 },
+                  { label: "Billing", icon: "receipt", count: 1 },
+                  { label: "Questions", icon: "arrow-back-up", count: 5 },
                 ]}
               />
             }
@@ -105,21 +105,21 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
         }
       >
         {stacks.map((stack) => (
-          <Section title={stack.title} count={stack.lists.length} actions={[{ label: "Einsatzplan", icon: "printer" }]}>
+          <Section title={stack.title} count={stack.lists.length} actions={[{ label: "Service plan", icon: "printer" }]}>
             {stack.lists.map((name) => (
               <Row mark={{ icon: "list", color: lists.done }} lines={[name, stack.state]} href={`#${name}`} />
             ))}
           </Section>
         ))}
-        <Section title="Angaben">
+        <Section title="Details">
           <Facts
             items={[
-              { label: "Erstellt", value: "Do., 12.11.2026, bei uns" },
-              { label: "Vertrag", value: "VT-2610-00012" },
-              { label: "Zahlungsart", value: "Überweisung" },
-              { label: "Kontakt", value: "Erika Brandl, IT-Team" },
-              { label: "Umfang", value: "2 Standorte, 25 Geräte" },
-              { label: "Einsatzorte", value: "Zentrale, Außenstelle" },
+              { label: "Created", value: "Thu, 12 Nov 2026, in person" },
+              { label: "Contract", value: "CT-2610-00012" },
+              { label: "Payment method", value: "Bank transfer" },
+              { label: "Contact", value: "Erika Brandl, IT team" },
+              { label: "Scope", value: "2 locations, 25 devices" },
+              { label: "Service locations", value: "Head office, branch" },
             ]}
           />
         </Section>

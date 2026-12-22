@@ -5,14 +5,18 @@ import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { extname, join, normalize, resolve } from "path";
 import fibelConfig from "../fibel.config";
-import { operationFragment } from "./api/pages";
 import { renderHome } from "./home/render-home";
 import { siteTheme } from "./site-config";
 import { html, config as ssrConfig } from "./ssr";
 import { linkedChartSnapshot, parseGroupRequest } from "./ui/chart-group-data";
+import { stagePath } from "./ui/showcase/ComponentShowcase";
+import { showcases } from "./ui/showcase/components";
+import { sampleLocale } from "./ui/showcase/Live";
+import Stage from "./ui/showcase/Stage.island";
+import { readChoice } from "./ui/showcase/values";
 import RecipeScreen from "./ui/topics/RecipeScreen.island";
 import { isRecipeName, readRecipeTable, recipeLocale, resolveRecipeState } from "./ui/topics/recipes";
-import { DEMO_LOCALE, type V2ScreenName, V2ScreenPage, v2Screens } from "./ui/v2/V2DemoPage";
+import { screensHref } from "./ui/topics/screens";
 import WorkspaceHostDemo from "./ui/WorkspaceHostDemo.island";
 import WorkspaceLevelsDemo from "./ui/WorkspaceLevelsDemo.island";
 
@@ -60,7 +64,7 @@ app.use("*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
   c.header("X-Frame-Options", "SAMEORIGIN");
-  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  c.header("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
 
   if (!c.res.headers.has("Cache-Control")) {
     const contentType = c.res.headers.get("Content-Type") ?? "";
@@ -89,17 +93,9 @@ app.get("/en/api/:file", (c) => {
   return c.redirect(`/en/apps/${match[1]}/api${match[2] ?? ""}${new URL(c.req.url).search}`, 308);
 });
 app.get("/assets/:path{.+}", (c) => serveAsset(c.req.param("path"), c.req.raw));
-// A link to a configured traffic chart predates the index of chart types.
-app.get("/en/ui/chart", (c, next) => {
-  const url = new URL(c.req.url);
-  return ["state", "compare", "area", "points"].some((key) => url.searchParams.has(key))
-    ? c.redirect(`/en/ui/chart/examples${url.search}`, 302)
-    : next();
-});
-app.get("/api/reference/:id", (c) => {
-  const body = operationFragment(c.req.param("id"), c.req.query("op") ?? "");
-  return body ? c.html(body) : c.notFound();
-});
+// The charts once had an index, a gallery and an example page; all of it lives under one topic now.
+app.get("/en/ui/chart", (c) => c.redirect("/en/ui/charts", 302));
+app.get("/en/ui/chart/examples", (c) => c.redirect("/en/ui/charts/line", 302));
 app.get("/api/ui/chart-exploration", (c) => {
   const request = parseGroupRequest(new URL(c.req.url));
   if (!request) return c.json({ error: "Invalid chart filters" }, 400);
@@ -144,21 +140,8 @@ app.get("/en/ui/demo/workspace-host", (c) =>
     styles: ["/assets/generated/cloud-ui.css"],
   }),
 );
-// The v2 demo screens on pages of their own, framed like the Cloud shell; the Fibel pages /en/ui/v2/<name> embed them.
-app.get("/en/ui/v2/screen/:name", (c) => {
-  const name = c.req.param("name");
-  // only the screens themselves: a name every object has (`toString`, `__proto__`) is none
-  if (!Object.hasOwn(v2Screens, name)) return c.notFound();
-  const screen = v2Screens[name as V2ScreenName];
-  return html(() => <V2ScreenPage name={name as V2ScreenName} search={new URL(c.req.url).search} />, {
-    title: `${screen.title} — UI v2`,
-    description: screen.description,
-    path: `/en/ui/v2/screen/${name}`,
-    theme: themeFromRequest(c.req.raw),
-    styles: ["/assets/generated/cloud-ui.css"],
-    lang: DEMO_LOCALE,
-  });
-});
+// The app demos are gone; the recipes show the same screens.
+app.get("/en/ui/v2/screen/:name", (c) => c.redirect(screensHref, 301));
 // A recipe of the skill k2b-ui on a page of its own, live; Fibel's Example frames it. `?state=` picks one of its states.
 app.get("/en/ui/v2/recipe/:name", (c) => {
   const name = c.req.param("name");
@@ -172,7 +155,21 @@ app.get("/en/ui/v2/recipe/:name", (c) => {
     theme: themeFromRequest(c.req.raw),
     styles: ["/assets/generated/cloud-ui.css"],
     // the library's own words (and imperative UI such as toasts) follow the language of the recipe's sample text
-    lang: recipeLocale(name),
+    lang: recipeLocale(),
+  });
+});
+// One example in a window of its own: the preview on its component page, and what "Open in a new tab" shows.
+app.get(`${stagePath}/:slug`, (c) => {
+  const slug = c.req.param("slug");
+  if (!Object.hasOwn(showcases, slug)) return c.notFound();
+  const { variant, values } = readChoice(showcases[slug]!, new URL(c.req.url).searchParams);
+  return html(() => <Stage slug={slug} values={values} />, {
+    title: `${variant} · ${slug} — @k2b/ui`,
+    description: showcases[slug]!.lead,
+    path: `${stagePath}/${slug}`,
+    theme: themeFromRequest(c.req.raw),
+    styles: ["/assets/generated/cloud-ui.css", "/assets/ui-showcase.css"],
+    lang: sampleLocale,
   });
 });
 app.mount("/", fibelApp.fetch, { replaceRequest: false });

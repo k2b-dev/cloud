@@ -7,11 +7,11 @@ import { Show } from "solid-js";
 type Source = { id: string; name: string; kind: string; seen: string; state: "ok" | "warn" | "bad" };
 
 const sources: Source[] = [
-  { id: "s1", name: "Lackfabrik Nordhaus", kind: "Webhook", seen: "09:42", state: "ok" },
-  { id: "s2", name: "Holzwerk Brandt", kind: "Abruf alle 5 min", seen: "gestern", state: "bad" },
-  { id: "s3", name: "Spedition Kraus", kind: "Webhook", seen: "08:10", state: "ok" },
+  { id: "s1", name: "Northgate Paints", kind: "Webhook", seen: "09:42", state: "ok" },
+  { id: "s2", name: "Brandt Timber", kind: "Polls every 5 min", seen: "yesterday", state: "bad" },
+  { id: "s3", name: "Kraus Haulage", kind: "Webhook", seen: "08:10", state: "ok" },
 ];
-const stateLabel = { ok: "Aktiv", warn: "Wartet", bad: "Gestört" } as const;
+const stateLabel = { ok: "Active", warn: "Waiting", bad: "Failing" } as const;
 
 type Props = { open?: string | null; loading?: boolean };
 
@@ -20,18 +20,18 @@ export default function SourcesScreen(props: Props) {
   const open = () => (props.loading || props.open === null ? undefined : sources.find((source) => source.id === (props.open ?? "s2")));
   return (
     <Workspace
-      // a detail opens beside the list: the sidebar keeps room for it, and its place shows "Nichts ausgewählt" while none is open
+      // a detail opens beside the list: the sidebar keeps room for it, and its place shows "Nothing selected" while none is open
       detail
       sidebar={
         <Nav
-          primary={{ label: "Neue Quelle", icon: "plus" }}
+          primary={{ label: "New source", icon: "plus" }}
           title="Pulse"
           icon="activity"
           groups={[
             {
               items: [
-                { label: "Quellen", icon: "plug", current: true, count: sources.length },
-                { label: "Ereignisse", icon: "list" },
+                { label: "Sources", icon: "plug", current: true, count: sources.length },
+                { label: "Events", icon: "list" },
               ],
             },
           ]}
@@ -41,32 +41,32 @@ export default function SourcesScreen(props: Props) {
         <Bar
           start={
             <Tabs
-              label="Ansichten"
+              label="Views"
               items={[
-                { label: "Alle", count: 3, current: true },
-                { label: "Gestört", count: 1 },
+                { label: "All", count: 3, current: true },
+                { label: "Failing", count: 1 },
               ]}
             />
           }
         />
       }
-      primary={{ label: "Neue Quelle", icon: "plus" }}
+      primary={{ label: "New source", icon: "plus" }}
     >
       <Pane.Split>
         <Pane
-          label="Quellen"
+          label="Sources"
           width={{ min: 320, default: 400 }}
           status={
             <StatusRow
-              lead={props.loading ? "Wird geladen" : `${sources.length} Quellen`}
-              facts={props.loading ? [] : [{ value: 1, after: "gestört" }]}
+              lead={props.loading ? "Loading" : `${sources.length} sources`}
+              facts={props.loading ? [] : [{ value: 1, after: "failing" }]}
             />
           }
         >
           {props.loading ? (
             <Loading rows={3} lines={2} />
           ) : (
-            <List label="Quellen">
+            <List label="Sources">
               {sources.map((source) => (
                 <Row
                   icon="plug"
@@ -97,22 +97,22 @@ function SourceDetail(props: { source: Source }) {
           start={<Text type="lead">{open.name}</Text>}
           end={
             <>
-              <Button icon="pencil">Bearbeiten</Button>
-              <Button variant="ghost" icon="x" label="Schließen" href="#" />
+              <Button icon="pencil">Edit</Button>
+              <Button variant="ghost" icon="x" label="Close" href="#" />
             </>
           }
         />
       }
     >
-      <Notice tone="bad" title="Antwortet nicht" actions={[{ label: "Erneut prüfen", icon: "refresh" }]}>
-        Seit gestern, 17:20 kommen keine Ereignisse an. Prüfe die Adresse oder den Schlüssel.
+      <Notice tone="bad" title="Not responding" actions={[{ label: "Check again", icon: "refresh" }]}>
+        No events have arrived since yesterday, 17:20. Check the address or the key.
       </Notice>
-      <Section title="Angaben">
+      <Section title="Details">
         <Facts
           items={[
-            { label: "Art", value: open.kind },
+            { label: "Type", value: open.kind },
             {
-              label: "Zustand",
+              label: "Status",
               // a state on its own is a dot and its word; OK asks for nothing and stays grey (a chip with a ground keeps its green)
               value: (
                 <Chip status={open.state === "ok" ? "neutral" : open.state} quiet>
@@ -120,13 +120,13 @@ function SourceDetail(props: { source: Source }) {
                 </Chip>
               ),
             },
-            { label: "Schlüssel", value: "pk_7f3a…c21", copy: "pk_7f3a9be0c21" },
+            { label: "Key", value: "pk_7f3a…c21", copy: "pk_7f3a9be0c21" },
           ]}
         />
       </Section>
-      <Section title="Letzte Ereignisse" count={2} more={{ label: "Alle Ereignisse", href: `/sources/${open.id}/events`, forward: true }}>
-        <Row icon="alert-circle" lines={["Zeitüberschreitung", "nach 30 s"]} time="gestern" />
-        <Row icon="check" lines={["38 Ereignisse angenommen"]} time="Mo." />
+      <Section title="Latest events" count={2} more={{ label: "All events", href: `/sources/${open.id}/events`, forward: true }}>
+        <Row icon="alert-circle" lines={["Timeout", "after 30 s"]} time="yesterday" />
+        <Row icon="check" lines={["38 events accepted"]} time="Mon" />
       </Section>
     </Pane>
   );

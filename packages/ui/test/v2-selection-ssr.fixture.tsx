@@ -1,4 +1,41 @@
-import { Bar, Button, Pane, SelectionBar, StatusRow, Tabs, Text, UnsavedBar, Workspace } from "../src/v2";
+import { createSignal } from "solid-js";
+import {
+  Bar,
+  Button,
+  Field,
+  List,
+  Pane,
+  Row,
+  SelectionBar,
+  SignatureInput,
+  type SignatureValue,
+  StatusRow,
+  Tabs,
+  Text,
+  UnsavedBar,
+  Workspace,
+} from "../src/v2";
+
+export function Touch() {
+  const [picked, select] = createSignal(true);
+  const [signature, sign] = createSignal<SignatureValue | null>(null);
+  return (
+    <Workspace touch={{ menu: { label: "Menu", onClick: () => select(false) } }}>
+      <Pane label="Handover">
+        <List>
+          <Row
+            lines={["Amira Lane", "Team"]}
+            select={{ mode: "row", selected: picked(), onChange: select }}
+            end={<Button icon="chevron-right" variant="ghost" label="Details" onClick={() => {}} />}
+          />
+        </List>
+        <Field label="Signature" required>
+          <SignatureInput value={signature()} onChange={sign} />
+        </Field>
+      </Pane>
+    </Workspace>
+  );
+}
 
 /** A pane that is dirty and has entries chosen as the page loads; the SelectionBar comes before the UnsavedBar. */
 export const Fixture = () => (

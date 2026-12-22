@@ -1,5 +1,5 @@
 import { hydrate } from "solid-js/web";
-import { Chosen, Fixture, Joined } from "./v2-selection-ssr.fixture";
+import { Chosen, Fixture, Joined, Touch } from "./v2-selection-ssr.fixture";
 
 declare global {
   interface Window {
@@ -12,5 +12,6 @@ declare global {
 }
 const root = document.getElementById("root");
 if (!root) throw new Error("selection-ssr: #root is missing");
-hydrate(() => (window.__k2SelJoined === true ? <Joined /> : window.__k2SelChosen === true ? <Chosen /> : <Fixture />), root);
+const Current = root.hasAttribute("data-touch") ? Touch : window.__k2SelJoined ? Joined : window.__k2SelChosen ? Chosen : Fixture;
+hydrate(() => <Current />, root);
 window.__k2Hydrated = true;

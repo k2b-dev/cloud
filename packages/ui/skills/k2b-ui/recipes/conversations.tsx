@@ -1,7 +1,7 @@
-// Recipe: conversations in the sidebar (a messenger). The `Nav` holds the app's name with "Neuer Chat" as an icon
+// Recipe: conversations in the sidebar (a messenger). The `Nav` holds the app's name with "New chat" as an icon
 // button at its end, the search, the filters as entries, then the conversations as the app's own rows (`list`), which
 // scroll on their own above the foot. The open conversation is the detail beside it: two columns, no list pane and no
-// head bar of their own. On the phone the list with its search is the page (`phone: "page"`) and "Neuer Chat" floats.
+// head bar of their own. On the phone the list with its search is the page (`phone: "page"`) and "New chat" floats.
 // `searched`: the list holds what matches the search, its hits marked (`Hit`).
 import { Avatar, Bar, Button, Canvas, Hit, Input, List, Nav, Notice, Pane, RecordHead, Row, Text, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
@@ -9,20 +9,20 @@ import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js"
 type Conversation = { id: string; name: string; line: string; time: string; unread?: number };
 
 const conversations: Conversation[] = [
-  { id: "werkstatt", name: "Werkstatt Nord", line: "Lena: Kannst du die Fotos an den Lieferanten schicken?", time: "11:53", unread: 2 },
-  { id: "lieferung", name: "Lieferung KW 49", line: "Nora: Abholung Montag um 7, Rampe 3.", time: "11:57" },
-  { id: "nora", name: "Nora Weber", line: "Die Rechnung listet 12 Stühle, bestellt waren 10.", time: "11:45", unread: 3 },
-  { id: "lena", name: "Lena Hoffmann", line: "Danke! Dann bleibt es bei Donnerstag.", time: "11:09" },
-  { id: "jonas", name: "Jonas Keller", line: "Du: Schon erledigt, sie antworten heute.", time: "10:22", unread: 1 },
-  { id: "messe", name: "Messe Leipzig", line: "Du: Ist die Lieferung angekommen?", time: "08:57" },
-  { id: "mira", name: "Mira Solberg", line: "Kannst du die Fotos an den Lieferanten schicken?", time: "gestern" },
-  { id: "felix", name: "Felix Braun", line: "Danke, dann bleibt es beim Plan.", time: "gestern" },
-  { id: "sara", name: "Sara Yilmaz", line: "Ja, um 7. Zwei Kisten sind beschädigt.", time: "Mo." },
-  { id: "ada", name: "Ada Renz", line: "Du: Schon erledigt.", time: "So." },
+  { id: "workshop", name: "North Workshop", line: "Lena: Can you send the photos to the supplier?", time: "11:53", unread: 2 },
+  { id: "delivery", name: "Delivery, week 49", line: "Nora: Pickup on Monday at 7, dock 3.", time: "11:57" },
+  { id: "nora", name: "Nora Weber", line: "The invoice lists 12 chairs, but we ordered 10.", time: "11:45", unread: 3 },
+  { id: "lena", name: "Lena Hoffmann", line: "Thanks! Then we'll keep Thursday.", time: "11:09" },
+  { id: "jonas", name: "Jonas Keller", line: "You: Already done, they'll reply today.", time: "10:22", unread: 1 },
+  { id: "trade-fair", name: "Leeds trade fair", line: "You: Has the delivery arrived?", time: "08:57" },
+  { id: "mira", name: "Mira Solberg", line: "Can you send the photos to the supplier?", time: "yesterday" },
+  { id: "felix", name: "Felix Braun", line: "Thanks, then the plan stands.", time: "yesterday" },
+  { id: "sara", name: "Sara Yilmaz", line: "Yes, at 7. Two crates are damaged.", time: "Mon" },
+  { id: "ada", name: "Ada Renz", line: "You: Already done.", time: "Sun" },
 ];
 
 const nora = "nora";
-const newChat = { label: "Neuer Chat", icon: "message-plus", href: "/chat/new" };
+const newChat = { label: "New chat", icon: "message-plus", href: "/chat/new" };
 
 // k2b-ui gap: v2 exports no Thread, Message/bubble, VirtualFeed or Composer. Canvas owns this bounded drawing;
 // Avatar, Text, Notice and Input keep their real APIs. No new library part or invented prop is implied.
@@ -79,40 +79,40 @@ function ConversationThread(props: { composer: JSX.Element; replies: readonly st
           start={
             <>
               <Button variant="ghost" icon="chevron-left" label="Chats" href="/chat" />
-              <RecordHead name="Nora Weber" avatar={{ name: "Nora Weber" }} ids={[{ value: "Einkauf" }]} />
+              <RecordHead name="Nora Weber" avatar={{ name: "Nora Weber" }} ids={[{ value: "Purchasing" }]} />
             </>
           }
         />
       </div>
-      <div class="history" data-v2="Thread" role="region" aria-label="Nachrichten" tabIndex={0} ref={scroll}>
+      <div class="history" data-v2="Thread" role="region" aria-label="Messages" tabIndex={0} ref={scroll}>
         <div class="entries" ref={entries}>
           <div class="day">
-            <Text type="meta">1. Dezember 2026</Text>
+            <Text type="meta">1 December 2026</Text>
           </div>
           <For
             each={[
-              "Morgen kommt die Lieferung. Kannst du die Stückzahl prüfen?",
-              "Ja, ich zähle die Stühle bei der Annahme.",
-              "Die Bestellung umfasst zehn Stück, die Liste liegt im Lager.",
-              "Danke. Ich gleiche sie mit dem Lieferschein ab.",
-              "Bitte halte auch Schäden mit Fotos fest, bevor wir auspacken.",
-              "Mache ich. Die Kamera liegt schon an der Rampe bereit.",
+              "The delivery arrives tomorrow. Can you check the quantity?",
+              "Yes, I'll count the chairs when they come in.",
+              "We ordered ten. The list is in the warehouse.",
+              "Thanks. I'll compare it with the delivery note.",
+              "Please take photos of any damage before we unpack.",
+              "Will do. The camera is already at the dock.",
             ]}
           >
             {(text, index) => <ChatMessage own={index() % 2 === 1} time={`16:${10 + index() * 5}`} text={text} />}
           </For>
           <div class="day">
-            <Text type="meta">2. Dezember 2026</Text>
+            <Text type="meta">2 December 2026</Text>
           </div>
-          <ChatMessage time="11:02" text="Die Lieferung ist da, zwei Kisten sind beschädigt." />
+          <ChatMessage time="11:02" text="The delivery is here. Two crates are damaged." />
           <div class="event">
-            <Text type="meta">11:05 · Mira hat übernommen</Text>
+            <Text type="meta">11:05 · Mira took over</Text>
           </div>
-          <Notice tone="note" title="Interne Notiz" meta="Mira · 11:07">
-            Nur für das Team: Die Fotos vor der Rückgabe sichern. Nora sieht diese Notiz nicht.
+          <Notice tone="note" title="Internal note" meta="Mira · 11:07">
+            For the team only: save the photos before the return. Nora can't see this note.
           </Notice>
-          <ChatMessage own time="11:10" text="Ich schicke die Fotos weiter und frage nach Ersatz." />
-          <ChatMessage time="11:45" text="Die Rechnung listet 12 Stühle, bestellt waren 10. Ich bitte um Korrektur." />
+          <ChatMessage own time="11:10" text="I'll forward the photos and ask for replacements." />
+          <ChatMessage time="11:45" text="The invoice lists 12 chairs, but we ordered 10. Please correct it." />
           <For each={props.replies}>{(text) => <ChatMessage own time="11:46" text={text} />}</For>
         </div>
       </div>
@@ -168,14 +168,14 @@ function Screen(props: { open?: string; search?: string }) {
         <Nav
           title="Chat"
           icon="messages"
-          search={{ label: "Chats durchsuchen", value: word, onInput: () => undefined }}
+          search={{ label: "Search chats", value: word, onInput: () => undefined }}
           primary={newChat}
           groups={[
             {
               items: [
-                { label: "Ungelesen", icon: "mail", count: 6, href: "/chat?filter=unread" },
-                { label: "Für dich", icon: "at", count: 1, href: "/chat/for-you" },
-                { label: "Kanäle entdecken", icon: "speakerphone", href: "/chat/channels" },
+                { label: "Unread", icon: "mail", count: 6, href: "/chat?filter=unread" },
+                { label: "For you", icon: "at", count: 1, href: "/chat/for-you" },
+                { label: "Browse channels", icon: "speakerphone", href: "/chat/channels" },
               ],
             },
           ]}
@@ -195,14 +195,14 @@ function Screen(props: { open?: string; search?: string }) {
             </List>
           }
           phone="page"
-          foot={[{ label: "Archiv", icon: "archive", href: "/chat/archive" }]}
+          foot={[{ label: "Archive", icon: "archive", href: "/chat/archive" }]}
         />
       }
     >
       <Pane.Split>
         <Show when={props.open}>
           <Pane detail ownHead label="Nora Weber">
-            <Canvas label="Chatverlauf mit Antwort" height="fill">
+            <Canvas label="Chat history with reply" height="fill">
               <ConversationThread
                 replies={replies()}
                 composer={
@@ -210,13 +210,13 @@ function Screen(props: { open?: string; search?: string }) {
                     multiline
                     rows={1}
                     name="reply"
-                    label="Antwort an Nora Weber"
-                    placeholder="Antwort an Nora Weber"
+                    label="Reply to Nora Weber"
+                    placeholder="Reply to Nora Weber"
                     value={draft()}
                     onInput={setDraft}
                     end={
                       <Button variant="primary" icon="send" disabled={!draft().trim()} onClick={send}>
-                        Senden
+                        Send
                       </Button>
                     }
                   />
@@ -235,8 +235,8 @@ export default function Conversations() {
 }
 
 export const states = {
-  // nothing open: on the phone the list with its search is the page, and "Neuer Chat" floats
+  // nothing open: on the phone the list with its search is the page, and "New chat" floats
   list: () => <Screen />,
   // a search: the conversations that match, their hits marked in the name and the last line
-  searched: () => <Screen search="liefer" />,
+  searched: () => <Screen search="deliver" />,
 };

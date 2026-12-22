@@ -1,14 +1,14 @@
 import { defaultPlugins, defineFibel } from "@k2b/fibel";
-import { agentSkillsPlugin, assistantPlugin, imprintPlugin, mcpPlugin, providerFromEnv } from "@k2b/fibel/plugins";
-import { appNavigationPlugin } from "./plugins/app-navigation";
+import { assistantPlugin, imprintPlugin, mcpPlugin, providerFromEnv } from "@k2b/fibel/plugins";
 import { cloudSitePlugin } from "./plugins/cloud-site";
 import { codeBlocksPlugin } from "./plugins/code-blocks";
 import { lessonsPlugin } from "./plugins/lessons";
+import { pageMetadataPlugin } from "./plugins/page-metadata";
 import { apiPages } from "./src/api/pages";
 import { docsPages } from "./src/docs/pages";
 import { siteFooterLinks, siteHeader, siteLocales, siteTheme, siteUrl } from "./src/site-config";
 import { uiPages } from "./src/ui/pages";
-import { uiBranches, uiFolded } from "./src/ui/showcase/collections";
+import { uiFolded } from "./src/ui/showcase/collections";
 
 const assistantPlugins = process.env.FIBEL_AI_MODEL?.trim()
   ? [
@@ -80,16 +80,16 @@ export default defineFibel({
   theme: siteTheme,
   header: siteHeader,
   footerLinks: [...siteFooterLinks],
+  skills: "github.com/k2b-dev/cloud",
   pages: [...docsPages, ...uiPages, ...apiPages],
   plugins: [
-    ...defaultPlugins({ layout: { reader: true, collectionNavigation: "mobile" } }),
+    ...defaultPlugins({ layout: { reader: true, collectionNavigation: "mobile", collapsedSections: uiFolded } }),
     lessonsPlugin(),
     mcpPlugin(),
-    agentSkillsPlugin({ directory: "agent-skills" }),
     ...assistantPlugins,
     imprintPlugin({ url: "https://impressum.k2b.dev" }),
     codeBlocksPlugin(),
     cloudSitePlugin(),
-    appNavigationPlugin({ foldInactive: { ui: uiFolded }, branches: uiBranches }),
+    pageMetadataPlugin(),
   ],
 });

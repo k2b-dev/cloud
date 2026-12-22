@@ -8,30 +8,30 @@ type Props = { loading?: boolean };
 
 export default function PaymentAssign(props: Props) {
   return (
-    <Workspace head={<Bar start={<Text type="body">Zahlung zuordnen</Text>} />}>
-      <Pane label="Zahlung zuordnen">
-        <Section title="Zahlungseingang">
+    <Workspace head={<Bar start={<Text type="body">Match payment</Text>} />}>
+      <Pane label="Match payment">
+        <Section title="Incoming payment">
           <Facts
             fixedLabels
             loading={props.loading}
             items={[
-              { label: "Eingang", value: "28. Nov. 2026" },
-              { label: "Von", value: "Holzhandel Brandt GmbH" },
-              { label: "Verwendung", value: "RE-2611-0038 abzgl. Skonto und Gutschrift GS-2611-0007" },
+              { label: "Received", value: "28 Nov 2026" },
+              { label: "From", value: "Brandt Timber Ltd" },
+              { label: "Reference", value: "IN-2611-0038 less discount and credit note CN-2611-0007" },
             ]}
           />
         </Section>
-        <Section title="Rechnung RE-2611-0038">
+        <Section title="Invoice IN-2611-0038">
           <Facts
             fixedLabels
             loading={props.loading}
             items={[
-              { label: "Rechnungsbetrag", value: "1.190,00 €" },
-              { label: "Skonto 2 %", value: "23,80 €", sign: "−" },
-              { label: "Gutschrift", value: "100,00 €", sign: "−" },
-              { label: "Bankgebühr", value: "4,90 €", sign: "+" },
+              { label: "Invoice amount", value: "€1,190.00" },
+              { label: "Discount 2%", value: "€23.80", sign: "−" },
+              { label: "Credit note", value: "€100.00", sign: "−" },
+              { label: "Bank fee", value: "€4.90", sign: "+" },
             ]}
-            total={{ label: "Zu zahlen", value: "1.071,10 €" }}
+            total={{ label: "To pay", value: "€1,071.10" }}
           />
         </Section>
       </Pane>

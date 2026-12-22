@@ -40,7 +40,7 @@ to tell sections apart.
 
 Visibility is a marker, not a color. When only some people see a section, pass
 `restricted` with the app's words for who sees it, such as "Only with
-permission" or "nur mit Recht". The section shows a lock and these words after
+permission" or "only with permission". The section shows a lock and these words after
 its title and adds them to its accessible name. It combines with any tone and
 keeps the neutral frame by default, so green stays reserved for success.
 

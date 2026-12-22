@@ -10,9 +10,9 @@ export const budgetExamples = [
       block: "budget",
       currency: "EUR",
       items: [
-        { label: "Wareneinkauf", used: 9200, expected: 1800, limit: 15000 },
+        { label: "Purchasing", used: 9200, expected: 1800, limit: 15000 },
         { label: "Marketing", used: 1400, expected: 300, limit: 2000 },
-        { label: "Reisen", used: 900, expected: 300, limit: 1000 },
+        { label: "Travel", used: 900, expected: 300, limit: 1000 },
         { label: "Software", used: 380, limit: 600 },
       ],
     },

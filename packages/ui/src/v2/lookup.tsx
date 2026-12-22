@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, on, onClea
 import { useCoreBehaviorMessages } from "./behavior/core-messages";
 import { useListbox } from "./behavior/lists";
 import { useBehaviorMessages } from "./behavior/messages";
+import { Button } from "./button";
 import { useFilterMessages } from "./filter-messages";
 import type { LookupItem } from "./list-query";
 import { type LookupLoad, useLookupSearch } from "./lookup-search";
@@ -18,7 +19,7 @@ export { type LookupLoad, lookupTiming } from "./lookup-search";
 export type LookupResolve = (values: readonly string[], context: { signal: AbortSignal }) => Promise<readonly LookupItem[]>;
 
 export type LookupProps = {
-  /** The name of what is looked up, such as "Einlieferer"; the search field is named after it. */
+  /** The name of what is looked up, such as "Consignor"; the search field is named after it. */
   label: string;
   /** The chosen codes. */
   value: readonly string[];
@@ -38,7 +39,7 @@ export type LookupProps = {
    * most one code; a choice calls `onChange` with that one.
    */
   single?: boolean;
-  /** Words in the empty search field, such as "Name oder Adresse"; the field keeps its name from `label`. */
+  /** Words in the empty search field, such as "Name or address"; the field keeps its name from `label`. */
   placeholder?: string;
   /** Nothing can be searched or chosen now, such as while its form sends: the field and every entry are locked. */
   disabled?: boolean;
@@ -50,7 +51,8 @@ export type LookupProps = {
  * that takes longer than 150 ms shows three placeholder rows; empty and failed take the same height, so nothing jumps.
  * Its height never shrinks while it is open: a narrower search keeps the room the longer list took, so a sheet or a
  * dialog stays where it is while the person types. The hint about the limit shows only when a search filled it.
- * What is chosen stands on top under "Gewählt" in every state. The list is the ui-sdk listbox (arrows, Home, End,
+ * Selected values appear first. In a touch workspace, use Selected to review them separately.
+ * The list uses the UI SDK listbox (arrows, Home, End,
  * Space, typeahead); Arrow down in the field moves into it, Arrow up from its first entry back.
  */
 export const Lookup = (incoming: LookupProps) => {
@@ -107,7 +109,13 @@ export const Lookup = (incoming: LookupProps) => {
   );
 
   const chosen = createMemo(() => props.value.map((value) => names().get(value) ?? { value, label: value }));
-  const offered = createMemo(() => items().filter((item) => !props.value.includes(item.value)));
+  const [touch, setTouch] = createSignal(false);
+  const [review, setReview] = createSignal(false);
+  // On touch, keep matches where they are while the person checks several.
+  // A separate view makes the whole selection available even during a search.
+  const multiple = () => touch() && !props.single;
+  const reviewing = () => multiple() && review() && chosen().length > 0;
+  const offered = createMemo(() => (multiple() ? items() : items().filter((item) => !props.value.includes(item.value))));
   // the last matches stay while the next search waits and loads, until its placeholders show (150 ms into the load)
   const showList = () => phase() === "done" || ((phase() === "loading" || phase() === "waiting") && !slow() && answered());
 
@@ -117,13 +125,22 @@ export const Lookup = (incoming: LookupProps) => {
     ...(props.single ? { activation: "manual" as const } : {}),
     value: props.single ? (props.value[0] ?? null) : [...props.value],
     loop: false,
-    onValueChange: (value) => props.onChange(Array.isArray(value) ? value : value ? [value] : []),
+    onValueChange: (value) => {
+      const next = Array.isArray(value) ? value : value ? [value] : [];
+      if (!next.length && reviewing()) {
+        setReview(false);
+        field?.focus({ preventScroll: true });
+      }
+      props.onChange(next);
+    },
   }));
 
   const [listId, setListId] = createSignal<string>();
   // a listbox is there only while it holds options; the matches' head stays in sight in every state
-  const offeredShown = () => showList() && offered().length > 0;
-  const hasOptions = () => chosen().length > 0 || offeredShown();
+  const offeredShown = () => !reviewing() && showList() && offered().length > 0;
+  const hasChosen = () => chosen().length > 0 && (!multiple() || reviewing());
+  const hasOptions = () => hasChosen() || offeredShown();
+  const allChosen = () => phase() === "done" && items().length > 0 && offered().length === 0;
   const heading = () => (loadedFor() && showList() ? t().resultsFor({ query: loadedFor() }) : t().results);
   // core names a group by its label through the group's id, which a label is handed here (no renderer context does it)
   const chosenGroup = createUniqueId();
@@ -140,6 +157,7 @@ export const Lookup = (incoming: LookupProps) => {
   let root: HTMLDivElement | undefined;
   const [floor, setFloor] = createSignal(0);
   onMount(() => {
+    setTouch(!!root?.closest(".k2-ws[data-k2-touch]"));
     if (!root || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       const height = root?.getBoundingClientRect().height ?? 0;
@@ -149,6 +167,7 @@ export const Lookup = (incoming: LookupProps) => {
     onCleanup(() => observer.disconnect());
   });
   const announcement = () => {
+    if (reviewing() || allChosen()) return t().selected({ count: chosen().length });
     if (phase() === "loading" && slow()) return shared().loading;
     if (phase() !== "done") return "";
     return offered().length ? said().listResults({ count: offered().length }) : said().listEmpty;
@@ -215,7 +234,10 @@ export const Lookup = (incoming: LookupProps) => {
           spellcheck={false}
           disabled={props.disabled}
           value={query()}
-          onInput={(event) => search(event.currentTarget.value)}
+          onInput={(event) => {
+            setReview(false);
+            search(event.currentTarget.value);
+          }}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown") {
               event.preventDefault();
@@ -224,6 +246,11 @@ export const Lookup = (incoming: LookupProps) => {
           }}
         />
       </div>
+      <Show when={multiple() && chosen().length > 0}>
+        <Button pressed={reviewing()} disabled={props.disabled} onClick={() => setReview(!reviewing())}>
+          {t().selected({ count: chosen().length })}
+        </Button>
+      </Show>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys come up from the listbox's options; the box takes no focus. */}
       <div
         ref={box}
@@ -258,7 +285,7 @@ export const Lookup = (incoming: LookupProps) => {
             aria-label={props.label}
             aria-busy={phase() === "loading" ? "true" : undefined}
           >
-            <Show when={chosen().length > 0}>
+            <Show when={hasChosen()}>
               <list.Group class="k2-opt-group" id={chosenGroup}>
                 <list.GroupLabel class="k2-opt-head" id={chosenGroup} group={chosenGroup}>
                   {t().chosen}
@@ -269,9 +296,11 @@ export const Lookup = (incoming: LookupProps) => {
             <Show
               when={offeredShown()}
               fallback={
-                <div class="k2-opt-head" aria-hidden="true">
-                  {heading()}
-                </div>
+                <Show when={!reviewing() && !allChosen()}>
+                  <div class="k2-opt-head" aria-hidden="true">
+                    {heading()}
+                  </div>
+                </Show>
               }
             >
               <list.Group class="k2-opt-group" id={offeredGroup}>
@@ -283,7 +312,7 @@ export const Lookup = (incoming: LookupProps) => {
             </Show>
           </list.Root>
         </Show>
-        <Show when={!offeredShown()}>
+        <Show when={!offeredShown() && !reviewing() && !allChosen()}>
           <div class="k2-lookup-state">
             <Show when={phase() === "error"}>
               <Failed text={t().loadFailed} onRetry={() => run(query().trim())} />
@@ -301,7 +330,7 @@ export const Lookup = (incoming: LookupProps) => {
           </div>
         </Show>
       </div>
-      <Show when={full()}>
+      <Show when={full() && !reviewing()}>
         <p class="k2-lookup-hint">{t().limitHint({ limit: limit() })}</p>
       </Show>
       <span class="k2-hidden-text" aria-live="polite">

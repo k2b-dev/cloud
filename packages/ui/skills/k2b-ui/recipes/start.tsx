@@ -9,32 +9,32 @@ const APP = "#ca8a04";
 const notebooks: Tile[] = [
   {
     icon: "plus",
-    title: "Leeres Notizbuch",
-    meta: "1 Seite",
+    title: "Blank notebook",
+    meta: "1 page",
     color: APP,
-    preview: { page: { title: "Willkommen!", text: "Deine erste Notiz. Schreib los, Markdown geht auch." } },
+    preview: { page: { title: "Welcome!", text: "Your first note. Just start writing, Markdown works too." } },
     onOpen: () => undefined,
   },
   {
     icon: "calendar-stats",
-    title: "Tagebuch",
-    meta: "6 Seiten",
+    title: "Journal",
+    meta: "6 pages",
     color: APP,
-    preview: { page: { title: "Tagebuch", text: "Beginne hier. Schreibe täglich eine kurze Notiz." } },
+    preview: { page: { title: "Journal", text: "Start here. Write a short note every day." } },
     onOpen: () => undefined,
   },
   {
     icon: "tools-kitchen-2",
-    title: "Rezepte und Vorräte",
-    meta: "6 Seiten",
+    title: "Recipes and supplies",
+    meta: "6 pages",
     color: APP,
     preview: {
       table: {
-        columns: ["Zutat", { label: "Menge", align: "end" }, "Einheit"],
+        columns: ["Ingredient", { label: "Quantity", align: "end" }, "Unit"],
         rows: [
-          ["Zwiebel", "1,2", "kg"],
-          ["Eier", "8", "Stück"],
-          ["Mehl", "1,5", "kg"],
+          ["Onion", "1.2", "kg"],
+          ["Eggs", "8", "pcs"],
+          ["Flour", "1.5", "kg"],
         ],
       },
     },
@@ -42,16 +42,16 @@ const notebooks: Tile[] = [
   },
   {
     icon: "books",
-    title: "Leseliste",
-    meta: "4 Seiten",
+    title: "Reading list",
+    meta: "4 pages",
     color: APP,
     preview: {
       table: {
-        columns: ["Titel", "Status"],
+        columns: ["Title", "Status"],
         rows: [
-          ["Momo", "Lese ich"],
-          ["Faust", "Gelesen"],
-          ["Altes Land", "Gelesen"],
+          ["Momo", "Reading"],
+          ["Emma", "Read"],
+          ["Heidi", "Read"],
         ],
       },
     },
@@ -62,19 +62,19 @@ const notebooks: Tile[] = [
 const GRIDS = "#0d9488";
 const bases: Tile[] = [
   // the empty way stays neutral; a thing with a colour (a template) shows its symbol on its tint
-  { icon: "plus", title: "Leere Base", meta: "Noch ohne Tabellen", preview: { icon: "plus" }, onOpen: () => undefined },
+  { icon: "plus", title: "Blank base", meta: "No tables yet", preview: { icon: "plus" }, onOpen: () => undefined },
   {
     icon: "wallet",
-    title: "Private Finanzen",
-    meta: "5 Tabellen",
+    title: "Personal finances",
+    meta: "5 tables",
     color: GRIDS,
     preview: {
       table: {
-        columns: ["Datum", { label: "Betrag", align: "end" }, "Text"],
+        columns: ["Date", { label: "Amount", align: "end" }, "Text"],
         rows: [
-          ["03.11.", "−980,00", "Miete"],
-          ["05.11.", "2.640,00", "Gehalt"],
-          ["08.11.", "−64,20", "Strom"],
+          ["3 Nov", "−980.00", "Rent"],
+          ["5 Nov", "2,640.00", "Salary"],
+          ["8 Nov", "−64.20", "Electricity"],
         ],
       },
     },
@@ -82,16 +82,16 @@ const bases: Tile[] = [
   },
   {
     icon: "box",
-    title: "Inventar",
-    meta: "6 Tabellen",
+    title: "Inventory",
+    meta: "6 tables",
     color: GRIDS,
     preview: {
       table: {
-        columns: ["Ding", "Ort", "Status"],
+        columns: ["Item", "Location", "Status"],
         rows: [
-          ["Kamera", "Regal 2", "Verliehen"],
-          ["Mikrofon", "Regal 1", "Da"],
-          ["Stativ", "Kiste 4", "Da"],
+          ["Camera", "Shelf 2", "Lent out"],
+          ["Headset", "Shelf 1", "Here"],
+          ["Tripod", "Box 4", "Here"],
         ],
       },
     },
@@ -99,16 +99,16 @@ const bases: Tile[] = [
   },
   {
     icon: "receipt",
-    title: "Rechnungswesen",
-    meta: "3 Tabellen",
+    title: "Accounting",
+    meta: "3 tables",
     color: GRIDS,
     preview: {
       table: {
-        columns: ["Nr.", { label: "Betrag", align: "end" }, "Kunde"],
+        columns: ["No.", { label: "Amount", align: "end" }, "Customer"],
         rows: [
-          ["041", "1.240,00", "Brandt"],
-          ["042", "380,00", "Oswald"],
-          ["043", "96,00", "Lindqvist"],
+          ["041", "1,240.00", "Brandt"],
+          ["042", "380.00", "Oswald"],
+          ["043", "96.00", "Lindqvist"],
         ],
       },
     },
@@ -122,12 +122,12 @@ type Props = { app: string; line: string; tiles: readonly Tile[] };
 export default function FirstStart(props: Partial<Props>) {
   return (
     <Workspace>
-      <Pane label={props.app ?? "Notizbücher"} center>
-        <Text type="lead">{props.line ?? "Leg dein erstes Notizbuch an"}</Text>
-        <Tiles variant="card" perRow={4} label="Wege zum Start" items={props.tiles ?? notebooks} />
+      <Pane label={props.app ?? "Notebooks"} center>
+        <Text type="lead">{props.line ?? "Create your first notebook"}</Text>
+        <Tiles variant="card" perRow={4} label="Ways to start" items={props.tiles ?? notebooks} />
         {/* the templates that have no card stay reachable: the dialog that makes it offers them all */}
         <Text type="meta" muted>
-          Weitere Vorlagen stehen beim Anlegen zur Wahl.
+          You can pick from more templates when you create one.
         </Text>
       </Pane>
     </Workspace>
@@ -138,20 +138,20 @@ export default function FirstStart(props: Partial<Props>) {
 // a person still follows (here what is being deleted) in a section under it, in the start block's column.
 const SingleStart = () => (
   <Workspace>
-    <Pane label="Mit Pulse beginnen" center>
-      <Text type="lead">Leg deine erste Basis an</Text>
+    <Pane label="Get started with Pulse" center>
+      <Text type="lead">Create your first base</Text>
       <Inline>
         <Button variant="primary" icon="plus" onClick={() => undefined}>
-          Neue Basis
+          New base
         </Button>
       </Inline>
-      <Section title="Wird gelöscht" count={2}>
-        <List label="Wird gelöscht">
-          <Row mark={{ icon: "activity-heartbeat", color: "#2563eb" }} lines={["Testbasis Herbst"]} />
+      <Section title="Being deleted" count={2}>
+        <List label="Being deleted">
+          <Row mark={{ icon: "activity-heartbeat", color: "#2563eb" }} lines={["Autumn test base"]} />
           <Row
             mark={{ icon: "server", color: "#7c3aed" }}
-            lines={["Altes Lager"]}
-            action={{ label: "Erneut versuchen", icon: "refresh", onClick: () => undefined }}
+            lines={["Old warehouse"]}
+            action={{ label: "Try again", icon: "refresh", onClick: () => undefined }}
           />
         </List>
       </Section>
@@ -161,6 +161,6 @@ const SingleStart = () => (
 
 // The states that Fibel's Example offers beside the default; the recipe test renders each one as well.
 export const states = {
-  grids: () => <FirstStart app="Grids" line="Leg deine erste Base an" tiles={bases} />,
+  grids: () => <FirstStart app="Grids" line="Create your first base" tiles={bases} />,
   single: () => <SingleStart />,
 };

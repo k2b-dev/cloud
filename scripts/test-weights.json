@@ -312,7 +312,6 @@
     "@k2b/cloud-app-weather src/frontend/weather-geo.browser.test.ts": 85,
     "@k2b/cloud-docs src/ui/charts-showcase.browser.test.ts": 407.8,
     "@k2b/cloud-docs src/ui/topics/topics.browser.test.ts": 151.6,
-    "@k2b/cloud-docs src/ui/v2/screens.browser.test.ts": 38.1,
     "@k2b/editor src/BubbleMenu.browser.test.ts": 3.2,
     "@k2b/editor src/calendar.browser.test.ts": 4.3,
     "@k2b/editor src/composer-head.browser.test.ts": 1.1,

@@ -16,7 +16,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs go in `links` (after the views, behind one quiet line) with `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else); see [primitives](primitives.md) | `mail.tsx`, `record.tsx` |
 | where a sub-page stands | `Path` in the head `Bar start` | – |
 | the one main statement and key figures | `StatusRow` in `Pane status` | `table.tsx` |
-| an exception in the statement ("1 ohne Zugriff") | `StatusRow marks` with a `Chip status` | – |
+| an exception in the statement ("1 without access") | `StatusRow marks` with a `Chip status` | – |
 | many like records, one per line; a row selected for pairing | `List` of `Row`; a list without a bound: `VirtualList` with `paging`; pairing uses `Row select={{ selected, mode: "tint" }}`: whole-row blue tint, the same quiet divider as every row, no checkbox or border; distinct from `current` (open) and `tick` (done) | `mail.tsx` |
 | a record with a face (a base, a file, a table); an overview of such records with figures, people and a history; the first start of an app without data | `Mark` (`Row mark`, the `color` of a `Nav` item or of a tile); `Tiles variant="card"` (+ `create` for the new one); first start: `Pane center`, `Tiles perRow={4}` with `preview` and `onOpen`; tiles the person arranges (a start page's widgets): `Board` | `overview.tsx`, `start.tsx` |
 | who did what; several people at once (a team, who has access) | `Digest activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
@@ -48,7 +48,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | several short values (domains, addresses), an image, a one-time code; code or a query, drawn by the app, with suggestions | `TagsInput`, `ImageInput`, `CodeInput` in a `Field`; `CodeField` (`line` with `CodeField.Token`, `popup` of `CodeField.Option`s) | `settings.tsx`, `code-field.tsx` |
 | a number on a range, a colour or an icon | `Slider`, `ColorInput` or `IconInput` in a `Field` | `settings.tsx` |
 | stars to rate something (a visit); a given rating shown | `Rating` in a `Field` (`required`, hint, error); `Rating readOnly` | – |
-| a settings page; a field that goes back to its default | `Cells` for the state over `Setting` rows (`was` for an unsaved change); `Field action` or `Setting action` ("Auf Standard zurücksetzen") | `settings-page.tsx`, `settings.tsx` |
+| a settings page; a field that goes back to its default | `Cells` for the state over `Setting` rows (`was` for an unsaved change); `Field action` or `Setting action` ("Reset to default") | `settings-page.tsx`, `settings.tsx` |
 | several categories of settings for one resource | Use `createSettings` with `SettingsDialog` in a window or `SettingsBar` on a page with its own address. | [Settings in a dialog](primitives.md#overlays-dialog-menu-popover-toast) |
 | an answer that opens in place (a question in a FAQ) | `Disclosure` | `settings.tsx` |
 | reading text, an email body, a page of Markdown | `Prose` | `content.tsx`, `mail.tsx` |
@@ -69,7 +69,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a simple search in a head | `HeadSearch` with `label`, `value` and `onInput`. It supplies the icon, keyboard shortcut and hint. For lists with filters, use the search row below the tabs | – |
 | a search beside the filter button | `Input type="search"` in `FilterBar search`, with `statements="below"` | `filtered-table.tsx` |
 | a link that opens in place | `href` plus `onNavigate` on rows, tabs, nav entries, actions, buttons, chips | – |
-| more actions behind "…", or a choice of actions behind a button; a shortcut (⌘ K, Strg + K) | `Menu` with `items` (submenus, ticks, `danger`, one `accent` entry in a palette colour, `keys: menuKeys("mod+d")`); a column's keys ("↑ ↓ Wählen") `StatusRow shortcuts` (not on touch); elsewhere `Kbd keys="mod+k"`; the page's head runs `keyboardPlatformScript` so a Mac shows ⌘ from the first paint | `actions.tsx`, `list-keys.tsx` |
+| more actions behind "…", or a choice of actions behind a button; a shortcut (⌘ K, Ctrl + K) | `Menu` with `items` (submenus, ticks, `danger`, one `accent` entry in a palette colour, `keys: menuKeys("mod+d")`); a column's keys ("↑ ↓ Move") `StatusRow shortcuts` (not on touch); elsewhere `Kbd keys="mod+k"`; the page's head runs `keyboardPlatformScript` so a Mac shows ⌘ from the first paint | `actions.tsx`, `list-keys.tsx` |
 | the same actions on a right-click or a long press on a row | `Menu.Context` around the `Row`, plus a `Menu` in its `end` | `actions.tsx` |
 | a small panel behind a button (a preview, details) | `Popover` with `title` and `content` | `actions.tsx` |
 | a short hint on a button | `Popover tip` around the `Button` | `actions.tsx` |

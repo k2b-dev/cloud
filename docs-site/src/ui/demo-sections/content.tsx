@@ -1140,7 +1140,7 @@ const timelineWeek = (week: number): TimelineItem[] => {
       color: "emerald",
     },
     band("standup", "Daily stand-up", 0, "08:30", "09:00", "emerald"),
-    band("workshop", "Customer workshop", 0, "09:30", "11:00", "cyan", "Room Förde"),
+    band("workshop", "Customer workshop", 0, "09:30", "11:00", "cyan", "Fjord room"),
     band("offer", "Offer review", 0, "10:30", "11:30", "cyan"),
     band("review", "Design review", 0, "13:00", "13:45", "emerald"),
     task("slides", "Release planning slides", 0, "15:30", "red"),
@@ -1353,7 +1353,7 @@ const chatShowcase: Omit<ChatEntry, "id" | "at">[] = [
     attachments: [
       {
         kind: "file",
-        name: "Testplan_Sign-in_v3.pdf",
+        name: "Sign-in_test_plan_v3.pdf",
         detail: "PDF · 412 KB",
         mediaType: "application/pdf",
         href: "https://example.com/testplan.pdf",
@@ -2657,14 +2657,14 @@ const demos: DemoSection = {
         id="match-text"
         chip={{ kind: "component", name: "MatchText", from: "@k2b/ui" }}
         description="A search result's name and folder path with their matches."
-        code={`<MatchText text="Rechnung Oktober.pdf" ranges={[[0, 8]]} />
-<span class="text-dimmed"><MatchText text="Kunden/Bäckerei Sonnenschein" ranges={[[0, 6]]} /></span>`}
+        code={`<MatchText text="October invoice.pdf" ranges={[[0, 7]]} />
+<span class="text-dimmed"><MatchText text="Customers/Sunshine Bakery" ranges={[[0, 9]]} /></span>`}
       >
         <p>
-          <MatchText text="Rechnung Oktober.pdf" ranges={[[0, 8]]} />
+          <MatchText text="October invoice.pdf" ranges={[[0, 7]]} />
         </p>
         <p class="text-sm text-dimmed">
-          <MatchText text="Kunden/Bäckerei Sonnenschein" ranges={[[0, 6]]} />
+          <MatchText text="Customers/Sunshine Bakery" ranges={[[0, 9]]} />
         </p>
       </DemoCard>
     </DemoGrid>

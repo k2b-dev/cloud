@@ -8,7 +8,7 @@ import type {} from "../../test/v2-recipes.entry";
 import { measureV2Layout } from "./testing";
 
 // A foot for the phone only (`Pane footPhoneOnly`) on the skill's recipe form-head-action.tsx, in Chromium and WebKit:
-// on a wide screen "Speichern" stands in the head (`Button wideOnly`) and the foot is not drawn, so the workspace keeps
+// on a wide screen "Save" stands in the head (`Button wideOnly`) and the foot is not drawn, so the workspace keeps
 // no room or stack for it; on the phone the foot stands fixed at the bottom and the head's buttons give way. Each width
 // shows the action once, also right after the window crosses 1024 px, because the stylesheet alone chooses.
 
@@ -35,7 +35,7 @@ const open = async (width: number, run: (page: Page) => Promise<void>) => {
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({ content: `window.__recipe = ${JSON.stringify({ name: "form-head-action.tsx" })};` });
     await page.addScriptTag({ content: bundle });
@@ -49,16 +49,16 @@ const open = async (width: number, run: (page: Page) => Promise<void>) => {
   }
 };
 
-/** Where "Speichern" shows, the foot's box and place, and what the workspace keeps for a fixed foot. */
+/** Where "Save" shows, the foot's box and place, and what the workspace keeps for a fixed foot. */
 const read = (page: Page) =>
   page.evaluate(() => {
     const foot = document.querySelector<HTMLElement>('[data-slot="foot"]')!;
     const box = foot.getBoundingClientRect();
     const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
     const shown = (button: Element) => button.checkVisibility() && button.getBoundingClientRect().width > 0;
-    const saves = [...document.querySelectorAll(".k2-btn")].filter((button) => button.textContent?.trim() === "Speichern");
+    const saves = [...document.querySelectorAll(".k2-btn")].filter((button) => button.textContent?.trim() === "Save");
     return {
-      // where each "Speichern" shows: in the page's head or in the foot
+      // where each "Save" shows: in the page's head or in the foot
       saves: saves.filter(shown).map((button) => (foot.contains(button) ? "foot" : "head")),
       // the same for assistive technology, which reads what is drawn
       named: saves.filter((button) => button.checkVisibility()).length,
@@ -78,7 +78,7 @@ const firstFrame = (page: Page) =>
         requestAnimationFrame(() => {
           const foot = document.querySelector<HTMLElement>('[data-slot="foot"]')!;
           const saves = [...document.querySelectorAll(".k2-btn")].filter(
-            (button) => button.textContent?.trim() === "Speichern" && button.checkVisibility(),
+            (button) => button.textContent?.trim() === "Save" && button.checkVisibility(),
           );
           done({ saves: saves.map((button) => (foot.contains(button) ? "foot" : "head")), position: getComputedStyle(foot).position });
         }),

@@ -992,9 +992,11 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.k2-ui .k2-pane > .k2-scroll:where(:not(.k2-ws[data-k2-touch] *)) {
   scrollbar-width: none;
 }
-.k2-ui .k2-pane > .k2-scroll::-webkit-scrollbar {
+.k2-ui .k2-pane > .k2-scroll:where(:not(.k2-ws[data-k2-touch] *))::-webkit-scrollbar {
   display: none;
 }
 /* A pane's foot (`Pane foot`): the buttons that end its form, the main one last, as in a dialog's foot (its height). On
@@ -6165,7 +6167,7 @@
   font-size: var(--k2-row-face-type, 9px);
 }
 /* A product's picture opens the row. Its always-visible selection box has its own 44 px target beside it. */
-.k2-ui .k2-table-phone .k2-row[data-select][data-mark] > .k2-row-lead {
+.k2-ui .k2-table-phone .k2-row[data-select][data-mark]:where(:not([data-select-row])) > .k2-row-lead {
   display: flex;
   flex-direction: row-reverse;
   gap: 16px;
@@ -6173,7 +6175,7 @@
 .k2-ui .k2-table-phone .k2-row[data-select] > .k2-row-lead > .k2-mk {
   opacity: 1;
 }
-.k2-ui .k2-table-phone .k2-row[data-select][data-mark] > .k2-row-lead > .k2-mark > .k2-mark-input {
+.k2-ui .k2-table-phone .k2-row[data-select][data-mark]:where(:not([data-select-row])) > .k2-row-lead > .k2-mark > .k2-mark-input {
   inset: auto;
   inset-inline-start: -12px;
   inset-block-start: calc(50% - 22px);
@@ -15288,10 +15290,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .k2-ui :is(.k2-lightbox, .k2-lightbox-image) {
-    transition: none;
-  }
-  .k2-ui .k2-lightbox[open]::backdrop {
+  .k2-ui .k2-lightbox[open],
+  .k2-ui .k2-lightbox[open]::backdrop,
+  .k2-ui .k2-lightbox-image {
     transition: none;
   }
 }
@@ -16560,6 +16561,19 @@
     background: var(--k2-bar-ink);
     color: var(--k2-bar-bg);
   }
+  /* Keep the same quiet fill on all touch actions, including the primary and the overflow trigger. */
+  :scope.k2-selbar:is([data-k2-touch] *) .k2-btn.k2-btn.k2-btn {
+    border-color: transparent;
+    border-radius: var(--k2-selbar-radius);
+    background: color-mix(in srgb, var(--k2-bar-bg) 86%, #000000);
+    color: var(--k2-bar-ink);
+  }
+  :scope.k2-selbar:is([data-k2-touch] *) .k2-btn.k2-btn.k2-btn:not(:disabled, [aria-disabled="true"]):hover {
+    background: color-mix(in srgb, var(--k2-bar-bg) 76%, #000000);
+  }
+  :scope.k2-selbar:is([data-k2-touch] *) .k2-btn.k2-btn.k2-btn:not(:disabled, [aria-disabled="true"]):active {
+    background: color-mix(in srgb, var(--k2-bar-bg) 66%, #000000);
+  }
   :scope .k2-btn.k2-btn.k2-btn:focus-visible {
     box-shadow: 0 0 0 2px var(--k2-bar-bg), 0 0 0 4px var(--k2-bar-ink);
   }
@@ -16855,7 +16869,7 @@
 }
 .k2-ui .k2-selbar-acts {
   display: flex;
-  gap: 2px;
+  gap: inherit;
   min-width: 0;
 }
 /* without an action in sight the line before the actions goes too, so no empty room stands between it and "…" (on the
@@ -22219,5 +22233,850 @@
   .k2-ui .k2-settings-layout > .k2-settings-actions:has(button),
   .k2-ui .k2-settings-layout > .k2-settings-review {
     padding: 8px 16px;
+  }
+}
+
+/* Workspace touch is local. A connected mouse or a turn to landscape never changes the
+   contract. Native overlay scrollbars give a short position hint under a finger. */
+.k2-ui .k2-ws[data-k2-touch] {
+  --k2-h-control: 48px;
+  --k2-h-control-small: 48px;
+  --k2-h-block: 56px;
+  --k2-h-status: 64px;
+  --k2-h-head: 64px;
+  --k2-t-body: 400 16px/24px var(--k2-font);
+  --k2-t-row: 400 16px/22px var(--k2-font);
+  --k2-touch-floor: 0px;
+  --k2-touch-top: 0px;
+  --k2-touch-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  --k2-touch-room: calc(76px + var(--k2-touch-bottom));
+  --k2-nav-room: 0px;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) var(--k2-touch-floor, 0px) env(safe-area-inset-left, 0px);
+  border: 0;
+  border-radius: 0;
+}
+.k2-ui .k2-ws[data-dock="one"] {
+  --k2-nav-room: 64px;
+}
+.k2-ui .k2-ws[data-dock="two"] {
+  --k2-nav-room: 124px;
+}
+.k2-ui .k2-ws[data-k2-touch] :is(.k2-btn, .k2-disc-head, .k2-state-inline) {
+  min-height: 48px;
+  min-width: 48px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-seg:not([data-compact]) {
+  height: 54px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-seg:not([data-compact]) > .k2-seg-item {
+  min-width: 48px;
+  justify-content: center;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-tile-media > .k2-mk > .k2-mk-kind {
+  border-radius: var(--k2-r-round);
+  padding: 3px 8px;
+  min-width: 28px;
+  text-align: center;
+  background: var(--k2-app-text);
+  color: var(--k2-surface);
+  font: var(--k2-t-row);
+  font-weight: 600;
+}
+/* The search field itself receives the tap. Its transparent border takes a pixel on each side. */
+.k2-ui .k2-ws[data-k2-touch] [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) {
+  width: 50px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-input:not([data-search], [data-multiline]) {
+  min-height: 50px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-input[data-search] > input {
+  min-height: 48px;
+}
+.k2-ui .k2-ws[data-k2-touch] :is(.k2-input, .k2-input > input, .k2-input > textarea, .k2-search input, .k2-menu-item) {
+  font-size: 16px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-menu-item {
+  min-height: 48px;
+}
+.k2-ui :is(.k2-touch-nav, .k2-touch-action) {
+  position: absolute;
+  z-index: 4;
+  bottom: calc(var(--k2-touch-bottom) + var(--k2-touch-floor, 0px));
+  display: flex;
+  gap: 8px;
+}
+.k2-ui .k2-touch-nav {
+  left: calc(12px + env(safe-area-inset-left, 0px));
+}
+.k2-ui .k2-touch-action {
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  max-width: calc(100% - var(--k2-nav-room) - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+}
+.k2-ui .k2-touch-nav > .k2-btn,
+.k2-ui .k2-touch-action > .k2-btn {
+  height: 52px;
+  border-radius: var(--k2-r-round);
+  box-shadow: var(--k2-float);
+  font-size: 16px;
+}
+.k2-ui .k2-touch-nav > .k2-btn[data-icon-only] {
+  width: 52px;
+  border: var(--k2-hairline);
+  background: var(--k2-surface);
+}
+.k2-ui .k2-touch-action > .k2-btn {
+  padding-inline: 20px;
+  max-width: 100%;
+}
+.k2-ui .k2-touch-action .k2-btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-ws[data-k2-touch]:has(> .k2-ws-main > .k2-pane > .k2-scroll > .k2-selbar[data-on], > .k2-ws-main > .k2-pane > .k2-scroll > .k2-unsaved) > .k2-touch-action {
+  display: none;
+}
+.k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane {
+  --k2-selbar-room: var(--k2-touch-room);
+}
+.k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll {
+  scroll-padding-bottom: var(--k2-touch-room);
+}
+.k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll:not(:has(> .k2-table-scroll[data-virtual], > .k2-table-scroll[data-grid])) {
+  padding-bottom: var(--k2-touch-room);
+}
+/* A responsive preview gets shorter when a track takes width. Near the fold this
+   can remove the very track that made it fit. Keep the space on pointer devices,
+   as in SettingsDialog. A finger still gets the native overlay. */
+@media (pointer: fine) and (forced-colors: none) {
+  .k2-ui .k2-ws[data-k2-touch] .k2-scroll:has(> .k2-media-split) {
+    scrollbar-gutter: stable;
+  }
+  @supports selector(::-webkit-scrollbar) {
+    .k2-ui .k2-ws[data-k2-touch] .k2-scroll:has(> .k2-media-split) {
+      overflow-y: scroll;
+    }
+  }
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-selbar:not([data-k2-measuring]) {
+  left: auto;
+  right: 12px;
+  bottom: var(--k2-touch-bottom);
+  width: fit-content;
+  max-width: calc(100% - 24px - var(--k2-nav-room));
+  height: auto;
+  min-height: 56px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-selbar {
+  --k2-selbar-button: 48px;
+  --k2-selbar-inset: 4px;
+  --k2-selbar-radius: 12px;
+  gap: var(--k2-selbar-inset);
+  padding: var(--k2-selbar-inset);
+  padding-inline-start: 14px;
+  border-radius: calc(var(--k2-selbar-radius) + var(--k2-selbar-inset));
+}
+/* A trackpad can hover. The workspace still presents the same touch controls. */
+.k2-ui .k2-ws[data-k2-touch] :is(.k2-selbar-sep, .k2-selbar-clear kbd, .k2-actionbar-keys, .k2-mi-meta[data-keys], .k2-kbd, .k2-status-keys, .k2-es-invite-keys) {
+  display: none;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-scroll > .k2-unsaved {
+  bottom: calc(var(--k2-touch-bottom) + 60px);
+}
+@container k2-pane (max-width: 479px) {
+  .k2-ui .k2-ws[data-k2-touch] .k2-selbar {
+    --k2-nav-room: 0px;
+  }
+  .k2-ui .k2-ws[data-k2-touch] .k2-selbar:not([data-k2-measuring]) {
+    bottom: calc(var(--k2-touch-bottom) + 60px);
+    left: 12px;
+    width: auto;
+  }
+  .k2-ui .k2-ws[data-dock] .k2-pane > .k2-scroll:has(> .k2-selbar, > .k2-unsaved) {
+    --k2-touch-room: calc(140px + var(--k2-touch-bottom));
+    --k2-selbar-room: var(--k2-touch-room);
+  }
+}
+
+/* The same native selection input takes the row. Its sibling action stays above it.
+   Giving it a containing block on the row keeps both targets separate at every width. */
+.k2-ui .k2-row[data-select-row] {
+  --k2-box: 1;
+  --k2-box-press: auto;
+  position: relative;
+  isolation: isolate;
+}
+.k2-ui .k2-row[data-select-row] > .k2-row-lead,
+.k2-ui .k2-row[data-select-row] > .k2-row-lead > .k2-mark {
+  position: static;
+}
+.k2-ui .k2-row[data-select-row] > .k2-row-lead > .k2-mark > .k2-mark-input {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+.k2-ui .k2-row[data-select-row] > .k2-row-end {
+  position: relative;
+  z-index: 2;
+  align-self: center;
+  pointer-events: none;
+}
+.k2-ui .k2-row[data-select-row] > .k2-row-end > * {
+  pointer-events: auto;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-list > .k2-row {
+  min-height: 64px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row] > .k2-row-end,
+.k2-ui .k2-ws[data-k2-touch] .k2-row:not([data-time], [data-marks], [data-action]) > .k2-row-end:has(> .k2-btn) {
+  grid-row: 1 / -1;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row > .k2-row-end > .k2-btn:not([data-variant], [data-icon-only]) {
+  color: var(--k2-text);
+  font: var(--k2-t-body);
+  font-weight: 500;
+  padding-inline: 12px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row] > .k2-row-end > .k2-btn[data-icon-only] {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-n100);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-check {
+  width: 22px;
+  height: 22px;
+  margin-block: -1px;
+  border: 2px solid var(--k2-n500);
+  border-radius: var(--k2-r-mark);
+  background: var(--k2-surface);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-check[data-checked] {
+  color: var(--k2-app-text);
+  border-color: currentColor;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-check > .k2-icon {
+  font-size: 16px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-selected] {
+  background: var(--k2-app-tint);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-touch-press]:not([data-selected]) {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row:is([data-touch-press], [data-selected]),
+.k2-ui .k2-ws[data-k2-touch] .k2-row:has(+ .k2-row:is([data-touch-press], [data-selected])),
+.k2-ui .k2-ws[data-k2-touch] .k2-virtual-item:has(+ .k2-virtual-item > .k2-row:is([data-touch-press], [data-selected])) > .k2-row {
+  border-bottom-color: transparent;
+}
+@media (hover: hover) {
+  .k2-ui .k2-ws[data-k2-touch] .k2-row:is([data-open], [data-select-row]):hover:not([data-selected]) {
+    background: var(--k2-n100);
+  }
+  .k2-ui .k2-ws[data-k2-touch] .k2-row:is([data-open], [data-select-row]):hover,
+  .k2-ui .k2-ws[data-k2-touch] .k2-row:has(+ .k2-row:is([data-open], [data-select-row]):hover),
+  .k2-ui .k2-ws[data-k2-touch] .k2-virtual-item:has(+ .k2-virtual-item > .k2-row:is([data-open], [data-select-row]):hover) > .k2-row {
+    border-bottom-color: transparent;
+  }
+}
+
+/* Center the dialog in the visible area even when the keyboard pans it.
+   The SDK measures the top layer, which can extend beyond the workspace. */
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-presentation="sheet"]) {
+  max-height: calc(var(--visual-viewport-height, 100dvh) - 24px);
+  top: var(--k2-touch-top);
+  bottom: var(--keyboard-inset, var(--k2-touch-floor));
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog[data-presentation="sheet"] {
+  max-height: calc(var(--visual-viewport-height, 100dvh) - 16px);
+  bottom: var(--keyboard-inset, var(--k2-touch-floor));
+}
+/* Keep a single task together on a tablet. Wide dialogs and full-screen stages own their width. */
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-presentation="sheet"], [data-stage], [data-wide], .k2-drawer) {
+  border-radius: 20px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog[data-presentation="sheet"]:not([data-stage], [data-wide], .k2-drawer) {
+  max-width: 480px;
+  margin-inline: auto;
+  border-start-start-radius: 20px;
+  border-start-end-radius: 20px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > .k2-dialog-body {
+  padding-bottom: 8px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog-body > .k2-sec > .k2-sh {
+  min-height: 36px;
+  padding-top: 0;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] > .k2-bar {
+  height: auto;
+  padding-block: 8px var(--k2-edge);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) {
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] .k2-bar-end > .k2-btn:last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) .k2-dialog-title {
+  font: var(--k2-t-lead);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog .k2-bar-start[data-sign] > .k2-mk {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--k2-r-card);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog .k2-bar-start[data-sign] > .k2-mk > .k2-icon {
+  font-size: 30px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog .k2-dialog-name .k2-dialog-title {
+  font: var(--k2-t-figure);
+  text-wrap: balance;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog .k2-dialog-meta {
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog-body > .k2-facts[data-inline] > .k2-fact-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog-body > .k2-facts[data-inline] > .k2-fact-pair > :is(dt, dd) {
+  font: var(--k2-t-row);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] .k2-bar-end .k2-btn:not([data-icon-only]) {
+  padding-inline: 16px;
+  font: var(--k2-t-body);
+  font-weight: 500;
+}
+@media (max-width: 359px) {
+  .k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] .k2-bar-end .k2-btn:not([data-icon-only]) {
+    padding-inline: 8px;
+  }
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-field-message[data-error],
+.k2-ui .k2-ws[data-k2-touch] .k2-signature-status {
+  font: var(--k2-t-body);
+  font-weight: 500;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-field-message[data-error] > .k2-icon {
+  font-size: 20px;
+  margin-top: 2px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-notice:is([data-tone="warn"], [data-tone="bad"]) {
+  --k2-notice-line: 24px;
+  padding-block: 14px;
+  row-gap: 4px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-notice:is([data-tone="warn"], [data-tone="bad"]):not([data-bare]) {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-notice:is([data-tone="warn"], [data-tone="bad"]) > .k2-icon {
+  font-size: 24px;
+  margin-top: 0;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-notice-title {
+  font: var(--k2-t-lead);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-notice:is([data-tone="warn"], [data-tone="bad"]) .k2-notice-text {
+  font: var(--k2-t-body);
+  color: var(--k2-text);
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-ws[data-k2-touch] .k2-check[data-checked] {
+    color: Highlight;
+  }
+  .k2-ui .k2-ws[data-k2-touch] .k2-row[data-selected] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* Table select.mode="row": the single detail action always shows, also under a mouse.
+   68px is the same step the window of rows uses on both sides of the phone switch. */
+.k2-ui .k2-table[data-select-row] {
+  --k2-h-row: 68px;
+  --k2-h-row2: 68px;
+  --k2-h-row-mark: 68px;
+  --k2-h-columns: 50px;
+}
+.k2-ui .k2-table[data-select-row][data-grid] :is(th, td)[data-select] {
+  width: 56px;
+}
+/* Stretch only an unshared sort target. Filter buttons and resize grips keep their own areas. */
+.k2-ui .k2-table[data-select-row] th:not([data-filter]) > .k2-th-sort:only-child::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.k2-ui .k2-table[data-select-row] :is(col, th, td)[data-row-action] {
+  width: 68px;
+}
+.k2-ui .k2-table[data-select-row][data-grid] > tbody > tr[data-select-row] > td {
+  height: 68px;
+  padding-block: 0;
+  vertical-align: middle;
+  box-shadow: none;
+  border-bottom-color: var(--k2-row-edge, var(--k2-line-subtle));
+}
+.k2-ui .k2-table tr[data-select-row]:not([data-select-unavailable]) {
+  cursor: pointer;
+}
+.k2-ui .k2-table[data-select-row] > tbody > tr[data-select-row] > td[data-row-action] > .k2-btn[data-icon-only] {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto;
+  opacity: 1;
+  pointer-events: auto;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-secondary);
+}
+.k2-ui .k2-table[data-select-row] th[data-select] .k2-mark-input {
+  width: 48px;
+  height: 48px;
+  inset: -14px;
+}
+.k2-ui .k2-table[data-select-row] > tbody > tr[data-selected] > td {
+  background: var(--k2-app-tint);
+}
+.k2-ui .k2-table[data-select-row] > tbody > tr[data-touch-press]:not([data-selected]) > td {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-table[data-select-row] > tbody > tr:is([data-touch-press], [data-selected]),
+.k2-ui .k2-table[data-select-row] > tbody > tr:has(+ tr:is([data-touch-press], [data-selected])) {
+  --k2-row-edge: transparent;
+}
+@media (hover: hover) {
+  .k2-ui .k2-table[data-select-row] > tbody > tr[data-select-row]:hover,
+  .k2-ui .k2-table[data-select-row] > tbody > tr:has(+ tr[data-select-row]:hover) {
+    --k2-row-edge: transparent;
+  }
+}
+.k2-ui .k2-table-phone[data-virtual] .k2-row[data-select-row] {
+  height: 68px;
+  min-height: 68px;
+  padding-block: 0;
+}
+@container k2-pane (min-width: 480px) {
+  .k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll:has(> .k2-table-scroll[data-grid]) {
+    padding-bottom: 0;
+  }
+}
+.k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll > .k2-table-scroll:is([data-grid], [data-virtual]) {
+  padding-bottom: var(--k2-touch-room);
+  scroll-padding-bottom: var(--k2-touch-room);
+}
+/* A portrait or product mark stays beside the box. Selecting it must not change
+   where a person reads the name or hide the picture that identifies it. */
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row] > .k2-row-lead {
+  display: flex;
+  width: max-content;
+  gap: 12px;
+  align-items: center;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row] > .k2-row-lead > :not(.k2-mark) {
+  opacity: 1;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row] > .k2-row-lead > .k2-mark {
+  order: -1;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row][data-end] > .k2-row-l2 {
+  grid-column-end: auto;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-list > .k2-row,
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row],
+.k2-ui .k2-ws[data-k2-touch] .k2-table[data-select-row] > tbody > tr > td {
+  font: var(--k2-t-row);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-lines="2"]:not(.k2-virtual-item *) > .k2-row-l2,
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row] > .k2-row-l2 {
+  font: 400 14px/20px var(--k2-font);
+}
+.k2-ui .k2-ws[data-k2-touch] :is(.k2-touch-nav, .k2-row-end, [data-row-action]) > .k2-btn > .k2-icon {
+  font-size: 22px;
+}
+
+/* A photograph fills the touch workspace. File actions and embedded viewers keep their header. */
+.k2-ui .k2-lightbox[data-touch-gallery] {
+  --k2-gallery-edge: clamp(8px, 1.5vmin, 18px);
+  --k2-gallery-left: max(var(--k2-gallery-edge), env(safe-area-inset-left));
+  --k2-gallery-right: max(var(--k2-gallery-edge), env(safe-area-inset-right));
+  --k2-gallery-top: max(var(--k2-gallery-edge), env(safe-area-inset-top));
+  background: #151718;
+  overscroll-behavior: contain;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-stage {
+  padding: 0;
+  touch-action: none;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-head {
+  inset: var(--k2-gallery-top) var(--k2-gallery-right) auto auto;
+  height: auto;
+  background: transparent;
+  padding: 0;
+  border: none;
+  z-index: 5;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-name,
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-separator {
+  display: none;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-strip {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  padding: var(--k2-gallery-top) var(--k2-gallery-right) 0 var(--k2-gallery-left);
+  background: none;
+  box-shadow: none;
+  border: none;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-strip > * {
+  pointer-events: auto;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-bar {
+  margin-bottom: max(var(--k2-gallery-edge), env(safe-area-inset-bottom));
+}
+.k2-ui .k2-lightbox[data-touch-gallery] :is(.k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-edge, .k2-lightbox-strip > .k2-btn) {
+  height: 48px;
+  background: color-mix(in srgb, var(--k2-surface) 94%, transparent);
+  padding: 0;
+  border: none;
+  border-radius: var(--k2-r-round);
+  box-shadow: var(--k2-float);
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-btn {
+  height: 48px;
+  min-width: 48px;
+  border-radius: var(--k2-r-round);
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-btn:not([data-icon-only]) {
+  padding-inline: 12px;
+  font: var(--k2-t-row);
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-edge {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  width: 48px;
+  font-size: 24px;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-edge[data-direction="previous"] {
+  left: var(--k2-gallery-left);
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-edge[data-direction="next"] {
+  right: var(--k2-gallery-right);
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-thumb {
+  height: 48px;
+  width: 48px;
+  opacity: 1;
+  box-shadow: var(--k2-float);
+  border: 2px solid var(--k2-surface);
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-thumb[aria-current] {
+  border-color: var(--k2-blue);
+  outline: 2px solid var(--k2-surface);
+}
+@container k2-lightbox (width < 600px) {
+  .k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-thumb {
+    display: none;
+  }
+}
+@media (max-height: 480px) {
+  .k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-thumb {
+    display: none;
+  }
+}
+
+/* A location picker in the touch workspace keeps search and confirmation
+   in view. Only the matches scroll, including above a software keyboard. */
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog-body:has(> .k2-lookup:only-child) {
+  overflow: hidden;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog-body > .k2-lookup:only-child {
+  min-height: 0;
+  flex: 1 1 auto;
+  height: min(520px, max(144px, calc(var(--visual-viewport-height, 100dvh) - 200px)));
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  --k2-h-dense: 48px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-lookup > .k2-btn {
+  margin-inline-end: var(--k2-edge);
+  align-self: start;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-lookup > :is(.k2-lookup-body, .k2-lookup-hint) {
+  grid-column: 1 / -1;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-lookup-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog-body > .k2-lookup .k2-lookup-list {
+  max-height: none;
+  flex: none;
+  overflow: visible;
+}
+.k2-ui .k2-ws[data-k2-touch] :is(.k2-opt, .k2-lookup-search) {
+  min-height: 48px;
+  font: var(--k2-t-row);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog > [data-slot="foot"] .k2-actionbar {
+  position: static;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog > [data-slot="foot"] .k2-bar-end {
+  justify-content: flex-end;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-image-button:not([data-ratio="1/1"]) > span[aria-hidden] {
+  inset: auto auto 12px 12px;
+  width: auto;
+  min-width: 44px;
+  height: 44px;
+  padding-inline: 12px;
+  border-radius: var(--k2-r-round);
+  color: var(--k2-text);
+  background: var(--k2-surface);
+  box-shadow: var(--k2-float);
+}
+.k2-ui .k2-ws[data-k2-touch] :is(.k2-opt, .k2-row) .k2-icon {
+  flex-shrink: 0;
+}
+
+.k2-ui .k2-field-required {
+  display: none;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-field-required {
+  display: inline;
+  margin-inline-start: auto;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-signature {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.k2-ui .k2-signature-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.k2-ui .k2-signature-name {
+  font: var(--k2-t-lead);
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-signature-preview {
+  display: block;
+  width: min(100%, 380px);
+  height: 120px;
+  fill: var(--k2-text);
+}
+/* The guide is visual only. Spaces around the actions accept the first contact.
+   Keep the SDK dialog's focus and dismissal, with the whole surface for the pen. */
+.k2-ui .k2-signature .k2-dialog[data-stage][data-presentation] {
+  container: k2-writing / inline-size;
+  position: fixed;
+  inset: 0;
+  width: 100dvw;
+  height: 100dvh;
+  max-height: none;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.k2-ui .k2-signature .k2-dialog[data-stage] .k2-dialog-grip {
+  display: none;
+}
+.k2-ui .k2-signature .k2-dialog[data-stage] > .k2-dialog-body,
+.k2-ui .k2-signature-pad,
+.k2-ui .k2-signature-pad > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.k2-ui .k2-signature-pad::before {
+  content: "";
+  position: absolute;
+  top: 65%;
+  inset-inline: 8%;
+  height: 1px;
+  background: var(--k2-n400);
+}
+.k2-ui .k2-signature-guide {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--k2-muted);
+  font: 600 22px/30px var(--k2-font);
+}
+.k2-ui .k2-signature-guide .k2-icon {
+  font-size: 32px;
+}
+.k2-ui .k2-signature-pad > svg {
+  cursor: crosshair;
+  fill: var(--k2-text);
+}
+.k2-ui .k2-signature-pad > svg path,
+.k2-ui .k2-signature-status {
+  pointer-events: none;
+}
+.k2-ui .k2-signature-status {
+  position: absolute;
+  inset: 72% 16px auto;
+  text-align: center;
+  color: var(--k2-subtle);
+  font: var(--k2-t-body);
+}
+.k2-ui .k2-signature .k2-dialog[data-stage] > [data-slot] {
+  display: block;
+  position: relative;
+  z-index: 1;
+  border: none;
+  pointer-events: none;
+}
+.k2-ui .k2-signature .k2-dialog[data-stage] > [data-slot="head"] {
+  padding-top: max(8px, env(safe-area-inset-top));
+}
+.k2-ui .k2-signature .k2-dialog[data-stage] > [data-slot="foot"] {
+  margin-top: auto;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.k2-ui .k2-signature .k2-dialog[data-stage] > .k2-slot > .k2-bar {
+  height: auto;
+  min-height: 48px;
+  padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  background: transparent;
+}
+.k2-ui .k2-signature .k2-dialog[data-stage] .k2-dialog-title {
+  /* Keep the accessible name without putting text under a stroke at the top edge. */
+  clip-path: inset(50%);
+}
+.k2-ui .k2-signature .k2-dialog[data-stage] [data-slot="foot"] .k2-bar-end {
+  flex: 1;
+  gap: 10px;
+}
+.k2-ui .k2-signature .k2-dialog[data-stage] .k2-bar .k2-btn {
+  pointer-events: auto;
+  height: 48px;
+  min-width: 48px;
+  font: var(--k2-t-body);
+  border-radius: var(--k2-r-round);
+}
+@container k2-writing (max-width: 460px) {
+  .k2-ui .k2-signature .k2-dialog[data-stage] [data-slot="foot"] .k2-btn:not([data-variant="primary"]) {
+    width: 48px;
+    padding: 0;
+  }
+  .k2-ui .k2-signature .k2-dialog[data-stage] [data-slot="foot"] .k2-btn:not([data-variant="primary"]) .k2-btn-label {
+    display: none;
+  }
+}
+.k2-ui .k2-signature .k2-dialog[data-stage][data-presentation] [data-slot="foot"] .k2-bar .k2-bar-end > .k2-btn[data-variant="primary"]:last-child {
+  margin-inline-start: auto;
+  flex: none;
+  min-width: 116px;
+}
+.k2-ui .k2-signature .k2-dialog[data-stage] .k2-icon {
+  font-size: 22px;
+}
+.k2-ui .k2-signature .k2-dialog[data-stage] [data-slot="head"] .k2-bar-end .k2-btn[data-icon-only] {
+  margin: 0;
+  background: var(--k2-secondary);
+}
+
+/* The engine paints its alignment frame on top of the live camera picture.
+   The surrounding dialog or section keeps the hint and retry action in reach. */
+.k2-ui .k2-qr-scanner {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  min-width: 0;
+  font: var(--k2-t-body);
+}
+.k2-ui .k2-qr-preview {
+  position: relative;
+  justify-self: center;
+  width: min(100%, 480px, 50dvh);
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--k2-terminal);
+}
+.k2-ui .k2-qr-preview video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.k2-ui .k2-qr-preview[data-invalid] svg {
+  stroke: var(--k2-bad-dot) !important;
+}
+.k2-ui .k2-qr-privacy {
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-qr-scanner {
+  padding-inline: var(--k2-edge);
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  text-wrap: balance;
+}
+.k2-ui .k2-qr-scanner > [role="alert"] {
+  color: var(--k2-bad);
+  font-weight: 600;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-qr-scanner > :is([role="status"], [role="alert"]) {
+  font: var(--k2-t-lead);
+  margin-top: 8px;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-qr-privacy {
+  font: var(--k2-t-row);
+}
+/* A phone on its side has room for the instructions beside the camera. */
+@media (min-width: 480px) and (max-height: 480px) {
+  .k2-ui .k2-ws[data-k2-touch] .k2-qr-scanner {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows: 1fr 1fr;
+    align-items: start;
+    column-gap: 16px;
+    text-align: start;
+    justify-items: start;
+  }
+  .k2-ui .k2-ws[data-k2-touch] .k2-qr-preview {
+    grid-row: 1 / -1;
+    width: min(100%, 44dvh);
+    align-self: center;
+  }
+  .k2-ui .k2-ws[data-k2-touch] .k2-qr-scanner > :is([role="status"], [role="alert"]) {
+    margin-top: 0;
+    align-self: end;
   }
 }

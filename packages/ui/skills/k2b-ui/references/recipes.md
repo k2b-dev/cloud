@@ -60,10 +60,10 @@ or move to January for an empty month.
 ![frame at 390 px](../images/frame-390.png)
 
 `Workspace` with `detail` and `detailEmpty`; a `Nav` with two groups
-(a group `action`, a `dot`, a folding "Mehr", a `foot`) and creating as
-its `primary` ("Neuer Auftrag", the "+" beside the app's name, mirrored as
+(a group `action`, a `dot`, a folding "More", a `foot`) and creating as
+its `primary` ("New order", the "+" beside the app's name, mirrored as
 `Workspace primary` for the phone); a head `Bar` with `Tabs` (a menu tab
-"Weitere"); a list `Pane` with `width`, `scrollKey` and a
+"More"); a list `Pane` with `width`, `scrollKey` and a
 `StatusRow`; the open entry as `Pane detail` with `back`, a head `Bar`
 and a status `Bar` with `Inline` chips.
 
@@ -79,9 +79,9 @@ and a status `Bar` with `Inline` chips.
 ![folders as a tree at 1440 px](../images/tree-1440.png)
 ![folders as a tree at 390 px](../images/tree-390.png)
 
-`Nav` with a plain group ("Zuletzt", "Favoriten") and a group with `tree`
-(folders; "Website" is `current`, so the way to it is open; "Archiv" and
-"Texte" are `branch` and load on the first open; "Kunden" has `more`); a
+`Nav` with a plain group ("Recent", "Favourites") and a group with `tree`
+(folders; "Website" is `current`, so the way to it is open; "Archive" and
+"Texts" are `branch` and load on the first open; "Customers" has `more`); a
 head `Bar` with the `Path`; uploading is the `Nav primary`; a `Pane` with a
 `StatusRow` and a `Table` with `tree` (folders and files as rows in
 levels; the open file is `current`, so its folder starts open).
@@ -100,13 +100,13 @@ A `List` with `selection` (`createCollectionSelection`, one choice) and
 `onExpandedChange` holds categories in three levels: each `Row` has its
 `value`, its `level` and, when it opens a level, `expanded`; a quiet `meta`
 counts its articles. The chosen category opens beside it in a `Pane detail`
-with `Facts` and the picker's one deed ("Übernehmen").
+with `Facts` and the picker's one deed ("Apply").
 
 - One stop of the Tab key per list; the arrows move the choice, a row's
   arrow or → and ← open and close a level. Rows hold no controls of their
   own.
 - The column's `StatusRow` names those keys with `shortcuts` ("↑ ↓
-  Wählen", "→ ← Auf- und zuklappen"): keycaps from `menuKeys` and a quiet
+  Move", "→ ← Expand and collapse"): keycaps from `menuKeys` and a quiet
   word, at the row's end. A touch screen does not show them. Name only keys
   the list really has.
 - Keep the open levels and the choice in the address, so reload and back
@@ -119,12 +119,12 @@ with `Facts` and the picker's one deed ("Übernehmen").
 ![conversations in the sidebar at 1440 px](../images/conversations-1440.png)
 ![an open conversation at 390 px](../images/conversations-390.png)
 
-`Nav` with the app's name and `primary` ("Neuer Chat", an icon button at the
+`Nav` with the app's name and `primary` ("New chat", an icon button at the
 end of the name's row), `search` under it,
-a plain group with the filters ("Ungelesen" with its count, "Für dich",
-"Kanäle entdecken"), its `list` (the conversations as a `List` of
+a plain group with the filters ("Unread" with its count, "For you",
+"Browse channels"), its `list` (the conversations as a `List` of
 two-line `Row`s; the open one is `current`) with `phone: "page"`, and
-"Archiv" at the foot; the open conversation is the `Pane detail` beside
+"Archive" at the foot; the open conversation is the `Pane detail` beside
 it, with its way back. Two columns: no list pane of its own, no head bar.
 
 Screen brief: people coordinating a delivery read the latest message,
@@ -136,7 +136,7 @@ at their reading measure. The open conversation carries identity in its
 head; outgoing bubbles use the app tint, notes their own note tone.
 
 The thread is a bounded `Canvas height="fill"` drawing: `Avatar` and `Text`
-in incoming/outgoing bubbles, quiet event rows ("Mira hat übernommen"), a
+in incoming/outgoing bubbles, quiet event rows ("Mira took over"), a
 day divider, and a `Notice tone="note"` in chronological place, explicitly
 labelled internal with who and when. A composer slot stays below the
 scrolling history; the demo uses a full-width `Input multiline rows={1}`
@@ -159,18 +159,41 @@ action bar adds height. Sending is the open thread's deed.
 
 - The list scrolls on its own between the filters and the foot; it is
   made once, so a new count or a new group keeps its rows and its scroll.
-- On the phone the list with its search is the page and "Neuer Chat"
+- On the phone the list with its search is the page and "New chat"
   floats (`Workspace` `primary`); a conversation that opens is the page in
   its place, and its way back returns to the list. The open thread hides the
   create FAB. Its Canvas-owned head puts back and avatar/name (and any thread
   deeds in the `Bar end`) in one 44 px phone bar, without `Pane back` above it.
+
+## touch-list.tsx for selection and details
+
+![Team list at 1440 px](../images/touch-list-1440.png)
+![Team list at 390 px](../images/touch-list-390.png)
+
+Use `Workspace touch` to keep the controls large throughout a task.
+Use `Row.select.mode` set to `"row"` to make the row select. Its checkbox
+and the detail button in `end` are separate keyboard targets. The list
+stays mounted while the dialog shows one person. Changing the search
+changes the scope of `createCollectionSelection`.
+
+## touch-signature.tsx for signing a receipt
+
+![Receipt at 1440 px](../images/touch-signature-1440.png)
+![Receipt at 390 px](../images/touch-signature-390.png)
+
+`SignatureInput` holds a drawing draft in a full-screen dialog. Done
+returns the accepted value to the form. A separate action confirms
+the receipt. The example uses fictional data and keeps the value in
+memory. A real guest workflow must verify the session and the document
+revision on the server. Clear sensitive data on exit, loss of access
+or visibility, and loss of connection.
 
 ## list-detail.tsx: a list beside the open entry
 
 ![list with detail at 1440 px](../images/list-detail-1440.png)
 ![list with detail at 390 px](../images/list-detail-390.png)
 
-`Workspace` with `Nav` (creating, "Neue Quelle", as its `primary`), a head `Bar` with `Tabs`;
+`Workspace` with `Nav` (creating, "New source", as its `primary`), a head `Bar` with `Tabs`;
 `Pane.Split` with the list (`StatusRow`, `List` of two-line `Row`s, the open
 one `current`) and a `Pane detail` (head `Bar` with the name and actions,
 `Notice tone="bad"` with a way out, `Section`s with `Facts` and `Row`s).
@@ -210,7 +233,7 @@ phone's window.
   only show `error`.
 - A long form stands in its own pane or route; a short task above the page
   is a `Dialog` (see `dialogs.tsx`).
-- States: `fresh` (nothing sent yet), `errors` ("Pflichtfeld." and the
+- States: `fresh` (nothing sent yet), `errors` ("Required." and the
   server's errors at their fields), `saving` (`Button busy`).
 
 ## form-detail.tsx: a form beside a list
@@ -218,16 +241,16 @@ phone's window.
 ![form beside a list at 1440 px](../images/form-detail-1440.png)
 ![form beside a list at 390 px](../images/form-detail-390.png)
 
-Creating is the `Nav primary` "Neuer Termin" (no head: it only named the
+Creating is the `Nav primary` "New appointment" (no head: it only named the
 place); the open form is a `Pane detail` beside the list, so the list stays in view while it is
 filled in, with `Select`, `DateInput`, `Input`, `Choice` inside a `Field`, a
 multiline `Input`, and `Check`s, one of them `disabled` with the reason
-in its words. Its `foot` saves with the page's one primary, "Termin anlegen".
+in its words. Its `foot` saves with the page's one primary, "Create appointment".
 
 - One primary per page: the `Nav primary` "+" is a quiet symbol, and while
   the list is the page on the phone it floats as `Workspace primary`. The
   open form's `foot` holds the page's primary; marked `footFixed`, it
-  stands fixed at the bottom on the phone and the floating "Neuer Termin"
+  stands fixed at the bottom on the phone and the floating "New appointment"
   gives way to it.
 - On the phone the form is the page; `back` leads to the list.
 - States: `errors`, `saving`.
@@ -237,9 +260,9 @@ in its words. Its `foot` saves with the page's one primary, "Termin anlegen".
 ![form with its action in the head at 1440 px](../images/form-head-action-1440.png)
 ![form with its action in the fixed foot at 390 px](../images/form-head-action-390.png)
 
-An edit page whose "Speichern" stands at the top right of the page's head
+An edit page whose "Save" stands at the top right of the page's head
 on a wide screen, whatever scrolls, and fixed at the bottom of the
-phone's window. The head's "Abbrechen" and "Speichern" are
+phone's window. The head's "Cancel" and "Save" are
 `Button wideOnly`; the pane's `foot` holds the same two buttons with
 `footPhoneOnly` and `footFixed`.
 
@@ -268,8 +291,8 @@ this reads as rows.
   field per row beside fixed text (one field in the row), fields below each
   other in a form (`Field`), data to read (`Table`).
 - **The cells:** a column's `cell` returns a v2 `Input` or `Select`; it takes
-  the cell as its field, so its name is the column and the row ("Menge,
-  Position 2"), `required` and `aria-invalid` come from the column, and it
+  the cell as its field, so its name is the column and the row ("Qty,
+  Line item 2"), `required` and `aria-invalid` come from the column, and it
   needs no `Field`. A computed or locked value is a `text` column.
 - **A state stands on its cell, never on the box or row:** `ai` (AI tint),
   `missing` (warning tint and edge), `error` (red edge, its sentence under the
@@ -363,7 +386,7 @@ domains in a `TagsInput`, a logo in an `ImageInput`, an icon in an
 `RecordHead` in the head `Bar`; `Tabs` as the head of the record's `Pane`.
 Across both columns: a pinned `Notice tone="note"` and `Cells` with the key
 statements. Below them a `Pane.Split`: the main column with
-`Section "Anstehend"` (`Row yours`, row actions) and a `Section` with a
+`Section "Upcoming"` (`Row yours`, row actions) and a `Section` with a
 `Digest` and a `more` link; a `Pane side` with a `Canvas` (map) and
 `Section` + `Facts`.
 
@@ -384,7 +407,7 @@ and a `Section` with `Facts`. Scrolled down, the head goes with the column
 and its line stays over the pane's top with the tabs under it. On the
 phone the head scrolls away whole and no line comes: the way back stays
 with the head's deeds at its end. The contract's fact also stands under
-"Angaben", so the phone leaves it out of the head (`wideOnly`).
+"Details", so the phone leaves it out of the head (`wideOnly`).
 
 - For a tall head only: a head of one line stays a head `Bar`.
 - The head's facts in the order of their weight: the line keeps the first
@@ -405,7 +428,7 @@ with a print button. A finished group is `folded`.
 - Never a `Group` inside a `Group`, never a line inside one.
 - "You are next" is `Chip yours`, not a red badge.
 - A group's state is a quiet dot and its word (`Chip status quiet`): amber
-  for what waits, grey for what is done ("Bezahlt"), never a green pill.
+  for what waits, grey for what is done ("Paid"), never a green pill.
 - States: `empty`, `loading`, `failed`, in the place of the groups.
 
 ## mail.tsx: a list with a reader
@@ -428,11 +451,11 @@ sender `Row` (avatar, icon buttons in `end`), `Prose`, `Tiles`.
   text larger, the composer grows with its text and its foot stays at the
   bottom of the view. Without `@k2b/editor`, a
   `Band` with a `Field` and `<Input multiline />`, followed by a `Bar` whose
-  `end` holds "Senden" as a default button ("Neue Nachricht" is the `Nav
+  `end` holds "Send" as a default button ("New message" is the `Nav
   primary`).
 - State `closed`: no message is open. `detailEmpty` has a `hero`: a `Heat`
-  of the mails per day whose `summary` sums up the year ("… Mails in den
-  letzten 12 Monaten · Ø … pro Tag"). The hero is made once in the
+  of the mails per day whose `summary` sums up the year ("… emails in the
+  last 12 months · average … per day"). The hero is made once in the
   component and handed over, never written inside the `detailEmpty` object.
 
 ## overview.tsx: an overview of things with a face
@@ -473,8 +496,8 @@ shows the latest changes.
 
 Two full-width rows above list and detail: a head `Bar` with `Path`, a
 sharing `Chip` and the search as its symbol; creating is the `Nav primary`
-"+" with its ways ("Hochladen", "Neuer Ordner"); the recipe passes only
-"Hochladen" as `Workspace primary`, where a screen passes both
+"+" with its ways ("Upload", "New folder"); the recipe passes only
+"Upload" as `Workspace primary`, where a screen passes both
 ([rules](rules.md#the-main-actions));
 then the `FilterBar` with `results` and `end` (`ListOrder`, a `Menu` for
 list or grid). The list is a `Table` with `select`, `group` (folders,
@@ -507,14 +530,14 @@ confirms a save locally. In an application, return the values the server saved.
 ![table at 1440 px](../images/table-1440.png)
 ![table at 390 px](../images/table-390.png)
 
-`StatusRow` with the lead ("14 offen"), facts computed from the rows (sum,
+`StatusRow` with the lead ("14 open"), facts computed from the rows (sum,
 overdue) and a filter button at the end; `Table` with widths, a state column
 as a quiet dot and its word (`Chip status quiet`: grey for open, red only for
 overdue), an amount column `align: "end"`, the reminder only on the rows it
 applies to, `drop` on the columns that matter
 least, and `phone(row)` so the phone shows two-line rows instead of a cut
 table. `open(row)` gives each row the address of its invoice (on the phone
-too); `empty` says "Keine offenen Rechnungen." in place of the table, and
+too); `empty` says "No open invoices." in place of the table, and
 `loading` would hold its place while the rows load.
 
 - The lead says the one thing; the rest are facts, which leave on the phone.
@@ -527,7 +550,7 @@ too); `empty` says "Keine offenen Rechnungen." in place of the table, and
 
 Articles with their stock: `Table` with `rowKey`, `virtual` and `expand`.
 `expand.content(row)` shows the stock per warehouse under the open row as
-`Facts` with a `total`, and one deed (`Umbuchen`). The chevron at the start
+`Facts` with a `total`, and one deed (`Transfer`). The chevron at the start
 of the first cell opens and closes the row; on the phone it stands at the
 row's end. The rows open no page of their own, so a press anywhere on a row
 unfolds it too. One row is open at a time, Escape folds it, and the row and
@@ -646,7 +669,7 @@ uses `pressed` to show whether the summary is open.
 The head `Bar` holds `Tabs`, a `Popover tip` on the refresh button, a
 `Menu` "Filter" with ticked entries (a `Popover` in the head leaves on the phone),
 and a `Menu` with a choice section and toggles. Creating is the `Nav
-primary` "Neues Angebot" with its choices (`items`, a submenu for the
+primary` "New quote" with its choices (`items`, a submenu for the
 templates). Do not copy that chooser: a blank offer and one from a template
 are kinds of one draft ([rules](rules.md#the-main-actions)). Each `Row` stands in a
 `Menu.Context` and has a `Button pressed` star and a "…" `Menu` with the
@@ -655,17 +678,17 @@ same entries in its `end`. The offer the address names opens in a
 `Notice` with a `disabled` action that says why.
 
 - One list of entries feeds the row's "…" and its right-click.
-- Deleting answers with a toast and "Rückgängig".
+- Deleting answers with a toast and "Undo".
 
 ## dialogs.tsx: a dialog, a question, a toast
 
 ![dialogs at 1440 px](../images/dialogs-1440.png)
 ![dialogs at 390 px](../images/dialogs-390.png)
 
-Members of a space in `Section`s. "Einladen" opens a `Dialog` with
+Members of a space in `Section`s. "Invite" opens a `Dialog` with
 `Field`s and its own primary in the foot (a sheet on the phone);
 `Workspace primary` opens the same dialog. Removing a member asks with
-`Dialog.confirm`, then a toast offers "Rückgängig"; "Erneut senden"
+`Dialog.confirm`, then a toast offers "Undo"; "Send again"
 answers with a toast with `status` `ok` or `bad`.
 
 - A menu entry that opens `Dialog.confirm` returns nothing (`void`), so
@@ -682,12 +705,12 @@ answers with a toast with `status` `ok` or `bad`.
 ![a form in a dialog at 1440 px](../images/dialog-form-1440.png)
 ![a form in a dialog at 390 px](../images/dialog-form-390.png)
 
-A folder's files in a `Section`; a row's "Öffentlich teilen" opens a
+A folder's files in a `Section`; a row's "Share publicly" opens a
 `Dialog` (`mark`, `meta` with the file's name) with one `Field.Beside`:
 the labels in a column of 132 px beside their controls, a hint or an
 error under its control. On the phone's sheet (below 428 px of the group)
 the labels stand over their controls. `status` says in the foot what the
-link will allow, beside "Abbrechen" and the one primary.
+link will allow, beside "Cancel" and the one primary.
 
 - One `Field.Beside` holds the dialog's fields; it switches by its own
   width, never by the window's. The dialog is 560 px wide by that alone,
@@ -702,12 +725,12 @@ link will allow, beside "Abbrechen" and the one primary.
 ![start at 390 px](../images/start-390.png)
 
 A person opens Notebooks or Grids for the first time. No sidebar and no
-switcher: a `Pane center` with one `Text type="lead"` line ("Leg dein
-erstes Notizbuch an") and `Tiles variant="card" perRow={4}`. Each card
+switcher: a `Pane center` with one `Text type="lead"` line ("Create your
+first notebook") and `Tiles variant="card" perRow={4}`. Each card
 shows a `preview` of what it makes across its top (`{ page }` for the
 blank way, `{ table }` with a template's first table, `{ icon }` where
 there is nothing to show), its `Mark` in the app's colour, its name and
-`meta` ("6 Seiten"). The whole card opens the dialog that makes it:
+`meta` ("6 pages"). The whole card opens the dialog that makes it:
 `onOpen`, or `href` to an address that opens the dialog.
 
 - The blank way first, then at most three templates; the rest stay in
@@ -729,7 +752,7 @@ there is nothing to show), its `Mark` in the app's colour, its name and
 
 A list with a `StatusRow` and its states in the place of the rows:
 `Empty` for nothing yet and another `Empty` for nothing behind a filter,
-`Failed` with "Erneut versuchen". A `Notice tone="bad"` names the deed for a
+`Failed` with "Try again". A `Notice tone="bad"` names the deed for a
 problem a person must fix; a connection that retries on its own says so in
 the `StatusRow` facts.
 
@@ -772,16 +795,16 @@ lists the available drawings.
 ![content at 1440 px](../images/content-1440.png)
 ![content at 390 px](../images/content-390.png)
 
-A head `Bar` with the title as `Text type="lead"`, a ghost "Teilen" and
-the one primary "Bearbeiten" (mirrored as `Workspace primary`); a `Band`
+A head `Bar` with the title as `Text type="lead"`, a ghost "Share" and
+the one primary "Edit" (mirrored as `Workspace primary`); a `Band`
 with the text as `Prose markdown` (rendered safely: no raw HTML, no images,
 only web and mail links); a `Section` with a key in `Facts` (`mono`,
 `copy`); the files as `Tiles` in a `Section` with a count; a plan of its own
 in a `Canvas` with `height`, directly in its `Section`. `states` exports
-empty (`Empty` with "Text schreiben"), loading (`Loading` rows) and failed
+empty (`Empty` with "Write text"), loading (`Loading` rows) and failed
 (`Failed`), each in place of the text below the head.
 
-- Writing the text happens behind "Bearbeiten": the Markdown editor of
+- Writing the text happens behind "Edit": the Markdown editor of
   `@k2b/editor` (`createEditor`, `Editor`, `Toolbar`; styles in
   `@k2b/editor/styles.css`) in a `Canvas`, where its toolbar follows v2. Its
   bubble, slash and toolbar menus still open in the v1 look (gap).
@@ -795,9 +818,9 @@ empty (`Empty` with "Text schreiben"), loading (`Loading` rows) and failed
   overlay. `v2.css` alone is enough. This recipe draws a plan of its own.
 - A state timeline (`kind="stateTimeline"`) takes `now` from the page (the
   server's request time, never a clock in the component) and draws it as a
-  thin line with "Jetzt" on its time axis; runs of seconds stay 3 units wide, centred on their
+  thin line with "Now" on its time axis; runs of seconds stay 3 units wide, centred on their
   start; a start still to come has `planned: true` and is an outline that
-  says "geplant".
+  says "planned".
 - While it loads, fails or has no data, put `Loading`, `Failed` or `Empty`
   inside the `Canvas`: with a `height` it keeps that height, so nothing moves.
 
@@ -811,8 +834,8 @@ venue's programme, a public form, a share). In Cloud it stands in
 `MinimalLayout ui="v2"`. A head `Bar` with the brand as `RecordHead` (its
 initials on its colour) and the one task as the primary with `keep` and short
 words, so on a phone the brand and the task share one row and nothing floats
-over a row; the status row names what asks to act as toned chips ("1 fast
-voll", "1 ausgebucht"), and only on a quiet day the day's count, never the
+over a row; the status row names what asks to act as toned chips ("1 nearly
+full", "1 fully booked"), and only on a quiet day the day's count, never the
 figures a group head or a column repeats. The programme is one
 `Table` grouped by day: the event with when, where and its type (the title
 keeps the room at 1024), its host as `Avatar` (every event has one, so every
@@ -824,11 +847,11 @@ side column keep a width `{ fixed }`. On the phone each event is a row of two
 lines with its seats. A `Pane side` holds the visit and only what the table
 does not say: free places today as one meter, the way in as `Facts`, and
 access as a `Section` of its own (good news is no notice). The status row
-names its reference ("Bis Sonntag"), so its chips count the rows the list
+names its reference ("Until Sunday"), so its chips count the rows the list
 shows. Seats read one way everywhere: free seats in words beside the meter of
 what is taken. The host shows as a face and a name. Each date is said once.
 `states` exports kiosk (the same page on a wall screen: no task, what runs now
-marked "läuft" on its row, "aktualisiert sich jede Minute" in the head), empty
+marked "running" on its row, "refreshes every minute" in the head), empty
 and failed.
 
 - A visitor page has no rail and no sidebar: the brand stands in the head.

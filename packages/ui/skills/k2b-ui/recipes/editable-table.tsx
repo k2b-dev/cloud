@@ -24,11 +24,11 @@ import { defineListQuery, field, type ListQueryStateOf } from "@k2b/ui/v2/list-q
 import { createMemo, createSignal, Show } from "solid-js";
 
 const choices = [
-  { value: "draft", label: "Entwurf" },
-  { value: "review", label: "In Prüfung" },
-  { value: "approved", label: "Freigegeben" },
+  { value: "draft", label: "Draft" },
+  { value: "review", label: "In review" },
+  { value: "approved", label: "Approved" },
 ] as const;
-const stages = [...choices, { value: "closed", label: "Abgeschlossen" }] as const;
+const stages = [...choices, { value: "closed", label: "Closed" }] as const;
 type Order = {
   id: string;
   revision: number;
@@ -45,62 +45,62 @@ function order(id: string, title: string, customer: string, status: Order["statu
   return { id, revision: 1, title, customer, status, gross: wholeEuros * 100, due };
 }
 const orders = [
-  order("A-1042", "Einbauschrank Flur", "Familie Oswald", "draft", 1280, "2026-11-28"),
-  order("A-1047", "Küchenfront Eiche", "Architekturbüro Winter", "closed", 3420, "2026-12-02"),
-  order("A-1051", "Regal Archiv", "Stadtwerke Auental", "draft", 760, "2026-12-05"),
-  order("A-1055", "Tischplatte Esche", "Anne Bauer", "review", 380, "2026-12-08"),
-  order("A-1059", "Garderobe", "Emma Becker", "closed", 1840, "2026-12-09"),
-  order("A-1063", "Badschrank", "Familie Berg", "draft", 460, "2026-12-10"),
-  order("A-1067", "Wandregal Eiche", "Elif Aydin", "closed", 348, "2026-12-12"),
-  order("A-1071", "Sitzbank", "Florian Hahn", "review", 480, "2026-12-13"),
-  order("A-1075", "Schubladen", "Familie Oswald", "closed", 230, "2026-12-14"),
-  order("A-1079", "Bücherwand", "Schule am Markt", "closed", 2670, "2026-12-15"),
-  order("A-1083", "Küchentisch", "Lena Winter", "closed", 860, "2026-12-16"),
-  order("A-1087", "Fensterbank", "Haus am See", "draft", 320, "2026-12-17"),
-  order("A-1091", "Schreibtisch", "Familie Lang", "closed", 1140, "2026-12-18"),
-  order("A-1095", "Beistelltisch", "Büro Peters", "draft", 295, "2026-12-19"),
-  order("A-1099", "Türen erneuern", "Lena Hoffmann", "closed", 1230, "2026-12-20"),
-  order("A-1103", "Bettgestell", "Lukas Maier", "closed", 1140, "2026-12-21"),
-  order("A-1107", "Lesepult", "Bibliothek Mitte", "review", 210, "2026-12-22"),
-  order("A-1111", "Bilderrahmen", "Atelier Weber", "draft", 140, "2026-12-23"),
-  order("A-1115", "Vitrine", "Museum am See", "closed", 3100, "2026-12-24"),
-  order("A-1119", "Kleiderhaken", "Familie Berg", "closed", 95, "2026-12-03"),
-  order("A-1123", "Küchenregal", "Familie Bauer", "draft", 180, "2026-12-04"),
-  order("A-1127", "Stehpult", "Büro Feld", "closed", 640, "2026-12-06"),
-  order("A-1131", "Treppe aufarbeiten", "Praxis Winter", "closed", 2170, "2026-12-07"),
-  order("A-1135", "Eckbank", "Pension Engel", "closed", 1190, "2026-12-08"),
-  order("A-1139", "Trennwand", "Praxis am Markt", "closed", 1640, "2026-12-09"),
-  order("A-1143", "Regal für Akten", "Kanzlei Roth", "closed", 570, "2026-12-10"),
-  order("A-1147", "Bank am Eingang", "Hotel am Hafen", "closed", 1670, "2026-12-11"),
-  order("A-1151", "Konferenztisch", "Kontor West", "closed", 1900, "2026-12-12"),
-  order("A-1155", "Hocker Eiche", "Galerie Stadtmitte", "draft", 130, "2026-12-13"),
-  order("A-1159", "Kisten für Werkzeuge", "Simon Groß", "closed", 220, "2026-12-14"),
-  order("A-1163", "Schuhregal", "Alex Müller", "review", 270, "2026-12-15"),
-  order("A-1167", "Raumteiler", "Emil Weber", "closed", 875, "2026-12-16"),
-  order("A-1171", "Kücheninsel", "Familie Freund", "closed", 5390, "2026-12-17"),
-  order("A-1175", "Türrahmen", "Altes Rathaus", "draft", 320, "2026-12-18"),
+  order("A-1042", "Hallway cupboard", "Oswald family", "draft", 1280, "2026-11-28"),
+  order("A-1047", "Oak kitchen fronts", "Winter Architects", "closed", 3420, "2026-12-02"),
+  order("A-1051", "Archive shelving", "Meadowvale Utilities", "draft", 760, "2026-12-05"),
+  order("A-1055", "Ash table top", "Anne Bauer", "review", 380, "2026-12-08"),
+  order("A-1059", "Coat rack", "Emma Becker", "closed", 1840, "2026-12-09"),
+  order("A-1063", "Bathroom cabinet", "Berg family", "draft", 460, "2026-12-10"),
+  order("A-1067", "Oak wall shelf", "Elif Aydin", "closed", 348, "2026-12-12"),
+  order("A-1071", "Bench", "Florian Hahn", "review", 480, "2026-12-13"),
+  order("A-1075", "Drawers", "Oswald family", "closed", 230, "2026-12-14"),
+  order("A-1079", "Book wall", "Market School", "closed", 2670, "2026-12-15"),
+  order("A-1083", "Kitchen table", "Lena Winter", "closed", 860, "2026-12-16"),
+  order("A-1087", "Window sill", "Lake House", "draft", 320, "2026-12-17"),
+  order("A-1091", "Desk", "Lang family", "closed", 1140, "2026-12-18"),
+  order("A-1095", "Side table", "Peters & Co", "draft", 295, "2026-12-19"),
+  order("A-1099", "Replace doors", "Lena Hoffmann", "closed", 1230, "2026-12-20"),
+  order("A-1103", "Bed frame", "Lukas Mayer", "closed", 1140, "2026-12-21"),
+  order("A-1107", "Lectern", "Central Library", "review", 210, "2026-12-22"),
+  order("A-1111", "Picture frame", "Weber Studio", "draft", 140, "2026-12-23"),
+  order("A-1115", "Display case", "Lakeside Museum", "closed", 3100, "2026-12-24"),
+  order("A-1119", "Coat hooks", "Berg family", "closed", 95, "2026-12-03"),
+  order("A-1123", "Kitchen shelf", "Bauer family", "draft", 180, "2026-12-04"),
+  order("A-1127", "Standing desk", "Field & Co", "closed", 640, "2026-12-06"),
+  order("A-1131", "Refinish stairs", "Winter's practice", "closed", 2170, "2026-12-07"),
+  order("A-1135", "Corner bench", "Angel Guest House", "closed", 1190, "2026-12-08"),
+  order("A-1139", "Partition", "Market practice", "closed", 1640, "2026-12-09"),
+  order("A-1143", "File shelving", "Roth Law", "closed", 570, "2026-12-10"),
+  order("A-1147", "Entrance bench", "Harbour Hotel", "closed", 1670, "2026-12-11"),
+  order("A-1151", "Meeting table", "West Office", "closed", 1900, "2026-12-12"),
+  order("A-1155", "Oak stool", "City Gallery", "draft", 130, "2026-12-13"),
+  order("A-1159", "Tool crates", "Simon Gross", "closed", 220, "2026-12-14"),
+  order("A-1163", "Shoe rack", "Alex Miller", "review", 270, "2026-12-15"),
+  order("A-1167", "Room divider", "Emil Weber", "closed", 875, "2026-12-16"),
+  order("A-1171", "Kitchen island", "Friend family", "closed", 5390, "2026-12-17"),
+  order("A-1175", "Door frame", "Old Town Hall", "draft", 320, "2026-12-18"),
 ];
 
 const query = defineListQuery({
   key: "workshop",
   fields: {
-    status: field.choice({ label: "Zustand", options: stages, common: true }),
-    gross: field.numberRange({ label: "Brutto", unit: "€", common: true, presets: [{ min: 500 }] }),
+    status: field.choice({ label: "Status", options: stages, common: true }),
+    gross: field.numberRange({ label: "Gross", unit: "€", common: true, presets: [{ min: 500 }] }),
   },
-  search: { label: "Auftrag oder Kunde" },
+  search: { label: "Order or customer" },
   sort: {
     options: {
-      id: { label: "Auftragsnummer" },
-      title: { label: "Auftrag" },
-      customer: { label: "Kunde" },
-      status: { label: "Zustand" },
-      gross: { label: "Brutto", directions: ["desc", "asc"] },
-      net: { label: "Netto", directions: ["desc", "asc"] },
-      due: { label: "Fällig" },
+      id: { label: "Order number" },
+      title: { label: "Order" },
+      customer: { label: "Customer" },
+      status: { label: "Status" },
+      gross: { label: "Gross", directions: ["desc", "asc"] },
+      net: { label: "Net", directions: ["desc", "asc"] },
+      due: { label: "Due" },
     },
     default: { field: "id", direction: "asc" },
   },
-  group: { status: { label: "Zustand" }, customer: { label: "Kunde" } },
+  group: { status: { label: "Status" }, customer: { label: "Customer" } },
 });
 
 const stage = (row: Order) => stages.find((item) => item.value === row.status)!.label;
@@ -111,15 +111,15 @@ const badge = (row: Order) => (
 );
 const net = (row: Order) => Math.round((row.gross * 100) / 119);
 const euro = (cents: number) =>
-  `${(cents / 100).toLocaleString("de-DE", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })} €`;
+  `€${(cents / 100).toLocaleString("en-GB", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const readOnly = (row: Order) => {
-  if (row.revoked) return "Dein Schreibrecht für diesen Auftrag wurde entzogen. Die Änderung wurde nicht gespeichert.";
-  if (row.status === "closed") return "Dieser Auftrag ist abgeschlossen. Die gesamte Zeile ist schreibgeschützt.";
+  if (row.revoked) return "You can no longer edit this order. Your change was not saved.";
+  if (row.status === "closed") return "This order is closed. The whole row is read-only.";
 };
-const imported = (row: Order) => (row.imported ? "Der Bruttobetrag stammt aus dem Import." : undefined);
-const required = (value: string) => (value.trim() ? undefined : "Bitte einen Wert eingeben.");
+const imported = (row: Order) => (row.imported ? "The gross amount comes from the import." : undefined);
+const required = (value: string) => (value.trim() ? undefined : "Enter a value.");
 const amountError = (cents: number) =>
-  cents > 0 && cents < 10_000_000_000 ? undefined : "Bitte einen positiven Betrag unter 100 Millionen Euro eingeben.";
+  cents > 0 && cents < 10_000_000_000 ? undefined : "Enter a positive amount below 100 million euros.";
 
 type Scene =
   | "amount"
@@ -134,13 +134,13 @@ type Scene =
   | "revoked"
   | "retry"
   | "grouped";
-const customerName = "Architekturbüro Winter und Partner, Planung für den Umbau der historischen Werkstatt in der Altstadt";
+const customerName = "Winter and Partners Architects, planning for the conversion of the historic workshop in the old town";
 const description = `${customerName}
-Die historische Werkstatt bleibt bis Mitte März geschlossen. Die Schranktüren aus Eichenholz werden nummeriert und zur Aufarbeitung abgenommen.
+The historic workshop stays closed until mid-March. The oak cupboard doors are numbered and taken down for restoration.
 
-Für den Wiedereinbau sind auch die originalen Beschläge vorgesehen. Anlieferung und Termin bitte mit der Bauleitung abstimmen.
+The original fittings go back in as well. Please agree the delivery and the date with the site manager.
 
-Für die zweite Etage sind weitere Einbauschränke geplant. Die Maße dafür nehmen wir beim nächsten Ortstermin vor Ort auf.`;
+More built-in cupboards are planned for the second floor. We take the measurements at the next site visit.`;
 
 function samples(scene?: Scene) {
   return orders.map((row) => {
@@ -176,10 +176,10 @@ export default function EditableTable(props: { scene?: Scene }) {
     const name = group === "status" ? stage : (row: Order) => row.customer;
     const value = (row: Order) => (sort.field === "net" ? net(row) : sort.field === "status" ? stage(row) : row[sort.field]);
     return found.sort((a, b) => {
-      const byGroup = group && name(a).localeCompare(name(b), "de");
+      const byGroup = group && name(a).localeCompare(name(b), "en");
       const x = value(a),
         y = value(b);
-      const delta = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "de");
+      const delta = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "en");
       return byGroup || (sort.direction === "asc" ? delta : -delta) || a.id.localeCompare(b.id);
     });
   });
@@ -199,7 +199,7 @@ export default function EditableTable(props: { scene?: Scene }) {
         key: `${field}:${row[field]}`,
         head: () => (field === "status" ? stage(row) : row.customer),
         count: String(sum.count),
-        meta: `${euro(sum.cents)} brutto`,
+        meta: `${euro(sum.cents)} gross`,
       };
     };
   });
@@ -227,7 +227,7 @@ export default function EditableTable(props: { scene?: Scene }) {
     let current = book().find((row) => row.id === snapshot.id)!;
     if (first) {
       first = false;
-      if (props.scene === "retry") return { kind: "retry", message: "Speichern fehlgeschlagen. Dein Entwurf ist noch da." };
+      if (props.scene === "retry") return { kind: "retry", message: "Saving failed. Your draft is still here." };
       if (props.scene === "revoked") current = { ...current, revoked: true };
       if (props.scene === "conflict") current = { ...current, revision: current.revision + 1, gross: 153_000 };
     }
@@ -240,12 +240,12 @@ export default function EditableTable(props: { scene?: Scene }) {
       replace(current);
       return {
         kind: "conflict",
-        message: "Inzwischen geändert. Dein Entwurf wurde nicht übernommen.",
+        message: "Changed in the meantime. Your draft was not applied.",
       };
     }
     replace({ ...current, ...change, revision: current.revision + 1 });
     const visible = rows().some((row) => row.id === snapshot.id);
-    toast(visible ? "Änderung gespeichert." : "Gespeichert. Der Auftrag liegt außerhalb des Filters.", { status: "ok" });
+    toast(visible ? "Change saved." : "Saved. The order no longer matches the filter.", { status: "ok" });
   }
 
   const layout = createTableLayout<Order>({
@@ -253,7 +253,7 @@ export default function EditableTable(props: { scene?: Scene }) {
     columns: [
       {
         id: "title",
-        title: "Auftrag",
+        title: "Order",
         cell: (row) => ({ lines: [row.title, row.id] }),
         sort: sorting.by("title"),
         rest: true,
@@ -268,7 +268,7 @@ export default function EditableTable(props: { scene?: Scene }) {
       },
       {
         id: "customer",
-        title: "Kunde",
+        title: "Customer",
         cell: (row) => row.customer,
         sort: sorting.by("customer"),
         width: { min: 146, default: 200 },
@@ -281,7 +281,7 @@ export default function EditableTable(props: { scene?: Scene }) {
       },
       {
         id: "status",
-        title: "Zustand",
+        title: "Status",
         cell: badge,
         sort: sorting.by("status"),
         width: { min: 162, default: 228 },
@@ -291,14 +291,14 @@ export default function EditableTable(props: { scene?: Scene }) {
           options: choices,
           save: async (row, value, { signal }) => {
             const option = choices.find((item) => item.value === value);
-            if (!option) return { kind: "invalid", message: "Wähle einen gültigen Zustand." };
+            if (!option) return { kind: "invalid", message: "Choose a valid status." };
             return save(row, { status: option.value }, signal);
           },
         },
       },
       {
         id: "gross",
-        title: "Brutto",
+        title: "Gross",
         cell: (row) => euro(row.gross),
         align: "end",
         sort: sorting.by("gross"),
@@ -316,8 +316,8 @@ export default function EditableTable(props: { scene?: Scene }) {
       },
       {
         id: "net",
-        title: "Netto",
-        readOnlyReason: "Netto wird aus dem Bruttobetrag berechnet.",
+        title: "Net",
+        readOnlyReason: "Net is calculated from the gross amount.",
         cell: (row) => euro(net(row)),
         align: "end",
         sort: sorting.by("net"),
@@ -326,8 +326,8 @@ export default function EditableTable(props: { scene?: Scene }) {
       },
       {
         id: "due",
-        title: "Fällig",
-        cell: (row) => row.due.split("-").reverse().join("."),
+        title: "Due",
+        cell: (row) => new Date(row.due).toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" }),
         sort: sorting.by("due"),
         width: { min: 128, default: 228 },
         from: 1040,
@@ -343,7 +343,7 @@ export default function EditableTable(props: { scene?: Scene }) {
   const sortWithoutHeader = () =>
     space() < 768 ||
     layout.columns().some((column) => column.sort?.direction && !layout.visible(column) && !layout.value().hidden?.includes(column.id));
-  const count = () => (rows().length === book().length ? `${rows().length} Aufträge` : `${rows().length} von ${book().length}`);
+  const count = () => (rows().length === book().length ? `${rows().length} orders` : `${rows().length} of ${book().length}`);
   let input: HTMLInputElement | HTMLTextAreaElement | undefined;
   const search = (text: string) => {
     const next = query.set(state(), "q", text);
@@ -353,10 +353,10 @@ export default function EditableTable(props: { scene?: Scene }) {
   return (
     <Workspace>
       <Pane
-        label="Aufträge"
+        label="Orders"
         head={
           <Bar
-            start={<Text type="lead">Aufträge</Text>}
+            start={<Text type="lead">Orders</Text>}
             end={
               <>
                 <Show when={sortWithoutHeader()}>
@@ -381,15 +381,15 @@ export default function EditableTable(props: { scene?: Scene }) {
                 ref={input}
                 type="search"
                 icon="search"
-                label="Auftrag oder Kunde"
-                placeholder={space() < 660 ? "Suchen" : "Auftrag oder Kunde"}
+                label="Order or customer"
+                placeholder={space() < 660 ? "Search" : "Order or customer"}
                 value={state().search ?? ""}
                 onInput={search}
                 end={
                   <Show when={state().search}>
                     <Button
                       variant="ghost"
-                      label="Suche leeren"
+                      label="Clear search"
                       icon="x"
                       onClick={() => {
                         search("");
@@ -419,10 +419,10 @@ export default function EditableTable(props: { scene?: Scene }) {
           fallback={
             <Empty
               illustration={<Illustration name="search" />}
-              title="Keine passenden Aufträge"
-              text="Ändere die Suche oder {action}."
+              title="No matching orders"
+              text="Change your search or {action}."
               inlineAction={{
-                label: "setz Suche und Filter zurück",
+                label: "reset search and filters",
                 onClick: () => {
                   setState(({ group, sort }) => ({ filters: {}, sort, group }));
                   input?.focus();
@@ -432,7 +432,7 @@ export default function EditableTable(props: { scene?: Scene }) {
           }
         >
           <Table
-            label="Aufträge"
+            label="Orders"
             rows={rows()}
             rowKey={(row) => row.id}
             readOnlyReason={readOnly}

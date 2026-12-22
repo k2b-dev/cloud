@@ -52,6 +52,7 @@ import { safeProps } from "./safe-props";
 import { Empty, HeldValue, LoadingRows } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
+import { watchTouch } from "./touch";
 import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
 import { useVirtualMessages } from "./virtual-messages";
 import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
@@ -159,7 +160,7 @@ const PaneSeam = (props: { grip?: SeamGrip }) => (
 );
 
 export type SeamProps = {
-  /** The grip's name, such as the column's: "Breite der Trefferliste". */
+  /** The grip's name, such as the column's: "Width of search results". */
   label: string;
   /** The width of the column before the seam, in px; with `after`, of the column after it. */
   value: number;
@@ -222,6 +223,12 @@ const slackOf = (element: Element) => {
 // ── Workspace ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type WorkspaceProps = {
+  /**
+   * Larger targets and a floating primary action at any width, including with a mouse connected.
+   * Supply the places at bottom left as actions. A menu can open a searchable Dialog or hold items.
+   * Row and table selection still need an explicit select.mode of "row".
+   */
+  touch?: boolean | { menu?: Action; back?: Action };
   /** The sidebar column, such as `Nav`. */
   sidebar?: JSX.Element;
   /** The sidebar's minimum and default width; 200 and 248 px when not set. */
@@ -262,7 +269,7 @@ export type WorkspaceProps = {
    */
   top?: JSX.Element;
   /**
-   * The main action; on the phone it floats at the bottom right. With `items` it opens them as its menu there, as its
+   * The main action floats at the bottom right on phones and at every width with `touch`. With `items` it opens a menu, as its
    * twin in the sidebar or the head does. `onClick` and `items` need the Workspace in an island.
    */
   primary?: Action;
@@ -276,7 +283,7 @@ export type WorkspaceProps = {
   detail?: true | number;
   /**
    * What stands in the detail's place while none is open: the same placeholder in every app, the `click` sign in a
-   * grey circle over "Nichts ausgewählt" ("Nothing selected" in the language of the page), in the middle of the free
+   * grey circle over the localized message "Nothing selected", in the middle of the free
    * place. Leave it out; an app passes no `icon` or `text` of its own unless the place is no choice of an entry (say
    * why where it does). Not on the phone, where the list is the page. `hero` stands above the sentence: a picture of
    * the place as a whole, such as a `Heat` of the mails received per day with a line that sums it up.
@@ -408,6 +415,7 @@ const HeadBlockContext = createContext<HeadBlock>();
 export const Workspace = (incoming: WorkspaceProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
+  const dock = createMemo(() => (typeof props.touch === "object" ? props.touch : undefined));
   const locale = useLocale();
   const words = () => resolveWorkspaceMessages(locale());
   const layout = useContext(LayoutContext);
@@ -519,6 +527,9 @@ export const Workspace = (incoming: WorkspaceProps) => {
   // A chunk that did not load leaves the page's controls dead: the notice says so and offers to reload the page, the
   // likely cause being a page from an older release.
   const [attachFailed, setAttachFailed] = createSignal(false);
+  createEffect(() => {
+    if (props.touch && element) onCleanup(watchTouch(element));
+  });
   onMount(() => {
     if (element) {
       const target = element;
@@ -542,6 +553,16 @@ export const Workspace = (incoming: WorkspaceProps) => {
       ref={element}
       class="k2-ws"
       data-k2-workspace=""
+      data-k2-touch={props.touch ? "" : undefined}
+      data-dock={
+        props.touch && (dock()?.menu || dock()?.back || props.primary)
+          ? dock()?.menu && dock()?.back
+            ? "two"
+            : dock()?.menu || dock()?.back
+              ? "one"
+              : "action"
+          : undefined
+      }
       data-k2-part="Workspace"
       data-k2-ws={id}
       data-collapsible={collapsible() ? "" : undefined}
@@ -605,7 +626,20 @@ export const Workspace = (incoming: WorkspaceProps) => {
           measures). It calls `k2Fold`, which the page's head defines once (`foldScript`, fold-prepaint.ts); a page
           without it does nothing here. Made again in the browser it is empty, and a script made so never runs. */}
       <script innerHTML={isServer ? "self.k2Fold&&k2Fold(document.currentScript.parentElement)" : ""} />
-      <Show when={props.primary}>
+      <Show when={dock()?.menu || dock()?.back}>
+        <div class="k2-touch-nav">
+          <Show when={dock()?.menu}>{(menu) => <ActionButton action={{ icon: "menu-2", ...menu() }} iconOnly />}</Show>
+          <Show when={dock()?.back}>{(back) => <ActionButton action={{ icon: "arrow-left", ...back() }} iconOnly />}</Show>
+        </div>
+      </Show>
+      <Show when={props.touch && props.primary}>
+        {(action) => (
+          <div class="k2-touch-action">
+            <ActionButton action={action()} variant="primary" />
+          </div>
+        )}
+      </Show>
+      <Show when={!props.touch && props.primary}>
         {(action) => (
           <Show
             when={action().items}
@@ -681,11 +715,11 @@ const ContextualContext = createContext<Accessor<boolean>>();
 const rendered = (item: unknown) => item !== undefined && item !== null && typeof item !== "boolean" && item !== "";
 /** What a column that is for a wide screen only says on the phone (`Pane wideOnly`). */
 export type WideOnlyNote = {
-  /** A few words above the sentence, such as "Tabellen richtest du am Computer ein". */
+  /** A few words above the sentence, such as "Set up tables on a computer". */
   title?: string;
-  /** What the phone does instead, such as "Auf dem Telefon arbeitest du mit den Datensätzen." */
+  /** What the phone does instead, such as "You can edit records on your phone." */
   text: string;
-  /** The way out on the phone, such as "Zur Tabelle". */
+  /** The way out on the phone, such as "Go to table". */
   action?: Action;
 };
 const wideNote = (note: string | WideOnlyNote): WideOnlyNote => (typeof note === "string" ? { text: note } : note);
@@ -695,7 +729,7 @@ export type PaneProps = {
   head?: JSX.Element;
   /**
    * What stays under the head while the column scrolls: a `StatusRow` (52 px) above a list, or a `Bar` (40 px) with
-   * the state of an open entry, such as "3 Nachrichten · Wartet auf Antwort · Tag" above a reader. With a `head` it is
+   * the state of an open entry, such as "3 messages · Waiting for a reply · Tag" above a reader. With a `head` it is
    * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
    * joins the head's row. A `FilterBar` joins it only while nothing is set ("+ Filter"); with a filter set its
    * statements take a row of their own under the head on every width, and the head's start and end stay where they were.
@@ -729,7 +763,7 @@ export type PaneProps = {
   /** With `detail`: an automatic preview on wide screens; on the phone keep the list until an explicit selection. */
   detailDefault?: boolean;
   /**
-   * The way back to the list on the phone, where the detail is a page of its own, such as "Posteingang". Give it an
+   * The way back to the list on the phone, where the detail is a page of its own, such as "Inbox". Give it an
    * `href`: the address of the list without the open entry. While it is there, the head of the workspace gives way on
    * the phone, so the way back is the one bar above the detail; it is the part `Back`, which a shell may show in its
    * own bar instead. Mark the close × of the detail's head `Button closes`: with `back` it gives way on the phone, so
@@ -778,7 +812,7 @@ export type PaneProps = {
   headScrolls?: boolean;
   /**
    * The way back shows on a wide screen too: for a page that stands in the place of another one, not beside a list,
-   * such as a discussion in the place of its room's stream ("‹ Frühlingsausstellung").
+   * such as a discussion in the place of its room's stream ("‹ Spring exhibition").
    */
   wideBack?: boolean;
   /**
@@ -830,7 +864,7 @@ export type PaneProps = {
    * shows this one sentence (`Empty` with a screen's sign, the app's mark) in place of its content, under its head and its way back.
    * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive. Its head stays
    * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way. With a
-   * `title`, the sign, the title, the sentence and a way out (`action`, such as "Zur Tabelle") stand in the middle of
+   * `title`, the sign, the title, the sentence and a way out (`action`, such as "Go to table") stand in the middle of
    * the column.
    */
   wideOnly?: string | WideOnlyNote;
@@ -843,7 +877,7 @@ export type PaneProps = {
    */
   print?: boolean;
   /**
-   * The buttons that end a form with a page of its own, the main one last, such as "Abbrechen" and "Speichern", as in
+   * The buttons that end a form with a page of its own, the main one last, such as "Cancel" and "Save", as in
    * a dialog's foot. On a wide screen they stand in a bar at the end of the content. On the phone (under 1024 px) the bar
    * stands fixed at the bottom of the window across its whole width, above the safe area, whatever scrolls (the
    * column, the page of a split, a sheet), its buttons 48 px high and the main one taking the room the others leave. The
@@ -1685,7 +1719,7 @@ export type CellProps = {
   icon: string;
   /** The data colour of the symbol, such as the colour of an area. */
   color?: string;
-  /** What the cell is about, such as "Geld heute". */
+  /** What the cell is about, such as "Cash today". */
   label: string;
   /** A short count beside the label; it keeps its own room before the link's chevron. */
   count?: string | number;
@@ -1702,7 +1736,7 @@ export type CellProps = {
   /**
    * The value is on its way: a quiet bar lies on the value and on its quiet line, while symbol and label stay. What is
    * there (a refresh) keeps its exact room unseen under the bar, a quiet line of several lines too; a value not there
-   * yet is a bar of one line. So nothing moves when it comes. Assistive technology hears "Wird geladen…" at the value.
+   * yet is a bar of one line. So nothing moves when it comes. Assistive technology hears "Loading…" at the value.
    * A `trend` keeps its place unseen meanwhile.
    */
   loading?: boolean;
@@ -1763,7 +1797,7 @@ export const Cells = /* @__PURE__ */ Object.assign(
 
 // ── Tiles ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** A figure on a card, such as "6 Tabellen" or a state such as "8 knapp". */
+/** A figure on a card, such as "6 tables" or a state such as "8 low in stock". */
 /** The symbol a state brings when a figure names none, so a state is always colour, symbol and word. */
 const statIcon: Record<Status, string> = { ok: "circle-check", warn: "alert-circle", bad: "alert-triangle" };
 
@@ -1773,14 +1807,14 @@ export type TileStat = {
   onNavigate?: OnNavigate;
   /** A Tabler icon before the words. */
   icon?: string;
-  /** The figure in words, such as "6 Tabellen". */
+  /** The figure in words, such as "6 tables". */
   label: string;
   /**
    * A state: its colour, its symbol and its words, never a colour alone. Without an `icon` the state brings its own:
    * a check for ok, a circle with "!" for waiting, a triangle for wrong.
    */
   status?: Status;
-  /** "Waits for you", in the blue of selection, such as "3 Anträge". */
+  /** "Waits for you", in the blue of selection, such as "3 requests". */
   yours?: boolean;
 };
 
@@ -1809,11 +1843,11 @@ export type Tile = {
   copy?: { label: string; value: string };
   /** Plain tiles only: the thing's further deeds behind a "…" at the end. */
   menu?: readonly MenuEntry[];
-  /** Cards only: figures and states under the name, such as tables, forms and "8 knapp". */
+  /** Cards only: figures and states under the name, such as tables, forms and "8 low in stock". */
   stats?: readonly TileStat[];
   /** Cards only: the people at the foot, such as who changed it last (`Avatar.Stack`). */
   people?: readonly Person[];
-  /** Cards only: quiet words at the end of the foot, such as "Felix · vor 2 Min". */
+  /** Cards only: quiet words at the end of the foot, such as "Felix · 2 min ago". */
   foot?: string;
   /** Cards only: a short history at the top end, in the thing's colour (`Spark`). */
   trend?: SparkProps;
@@ -1915,15 +1949,15 @@ const TilePreviewView = (props: { preview: TilePreview }) => (
 
 /** The last card, which makes a new thing: a dashed frame, its name, and optional quick choices such as templates. */
 export type TileCreate = {
-  /** What it makes, such as "Neue Base". */
+  /** What it makes, such as "New base". */
   title: string;
-  /** A quiet line, such as "Leer beginnen oder aus einer Vorlage". */
+  /** A quiet line, such as "Start from scratch or use a template". */
   meta?: string;
   /** The page that makes it … */
   href?: string;
   /** … or the deed. */
   onClick?: () => void;
-  /** Quick choices as round chips, such as the templates "CRM" and "Lager". */
+  /** Quick choices as round chips, such as the templates "CRM" and "Inventory". */
   choices?: readonly Action[];
 };
 
@@ -1942,7 +1976,7 @@ export type TilesProps = {
    * such as the bases of Grids or the projects of a team. Without it: small tiles in one wrapping line (attachments).
    */
   variant?: "card" | "media";
-  /** The last tile makes a new thing: a dashed card, or among media a dashed picture with a plus ("Neuer Ordner"). */
+  /** The last tile makes a new thing: a dashed card, or among media a dashed picture with a plus ("New folder"). */
   create?: TileCreate;
   /**
    * Media only: the tiles stand in a selection (pair it with `StatusRow selection`). Each tile has a box on its
@@ -1967,7 +2001,7 @@ export type TilesProps = {
    * stand in the middle under its centred line, as a full row does.
    */
   perRow?: number;
-  /** One deed after the tiles, such as "Alle herunterladen". */
+  /** One deed after the tiles, such as "Download all". */
   more?: Action;
   /** A name for the tiles, for assistive technology. */
   label?: string;

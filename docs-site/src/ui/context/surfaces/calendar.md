@@ -672,7 +672,7 @@ it, because `onEventDrop` starts the drag. When Alt (Option) is held as the
 entry is let go, the calendar calls `onEventCopy` instead of `onEventDrop`.
 Alt can be pressed or let go during the drag. While Alt is held, the entry
 keeps its place and look, the pointer shows a copy cursor, and the ghost of a
-timed entry in the day and week views starts with "Copy" ("Kopie"). The host
+timed entry in the day and week views starts with "Copy" (German "Kopie"). The host
 creates the copy. Some Linux desktops use Alt with a drag to move windows; there
 the browser does not see that drag.
 
@@ -892,7 +892,7 @@ events, and interaction handles have text or accessible labels. Color is
 supplementary to event title, time, and metadata.
 An event keeps its visible content as its accessible name. Its description adds
 the complete time or date range in the render locale, such as “Review, 09:00
-to 10:00” or “Review, 09:00 bis 10:00”, followed by done or overdue state,
+to 10:00” (German: “Review, 09:00 bis 10:00”), followed by done or overdue state,
 people and link counts, and `accessibleDetail`. Custom `renderEvent` output
 keeps its visible words in the name; state shown only through an icon or
 color belongs in `accessibleDetail`. Date cells and week headers likewise

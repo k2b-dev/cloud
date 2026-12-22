@@ -67,7 +67,7 @@ says what happens in words.
   items={[
     { tone: "add", content: <><b>Tom Becker</b> gets Edit</> },
     { tone: "change", content: <><b>Lea Schmitt</b>: View → Edit</> },
-    { tone: "remove", content: <><b>Lagerbot</b> loses access</> },
+    { tone: "remove", content: <><b>Warehouse bot</b> loses access</> },
   ]}
 />
 ```

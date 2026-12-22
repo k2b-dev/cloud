@@ -243,10 +243,10 @@ const letterMark = (letter: string, background: string, color = "#fff") =>
   )}`;
 
 const CommandMenuDemo = () => {
-  const [text, setText] = createSignal("Guten Tag Frau Weber,\n\nvielen Dank für die Fotos der Eichentruhe (Art. 4711). ");
+  const [text, setText] = createSignal("Hello Ms Weber,\n\nThank you for the pictures of the oak chest (item 4711). ");
   const [textarea, setTextarea] = createSignal<HTMLTextAreaElement>();
   const [composer, setComposer] = createSignal<HTMLDivElement>();
-  const [kind, setKind] = createSignal("Nachricht");
+  const [kind, setKind] = createSignal("Message");
   const [done, setDone] = createSignal<string[]>([]);
   const note = (entry: string) => setDone((list) => [entry, ...list].slice(0, 3));
   const customers = ["Mara Brandt", "Jonas Öztürk", "Lea Krüger", "Tom Weiß", "Valentin Berg"];
@@ -280,111 +280,111 @@ const CommandMenuDemo = () => {
     });
   const entries: CommandItem[] = [
     {
-      group: "Art",
-      label: "Telefonat",
-      description: "Anruf festhalten",
+      group: "Type",
+      label: "Phone call",
+      description: "Record a call",
       icon: "ti ti-phone",
-      keywords: ["anruf"],
-      onSelect: () => setKind("Telefonat"),
+      keywords: ["call"],
+      onSelect: () => setKind("Phone call"),
     },
     {
-      group: "Art",
-      label: "Interne Notiz",
-      description: "Nur für das Team sichtbar",
+      group: "Type",
+      label: "Internal note",
+      description: "Visible only to the team",
       icon: "ti ti-note",
-      onSelect: () => setKind("Interne Notiz"),
+      onSelect: () => setKind("Internal note"),
     },
     {
-      group: "Vorlagen",
-      label: "Fotos erbeten",
-      description: "Bittet um Fotos der Rückseite",
+      group: "Templates",
+      label: "Pictures requested",
+      description: "Ask for pictures of the back",
       icon: "ti ti-photo",
-      text: "Könnten Sie uns noch zwei Fotos von der Rückseite schicken?",
+      text: "Could you send us two more pictures of the back?",
     },
     {
-      group: "Vorlagen",
-      label: "Abholung bestätigen",
-      description: "Termin für die Abholung",
+      group: "Templates",
+      label: "Confirm collection",
+      description: "Collection appointment",
       icon: "ti ti-truck",
-      text: "Wir holen das Gerät wie besprochen am Freitagvormittag ab.",
+      text: "We will collect the device on Friday morning as agreed.",
     },
     {
-      group: "Kataloge",
-      label: "Katalogpreis prüfen",
-      description: "Preis zur Artikelnummer im Text",
+      group: "Catalogues",
+      label: "Check catalogue price",
+      description: "Price for the item number in the text",
       image: letterMark("T", "#0f766e"),
-      keywords: ["katalog", "preis"],
+      keywords: ["catalogue", "price"],
       // The callback gets the composer's text, inserts at its caret like typing, and says what happened.
       onSelect: async ({ text, insert, signal, success, error }) => {
-        const article = /Art\.\s*(\d+)/.exec(text)?.[1];
-        if (!article) return error("Keine Artikelnummer im Text");
+        const article = /item\s*(\d+)/.exec(text)?.[1];
+        if (!article) return error("No item number in the text");
         await wait(signal);
-        insert(`Vergleichbare Geräte kosten derzeit 240–280 € (Art. ${article}).`);
-        success(`Katalogpreis für Art. ${article} eingefügt`);
+        insert(`Comparable devices currently cost €240–280 (item ${article}).`);
+        success(`Catalogue price for item ${article} inserted`);
       },
     },
     {
-      group: "Kataloge",
-      label: "Im Kundenportal veröffentlichen",
-      description: "Entwurf mit Text und Fotos",
+      group: "Catalogues",
+      label: "Publish in the customer portal",
+      description: "Draft with text and pictures",
       image: letterMark("K", "#7c3aed"),
       // A rejection shows in red with Retry, which runs the command again.
       onSelect: async ({ signal }) => {
         await wait(signal);
-        throw new Error("Das Kundenportal ist gerade nicht erreichbar");
+        throw new Error("The customer portal is currently unavailable");
       },
     },
     {
-      group: "Kataloge",
-      label: "Im App-Katalog veröffentlichen",
-      description: "Entwurf mit Text und Fotos",
+      group: "Catalogues",
+      label: "Publish in the app catalogue",
+      description: "Draft with text and pictures",
       image: { light: letterMark("A", "#18181b"), dark: letterMark("A", "#f4f4f5", "#18181b") },
-      onSelect: () => note("Entwurf im App-Katalog"),
+      onSelect: () => note("Draft in the app catalogue"),
     },
     {
-      group: "Aktionen",
-      label: "Termin bestätigen",
+      group: "Actions",
+      label: "Confirm appointment",
       icon: "ti ti-calendar-check",
-      disabled: "Nur mit einer Ankündigung",
+      disabled: "Only with an announcement",
       onSelect: () => {},
     },
     {
-      group: "Aktionen",
-      label: "Zuweisen",
-      description: "An eine Person",
+      group: "Actions",
+      label: "Assign",
+      description: "To a person",
       icon: "ti ti-user-plus",
-      keywords: ["zuständig", "assign"],
-      // "/zuw ⏎ val ⏎": Enter opens the person search, the name finds them, Enter assigns.
+      keywords: ["responsible", "assign"],
+      // "/ass ⏎ val ⏎": Enter opens the person search, the name finds them, Enter assigns.
       next: {
-        label: "Person suchen",
+        label: "Search people",
         items: customers.map((name) => ({
           label: name,
           leading: initials(name),
           onSelect: ({ success }: CommandContext) => {
-            note(`Zugewiesen: ${name}`);
-            success(`${name} zugewiesen`);
+            note(`Assigned: ${name}`);
+            success(`${name} assigned`);
           },
         })),
       },
     },
     {
-      group: "Aktionen",
-      label: "Beteiligen",
-      description: "Person und Rolle",
+      group: "Actions",
+      label: "Add participant",
+      description: "Person and role",
       icon: "ti ti-users",
       next: {
-        label: "Person suchen",
+        label: "Search people",
         items: customers.map((name) => ({
           label: name,
           leading: initials(name),
           // The third level knows the way here: the action and the person chosen.
           next: {
-            label: "Rolle wählen",
-            items: ["Verantwortlich", "Beteiligt"].map((role) => ({
+            label: "Choose a role",
+            items: ["Owner", "Participant"].map((role) => ({
               label: role,
               onSelect: ({ path, success }: CommandContext) => {
                 note(`${path.at(-1)?.label} · ${role}`);
-                success(`${path.at(-1)?.label} ist ${role.toLowerCase()}`);
+                success(`${path.at(-1)?.label} is ${role.toLowerCase()}`);
               },
             })),
           },
@@ -394,8 +394,8 @@ const CommandMenuDemo = () => {
   ];
   // Templates only where the slash starts the text; catalogs first when the text names an article; actions everywhere.
   const commands = ({ atStart, text }: CommandContext) => {
-    const shown = entries.filter((entry) => atStart || entry.group !== "Vorlagen");
-    return /Art\.\s*\d+/.test(text) ? shown.toSorted((a, b) => Number(b.group === "Kataloge") - Number(a.group === "Kataloge")) : shown;
+    const shown = entries.filter((entry) => atStart || entry.group !== "Templates");
+    return /item\s*\d+/.test(text) ? shown.toSorted((a, b) => Number(b.group === "Catalogues") - Number(a.group === "Catalogues")) : shown;
   };
   return (
     <DemoCard
@@ -404,37 +404,37 @@ const CommandMenuDemo = () => {
         { kind: "component", name: "CommandMenu", from: "@k2b/ui" },
         { kind: "component", name: "SlashCommands", from: "@k2b/ui" },
       ]}
-      description="One list of commands for `/` in the text and the “+” button, docked above the composer at its full width. Entries carry an icon or a logo and a quiet description; a callback gets the composer's text and inserts at its caret, an asynchronous one shows its progress on its row, and what a command reports takes the list's place as a short green or red line. The entries are a function of the context: templates only at the start of the text, actions everywhere, and catalogs first while the text names an article. Type “/zuw ⏎ val ⏎” to assign Valentin and see the confirmation, “/bet” for a person and then a role, “/preis” with and without an article number, or “/kundenportal” for a failure with Retry."
+      description="One list of commands for `/` in the text and the “+” button, docked above the composer at its full width. Entries carry an icon or a logo and a quiet description; a callback gets the composer's text and inserts at its caret, an asynchronous one shows its progress on its row, and what a command reports takes the list's place as a short green or red line. The entries are a function of the context: templates only at the start of the text, actions everywhere, and catalogs first while the text names an article. Type “/ass ⏎ val ⏎” to assign Valentin and see the confirmation, “/part” for a person and then a role, “/price” with and without an article number, or “/customer portal” for a failure with Retry."
       code={`const entries: CommandItem[] = [
-  { group: "Vorlagen", label: "Fotos erbeten", icon: "ti ti-photo", text: "Könnten Sie uns noch zwei Fotos schicken?" },
+  { group: "Templates", label: "Pictures requested", icon: "ti ti-photo", text: "Could you send us two more pictures?" },
   {
-    group: "Kataloge",
-    label: "Katalogpreis prüfen",
+    group: "Catalogues",
+    label: "Check catalogue price",
     icon: "ti ti-book",
     onSelect: async ({ text, insert, signal, success, error }) => {
-      const article = /Art\\.\\s*(\\d+)/.exec(text)?.[1];
-      if (!article) return error("Keine Artikelnummer im Text");
+      const article = /item\\s*(\\d+)/.exec(text)?.[1];
+      if (!article) return error("No item number in the text");
       insert(await priceHint(article, { signal })); // a rejection shows in red with Retry
-      success("Katalogpreis eingefügt");
+      success("Catalogue price inserted");
     },
   },
   {
-    group: "Aktionen",
-    label: "Zuweisen",
+    group: "Actions",
+    label: "Assign",
     icon: "ti ti-user-plus",
     next: {
-      label: "Person suchen",
+      label: "Search people",
       // A function of the context, also as a promise: people from the server, abortable.
       items: ({ query, signal }) => searchPeople(query, { signal }).then((people) =>
         people.map((person) => ({
           label: person.name,
           next: {
-            label: "Rolle wählen",
+            label: "Choose a role",
             items: roles.map((role) => ({
               label: role,
               onSelect: async ({ path, success }) => {
                 await assign(path.at(-1), role);
-                success(\`\${path.at(-1)?.label} zugewiesen\`);
+                success(\`\${path.at(-1)?.label} assigned\`);
               },
             })),
           },
@@ -445,13 +445,13 @@ const CommandMenuDemo = () => {
 ];
 
 // Templates only where the slash starts the text; actions everywhere.
-const commands = ({ atStart }: CommandContext) => entries.filter((entry) => atStart || entry.group !== "Vorlagen");
+const commands = ({ atStart }: CommandContext) => entries.filter((entry) => atStart || entry.group !== "Templates");
 
 <div ref={setComposer} class="composer">
   <MarkdownEditor variant="embedded" noToolbar font="sans" value={text()} onValueChange={setText} textareaRef={setTextarea} />
   <SlashCommands textarea={textarea()} items={commands} composer={composer()} />
-  <CommandMenu items={commands} label="Hinzufügen" search="Befehle suchen" target={textarea()} dock={composer()}>
-    <CommandMenu.Trigger iconOnly label="Hinzufügen"><i class="ti ti-plus" aria-hidden="true" /></CommandMenu.Trigger>
+  <CommandMenu items={commands} label="Add" search="Search commands" target={textarea()} dock={composer()}>
+    <CommandMenu.Trigger iconOnly label="Add"><i class="ti ti-plus" aria-hidden="true" /></CommandMenu.Trigger>
   </CommandMenu>
 </div>`}
     >
@@ -465,25 +465,25 @@ const commands = ({ atStart }: CommandContext) => entries.filter((entry) => atSt
           }}
         >
           <MarkdownEditor
-            aria-label="Nachricht"
+            aria-label="Message"
             variant="embedded"
             noToolbar
             font="sans"
             showStats={false}
             lines={4}
-            placeholder="Nachricht schreiben, / für Befehle"
+            placeholder="Write a message, / for commands"
             value={text()}
             onValueChange={setText}
             textareaRef={setTextarea}
           />
           <SlashCommands textarea={textarea()} items={commands} composer={composer()} />
           <div class="ui-demo-row" style={{ padding: "0 0.25rem 0.25rem" }}>
-            <CommandMenu items={commands} label="Hinzufügen" search="Befehle suchen" target={textarea()} dock={composer()}>
-              <CommandMenu.Trigger iconOnly label="Hinzufügen">
+            <CommandMenu items={commands} label="Add" search="Search commands" target={textarea()} dock={composer()}>
+              <CommandMenu.Trigger iconOnly label="Add">
                 <i class="ti ti-plus" aria-hidden="true" />
               </CommandMenu.Trigger>
             </CommandMenu>
-            <CommandMenu items={entries.filter((item) => item.group === "Art")} label="Art" search="Art suchen">
+            <CommandMenu items={entries.filter((item) => item.group === "Type")} label="Type" search="Search types">
               <CommandMenu.Trigger size="sm" variant="secondary">
                 {kind()} <i class="ti ti-chevron-down" aria-hidden="true" />
               </CommandMenu.Trigger>
@@ -491,7 +491,7 @@ const commands = ({ atStart }: CommandContext) => entries.filter((entry) => atSt
           </div>
         </div>
         <p class="text-xs text-dimmed" role="status">
-          {done().length ? done().join(" · ") : "Noch nichts zugeordnet."}
+          {done().length ? done().join(" · ") : "Nothing assigned yet."}
         </p>
       </div>
     </DemoCard>
@@ -926,15 +926,15 @@ const moveMenu = useSortableMoveMenu("board");
 
 type BoardCard = { title: string; due: string; tag: string; priority: "high" | "normal" | "low" };
 const boardCards: Record<string, BoardCard> = {
-  c1: { title: "Impressum und Datenschutz prüfen lassen", due: "Fri, 21 Nov", tag: "Legal", priority: "high" },
-  c2: { title: "Startseite: Texte gegenlesen", due: "Mon, 23 Nov", tag: "Content", priority: "high" },
-  c3: { title: "Bilder für die Teamseite auswählen", due: "Wed, 25 Nov", tag: "Content", priority: "normal" },
-  c4: { title: "Kontaktformular testen", due: "Fri, 27 Nov", tag: "Tech", priority: "normal" },
-  c5: { title: "Navigation und Seitenstruktur festlegen", due: "Tue, 24 Nov", tag: "Structure", priority: "high" },
-  c6: { title: "Produktseiten umziehen", due: "Mon, 30 Nov", tag: "Content", priority: "high" },
-  c7: { title: "Farben und Schriften übernehmen", due: "Thu, 26 Nov", tag: "Design", priority: "normal" },
-  c8: { title: "Hosting-Angebote vergleichen", due: "Fri, 13 Nov", tag: "Tech", priority: "normal" },
-  c9: { title: "Zielgruppen festhalten", due: "Tue, 10 Nov", tag: "Structure", priority: "low" },
+  c1: { title: "Have the legal notice and privacy policy reviewed", due: "Fri, 21 Nov", tag: "Legal", priority: "high" },
+  c2: { title: "Home page: proofread text", due: "Mon, 23 Nov", tag: "Content", priority: "high" },
+  c3: { title: "Choose pictures for the team page", due: "Wed, 25 Nov", tag: "Content", priority: "normal" },
+  c4: { title: "Test contact form", due: "Fri, 27 Nov", tag: "Tech", priority: "normal" },
+  c5: { title: "Define navigation and page structure", due: "Tue, 24 Nov", tag: "Structure", priority: "high" },
+  c6: { title: "Move product pages", due: "Mon, 30 Nov", tag: "Content", priority: "high" },
+  c7: { title: "Apply colours and fonts", due: "Thu, 26 Nov", tag: "Design", priority: "normal" },
+  c8: { title: "Compare hosting offers", due: "Fri, 13 Nov", tag: "Tech", priority: "normal" },
+  c9: { title: "Record target audiences", due: "Tue, 10 Nov", tag: "Structure", priority: "low" },
 };
 const boardColumns = [
   { key: "open", label: "Open", dot: "var(--k2b-text-muted)" },
@@ -1416,7 +1416,7 @@ const DangerToolbarDemo = () => {
         }}
       >
         <div style={{ flex: "1", "min-height": "0", overflow: "auto", padding: "0.75rem" }}>
-          Wareneingang am Montag: 14 Paletten, zwei davon mit Temperaturlogger.
+          Goods received on Monday: 14 pallets, two with temperature loggers.
         </div>
         <ToolbarDock>
           <Toolbar label="Saving stopped" variant="floating" tone="danger">

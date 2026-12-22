@@ -1,42 +1,15 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Bausteine fürs iPad</title>
+  <title>Components for iPad</title>
   <link rel="stylesheet" href="/assets/generated/cloud-ui.css">
-  <link rel="stylesheet" href="base.css">
-  <link rel="stylesheet" href="showcase.css">
-  <script type="module" src="showcase.js"></script>
+  <link rel="stylesheet" href="/assets/generated/tabler.css">
+  <link rel="stylesheet" href="touch.css">
+  <script type="module" src="/assets/generated/pwa/touch.js"></script>
 </head>
-<body class="k2-ui" data-theme="light">
-<div id="layout">
- <header id="bar">
-  <h1 id="pageTitle" tabindex="-1"></h1>
-  <div id="info"></div>
-  <div class="push" id="tools"></div>
- </header>
- <main id="main" tabindex="-1">
-  <div id="catalog"></div>
-  <div id="planning" hidden><div id="filters"></div><div id="plan"></div></div>
- </main>
- <nav id="dock" aria-label="Navigation">
-  <button class="dock circle icon" type="button" data-cmd="drawer" aria-label="Menü öffnen" aria-haspopup="dialog" aria-controls="drawer"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
-  <button class="dock circle icon" type="button" data-cmd="back" aria-label="Zurück" hidden><i class="ti ti-arrow-left" aria-hidden="true"></i></button>
- </nav>
-</div>
-<dialog id="drawer" aria-label="Menü">
- <div class="menuHead">
-  <div class="find"><i class="ti ti-search" aria-hidden="true"></i><input id="query" type="search" autocapitalize="off" autocomplete="off" placeholder="Baustein suchen" aria-label="Baustein suchen"><button class="icon quiet" type="button" data-cmd="clearSearch" aria-label="Suche leeren" hidden><i class="ti ti-x" aria-hidden="true"></i></button></div>
-  <button type="button" class="icon quiet circle" data-cmd="drawerClose" aria-label="Menü schließen" autofocus><i class="ti ti-x" aria-hidden="true"></i></button>
- </div>
- <div id="menuArea"><nav id="chapters" aria-label="Bausteine"></nav></div>
- <div class="menuFoot"></div>
-</dialog>
-<dialog id="modal" aria-labelledby="modalHeading"></dialog>
-<dialog id="live" aria-labelledby="liveHeading"></dialog>
-<div id="snack" role="status" hidden></div><span id="speak" class="sr" role="status"></span>
-
-<div id="startup" role="status">Die Vorschau benötigt JavaScript. <a href="">Neu laden</a></div>
+<body class="k2-ui">
+  <main id="view"><div id="startup" role="status">The preview needs JavaScript. <a href="">Reload</a></div></main>
 </body>
 </html>

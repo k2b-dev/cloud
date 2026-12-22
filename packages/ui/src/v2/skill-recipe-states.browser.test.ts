@@ -30,7 +30,7 @@ const open = async (width: number, recipe?: { name: string; state?: string }): P
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   await page.setContent(
-    `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
   );
   await page.addScriptTag({ content: `window.__recipe = ${JSON.stringify(recipe ?? null)};` });
   await page.addScriptTag({ content: bundle });
@@ -66,8 +66,8 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
     const { page, errors } = await open(390, { name: "overview.tsx" });
     try {
       const status = page.locator('[data-k2-part="StatusRow"]');
-      const link = status.getByRole("link", { name: "3 Anträge warten auf dich" });
-      const warning = status.getByText("Nachbestellung fehlgeschlagen", { exact: true });
+      const link = status.getByRole("link", { name: "3 requests need you" });
+      const warning = status.getByText("Reordering workshop supplies failed", { exact: true });
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await settled(page);
@@ -76,7 +76,7 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         expect(await warning.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
         expect((await warning.boundingBox())!.y).toBeGreaterThanOrEqual(await link.evaluate((node) => node.getBoundingClientRect().bottom));
       }
-      const change = page.getByRole("button", { name: "3 Einträge in Aufträge geändert" });
+      const change = page.getByRole("button", { name: "3 entries in Orders changed" });
       await change.tap();
       const actor = page.getByRole("link", { name: "Felix Thal", exact: true });
       expect(await actor.getAttribute("href")).toBe("/people/felix");
@@ -98,12 +98,12 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         expect(Math.abs(await position())).toBeLessThanOrEqual(2);
         expect(await history.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
         const append = async (text: string) => {
-          await page.getByRole("textbox", { name: "Antwort an Nora Weber", exact: true }).fill(text);
-          await page.getByRole("button", { name: "Senden", exact: true }).click();
+          await page.getByRole("textbox", { name: "Reply to Nora Weber", exact: true }).fill(text);
+          await page.getByRole("button", { name: "Send", exact: true }).click();
           await settled(page);
           expect(await history.getByText(text, { exact: true }).count()).toBe(1);
         };
-        await append("Die Korrektur ist angefragt.");
+        await append("The correction has been requested.");
         expect(Math.abs(await position())).toBeLessThanOrEqual(2);
         await history.evaluate((element) => {
           element.scrollTop = -200;
@@ -111,16 +111,16 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         await settled(page);
         const first = history.locator('[data-v2="Thread.Entry"]').first();
         const before = await first.evaluate((element) => element.getBoundingClientRect().top);
-        await append("Eine weitere Nachricht trifft ein, während du den Verlauf liest.");
+        await append("Another message arrives while you read the conversation.");
         expect(await position()).toBeLessThan(-2);
         expect(Math.abs((await first.evaluate((element) => element.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(2);
         await history.evaluate((element) => {
           element.scrollTop = 0;
         });
         await settled(page);
-        await append("Die Rechnung ist jetzt korrigiert.");
+        await append("The invoice is now corrected.");
         expect(Math.abs(await position())).toBeLessThanOrEqual(2);
-        const composer = await page.getByRole("textbox", { name: "Antwort an Nora Weber", exact: true }).boundingBox();
+        const composer = await page.getByRole("textbox", { name: "Reply to Nora Weber", exact: true }).boundingBox();
         const box = await history.boundingBox();
         expect(composer && box && composer.y >= box.y + box.height).toBe(true);
         expect(errors).toEqual([]);
@@ -229,8 +229,8 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         expect([width, await page.locator(".k2-rowbox-head").isVisible()]).toEqual([width, width >= 636]);
         expect([width, await page.locator(".k2-rowbox-lead").first().isVisible()]).toEqual([width, width >= 464]);
         // the net amount of the first row
-        expect([width, await page.locator(".k2-rowbox-c", { hasText: "980,00" }).first().isVisible()]).toEqual([width, width >= 464]);
-        // three floors: Steuer under Menge
+        expect([width, await page.locator(".k2-rowbox-c", { hasText: "980.00" }).first().isVisible()]).toEqual([width, width >= 464]);
+        // three floors: Tax under Quantity
         const quantity = (await page.locator(".k2-rowbox-c").nth(1).boundingBox())!;
         const tax = (await page.locator(".k2-rowbox-c").nth(4).boundingBox())!;
         expect([width, tax.y > quantity.y + 1]).toEqual([width, width < 356]);
@@ -245,9 +245,9 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
       const { page, errors } = await open(width, { name: "row-box.tsx" });
       try {
         const row = page.locator(".k2-rowbox-row").first();
-        for (const name of ["Beschreibung", "Menge", "Preis"])
-          await page.getByRole("textbox", { name: `${name}, Position 1`, exact: true }).fill("1");
-        await page.getByRole("textbox", { name: "Menge, Position 1", exact: true }).blur();
+        for (const name of ["Description", "Qty", "Price"])
+          await page.getByRole("textbox", { name: `${name}, Line item 1`, exact: true }).fill("1");
+        await page.getByRole("textbox", { name: "Qty, Line item 1", exact: true }).blur();
         await settled(page);
         // the first and the last painted line of a cell's "1"; a control's own text has no box to read
         const ink = async (cell: number) => {
@@ -279,7 +279,7 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         // the long text stands on a floor of its own on the phone
         expect(quantity).toEqual(price);
         if (width === 1440) expect(quantity).toEqual(text);
-        // computed text in the same row: its "1,19" starts at the same line
+        // computed text in the same row: its "1.19" starts at the same line
         expect((await ink(6)).top).toBe(quantity.top);
         // one line of text: the box is a field's height
         if (width === 1440) expect((await row.locator(".k2-rowbox-box").boundingBox())!.height).toBe(36);
@@ -291,8 +291,8 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
   test("a row box says each cell's own problem", async () => {
     const { page, errors } = await open(1440, { name: "row-box.tsx" });
     try {
-      const quantity = page.getByRole("textbox", { name: "Menge, Position 4", exact: true });
-      const price = page.getByRole("textbox", { name: "Preis, Position 4", exact: true });
+      const quantity = page.getByRole("textbox", { name: "Qty, Line item 4", exact: true });
+      const price = page.getByRole("textbox", { name: "Price, Line item 4", exact: true });
       const said = (field: typeof price) =>
         field.evaluate((element) =>
           (element.getAttribute("aria-describedby") ?? "")
@@ -300,20 +300,20 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
             .map((id) => (id ? document.getElementById(id)?.textContent : ""))
             .join(" "),
         );
-      await quantity.fill("drei");
+      await quantity.fill("three");
       await settled(page);
-      expect(await said(quantity)).toBe("Die Menge „drei“ ist keine Zahl.");
-      expect(await said(price)).toBe("Der Preis „58,OO“ ist keine Zahl.");
+      expect(await said(quantity)).toBe("Quantity “three” is not a number.");
+      expect(await said(price)).toBe("Price “58.OO” is not a number.");
       expect(await quantity.getAttribute("aria-invalid")).toBe("true");
       expect((await page.locator(".k2-rowbox-msg").innerText()).replace(/\s+/g, " ").trim()).toBe(
-        "Die Menge „drei“ ist keine Zahl. Der Preis „58,OO“ ist keine Zahl.",
+        "Quantity “three” is not a number. Price “58.OO” is not a number.",
       );
-      const missing = page.getByRole("textbox", { name: "Menge, Position 3", exact: true });
+      const missing = page.getByRole("textbox", { name: "Qty, Line item 3", exact: true });
       expect(await missing.evaluate((element) => (element as HTMLInputElement).required)).toBe(true);
-      expect(await said(missing)).toBe("Die Menge fehlt.");
+      expect(await said(missing)).toBe("Quantity is missing.");
       // what is missing is only heard: its amber cell keeps its label
       expect(
-        await page.getByText("Die Menge fehlt.", { exact: true }).evaluate((element) => element.closest(".k2-hidden-text") !== null),
+        await page.getByText("Quantity is missing.", { exact: true }).evaluate((element) => element.closest(".k2-hidden-text") !== null),
       ).toBe(true);
       await missing.fill("6");
       await settled(page);
@@ -338,28 +338,28 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         };
         const before = await texts(page);
         const remove = async (row: number) => {
-          await press(page, `Weitere Aktionen, Position ${row}`);
-          await page.getByRole("menuitem", { name: "Entfernen" }).click();
+          await press(page, `More actions, Line item ${row}`);
+          await page.getByRole("menuitem", { name: "Remove" }).click();
           await settled(page);
         };
         // the next row, then what a person wrote and added meanwhile stays, and the row is back where it stood
         await remove(2);
-        await focused("button", "Weitere Aktionen, Position 2");
-        await page.getByRole("textbox", { name: "Beschreibung, Position 1", exact: true }).fill("Garderobe, Esche");
-        await page.getByRole("button", { name: "Position", exact: true }).click();
-        await focused("textbox", "Beschreibung, Position 4");
-        await page.getByRole("textbox", { name: "Beschreibung, Position 4", exact: true }).fill("Lieferung");
-        await press(page, "Rückgängig");
-        await focused("button", "Weitere Aktionen, Position 2");
-        expect(await texts(page)).toEqual(["Garderobe, Esche", before[1]!, before[2]!, before[3]!, "Lieferung"]);
+        await focused("button", "More actions, Line item 2");
+        await page.getByRole("textbox", { name: "Description, Line item 1", exact: true }).fill("Coat rack, ash");
+        await page.getByRole("button", { name: "Line item", exact: true }).click();
+        await focused("textbox", "Description, Line item 4");
+        await page.getByRole("textbox", { name: "Description, Line item 4", exact: true }).fill("Delivery");
+        await press(page, "Undo");
+        await focused("button", "More actions, Line item 2");
+        expect(await texts(page)).toEqual(["Coat rack, ash", before[1]!, before[2]!, before[3]!, "Delivery"]);
         // the last row: the one before it; moving keeps the focus on the row
         await remove(5);
-        await focused("button", "Weitere Aktionen, Position 4");
-        await press(page, "Weitere Aktionen, Position 4");
-        await page.getByRole("menuitem", { name: "Nach oben" }).click();
-        await focused("button", "Weitere Aktionen, Position 3");
+        await focused("button", "More actions, Line item 4");
+        await press(page, "More actions, Line item 4");
+        await page.getByRole("menuitem", { name: "Move up" }).click();
+        await focused("button", "More actions, Line item 3");
         for (const row of [4, 3, 2, 1]) await remove(row);
-        await focused("button", "Position hinzufügen");
+        await focused("button", "Add Line item");
         expect(errors).toEqual([]);
       } finally {
         await page.close();
@@ -371,21 +371,21 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
       try {
         const before = await texts(page);
         const choose = async (row: number, entry: string) => {
-          await press(page, `Weitere Aktionen, Position ${row}`);
+          await press(page, `More actions, Line item ${row}`);
           await page.getByRole("menuitem", { name: entry }).click();
           await settled(page);
         };
-        await choose(2, "Nach oben");
+        await choose(2, "Move up");
         expect(await texts(page)).toEqual([before[1]!, before[0]!, before[2]!, before[3]!]);
-        await choose(1, "Nach unten");
+        await choose(1, "Move down");
         expect(await texts(page)).toEqual(before);
-        await press(page, "Weitere Aktionen, Position 1");
-        expect(await page.getByRole("menuitem", { name: "Nach oben" }).getAttribute("aria-disabled")).toBe("true");
+        await press(page, "More actions, Line item 1");
+        expect(await page.getByRole("menuitem", { name: "Move up" }).getAttribute("aria-disabled")).toBe("true");
         await page.keyboard.press("Escape");
         await settled(page);
-        await choose(3, "Entfernen");
+        await choose(3, "Remove");
         expect(await texts(page)).toEqual([before[0]!, before[1]!, before[3]!]);
-        await press(page, "Rückgängig");
+        await press(page, "Undo");
         expect(await texts(page)).toEqual(before);
         expect(errors).toEqual([]);
       } finally {
@@ -407,46 +407,46 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
   test("a row box is written with the keyboard alone", async () => {
     const { page, errors } = await open(1440, { name: "row-box.tsx" });
     try {
-      await page.getByRole("textbox", { name: "Beschreibung, Position 1", exact: true }).focus();
+      await page.getByRole("textbox", { name: "Description, Line item 1", exact: true }).focus();
       for (const [role, next] of [
-        ["textbox", "Menge"],
-        ["combobox", "Einheit"],
-        ["textbox", "Preis"],
+        ["textbox", "Qty"],
+        ["combobox", "Unit"],
+        ["textbox", "Price"],
       ] as const) {
         await page.keyboard.press("Tab");
-        expect([next, await focusIs(page, role, `${next}, Position 1`)]).toEqual([next, true]);
+        expect([next, await focusIs(page, role, `${next}, Line item 1`)]).toEqual([next, true]);
       }
       // Enter moves nowhere but in the last cell of the last row
       await page.keyboard.press("Enter");
       expect((await texts(page)).length).toBe(4);
       // Alt moves the row from any cell and keeps the focus in it; a Select does not open
-      await page.getByRole("combobox", { name: "Einheit, Position 2", exact: true }).focus();
+      await page.getByRole("combobox", { name: "Unit, Line item 2", exact: true }).focus();
       await page.keyboard.press("Alt+ArrowDown");
       await settled(page);
-      expect(await focusIs(page, "combobox", "Einheit, Position 3")).toBe(true);
-      expect((await texts(page))[2]).toBe("Sitzbank mit Klappe");
+      expect(await focusIs(page, "combobox", "Unit, Line item 3")).toBe(true);
+      expect((await texts(page))[2]).toBe("Bench with lid");
       expect(await page.getByRole("listbox").count()).toBe(0);
       // said after the burst of news has ended
-      await page.getByRole("status").filter({ hasText: "Position 3 von 4" }).waitFor({ state: "attached" });
+      await page.getByRole("status").filter({ hasText: "Line item 3 of 4" }).waitFor({ state: "attached" });
       await page.keyboard.press("Alt+ArrowUp");
       await settled(page);
-      expect((await texts(page))[1]).toBe("Sitzbank mit Klappe");
-      await page.getByRole("textbox", { name: "Preis, Position 4", exact: true }).focus();
+      expect((await texts(page))[1]).toBe("Bench with lid");
+      await page.getByRole("textbox", { name: "Price, Line item 4", exact: true }).focus();
       await page.keyboard.press("Enter");
       await settled(page);
       expect((await texts(page)).length).toBe(5);
-      expect(await focusIs(page, "textbox", "Beschreibung, Position 5")).toBe(true);
+      expect(await focusIs(page, "textbox", "Description, Line item 5")).toBe(true);
       // an input method that composes keeps its Enter: no row is added
-      await page.getByRole("textbox", { name: "Preis, Position 5", exact: true }).focus();
-      await page.getByRole("textbox", { name: "Preis, Position 5", exact: true }).evaluate((element) => {
+      await page.getByRole("textbox", { name: "Price, Line item 5", exact: true }).focus();
+      await page.getByRole("textbox", { name: "Price, Line item 5", exact: true }).evaluate((element) => {
         element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }));
       });
       await settled(page);
       expect((await texts(page)).length).toBe(5);
       // the error is named at its control
-      const price = page.getByRole("textbox", { name: "Preis, Position 4", exact: true });
+      const price = page.getByRole("textbox", { name: "Price, Line item 4", exact: true });
       expect(await price.getAttribute("aria-invalid")).toBe("true");
-      await price.fill("58,00");
+      await price.fill("58.00");
       await settled(page);
       expect(await price.getAttribute("aria-invalid")).toBe(null);
       expect(await page.locator(".k2-rowbox-msg").count()).toBe(0);
@@ -465,8 +465,8 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         expect(await page.locator('[data-k2-part="Back"]').count()).toBe(0);
         expect(await page.locator(".k2-fab").count()).toBe(0);
         if (width === 390) expect((await head.boundingBox())?.height).toBe(44);
-        const area = page.getByRole("textbox", { name: "Antwort an Nora Weber", exact: true });
-        const send = page.getByRole("button", { name: "Senden", exact: true });
+        const area = page.getByRole("textbox", { name: "Reply to Nora Weber", exact: true });
+        const send = page.getByRole("button", { name: "Send", exact: true });
         const frame = page.locator('[data-v2="Thread.Composer"]');
         expect(await frame.locator("label").count()).toBe(0);
         expect(await frame.locator('[data-k2-part="Input"] button').count()).toBe(1);
@@ -484,7 +484,7 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
           return field.height;
         };
         const initial = await measure();
-        await area.fill("Erste Zeile\nZweite Zeile\nDritte Zeile\nVierte Zeile");
+        await area.fill("First line\nSecond line\nThird line\nFourth line");
         await settled(page);
         expect(await measure()).toBeGreaterThan(initial);
         expect(errors).toEqual([]);
@@ -495,7 +495,7 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         const { page } = await open(width, { name: "conversations.tsx", state: "list" });
         try {
           await page.locator(".k2-fab").waitFor({ state: "visible" });
-          expect(await page.locator(".k2-fab").textContent()).toContain("Neuer Chat");
+          expect(await page.locator(".k2-fab").textContent()).toContain("New chat");
         } finally {
           await page.close();
         }
@@ -518,7 +518,7 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
           try {
             const where = `${name} ${state} at ${width} px`;
             if (name === "code-field.tsx" && state === "suggestions") {
-              await page.getByRole("option", { name: /projekte/ }).waitFor({ state: "visible" });
+              await page.getByRole("option", { name: /projects/ }).waitFor({ state: "visible" });
             }
             for (const step of listed[name]?.[state] ?? [])
               await press(page, step).catch((error: unknown) => {

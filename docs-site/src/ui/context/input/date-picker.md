@@ -30,31 +30,31 @@ every locale:
 | --- | --- |
 | `11.11.2026`, `11.11.26`, `11.11.`, `11.11` | A date in the locale's order of day, month and year; `11/11/2026` in `en-US`. Without a year, the current one. |
 | `24`, `1111`, `111126`, `11112026` | Digits only, for the phone keypad: a day of this month, or day, month and year without separators. |
-| `2026-11-11`, `11. November 2026`, `Nov 11, 2026` | ISO dates and month names. |
-| `heute`, `morgen`, `gestern`, `übermorgen`, `today`, `tomorrow`, `yesterday` | That day. |
+| `2026-11-11`, `11 November 2026`, `Nov 11, 2026` | ISO dates and month names. |
+| `heute`, `morgen`, `gestern`, `übermorgen`, `today`, `tomorrow`, `yesterday` | That day; both German and English aliases work. |
 | `mi`, `Mittwoch`, `wed`, `wednesday` | The next Wednesday after today; today's weekday means the same day next week. |
-| `+14`, `-3`, `+2w`, `+1m`, `+1j`, `heute +2 wochen`, `gestern + 34`, `mi +7`, `11.11. -3` | One offset at the end, counted from the date before it or from today: days by default, or `t`/`d`, `w`, `m`, `j`/`y`. Months end on the last day that exists. |
+| `+14`, `-3`, `+2w`, `+1m`, `+1j`, `today +2 weeks`, `yesterday + 34`, `wed +7`, `11.11. -3` | One offset at the end, counted from the date before it or from today: days by default, or `t`/`d`, `w`, `m`, `j`/`y`. Months end on the last day that exists. |
 
-The field does not read sentences such as "in 2 Wochen"; it then suggests a
+The field does not read sentences such as "in 2 weeks"; it then suggests a
 form that works.
 
 Under the field, a status line always says which day is meant:
 
 - at rest, the weekday and distance of the saved date, for example
-  **Mittwoch, in 9 Tagen**;
+  **Wednesday, in 9 days**;
 - while typing, the absolute day that a commit would save and what the words
-  meant, for example **→ Mi., 4. Nov. 2026 · nächster Mittwoch**;
-- after a refused commit, the reason in red, for example **Der Februar 2026
-  hat nur 28 Tage.**
+  meant, for example **→ Wed, 4 Nov 2026 · next Wednesday**;
+- after a refused commit, the reason in red, for example **February 2026
+  has only 28 days.**
 
 The line keeps its height when it is empty, so typing, a mistake, or a
 cleared value never moves the content below the field.
 
 **Enter**, leaving the field, and picking a day commit. The text then shows the
-date in the locale's numeric form: `+14` becomes `16.11.2026`. A refused text
+date in the locale's numeric form: `+14` becomes `16/11/2026`. A refused text
 stays for correction, the field reports `aria-invalid`, and the saved value
 does not change. **Escape** restores the saved value. While typing, nothing is
-red: an unfinished entry shows **…** or **Noch kein Datum**, and a definite
+red: an unfinished entry shows **…** or **No date yet**, and a definite
 mistake already names its reason in the normal text color.
 
 A click into the text opens the calendar and keeps the caret; reaching the
@@ -66,15 +66,15 @@ opens the calendar as a bottom sheet with touch-sized days.
 
 A date-only `DateRangePicker` has a start and an end field in one box, with
 the range and its length in the status line. A pasted range such as
-`11.11. – 14.11.` or `11.11. bis 14.11.` fills both. The calendar keeps two
+`11/11 – 14/11` or German `11.11. bis 14.11.` fills both. The calendar keeps two
 clicks and **Apply**. In the phone sheet, picked days stay in the sheet until
 the range is saved, so closing the sheet without saving leaves the field as it
 was.
 
 Set `min` and `max` as date keys to limit the days. The calendar locks the
 other days and months and names the limits in its footer; a typed day outside
-them is refused with the nearest allowed day, for example **Spätestens am
-30.11.2026.** `readOnly` shows the value with a lock instead of the calendar
+them is refused with the nearest allowed day, for example **On or before
+30/11/2026.** `readOnly` shows the value with a lock instead of the calendar
 button and keeps the field focusable. An `error` from the form appears in the
 status line while nobody is typing.
 
@@ -145,8 +145,7 @@ types, the line still shows the meant day.
 
 ## Add a time only when needed
 
-With `optionalTime`, the panel ends with **Add time** (**Uhrzeit
-hinzufügen**) beside **Apply**. Without a time, choosing a day applies it and
+With `optionalTime`, the panel ends with **Add time** beside **Apply**. Without a time, choosing a day applies it and
 closes the panel, as in `DatePicker`. **Add time** turns the button into the
 time field with a **Remove time** button and moves the focus into the field;
 a day then only marks the date until **Apply**. **Remove time** brings the
@@ -257,15 +256,15 @@ type DateRangePickerProps = DatePickerBaseProps<DateRangeValue> & {
 
 `DateContext` is defined under [date and locale options](/en/ui/content/intl#date-and-locale-options). `DatePicker` emits `YYYY-MM-DD`; without a timezone `DateTimePicker` emits `YYYY-MM-DDTHH:mm`, with a timezone it emits an ISO instant in UTC. With `optionalTime`, `DateTimePicker` emits `YYYY-MM-DD` for a date without time and the datetime contract with one. `DateRangePicker` follows the date contract by default and the datetime contract with `withTime=true`. Empty range endpoints are `null`, not an absent range object. Supply preset values in the same format as the controlled value.
 
-`ChoiceAppearance` is `"field" | "plain"` and defaults to `"field"`. `renderValue` replaces the trigger content of a set value in a plain picker and the resting status line of a typed `DatePicker`. `min` and `max` are date keys and apply to every picker's calendar. A typed field's `placeholder` defaults to the locale's pattern, such as `TT.MM.JJJJ` or `MM/DD/YYYY`. `presets` applies complete values; `datePresets` picks individual dates in a timed range, and `durationPresets.minutes` adjusts its duration. Clearing is enabled unless `clearable={false}`. Week-start and locale follow `dateConfig`; `withTime` defaults to false.
+`ChoiceAppearance` is `"field" | "plain"` and defaults to `"field"`. `renderValue` replaces the trigger content of a set value in a plain picker and the resting status line of a typed `DatePicker`. `min` and `max` are date keys and apply to every picker's calendar. A typed field's `placeholder` defaults to the locale's pattern, such as `DD.MM.YYYY` or `MM/DD/YYYY`. `presets` applies complete values; `datePresets` picks individual dates in a timed range, and `durationPresets.minutes` adjusts its duration. Clearing is enabled unless `clearable={false}`. Week-start and locale follow `dateConfig`; `withTime` defaults to false.
 
 ## Accessibility
 
 A typed field is a `combobox` with a dialog popup. It has one tab stop: the
 calendar button is skipped by **Tab** and opened with **↓** from the text. The
 status line describes the field, and a polite live region reads the meant day
-in words about half a second after typing stops, for example "Mittwoch,
-4. November 2026, nächster Mittwoch". Locked days are named "nicht wählbar"
+in words about half a second after typing stops, for example "Wednesday,
+4 November 2026, next Wednesday". Locked days are named "unavailable"
 (**not available**). The range fields are named **Start** and **End** after the
 field label.
 

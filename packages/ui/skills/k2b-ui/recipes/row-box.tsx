@@ -27,32 +27,32 @@ type Field = "text" | "quantity" | "unit" | "price";
 type Position = Record<Field, string> & { tax: string; ai?: readonly Field[] };
 
 const positions: Position[] = [
-  { text: "Garderobe, Eiche geölt, 180 × 40 cm", quantity: "1", unit: "Stück", price: "980,00", tax: "19 %" },
-  { text: "Sitzbank mit Klappe", quantity: "1", unit: "Stück", price: "260,00", tax: "19 %", ai: ["text", "price"] },
-  { text: "Wandhaken, Messing", quantity: "", unit: "Stück", price: "14,50", tax: "19 %" },
-  { text: "Montage vor Ort", quantity: "3,5", unit: "Std.", price: "58,OO", tax: "19 %" },
+  { text: "Coat rack, oiled oak, 180 × 40 cm", quantity: "1", unit: "pcs", price: "980.00", tax: "19%" },
+  { text: "Bench with lid", quantity: "1", unit: "pcs", price: "260.00", tax: "19%", ai: ["text", "price"] },
+  { text: "Wall hooks, brass", quantity: "", unit: "pcs", price: "14.50", tax: "19%" },
+  { text: "On-site assembly", quantity: "3.5", unit: "h", price: "58.OO", tax: "19%" },
 ];
 const longPositions: Position[] = [
   {
-    text: "Garderobe, Eiche geölt, 180 × 40 cm, mit zwölf Haken, Hutablage und einem Spiegel in der Mitte. Die Kanten sind gerundet, die Rückwand ist belüftet, und alle Beschläge lassen sich ohne Werkzeug nachstellen.",
+    text: "Coat rack, oiled oak, 180 × 40 cm, with twelve hooks, a hat shelf and a mirror in the middle. The edges are rounded, the back panel is ventilated, and all fittings can be adjusted without tools.",
     quantity: "1",
-    unit: "Stück",
-    price: "980,00",
-    tax: "19 %",
+    unit: "pcs",
+    price: "980.00",
+    tax: "19%",
   },
   {
-    text: "Montage vor Ort, einschließlich Anfahrt, Schutz der Böden und Abtransport der Verpackung",
-    quantity: "3,5",
-    unit: "Std.",
-    price: "58,00",
-    tax: "19 %",
+    text: "On-site assembly, including travel, floor protection and removal of the packaging",
+    quantity: "3.5",
+    unit: "h",
+    price: "58.00",
+    tax: "19%",
   },
 ];
 
-const euro = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** A number as a person writes it ("1.460,00"); `undefined` where it is none. */
+const euro = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** A number as a person writes it ("1,460.00"); `undefined` where it is none. */
 const number = (text: string) => {
-  const value = text.trim().replaceAll(".", "").replace(",", ".");
+  const value = text.trim().replaceAll(",", "");
   return /^\d+(\.\d+)?$/.test(value) ? Number(value) : undefined;
 };
 const net = (row: Position) => {
@@ -68,17 +68,21 @@ const gross = (row: Position) => {
 /** What a person typed that is no number. */
 const wrong = (row: Position, field: "quantity" | "price") => row[field] !== "" && number(row[field]) === undefined;
 const missing = (row: Position, field: Field) => row.text !== "" && row[field] === "";
-const article = { quantity: "Die Menge", price: "Der Preis" };
+const article = { quantity: "Quantity", price: "Price" };
 /** What is the matter with a cell, in words of its own. */
 const problem = (row: Position, field: "quantity" | "price") =>
-  wrong(row, field) ? `${article[field]} „${row[field]}“ ist keine Zahl.` : missing(row, field) ? `${article[field]} fehlt.` : undefined;
+  wrong(row, field)
+    ? `${article[field]} “${row[field]}” is not a number.`
+    : missing(row, field)
+      ? `${article[field]} is missing.`
+      : undefined;
 const state = (row: Position, field: Field): RowBoxState | undefined => {
   if ((field === "quantity" || field === "price") && wrong(row, field)) return "error";
   if (missing(row, field)) return "missing";
   return row.ai?.includes(field) ? "ai" : undefined;
 };
 
-const newRow = (): Position => ({ text: "", quantity: "", unit: "Stück", price: "", tax: "19 %" });
+const newRow = (): Position => ({ text: "", quantity: "", unit: "pcs", price: "", tax: "19%" });
 
 function Positions(props: { rows: Position[]; onRows: (rows: Position[]) => void }) {
   const [rows, setRows] = createStore<Position[]>(props.rows.map((row) => ({ ...row })));
@@ -106,40 +110,40 @@ function Positions(props: { rows: Position[]; onRows: (rows: Position[]) => void
   });
   const columns: RowBoxColumn<Position>[] = [
     {
-      label: "Beschreibung",
+      label: "Description",
       state: (row) => state(row, "text"),
       cell: (row, index) => (
         <Input
-          label="Beschreibung"
+          label="Description"
           multiline
           rows={1}
-          placeholder="Beschreibung"
+          placeholder="Description"
           value={row.text}
           onInput={(value) => set(index(), "text", value)}
         />
       ),
     },
-    amount("quantity", "Menge"),
+    amount("quantity", "Qty"),
     {
-      label: "Einheit",
+      label: "Unit",
       width: 76,
       state: (row) => state(row, "unit"),
       cell: (row, index) => (
-        <Select label="Einheit" options={["Stück", "Std.", "m", "m²"]} value={row.unit} onChange={(value) => set(index(), "unit", value)} />
+        <Select label="Unit" options={["pcs", "h", "m", "m²"]} value={row.unit} onChange={(value) => set(index(), "unit", value)} />
       ),
     },
-    amount("price", "Preis"),
+    amount("price", "Price"),
     // comes from the offer's tax rate, so it cannot be changed here
-    { label: "Steuer", width: 56, align: "end", text: true, state: () => "locked", cell: (row) => row.tax },
+    { label: "Tax", width: 56, align: "end", text: true, state: () => "locked", cell: (row) => row.tax },
     // follows from quantity and price, so a narrow row leaves it out
-    { label: "Netto", width: 80, align: "end", text: true, derived: true, cell: (row) => money(net(row)) },
-    { label: "Brutto", width: 84, align: "end", text: true, cell: (row) => money(gross(row)) },
+    { label: "Net", width: 80, align: "end", text: true, derived: true, cell: (row) => money(net(row)) },
+    { label: "Gross", width: 84, align: "end", text: true, cell: (row) => money(gross(row)) },
   ];
   return (
     <RowBox
-      label="Positionen"
-      rowName="Position"
-      empty="Noch keine Position."
+      label="Line items"
+      rowName="Line item"
+      empty="No line items yet."
       columns={columns}
       rows={rows}
       onAdd={() => update((list) => list.push(newRow()))}
@@ -161,14 +165,14 @@ export default function OfferPositions(props: Props) {
     <Workspace
       sidebar={
         <Nav
-          title="Werkstatt"
+          title="Workshop"
           icon="hammer"
           groups={[
             {
               items: [
-                { label: "Angebote", icon: "file-invoice", current: true, count: 4 },
-                { label: "Aufträge", icon: "clipboard-list", count: 34 },
-                { label: "Kunden", icon: "users", count: 412 },
+                { label: "Quotes", icon: "file-invoice", current: true, count: 4 },
+                { label: "Orders", icon: "clipboard-list", count: 34 },
+                { label: "Customers", icon: "users", count: 412 },
               ],
             },
           ]}
@@ -178,30 +182,30 @@ export default function OfferPositions(props: Props) {
         <Bar
           start={
             <RecordHead
-              name="Garderobe mit Bank"
+              name="Coat rack with bench"
               mark={{ icon: "file-invoice", color: "#2563eb" }}
-              ids={[{ label: "Angebot", value: "AN-2611-018" }]}
+              ids={[{ label: "Quote", value: "QU-2611-018" }]}
             />
           }
-          end={<Button variant="primary">Speichern</Button>}
+          end={<Button variant="primary">Save</Button>}
         />
       }
     >
       <Pane.Split>
-        <Pane label="Angebot">
-          <Section title="Positionen" count={rows().length}>
+        <Pane label="Quote">
+          <Section title="Line items" count={rows().length}>
             <Positions rows={initial()} onRows={setRows} />
           </Section>
         </Pane>
-        <Pane label="Summe" width={{ min: 240, default: 280 }}>
-          <Section title="Summe">
+        <Pane label="Total" width={{ min: 240, default: 280 }}>
+          <Section title="Total">
             {/* a calculation: the amounts at the end of one column, the sum strong under its line */}
             <Facts
               items={[
-                { label: "Netto", value: `${euro.format(total())} €` },
-                { label: "Umsatzsteuer 19 %", value: `${euro.format(tax())} €`, sign: "+" },
+                { label: "Net", value: `€${euro.format(total())}` },
+                { label: "VAT 19%", value: `€${euro.format(tax())}`, sign: "+" },
               ]}
-              total={{ label: "Brutto", value: `${euro.format(total() + tax())} €` }}
+              total={{ label: "Gross", value: `€${euro.format(total() + tax())}` }}
             />
           </Section>
         </Pane>
@@ -212,16 +216,16 @@ export default function OfferPositions(props: Props) {
 
 // Every state at a first, a middle and a last cell: the picture of the part, not a screen.
 const still: RowBoxState[] = ["ai", "missing", "error", "locked"];
-const words = { ai: "von der KI gefüllt", missing: "fehlt", error: "Fehler", locked: "gesperrt" };
+const words = { ai: "filled in by AI", missing: "missing", error: "Error", locked: "locked" };
 type Sample = { state: RowBoxState; place: number };
 const sampleColumns: RowBoxColumn<Sample>[] = [
-  ["Beschreibung", ""],
-  ["Menge", "2"],
-  ["Einheit", "Stück"],
-  ["Preis", "14,50"],
-  ["Steuer", "19 %"],
-  ["Netto", "29,00"],
-  ["Brutto", "34,51"],
+  ["Description", ""],
+  ["Qty", "2"],
+  ["Unit", "pcs"],
+  ["Price", "14.50"],
+  ["Tax", "19%"],
+  ["Net", "29.00"],
+  ["Gross", "34.51"],
 ].map(([label, value], at) => ({
   label: label!,
   width: at === 0 ? 140 : 72,
@@ -232,14 +236,14 @@ const sampleColumns: RowBoxColumn<Sample>[] = [
 }));
 function StateSheet() {
   return (
-    <Workspace head={<Bar start={<Text type="body">Positionen, alle Zustände</Text>} />}>
-      <Pane label="Zustände">
+    <Workspace head={<Bar start={<Text type="body">Line items, all states</Text>} />}>
+      <Pane label="States">
         <Section
-          title="Zustände an jeder Ecke"
-          summary="Ein Zustand steht an der Zelle; eine Zelle an einer Ecke trägt die innere Rundung des Kastens."
+          title="States in every corner"
+          summary="A state sits on its cell. A cell in a corner follows the inner rounding of the box."
         >
           <RowBox
-            label="Zustände der Zellen"
+            label="Cell states"
             columns={sampleColumns}
             rows={still.flatMap((state) => [0, 3, 6].map((place) => ({ state, place })))}
           />

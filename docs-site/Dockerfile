@@ -44,7 +44,6 @@ COPY --from=build /workspace/docs-site/dist/server.js.map ./server.js.map
 COPY --from=build /workspace/docs-site/dist/ui-v2-reference.json ./ui-v2-reference.json
 COPY --from=build /workspace/docs-site/dist/_ssr ./_ssr
 COPY --from=build /workspace/docs-site/dist/.fibel ./.fibel
-COPY --from=build /workspace/docs-site/dist/agent-skills ./agent-skills
 COPY --from=build /workspace/docs-site/dist/assets ./assets
 COPY --from=build /workspace/docs-site/docs ./docs
 COPY --from=build /workspace/docs-site/apps-content ./apps-content

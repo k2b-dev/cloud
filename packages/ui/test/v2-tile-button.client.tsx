@@ -62,6 +62,7 @@ function Demo() {
         href="/docs"
         current
         label="Belege"
+        description="Alle öffnen"
         icon="files"
         onNavigate={() => {
           setOpened((n) => n + 1);

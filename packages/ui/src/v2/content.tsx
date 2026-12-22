@@ -77,7 +77,7 @@ export type TextProps = {
   type?: TypeRole;
   /**
    * Emphasis is a weight, never a size: `strong` (600) stresses a word, `medium` (500) lets a state or an amount stand
-   * out a little, such as "Quittung offen".
+   * out a little, such as "Receipt pending".
    */
   weight?: "medium" | "strong";
   /** The muted ink, for a second voice beside the main text. */
@@ -150,7 +150,7 @@ export const Text = (props: TextProps) => {
  * puts each one in a `Hit`, as `<Row lines={[<>Holz<Hit>werk</Hit> Brandt</>]} />`.
  */
 export type HitProps = {
-  /** The words that match, such as "werk" of "Holzwerk". */
+  /** The words that match, such as "work" of "Woodwork". */
   children: JSX.Element;
 };
 
@@ -368,7 +368,7 @@ export type Fact = {
   /**
    * In a calculation (`Facts total`): how the amount goes into the sum, `"+"` or `"−"` (the minus sign, U+2212). It
    * stands quiet at the start of the amounts' column, the signs of all rows under each other, before an amount
-   * written without one ("100,00 €"). Assistive technology reads "plus" or "minus". A row without it keeps its place.
+   * written without one ("€100.00"). Assistive technology reads "plus" or "minus". A row without it keeps its place.
    */
   sign?: "+" | "−";
   /**
@@ -389,7 +389,7 @@ export type FactsProps = {
   inline?: boolean;
   /**
    * One label column for every `Facts` of a record (116 px, 104 px on the phone; a longer label wraps), so the values
-   * of several sections stand on one edge, such as "Angaben" and "Eingaben". Without it the column takes its longest
+   * of several sections stand on one edge, such as "Details" and "Inputs". Without it the column takes its longest
    * label.
    */
   fixedLabels?: boolean;
@@ -410,7 +410,7 @@ export type FactsProps = {
    * The values are on their way: a quiet bar lies on each, while labels, hints and copy buttons (not yet usable) stay.
    * A value that is there (a refresh) keeps its exact room unseen under the bar, its lines, chips and wrapping; a value
    * not there yet (`""`, `undefined`) is a bar of one line. So nothing moves when they come. Assistive technology
-   * hears "Wird geladen…" at each value. Give the labels the values will have, and `copy` (an empty string is
+   * hears "Loading…" at each value. Give the labels the values will have, and `copy` (an empty string is
    * enough) where a value will have it.
    */
   loading?: boolean;
@@ -882,7 +882,7 @@ export type RowProps = {
   /**
    * … or the state of what the row stands for, as a dot, such as a run that failed (`bad`), waits (`warn`), went
    * well (`ok`) or runs now (`app`): for rows of runs and jobs, where a tile would say less. Its `label` names it
-   * for assistive technology ("Fehlgeschlagen"); where the word should show too, put it in the row's words.
+   * for assistive technology ("Failed"); where the word should show too, put it in the row's words.
    */
   state?: { status: Status | "app"; label: string };
   /**
@@ -913,7 +913,7 @@ export type RowProps = {
    */
   expanded?: boolean;
   /**
-   * The row can be chosen, such as for "10 ausgewählt" (pair it with `StatusRow selection`): a box in the lead, named
+   * The row can be chosen, such as for "10 selected" (pair it with `StatusRow selection`): a box in the lead, named
    * by the title, and the blue tint while `selected`, as `Table select` draws it. The box stands over the lead's
    * symbol, person or dot, in its place, so nothing moves when it shows: under the pointer and with the keyboard's
    * focus, on a chosen row and beside one in the same list, and on every row while `active` (a selection is under way;
@@ -925,6 +925,8 @@ export type RowProps = {
    * `unavailable` gives the reason why its box cannot be chosen: as its tip (hover, keyboard focus, a tap) and its accessible description. The box
    * appears like every other selection box, selection keys skip it, and the row still opens. The app must remove
    * selected keys that become unavailable, and skip unavailable rows when applying a range.
+   * With `mode: "row"`, the checkbox is always visible and covers the row. This replaces `onOpen` and `href`.
+   * Put a named detail button in `end` to give it a separate target.
    * With `mode: "tint"`, only the selection tint shows, without a box or selection keys; `aria-current` identifies
    * the row currently chosen for pairing. The application owns changing that choice, with no `onChange` here.
    */
@@ -933,7 +935,8 @@ export type RowProps = {
         selected: boolean;
         onChange: (selected: boolean, how: { range: boolean }) => void;
         active?: boolean;
-        mode?: never;
+        /** The box covers the row. Supply a separate Button in end to open details. */
+        mode?: "row";
         unavailable?: string;
       }
     | { selected: boolean; mode: "tint"; onChange?: never; active?: never; unavailable?: never };
@@ -941,7 +944,7 @@ export type RowProps = {
    * The row can be dragged with the pointer onto a place that takes it (`Nav` item `drop`), such as a mail onto a
    * folder: the place receives `data` (for a chosen row, the app may pass the whole selection), and `label` names
    * what is dragged. Not on a touch screen, where a long press opens the row's menu; give the same move a keyboard way
-   * too (the row's menu, "Verschieben").
+   * too (the row's menu, "Move").
    */
   drag?: { data: unknown; label: string };
   /**
@@ -1160,7 +1163,8 @@ export const Row = (incoming: RowProps) => {
             : "false"
           : undefined
       }
-      data-open={props.href !== undefined || props.onOpen ? "" : undefined}
+      data-open={chosen()?.mode !== "row" && (props.href !== undefined || props.onOpen) ? "" : undefined}
+      data-select-row={chosen()?.mode === "row" ? "" : undefined}
       data-lines={String(lines())}
       data-message={message() ? "" : undefined}
       data-level={level()}
@@ -1249,7 +1253,7 @@ export const Row = (incoming: RowProps) => {
       </Show>
       {/* What opens the row lies over all of it and is named by the title; it holds no part of the row, so a link in
           the title stays a link of its own (no link inside a link). */}
-      <Show when={props.href !== undefined || props.onOpen}>
+      <Show when={chosen()?.mode !== "row" && (props.href !== undefined || props.onOpen)}>
         <Show
           when={props.href !== undefined}
           fallback={
@@ -1545,7 +1549,7 @@ export type Column<T> = {
    */
   wrap?: boolean;
   /**
-   * The column takes the rest of the row, such as the name, so a quiet column after it ("Geändert") keeps its width
+   * The column takes the rest of the row, such as the name, so a quiet column after it ("Modified") keeps its width
    * at the end; without it the first column that wraps takes the rest, else the last column. Its `width` (or nothing) is its least: where the table has
    * less room than all widths together, it scrolls sideways instead of squeezing the columns. One column per table.
    */
@@ -1634,7 +1638,7 @@ type TableBase<T> = {
   /** A separate shortcut at the end of a table or phone row, before its menu. The main link remains the row's target. */
   rowAction?: (row: T) => RowAction | undefined;
   /**
-   * The deeds of a row, such as "Umbenennen" and "In den Papierkorb". A "…" at the row's end shows while the pointer is
+   * The deeds of a row, such as "Rename" and "Move to trash". A "…" at the row's end shows while the pointer is
    * over the row, the focus is in it or its menu is open (the row then keeps the pointer's tint); its column keeps its
    * room on every row, so nothing moves. A right-click or a long press on the row, and Shift+F10 or the menu key on the
    * row's focus, open the same menu; an entry's `key` (such as "F2" or "Delete") runs it there. The row's focus is its
@@ -1665,7 +1669,7 @@ type TableBase<T> = {
    * and sits beside a product picture. It keeps its place even before the first page arrives.
    */
   loading?: boolean | { rows?: number; lines?: 1 | 2 };
-  /** No rows and nothing loading: the empty state stands in place of the table, such as "Keine Aufträge mit diesem Filter." */
+  /** No rows and nothing loading: the empty state stands in place of the table, such as "No orders match this filter." */
   empty?: EmptyProps;
 };
 
@@ -1676,13 +1680,15 @@ type KeyedTable<T> = {
   /** The stable key of a row. Matching rows keep their elements and row actions; changed objects rebuild cell contents. */
   rowKey: (row: T) => string;
   /**
-   * A large table (Grids): a box column to select rows. The status row shows what can be done with them
-   * (`StatusRow selection`).
+   * A column of checkboxes selects rows. With `mode: "row"`, a press on the row selects it in both layouts.
+   * Use `rowAction` to open details and `SelectionBar` or `StatusRow selection` for the selection.
    */
   select?: {
+    /** Select on a press across the row. Supply rowAction for details. Replaces open in both layouts. */
+    mode?: "row";
     selected: readonly string[];
     onChange: (keys: readonly string[]) => void;
-    /** The name of the box of all rows and of one row, such as "Alle Aufträge" and the row's title. */
+    /** The name of the box of all rows and of one row, such as "All orders" and the row's title. */
     all: string;
     row: (row: T) => string;
     /** A reason why this row cannot be selected; select-all skips it. The app removes keys that become unavailable. */
@@ -1838,7 +1844,7 @@ type DetailItem = { detail: { key: string } };
 
 type TableItem<T> = { group: TableGroup } | { row: T; index: number; tree?: TreePlace } | { more: MoreRow } | DetailItem;
 
-/** The "Weitere laden" row of a level: where it stands, how many are still to come, the size of its level. */
+/** The "Load more" row of a level: where it stands, how many are still to come, the size of its level. */
 type MoreRow = { parent: string | null; level: number; count: true | number; position: number; size: number };
 
 // The key of the "Weitere laden" row of a level; no row key starts with a word joiner.
@@ -1932,6 +1938,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const continuation = createMemo(() => props.paging);
   const virtual = createMemo(() => props.virtual);
   const selection = createMemo(() => props.select);
+  const selectRow = createMemo(() => selection()?.mode === "row");
   const source = createMemo(() => props.columns);
   const layout = createMemo(() => {
     const list = source();
@@ -2575,11 +2582,13 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   });
   const moreFailed = (more: { parent: string | null }) =>
     more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
-  const rowHeight = createMemo(() => (lines() === "2" ? 52 : columns().some((column) => column.mark) ? 44 : 40));
+  // Keep the virtual window and the drawn row on one pitch in either layout.
+  const phoneRowHeight = () => (selectRow() ? 68 : 56);
+  const rowHeight = createMemo(() => (selectRow() ? 68 : lines() === "2" ? 52 : columns().some((column) => column.mark) ? 44 : 40));
   // a level's row of more keeps the room it held while loading when its load fails, so the rows below it stay where
   // they are; the table's own tail has nothing below it and takes the status height
   const moreHeight = (more: MoreRow, phone = false) =>
-    virtualTailHeight(phone ? 56 : rowHeight(), more.parent !== null ? false : moreFailed(more));
+    virtualTailHeight(phone ? phoneRowHeight() : rowHeight(), more.parent !== null ? false : moreFailed(more));
   const itemHeight = (item: TableItem<T>) =>
     "more" in item
       ? moreHeight(item.more)
@@ -2745,7 +2754,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     let start = 0;
     for (const item of phoneItems()) {
       if ("more" in item) return start;
-      start += "group" in item ? 36 : "detail" in item ? (detailHeights().phone ?? 3 * 56) : 56;
+      start += "group" in item ? 36 : "detail" in item ? (detailHeights().phone ?? 3 * phoneRowHeight()) : phoneRowHeight();
     }
     return Number.POSITIVE_INFINITY;
   });
@@ -2772,10 +2781,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         : "group" in item
           ? 36
           : "detail" in item
-            ? (detailHeights().phone ?? 3 * 56)
-            : 56;
+            ? (detailHeights().phone ?? 3 * phoneRowHeight())
+            : phoneRowHeight();
     },
-    endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(56, paging.failed()) : 0),
+    endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(phoneRowHeight(), paging.failed()) : 0),
     root: phoneRoot,
     enabled: virtualized,
     observe: () => treeConfig() !== undefined && (treeConfig()?.loadMore !== undefined || continuation() !== undefined),
@@ -3106,6 +3115,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!(event.target instanceof Element)) return;
     const control = event.target.closest("a, button, input, label, select, textarea, [role=menu], [popover]");
     if (control && !control.contains(event.currentTarget)) return;
+    if (selectRow()) {
+      if (event.type === "click" && event.button === 0 && !event.defaultPrevented && !event.altKey)
+        event.currentTarget.querySelector<HTMLInputElement>(":scope > td[data-select] .k2-mark-input")?.click();
+      return;
+    }
     // a row that opens nothing else unfolds (`expand`)
     const open =
       event.currentTarget.querySelector<HTMLElement>(".k2-row-open") ??
@@ -3150,8 +3164,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!select || !eligibleKeys().has(rowKey)) return;
     select.onChange(on ? [...select.selected, rowKey] : select.selected.filter((selectedKey) => selectedKey !== rowKey));
   };
-  const actionWidth = () => (props.rowAction ? 36 : 0);
-  const reserved = () => (selection() ? 44 : 0) + actionWidth() + (props.menu ? ROW_MENU_PX : 0);
+  const actionWidth = () => (props.rowAction ? (selectRow() ? 68 : 36) : 0);
+  const selectionWidth = () => (!selection() ? 0 : selectRow() ? 56 : 44);
+  const reserved = () => selectionWidth() + actionWidth() + (props.menu ? ROW_MENU_PX : 0);
   const span = () =>
     (layout() ? personal.count() : columns().length) + (selection() ? 1 : 0) + (props.menu ? 1 : 0) + (props.rowAction ? 1 : 0);
   // The widths the grips gave columns, by index; a column keeps its default until then.
@@ -3222,8 +3237,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       `.k2-ui .k2-table-phone[data-k2-fit="${fitId}"] { display: flex; flex-direction: column; min-width: 0; } }`
     );
   };
-  // The sticky first data column stands after the box column (44 px).
-  const stickyLeft = () => (selection() ? "44px" : "0px");
+  // Keep the first sticky column clear of the select-all target, including its touch padding.
+  const stickyLeft = () => `${selectionWidth()}px`;
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
 
   const cell = (
@@ -3473,6 +3488,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           data-reserved={layout() ? reserved() : undefined}
           data-preferences={layout() ? JSON.stringify(layout()?.value()) : undefined}
           data-lines={lines()}
+          data-select-row={selectRow() ? "" : undefined}
           data-sized={sized() ? "" : undefined}
           data-grid={grid() ? "" : undefined}
           // a column that leads with the thing's mark makes every row 44 px, as the mockup's lists
@@ -3506,7 +3522,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           <Show when={sized()}>
             <colgroup>
               <Show when={selection()}>
-                <col style={{ width: "44px" }} />
+                <col style={sizeOf(selectionWidth())} />
               </Show>
               {/* every column is its default wide; the one marked `rest` (or the first that wraps) takes the rest of the
                   row, else the last one of a small table */}
@@ -3670,9 +3686,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             <For each={loading() && !retainingRows() ? [] : visibleItems()}>
               {(item) => (
                 <>
+                  {/* Empty spacers need only height. A colspan over a hidden column would create an
+                      anonymous column and take part of the flexible column's width. */}
                   <Show when={windowed.gap(itemPositions().get(item) ?? 0) > 0}>
                     <tr class="k2-virtual-gap" aria-hidden="true">
-                      <td colSpan={span()} style={{ height: `${windowed.gap(itemPositions().get(item) ?? 0)}px` }} />
+                      <td style={{ height: `${windowed.gap(itemPositions().get(item) ?? 0)}px` }} />
                     </tr>
                   </Show>
                   {untrack(() =>
@@ -3747,7 +3765,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                       (() => {
                         // read again when the row's object changes (a refetch hands a new one for the same key)
                         const current = createMemo(() => item.row);
-                        const target = createMemo(() => props.open?.(current()));
+                        const target = createMemo(() => (selectRow() ? undefined : props.open?.(current())));
                         const selectLabel = createMemo(() => selection()?.row(current()));
                         const unavailable = createMemo(() => selection()?.unavailable?.(current()));
                         const reason = createUniqueId();
@@ -3775,6 +3793,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-last={virtualized() && ends(itemPositions().get(item), items()) ? "" : undefined}
                               aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
                               data-open={target() || unfolds() ? "" : undefined}
+                              data-select-row={selectRow() ? "" : undefined}
+                              data-select-unavailable={unavailable() !== undefined ? "" : undefined}
                               data-unfolded={unfolded() ? "" : undefined}
                               data-selected={selection() && selected(current(), item.index) ? "" : undefined}
                               aria-current={props.current !== undefined && props.current === rowKey ? "true" : undefined}
@@ -3897,7 +3917,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             </For>
             <Show when={(!loading() || retainingRows()) && windowed.tail() > 0}>
               <tr class="k2-virtual-gap" aria-hidden="true">
-                <td colSpan={span()} style={{ height: `${windowed.tail()}px` }} />
+                <td style={{ height: `${windowed.tail()}px` }} />
               </tr>
             </Show>
             <Show when={!treeConfig() && continuation()?.hasMore()}>
@@ -4052,7 +4072,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               // read again when the row's object changes (a refetch hands a new one for the same key)
                               const current = createMemo(() => item.row);
                               const form = createMemo(() => phone()(current()));
-                              const target = createMemo(() => props.open?.(current()));
+                              const target = createMemo(() => (selectRow() ? undefined : props.open?.(current())));
                               const unfolds = createMemo(() => expandConfig() !== undefined && !item.tree && expandable(current()));
                               // the row's title names its chevron (`expand`), as it stands rendered, and the open row's its details
                               const ownName = createUniqueId();
@@ -4110,6 +4130,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                     select={
                                       selection()
                                         ? {
+                                            mode: selection()?.mode,
                                             selected: selected(current(), item.index),
                                             unavailable: selection()?.unavailable?.(current()),
                                             onChange: (on) => toggle(key(current(), item.index), on),
@@ -4131,7 +4152,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                       data-last={ends(phonePositions().get(item), phoneItems()) ? "" : undefined}
                                       aria-posinset={item.tree ? places().get(key(current(), item.index))?.position : phonePosition(item)}
                                       aria-setsize={item.tree ? places().get(key(current(), item.index))?.size : phoneSize()}
-                                      style={{ height: "56px", "margin-top": `${phoneWindow.gap(phonePositions().get(item) ?? 0)}px` }}
+                                      style={{
+                                        height: `${phoneRowHeight()}px`,
+                                        "margin-top": `${phoneWindow.gap(phonePositions().get(item) ?? 0)}px`,
+                                      }}
                                     >
                                       {row()}
                                     </div>

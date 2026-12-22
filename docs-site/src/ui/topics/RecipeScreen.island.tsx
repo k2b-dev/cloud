@@ -38,26 +38,26 @@ const waitFor = async <T extends HTMLElement>(get: () => T | null | undefined) =
 // These scenes start partway through editing the first order. Use the same buttons, input
 // and save operation as a visitor so the draft, retry and permission changes remain live.
 const edits = new Map([
-  ["amount", "Brutto"],
-  ["customer", "Kunde"],
-  ["longText", "Kunde"],
-  ["scrollText", "Kunde"],
-  ["choice", "Zustand"],
-  ["date", "Fällig"],
-  ["conflict", "Brutto"],
-  ["revoked", "Brutto"],
-  ["retry", "Brutto"],
+  ["amount", "Gross"],
+  ["customer", "Customer"],
+  ["longText", "Customer"],
+  ["scrollText", "Customer"],
+  ["choice", "Status"],
+  ["date", "Due"],
+  ["conflict", "Gross"],
+  ["revoked", "Gross"],
+  ["retry", "Gross"],
 ]);
 
 async function openEdit(root: HTMLElement, state: string) {
   const label = edits.get(state);
   if (!label) return;
-  const name = `${label} bearbeiten`;
+  const name = `Edit ${label}`;
   const cell = root.querySelector<HTMLButtonElement>(`button[aria-label^="${name},"]`);
   if (cell?.getClientRects().length) cell.click();
   else {
-    const row = await waitFor(() => find("Zeile bearbeiten"));
-    if (!row) return "Zeile bearbeiten";
+    const row = await waitFor(() => find("Edit row"));
+    if (!row) return "Edit row";
     row.click();
     const field = await waitFor(() =>
       [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((item) => accessibleName(item) === label),
@@ -67,16 +67,16 @@ async function openEdit(root: HTMLElement, state: string) {
   }
   const layer = await waitFor(() => root.querySelector<HTMLElement>(`[role="group"][aria-label="${name}"]`));
   if (!layer) return name;
-  if (label !== "Brutto") return;
+  if (label !== "Gross") return;
   const input = await waitFor(() => layer.querySelector("input"));
   if (!input) return name;
   input.value = "1450";
   input.dispatchEvent(new Event("input", { bubbles: true }));
   if (state === "amount") return;
-  const save = layer.querySelector<HTMLButtonElement>('button[aria-label="Speichern"]');
-  if (!save) return "Speichern";
+  const save = layer.querySelector<HTMLButtonElement>('button[aria-label="Save"]');
+  if (!save) return "Save";
   save.click();
-  if (!(await waitFor(() => layer.querySelector<HTMLElement>('[role="alert"]')))) return "Speicherhinweis";
+  if (!(await waitFor(() => layer.querySelector<HTMLElement>('[role="alert"]')))) return "Save notice";
 }
 
 /**
@@ -88,7 +88,7 @@ async function openEdit(root: HTMLElement, state: string) {
 export default function RecipeScreen(props: { name: string; state?: string; table?: RecipeTable }) {
   const resolved = () => (isRecipeName(props.name) ? resolveRecipeState(props.name, props.state) : undefined);
   // A toast can read the locale from a click handler. A conditional in the JSX getter would create a memo on each such read.
-  const locale = () => (isRecipeName(props.name) ? recipeLocale(props.name) : "en");
+  const locale = () => (isRecipeName(props.name) ? recipeLocale() : "en");
   let root: HTMLElement | undefined;
   onMount(async () => {
     const missing = (name: string) => {

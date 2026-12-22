@@ -2,9 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { launchBrowser, pageErrors, settled } from "../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../packages/ui/test/ssr-test-plugin";
 
-// Driven by the showcase registry: the real Fibel pages of the overview, every kind and both dashboards render on
-// the server, hydrate without a console error into the same markup, and keep every frame in place while the state
-// switch walks through data, loading, empty, error and stale, on a desktop and a phone.
+// Both dashboards render on the server, start without a console error into the same markup, and keep every frame in
+// place while the state switch walks through data, loading, empty, error and stale, on a desktop and a phone. The
+// example of each kind is covered by showcase/examples.browser.test.ts; its geometry is measured here.
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
@@ -12,7 +12,6 @@ registerSsrTestPlugin(await import("../ssr"));
 // buildAssets regenerates the example registry, so the list below is the one the pages draw.
 await (await import("../build-assets")).buildAssets();
 const { showcaseDashboards } = await import("./demo-sections/charts/dashboards");
-const { chartShowcaseKinds } = await import("./demo-sections/charts/examples");
 const { default: app } = await import("../server");
 
 let browser: Browser | undefined;
@@ -159,18 +158,6 @@ const pick = async (page: Page, group: string, label: string) => {
   await settled(page);
 };
 
-const pickChartView = async (page: Page, view: "Table" | "Diagram") => {
-  const stage = page.locator(".ui-charts-stage");
-  const toggle = stage.getByRole("group", { name: "Chart view", exact: true });
-  if (await toggle.count()) {
-    await toggle.getByRole("button", { name: view }).click();
-  } else {
-    await stage.getByRole("button", { name: /^Chart view / }).click();
-    await page.getByRole("menuitemradio", { name: view, exact: true }).click();
-  }
-  await settled(page);
-};
-
 const open = async (path: string, width: number) => {
   const plain = await browser!.newPage({ viewport: { width, height: 900 }, javaScriptEnabled: false });
   await plain.goto(`${origin}${path}`);
@@ -187,104 +174,6 @@ const open = async (path: string, width: number) => {
   expect(await islands(page)).toEqual(server);
   return { page, errors };
 };
-
-test("the overview hydrates its live cards without a console error", async () => {
-  const { page, errors } = await open("/en/ui/charts", 1280);
-  try {
-    expect(await page.locator(".ui-charts-card").count()).toBe(chartShowcaseKinds.length);
-    const raised = await page
-      .locator(".ui-charts-card")
-      .evaluateAll((cards) =>
-        cards.filter((card) => getComputedStyle(card).boxShadow !== "none").map((card) => card.querySelector("h3")?.textContent),
-      );
-    expect(raised).toEqual([]);
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-}, 120_000);
-
-test("the table and key figures have flat controls and no raised preview frame", async () => {
-  for (const [kind, selector] of [
-    ["table", ".k2b-dashboard-frame"],
-    ["stats", ".k2b-stat-cell"],
-  ] as const) {
-    const { page, errors } = await open(`/en/ui/charts/${kind}`, 1280);
-    try {
-      await pick(page, "State", "Data");
-      const state = page.getByRole("button", { name: /^State / });
-      expect(await state.evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
-      await state.press("Enter");
-      await page.getByRole("menuitemradio", { name: "Loading" }).press("Enter");
-      expect(await state.innerText()).toBe("Loading");
-      await pick(page, "State", "Data");
-      expect(await page.getByRole("radiogroup", { name: "View", exact: true }).count()).toBe(0);
-      const panels = page.locator(`.ui-charts-stage ${selector}`);
-      expect(await panels.count()).toBeGreaterThan(0);
-      expect(
-        await panels.evaluateAll((els) =>
-          els.every((el) => {
-            const style = getComputedStyle(el);
-            return style.boxShadow === "none" && style.borderRadius === "0px" && style.borderTopWidth === "0px";
-          }),
-        ),
-      ).toBe(true);
-      expect(errors).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  }
-}, 60_000);
-
-for (const width of [1280, 390]) {
-  test(`every kind's examples keep their frame in every state at ${width} px`, async () => {
-    for (const kind of chartShowcaseKinds) {
-      const { page, errors } = await open(`/en/ui/charts/${kind.slug}`, width);
-      try {
-        // Every kind that has a page today draws; slots belong only to dashboards waiting for other lanes.
-        expect(await page.locator(".ui-charts-slot").count(), kind.kind).toBe(0);
-        for (const example of kind.examples) {
-          if (kind.examples.length > 1) await pick(page, "Example", example.title);
-          const before = await frames(page, ".ui-charts-stage > :first-child");
-          expect(before.length, example.id).toBe(1);
-          // Charts inspect and turn into tables; blocks such as key figures draw with their own components.
-          const block =
-            Array.isArray(example.spec) || (typeof example.spec === "object" && example.spec !== null && "block" in example.spec);
-          if (width === 1280 && !block) {
-            // Focus inspects the first value: its tooltip names it, also for the first mark of the chart.
-            await page.locator(".ui-charts-stage .k2b-chart[tabindex]").first().focus();
-            const tooltip = page.locator('.ui-charts-stage [role="tooltip"]:popover-open');
-            await tooltip.waitFor({ state: "visible" });
-            expect((await tooltip.locator(".k2b-chart__tooltip-row").count()) > 0, example.id).toBe(true);
-            await page.keyboard.press("Escape");
-            // The table view lists the typed rows inside the same frame.
-            await pickChartView(page, "Table");
-            expect(await page.locator(".ui-charts-stage tbody tr").count(), example.id).toBeGreaterThan(0);
-            expect(await frames(page, ".ui-charts-stage > :first-child").then((boxes) => boxes[0]![0])).toEqual(before[0]![0]);
-            await pickChartView(page, "Diagram");
-          }
-          for (const state of states) {
-            await pick(page, "State", state);
-            if (!block && (state === "Empty" || state === "Error")) {
-              const stage = page.locator(".ui-charts-stage");
-              const motif = state === "Empty" ? "filter" : "error";
-              expect(await stage.locator(`svg.k2-ill[data-name="${motif}"]:visible`).count(), example.id).toBe(1);
-              if (state === "Error") expect(await stage.locator("button.k2-state-inline:visible").count(), example.id).toBe(1);
-            }
-            expect({ example: example.id, state, frames: await frames(page, ".ui-charts-stage > :first-child") }).toEqual({
-              example: example.id,
-              state,
-              frames: before,
-            });
-          }
-        }
-        expect(errors, kind.kind).toEqual([]);
-      } finally {
-        await page.close();
-      }
-    }
-  }, 600_000);
-}
 
 test("both dashboards keep every panel in place in every state", async () => {
   for (const dashboard of showcaseDashboards) {
@@ -343,7 +232,7 @@ const openServerGeometry = async (width: number, height: number, path: string) =
 };
 
 for (const width of [390, 800, 1440, 1920]) {
-  for (const path of ["/en/ui/charts/calendar", "/en/ui/charts/dashboards/newsletter", "/en/ui/charts"]) {
+  for (const path of ["/en/ui/stage/chart-calendar", "/en/ui/charts/dashboards/newsletter"]) {
     test(`calendar starts flush with newest weeks in ${path} at ${width}px`, async () => {
       const { page, response } = await openServerGeometry(width, 1000, path);
       const errors = pageErrors(page);
@@ -405,27 +294,39 @@ for (const width of [390, 800, 1440, 1920]) {
 }
 
 for (const width of [390, 1440]) {
-  test(`distribution overview cards keep axes and name/value blocks inside at ${width}px`, async () => {
-    // This guard measures server SVGs. Hydrating every overview card belongs to
-    // the separate parity test and must not consume this geometry test's budget.
-    const { page } = await openServerGeometry(width, 900, "/en/ui/charts");
+  test(`pareto keeps its axis labels inside at ${width}px`, async () => {
+    const { page } = await openServerGeometry(width, 900, "/en/ui/stage/chart-pareto");
+    const errors = pageErrors(page);
+    try {
+      const outside = await page.evaluate(() => {
+        const pareto = document.querySelector('[data-chart-kind="pareto"]')!;
+        const bounds = pareto.getBoundingClientRect();
+        const ticks = [...pareto.querySelectorAll("svg > text")];
+        return {
+          ticks: ticks.length,
+          outside: ticks
+            .filter((tick) => {
+              const box = tick.getBoundingClientRect();
+              return box.left < bounds.left - 1 || box.right > bounds.right + 1;
+            })
+            .map((tick) => tick.textContent),
+        };
+      });
+      expect(outside.ticks).toBeGreaterThan(0);
+      expect(outside.outside).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`treemap keeps names and values inside their cells at ${width}px`, async () => {
+    const { page } = await openServerGeometry(width, 900, "/en/ui/stage/chart-treemap");
     const errors = pageErrors(page);
     try {
       const geometry = await page.evaluate(() => {
-        const paretos = document.querySelectorAll('[data-chart-kind="pareto"]');
-        const pareto = paretos[0]!;
-        const ticks = [...pareto.querySelectorAll("svg > text")];
-        const bounds = pareto.getBoundingClientRect();
-        const treemaps = document.querySelectorAll('[data-chart-kind="treemap"]');
-        const treemap = treemaps[0]!;
+        const treemap = document.querySelector('[data-chart-kind="treemap"]')!;
         return {
-          paretos: paretos.length,
-          ticks: ticks.length,
-          ticksInside: ticks.every((tick) => {
-            const box = tick.getBoundingClientRect();
-            return box.left >= bounds.left - 1 && box.right <= bounds.right + 1;
-          }),
-          treemaps: treemaps.length,
           names: treemap.querySelectorAll("[data-treemap-name]").length,
           values: treemap.querySelectorAll("[data-treemap-value]").length,
           fits: [...treemap.querySelectorAll("[data-chart-datum]")].every((group) => {
@@ -447,51 +348,9 @@ for (const width of [390, 1440]) {
           }),
         };
       });
-      expect(geometry.paretos).toBe(1);
-      expect(geometry.ticks).toBeGreaterThan(0);
-      expect(geometry.ticksInside).toBe(true);
-      expect(geometry.treemaps).toBe(1);
       expect(geometry.names).toBeGreaterThan(0);
       expect(geometry.values).toBeGreaterThan(0);
       expect(geometry.fits).toBe(true);
-      expect(errors).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  });
-}
-
-for (const width of [390, 1440]) {
-  test(`small Sankey card keeps its source label inside the initial viewport at ${width}px`, async () => {
-    const { page } = await openServerGeometry(width, 900, "/en/ui/charts");
-    const errors = pageErrors(page);
-    try {
-      const geometry = await page.evaluate(() => {
-        const cards = document.querySelectorAll('.ui-charts-card:has([data-chart-kind="sankey"])');
-        const card = cards[0]!;
-        const scroller = card.querySelector(".ui-charts-card__chart")!;
-        const source = card.querySelector("[data-chart-datum]:has(rect) text")!;
-        return {
-          cards: cards.length,
-          heading: card.querySelector("h1, h2, h3, h4, h5, h6, [role=heading]")!.textContent,
-          left: scroller.scrollLeft,
-          source: source.textContent,
-          viewport: scroller.getBoundingClientRect().toJSON(),
-          label: source.getBoundingClientRect().toJSON(),
-          inside: [...card.querySelectorAll<SVGGraphicsElement>("[data-chart-datum] text")].every((element) => {
-            const box = element.getBBox(),
-              svg = element.closest("svg")!;
-            return box.x >= 0 && box.x + box.width <= svg.viewBox.baseVal.width;
-          }),
-        };
-      });
-      expect(geometry.cards).toBe(1);
-      expect(geometry.heading).toBe("Sankey");
-      expect(geometry.left).toBe(0);
-      expect(geometry.source).toContain("Clicked");
-      expect(geometry.label.x).toBeGreaterThanOrEqual(geometry.viewport.x);
-      expect(geometry.label.x + geometry.label.width).toBeLessThanOrEqual(geometry.viewport.x + geometry.viewport.width);
-      expect(geometry.inside).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

@@ -5,15 +5,15 @@
 that moves, the direction is the message, so the amount carries no sign. An arrow and a color
 say which way the money goes, and screen readers hear it as a word.
 
-Use `Format.Currency` for a stand, a price, or a balance, which has no
-direction; its `signDisplay="exceptZero"` writes a change as `+1.234,50 €`.
+Use `Format.Currency` for a total, a price, or a balance, which has no
+direction; its `signDisplay="exceptZero"` writes a change as `+€1,234.50`.
 See [Locale and formatting](/en/ui/content/intl).
 
 ## Use FlowAmount
 
 - Bookings, transfers, and cash flow in tables, lists, and key figures.
-- Totals of a period that are clearly in or out ("In in October").
-- Do not use it for a balance or a net result: a negative balance is a stand,
+- Totals of a period that are clearly in or out ("Income in October").
+- Do not use it for a balance or a net result: a negative balance is an account state,
   not an outgoing payment.
 
 ## Import
@@ -41,7 +41,7 @@ and the spoken words alike.
 
 ## BalanceSummary
 
-"Anfang 18.800 € + ↙ 29.260 € − ↗ 29.520 € = Ende 18.540 €": start and end are
+"Start €18,800 + ↙ €29,260 − ↗ €29,520 = End €18,540": start and end are
 balances and keep their sign; in and out are `FlowAmount`s, so they show their
 direction. `end = start + in − out`; the signs of `in` and `out` are ignored.
 
@@ -54,8 +54,8 @@ direction. `end = start + in − out`; the signs of `in` and `out` are ignored.
 | `decimals` | `number` | whole amounts | Fixed fraction digits. Without it, whole amounts show unless their rounding would not add up; then cents show. |
 | `labels` | `{ start?, end?, in?, out? }` | the locale's words ("Start", "End", "in", "out"; German "Anfang", "Ende", "rein", "raus") | Replaces the words. |
 
-The operators are hidden from screen readers, which hear "Anfang 18.800 €,
-29.260 €, rein, 29.520 €, raus, Ende 18.540 €". A broken figure shows "—" in
+The operators are hidden from screen readers, which hear "Start €18,800,
+€29,260, in, €29,520, out, End €18,540". A broken figure shows "—" in
 its place and in the end. The line wraps on narrow screens.
 
 ## Look
@@ -87,9 +87,9 @@ the browser show the same text.
 ## Example
 
 ```tsx
-<FlowAmount value={31240.5} currency="EUR" />       {/* ↙ 31.240,50 € , incoming */}
-<FlowAmount value={-30500} currency="EUR" />        {/* ↗ 30.500,00 € , outgoing */}
-<FlowAmount value={0} currency="EUR" />             {/* = 0,00 € */}
+<FlowAmount value={31240.5} currency="EUR" />       {/* ↙ €31,240.50 , incoming */}
+<FlowAmount value={-30500} currency="EUR" />        {/* ↗ €30,500.00 , outgoing */}
+<FlowAmount value={0} currency="EUR" />             {/* = €0.00 */}
 <BalanceSummary start={18800} in={29260} out={29520} currency="EUR" />
-<StatCell label="In in October" value={<FlowAmount value={31240} currency="EUR" decimals={0} size="lg" />} />
+<StatCell label="Income in October" value={<FlowAmount value={31240} currency="EUR" decimals={0} size="lg" />} />
 ```

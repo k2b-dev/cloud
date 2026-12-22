@@ -45,7 +45,7 @@ The **PWA** prototype starts in the tablet frame. Changing the device resizes th
 
 1. Write the screen as `packages/ui/skills/k2b-ui/recipes/<name>.tsx`. Its first line is `// Recipe: <what it shows>.` Its default export renders without props.
 2. Add a heading and one `<Example>` to `screens.md` for the page at `/en/ui/v2/screens/<name>`. Register the recipe in `recipes.ts`. Its topic is the one that embeds it. For a screen that only lives in the directory, assign it to a topic in `moreExamples` in `showcase/collections.ts`.
-3. The recipe renders in German, the language of its sample text, so the library's own words ("Erneut versuchen", "Rückgängig") match it. A recipe in another language exports `export const locale = "en"`.
+3. Recipes use English sample text and render with the `en-GB` locale, so library labels, dates and numbers match the guide.
 4. Check it with `bun packages/ui/scripts/v2-preview.ts <file> --text`. The skill-recipes browser test checks every recipe at 1440 and 390 px.
 
 ## Give a recipe its states
@@ -57,8 +57,8 @@ export const states = {
   empty: () => <OpenInvoices rows={[]} />,
   loading: () => <OpenInvoices loading />,
   failed: () => <OpenInvoices failed />,
-  menu: { render: () => <Offers />, press: "Aktionen für Regal Archiv" },
-  confirm: { render: () => <Members />, press: ["Aktionen für j.wolf@…", "Zurückziehen"] },
+  menu: { render: () => <Offers />, press: "Actions for Archive shelving" },
+  confirm: { render: () => <Members />, press: ["Actions for j.wolf@…", "Withdraw"] },
 };
 ```
 

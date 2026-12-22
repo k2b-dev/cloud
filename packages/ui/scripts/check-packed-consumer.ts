@@ -313,6 +313,22 @@ try {
         throw new Error("packed elements entry cannot be imported without a browser");
       const v2 = await import("@k2b/ui/v2");
       if (v2.typeRoles?.row?.size !== 13 || v2.textEdge?.wide !== 20) throw new Error("packed v2 entry has the wrong tokens");
+      const { renderToString } = await import("solid-js/web");
+      const touch = renderToString(() => v2.Workspace({
+        touch: { menu: { label: "Open menu", onClick() {} } },
+        get children() {
+          return v2.Pane({
+            label: "Handover",
+            get children() { return v2.SignatureInput({ value: null, onChange() {} }); },
+          });
+        },
+      }));
+      if (!touch.includes("data-k2-touch") || !touch.includes("Open menu") || !touch.includes("SignatureInput")) {
+        throw new Error("packed touch workspace did not render its menu and signature field on the server");
+      }
+      if (typeof v2.QrScanner !== "function" || typeof v2.signatureToPng !== "function" || v2.parseSignature("") !== null) {
+        throw new Error("packed v2 entry is missing its touch controls or signature helpers");
+      }
     }
   `;
   await run([process.execPath, "--no-install", "-e", v2Smoke], consumer);

@@ -22,7 +22,7 @@ One base: key numbers with a short history in `Cells`, then its tables, forms an
 
 An app without any data yet: no sidebar, one line in the middle and four cards, the blank way first. Each card previews what it makes (a page, a table, or its sign) and opens the dialog that makes it. Four share a row on a wide screen and stand 2 × 2 on the phone. Switch the state: the first base in Grids.
 
-<Example recipe="start" height="560" default="Notizbücher" />
+<Example recipe="start" height="560" default="Notebooks" />
 
 ## Colours by name
 
@@ -37,7 +37,7 @@ A thing the person colours, such as a base, a choice of a field or a card, takes
 
 ### Symbol
 
-- The row is a deed or a plain place, such as "Übersicht" or "Papierkorb".
+- The row is an action or a plain place, such as "Overview" or "Bin".
 
 ### Avatar
 
@@ -49,100 +49,175 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Mark
 
-What a thing looks like: its symbol on a tint of its colour, or its picture with a type such as `PDF`; the place sets the size.
+Use it wherever a thing with a colour or a picture appears: a project, a file, a table. In a row, pass `mark={{ icon, color }}` to `Row`; use `<Mark>` itself in your own places.
 
-For a video without a thumbnail, pass its URL as `video`, for example `<Row mark={{ icon: "player-play", video: clipUrl }} lines={[name]} href={fileUrl} />`. The browser loads the first frame after mount. The symbol stays visible while it loads or if it fails. An `image` takes precedence, so the browser skips the video even if the image fails. A tap on the preview opens the row.
+Show the same symbol and colour for a thing everywhere, and take the colour from the data. For a person use an [`Avatar`](/en/ui/v2/identity/avatar); for a plain place such as “Overview” an [`Icon`](/en/ui/v2/identity/icon).
+
+#### Details
+
+- The place sets the size. There is no size prop.
+- **Pictures:** the symbol shows while an `image` loads and when it fails, so always pass a fitting `icon`.
+- **Videos:** without a thumbnail, pass the address of the file as `video`. The browser shows its first frame: `<Row mark={{ icon: "player-play", video: clipUrl }} lines={[name]} href={fileUrl} />`. An `image` takes precedence, also when it fails to load.
+- Set `label` only when no name stands beside the mark.
 
 <Props of="Mark" />
 
 ### Icon
 
-Use the Tabler name without the `ti-` prefix. Give a standalone symbol a label, as in `<Icon name="lock" label="Private" />`. Omit the label when adjacent text already says **Private**.
+Use it to support words, not to replace them. Buttons, rows and menu entries take an `icon` prop; you need `<Icon>` only inside your own text or layout.
+
+Write the [Tabler](https://tabler.io/icons) name without `ti-`. If the icon stands alone, give it a `label`: `<Icon name="lock" label="Private" />`. Leave the `label` out when the words are already there.
+
+#### Details
+
+- `tone` gives a meaning: good, waiting, wrong. Say the same in words, because not everyone sees the colour.
+- `color` is for colours that belong to the subject, such as a yellow sun in a weather report. It replaces `tone`. Choose one that is readable in light and dark, for example with `light-dark()`.
+- The size follows the text around it.
 
 <Props of="Icon" />
 
 ### Cover
 
-A picture across its place, such as the banner of a place at the top of its page or detail: directly in the `Pane`, from edge to edge, cut to its height with nothing distorted. The height follows the width of the place alone, a third of it from 120 to 180 px, so the server's page already holds the room and nothing moves when the picture comes. `slim` is for a cover above a task, such as a form, that only says where the person is: a sixth of the width, from 72 to 88 px. While the picture loads, and when it fails, a quiet tint fills the room in light and dark. Without a `src` there is no cover at all, never an empty band. Its `alt` says what the picture shows; give `""` when it is decoration, such as a banner right above the name of its place.
+Use it for the banner of a place, such as a team page or a public booking page. For a picture of the open item itself use a [`Preview`](/en/ui/v2/content/preview).
+
+Put it directly in the `Pane`, as the first child, so it reaches both edges. Use `slim` above a task such as a form.
+
+#### Details
+
+- `alt` says what the picture shows. Write `alt=""` when it is only decoration, for example right above the name of the place.
+- Without a `src` nothing is drawn, so you need no condition around it.
+- The picture is cut at the top and bottom to fit. Keep what matters in its middle.
+- The room is reserved before the picture loads, so the page does not jump. If it fails, a plain tint stays.
 
 <Props of="Cover" />
 
 ### Avatar
 
-Use `<Avatar soft name={person.name} />` to show coloured initials on a tint, for example beside each message in a conversation.
+Use it for a person or an organisation. In a `Row`, a table column or a chat, pass the person to that component instead of adding an `Avatar` yourself.
 
-Pass the person’s `name` so initials appear while the image loads or if it fails. Set `decorative` when the name is already visible beside the avatar.
+Always pass the `name`. The initials and the colour come from it, and they show while a picture loads or when it fails. Set `decorative` when the name stands beside the avatar, so it is not read out twice.
+
+#### Details
+
+- The colour of a name is the same everywhere in Cloud. Pass `color` only for an organisation or a team with its own colour.
+- Use `soft` where many avatars stand together, such as beside each message of a conversation.
+- `lines={2}` makes the avatar as tall as a row of two lines in your own layout. A `Row` does this by itself.
 
 <Props of="Avatar" />
 
 ### Avatar.Stack
 
-People over each other with "+n" for the rest, as one picture with one name.
+Use it for the people behind one thing, such as who has access or who changed it last. Put the most important ones first. If people need to read the names, use a list.
+
+#### Details
+
+- It shows three faces and “+n” for the rest; `max` allows up to five. In a narrow place it shows fewer.
+- If the page loaded only some of the people, pass the full number as `total` and write a `label` that contains it, such as “Lea Brandt, Jonas Roth and 238 others”.
+- The names are not visible on hover. A page that needs them offers them somewhere else.
 
 <Props of="Avatar.Stack" />
 
 ### Chip
 
-Use `<Chip tag compact color={tag.color}>{tag.name}</Chip>` to keep a tag small in rows and record headings. The `compact` option applies only to tags.
+Use it for a short word about a thing: its state, a tag, an amount or a chosen value. For one of several values that people switch between use a [`SegmentedControl`](/en/ui/v2/forms-and-input/segmented-control); for an action use a [`Button`](/en/ui/v2/actions-and-menus/button).
 
-Show a short label or status. Include the state in words, as in `<Chip status="warn">Due today</Chip>`. Use `href` for a link or `onClick` for an action.
+Always say the state in words: `<Chip status="warn">Due today</Chip>`. The colour alone is not enough.
+
+#### Details
+
+- **State:** `ok`, `warn` and `bad` ask for attention. `neutral`, `open` and `running` only inform. Use `quiet` in a table or list where every row has a state.
+- **Tag:** `<Chip tag color={tag.color}>{tag.name}</Chip>`. Add `compact` in rows and headings.
+- **Amount:** `amount="in"` and `amount="out"` add an arrow that assistive technology also reads.
+- **Pressable:** `onClick` or `href` on a plain chip. Add `pressed` for one that can be on or off, such as a filter.
+- **Removable:** `remove={{ name, onClick }}`. Such a chip cannot be pressed itself. After a removal the focus moves to the next chip.
 
 <Props of="Chip" />
 
 ### Dot
 
-A small round dot of a state: an unread row, or something new behind a switcher, such as news in another thread beside a chat's name. With `label` it is a picture of that name for assistive technology; without one it is decoration, so the words beside it say the same.
+Use it for a state beside its word, or to show that something is new. When the state needs more weight, use a [`Chip`](/en/ui/v2/identity/chip).
+
+Without words beside it, a dot needs a `label` such as “Unread”. Otherwise people who cannot see it learn nothing.
+
+#### Details
+
+- `ok` is grey on purpose: a normal state should not attract attention. Use `new` for the green dot.
+- An unread row needs no `Dot` of its own; `Row` has `unread`.
 
 <Props of="Dot" />
 
 ### Spark
 
-A few bars of a short history beside a number or on a card, the last in full colour. Sparks side by side that people compare share one `max`, so the same value has the same height in each.
+Use it beside a number to show how the number developed. It is not a chart: it has no axes and no values to read. If people need those, use a [chart](/en/ui/charts/sparkline).
+
+Pass the oldest value first. Write in `label` what the bars show, with the numbers that matter: “Orders: up from 12 to 41 in 7 days”.
+
+#### Details
+
+- **Comparing rows:** give all sparks the same `max`. Without it each one fills its own height, and 5 can look as high as 500.
+- The bars take the colour of the card or cell around them. Pass `color` only to change that.
+- A value of 0 still shows a low bar.
 
 <Props of="Spark" />
 
 ### Tiles card
 
-Things as cards: mark, name, figures, people and a short history; the last card makes a new thing. A card can preview what it holds across its top (`preview`), and with `onOpen` the whole card is one button. `perRow` sets how many share a row.
+Use cards when people recognise things by their picture, colour or figures, such as projects or templates. When they compare values or search a long list, use a [`Table`](/en/ui/v2/lists-and-tables/table) or a `List`.
+
+Set `variant="card"` and pass the things as `items`. Without a variant you get small tiles for attachments; `variant="media"` shows photos.
+
+#### Details
+
+- **One target per card:** give it an `href`, or `onOpen` for an action. Figures inside such a card are plain text; only in a card without a target can a figure have its own `href`.
+- **States:** a figure with `status` gets its colour and symbol. `yours` marks what waits for the reader.
+- **A new thing:** `create` adds a last card. Its `choices` are shortcuts, such as templates.
+- **Preview:** `preview` shows a small table, a page or a symbol at the top. Keep table cells to about twelve characters. The phone shows the first two columns, so put the important ones first.
+- **A fixed number per row:** `perRow={4}` shows four cards, or two rows of two when they do not fit.
+- **Long lists:** pass `paging` to load more at the end.
 
 <Props of="Tiles Tile TileStat TileCreate TilePreview" />
 
 ### Digest activity
 
-Use `Digest timeline` with `activity` for a history in a panel or on a full page. Write the action in `text` and emphasize the object with `<Text weight="strong">` or `<strong>`. The second line shows the actor, time and optional place. Omit `place` when the heading already names it. Give each event a stable `id` to keep its focus and expansion when a newer page arrives.
+Use it for a history: who changed what and when, or the versions of a file. Pass the newest entry first. With `timeline` the entries are connected and the person and time stand below the sentence. Use that in a side panel and for a full history; leave it out for a short plain list.
 
-Pass `person` for a face and `actor` for the name. An automatic event uses `icon="code"` and `actor: null` for a localized label. Omitting `actor` leaves the name out. Pass the localized `time` and the original ISO value as `at`. The timeline owns the 12 px side insets. Put it directly in the pane or section.
+Write only the action in `text` and emphasise its object: `<>Added <Text weight="strong">{file.name}</Text></>`. Person, time and place have their own fields.
+
+#### Details
+
+**Who did it.** Pass `person` for the picture and `actor` for the name. For something automatic pass an `icon` and `actor: null`; the entry then says “Automatic” in the language of the page. Leave `actor` out to show no name.
+
+**When.** `time` is the finished text for the reader, such as “Yesterday, 16:20”. `at` is the original ISO value.
+
+**More about an entry.** `detail` makes an entry expandable. It is a function and runs only when the entry opens. Keep what everyone must know in `text` or `description`.
 
 ```tsx
-import { Digest, Text } from "@k2b/ui/v2";
-
-<Digest label="Activity" timeline activity={[{
-  id: upload.id,
-  person: upload.author,
-  actor: upload.author.name,
-  text: <>Added <Text weight="strong">{upload.name}</Text></>,
-  time: upload.latestTime,
-  at: upload.at,
-  place: upload.folder,
-  detail: () => <Text href={upload.href}>Open file</Text>,
-}]} />
+<Digest
+  label="Activity"
+  timeline
+  activity={[
+    {
+      id: upload.id,
+      person: upload.author,
+      actor: upload.author.name,
+      text: <>Added <Text weight="strong">{upload.name}</Text></>,
+      time: upload.latestTime,
+      at: upload.at,
+      place: upload.folder,
+      detail: () => <Text href={upload.href}>Open file</Text>,
+    },
+  ]}
+/>
 ```
 
-A `detail` function makes the row expandable and runs when it opens. Escape from the open timeline entry returns focus to its disclosure button. Hovering or focusing the main action emphasizes the object. Set `count` for grouped changes and `tag` for the source. Keep essential facts in the sentence or its visible `description`. Put a separate action such as a download in `end`. Set `href` on a linked event and use `onNavigate` for in-place navigation. Put other links outside that link.
-
-For a plain activity list, leave out `timeline`. Its actor precedes the sentence and its metadata can sit beside it on a wide screen.
-
-Give each action a distinct accessible name. When a refresh replaces a focused control, the event with the same `id` restores focus to the matching control in the same part of the row. A link must still point to the same address. If the match is ambiguous or the action disappears, focus returns to the disclosure button or the row itself.
-
-For long feeds the app supplies the day groups, filters and paging. Use `Digest.Event timeline` with one `entry` and set `connected` when the next event belongs to the same group. Keep `open` with the event ID and update it from `onOpenChange` to preserve an expanded row across unmounts.
-
-For fixed-height entries in `VirtualList`, set `lines={2}` on the list and pass `virtual` to `Digest.Event timeline`. The list owns the list item role. The two lines truncate independently. Use a variable-height list for expandable details.
-
-Use `<Loading lines={2} lead="timeline" />` while the first page loads. Pass `loadingShape={{ lead: "timeline" }}` to `VirtualList` to keep the same text and marker positions when loading more events.
-
-Use `current` to mark the version in use. The disclosure button then exposes `aria-current`. Its `toggleRef` receives the actual button if the application needs to restore focus after replacing the file. Put independent actions in `end` or inside `detail`. They remain reachable without toggling the event.
-
-**Migration from the former activity list and card.** Import `Digest` and `ActivityEntry` from `@k2b/ui/v2`. Replace the old visible `detail` with `description` and the expandable `details` with `detail`. Use `Dialog` to show the full list and `Section` for each day. The application groups repeats on the same local date, formats the time and supplies any permitted actions. A short preview and the full history use the same entries.
+- **Refreshing:** give every entry a stable `id`. Open entries stay open and the focus stays where it was when new entries arrive.
+- **Links and buttons:** `href` makes the sentence a link. Put a separate action, such as a download, in `end` and give it a name of its own: “Restore version 2”.
+- **Grouped events:** `count` shows how many changes one entry stands for; `tag` shows where it came from.
+- **Versions:** mark the one in use with `current`.
+- **Keyboard:** Escape inside an open timeline entry closes it and returns the focus to its button.
+- **Day groups, filters and paging** belong to the app. Use one `Section` with a `Digest` per day.
+- **Very long histories:** draw single entries with `<Digest.Event timeline entry={…} connected />` in a [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list). `connected` draws the line to the next entry. Keep `open` in the app and update it in `onOpenChange`, because entries that leave the screen are removed. For rows of a fixed height set `lines={2}` on the list and `virtual` on the event; entries with details need a variable height.
+- **Loading:** show `<Loading lines={2} lead="timeline" />` for the first page and pass `loadingShape={{ lead: "timeline" }}` to the `VirtualList`.
 
 <Props of="Digest ActivityEntry" />
 

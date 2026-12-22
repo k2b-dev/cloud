@@ -116,10 +116,9 @@ costs no extra layout. Both return a disposer.
 
 ## Accessibility
 
-- The row above the title is a `nav` named "Path" ("Pfad").
-- `‹ Parent` and the phone arrow are named "Back to Parent" ("Zurück zu
-  Parent"); the visible name is part of it.
-- `…` is a button named "More levels" ("Weitere Ebenen") that opens a native
+- The row above the title is a `nav` named "Path".
+- `‹ Parent` and the phone arrow are named "Back to Parent"; the visible name is part of it.
+- `…` is a button named "More levels" that opens a native
   popover; it closes with Escape or a click elsewhere.
 - On touch screens, the small links and `…` get a larger tap area that takes
   no space.

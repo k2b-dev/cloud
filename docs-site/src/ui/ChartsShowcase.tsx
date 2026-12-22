@@ -1,12 +1,14 @@
 import { For } from "solid-js";
 import ChartDashboard from "./ChartDashboard.island";
-import ChartGallery from "./ChartGallery.island";
-import ChartKindPlayground from "./ChartKindPlayground.island";
 import { showcaseDashboards } from "./demo-sections/charts/dashboards";
 import { chartShowcaseKind, chartShowcaseKinds, chartShowcaseQuestions } from "./demo-sections/charts/examples";
 import { kindGuidance } from "./demo-sections/charts/guidance";
-import { chartHref } from "./showcase/traffic";
+import { ComponentShowcase } from "./showcase/ComponentShowcase";
+import { chartJsonMarkdown, chartParts } from "./showcase/chart-description";
+import { chartHref } from "./showcase/collections";
+import { showcases } from "./showcase/components";
 import { componentsHref, UiArticle, uiHome } from "./showcase/UiArticle";
+import { Props } from "./topics/Props";
 
 const DashboardLinks = (props: { base: string; current?: string }) => (
   <nav class="ui-charts-dashboards" aria-label="Example dashboards">
@@ -23,69 +25,30 @@ const DashboardLinks = (props: { base: string; current?: string }) => (
   </nav>
 );
 
-/** "Charts": the overview that starts from what the reader wants to show. */
-export function ChartsOverviewPage(props: { locale: string }) {
-  const base = `/${props.locale}/ui/charts`;
-  return (
-    <article class="ui-showcase ui-charts-page">
-      <header class="ui-charts-hero">
-        <div class="ui-page-heading">
-          <p>@k2b/ui · Charts</p>
-          <h1>What do you want to show?</h1>
-        </div>
-        <div class="ui-charts-hero__intro">
-          <p>
-            Start from the question your data answers. Every card is a live chart: point at it or focus it with Tab to read the values, then
-            open its page for its states, its code and its options.
-          </p>
-          <dl>
-            <div>
-              <dt>kinds</dt>
-              <dd>{String(chartShowcaseKinds.length).padStart(2, "0")}</dd>
-            </div>
-            <div>
-              <dt>questions</dt>
-              <dd>{String(chartShowcaseQuestions.length).padStart(2, "0")}</dd>
-            </div>
-          </dl>
-        </div>
-      </header>
-      <ChartGallery base={base} />
-      <section class="ui-charts-more" aria-labelledby="charts-dashboards">
-        <h2 id="charts-dashboards">See them together</h2>
-        <p>Two dashboards from the catalog mockup, with invented data. Switch every panel between data, loading, empty, error and stale.</p>
-        <DashboardLinks base={base} />
-        <p class="ui-charts-more__reference">
-          Props, inspection and exploration in detail: <a href={`/${props.locale}/ui/content/charts`}>Chart reference</a>.
-        </p>
-      </section>
-    </article>
-  );
-}
-
 /** One page per kind: the live example, when to use it, keyboard and screen reader, and its options. */
-export function ChartKindPage(props: { locale: string; kind: string }) {
+export function ChartKindPage(props: { locale: string; kind: string; url: string; render: (markdown: string) => string }) {
   const base = `/${props.locale}/ui/charts`;
   const kind = chartShowcaseKind(props.kind)!;
   const question = chartShowcaseQuestions.find((entry) => entry.id === kind.question)!;
-  const { options, useFor, avoidFor, a11y } = kindGuidance(kind);
+  const { useFor, avoidFor, a11y } = kindGuidance(kind);
+  const example = `chart-${kind.slug}`;
+  const parts = chartParts(kind);
   const related = chartShowcaseKinds.filter((entry) => entry.question === kind.question && entry.kind !== kind.kind);
   return (
     <UiArticle
       title={kind.title}
-      class="ui-show--screen"
-      lead={kind.summary}
+      class="ui-show--screen ui-show--component"
+      lead={showcases[example]!.lead}
       outline={[]}
       crumbs={[
         { label: "UI", href: uiHome },
         { label: "Components", href: componentsHref },
         { label: "Charts", href: chartHref },
-        { label: question.title, href: `${chartHref}#${question.id}` },
         { label: kind.title },
       ]}
     >
       <div class="ui-charts-page">
-        <ChartKindPlayground kind={kind.kind} />
+        <ComponentShowcase slug={example} name={kind.title} parts={parts} url={props.url} />
         <section class="ui-charts-guidance" aria-label="When to use it">
           <div>
             <h2>
@@ -110,34 +73,13 @@ export function ChartKindPage(props: { locale: string; kind: string }) {
             <For each={a11y}>{(item) => <li>{item}</li>}</For>
           </ul>
         </section>
-        <section class="ui-charts-section" aria-labelledby="charts-options">
-          <h2 id="charts-options">Options</h2>
-          <div class="ui-charts-options" role="group" aria-labelledby="charts-options" tabIndex={0}>
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Option</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">What it does</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={options}>
-                  {(option) => (
-                    <tr>
-                      <th scope="row">
-                        <code>{option.name}</code>
-                      </th>
-                      <td>
-                        <code>{option.type}</code>
-                      </td>
-                      <td>{option.description}</td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </div>
+        <section class="ui-charts-section" aria-labelledby="charts-props">
+          <h2 id="charts-props">Props</h2>
+          <Props of={parts} />
+        </section>
+        <section class="ui-charts-section" aria-labelledby="charts-json">
+          <h2 id="charts-json">As JSON</h2>
+          <div class="ui-topic__prose fibel-prose" innerHTML={props.render(chartJsonMarkdown(kind))} />
         </section>
         <section class="ui-charts-section" aria-labelledby="charts-related">
           <h2 id="charts-related">Other ways to answer “{question.question}”</h2>
@@ -150,14 +92,6 @@ export function ChartKindPage(props: { locale: string; kind: string }) {
                 </a>
               )}
             </For>
-            <a href={`${chartHref}/examples`}>
-              <strong>Examples</strong>
-              <span>Explore API traffic and two complete dashboards.</span>
-            </a>
-            <a href={base}>
-              <strong>All questions</strong>
-              <span>Back to the overview of every kind.</span>
-            </a>
           </nav>
         </section>
       </div>
@@ -175,8 +109,9 @@ export function ChartDashboardPage(props: { locale: string; slug: string; title:
       outline={[]}
       crumbs={[
         { label: "UI", href: uiHome },
+        { label: "Components", href: componentsHref },
         { label: "Charts", href: chartHref },
-        { label: "Examples", href: `${chartHref}/examples` },
+        { label: "Dashboards", href: `${chartHref}#dashboards` },
         { label: props.title },
       ]}
     >

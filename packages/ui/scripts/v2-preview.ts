@@ -27,7 +27,7 @@ Options:
   --png <dir>      also save a light screenshot per width as <dir>/<name>-<width>.png
   --width <list>   widths in px, comma separated (default 1440,390)
   --height <px>    viewport height (default 900)
-  --locale <tag>   the screen's language for the @k2b/ui texts and <html lang> (default de, as the recipes)
+  --locale <tag>   the screen's language for the @k2b/ui texts and <html lang> (default en-GB, as the recipes)
   --help           this text
 
 Exit code: 0 when every step is clean, 1 when a step found a problem, 2 on a usage error, 3 when the tool itself
@@ -67,7 +67,7 @@ const widths = (option("--width") ?? "1440,390").split(",").map(Number);
 const height = Number(option("--height") ?? 900);
 // one language for the whole screen: the server render reads it from a LocaleProvider (on the server useLocale has no
 // <html lang> to read and falls back to English), the page carries it as <html lang>
-const locale = option("--locale") ?? "de";
+const locale = option("--locale") ?? "en-GB";
 if (widths.some((width) => !Number.isFinite(width) || width < 200)) usage("--width takes px values such as 1440,390");
 if (!Number.isFinite(height) || height < 200) usage("--height takes px, such as 900");
 

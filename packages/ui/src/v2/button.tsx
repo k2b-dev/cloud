@@ -51,9 +51,8 @@ type ButtonBase = {
   /**
    * The weight of the action: `primary` tinted (one per page), `secondary` softly filled (default), `ghost` without a
    * frame, `text` a quiet text button in a head or at the end of a row, `ai` with a plum tint for a deed the assistant
-   * does with the person ("Untersuchen" on a failed run), which is not the page's one primary action and may stand
-   * beside it. The plum already says "the assistant", so its words are the verb alone, never the assistant's name
-   * ("Untersuchen", not "Mit Gustav klären"); assistive technology hears "Assistant" as its description, unless
+   * does with the person. It may stand beside a primary action. The plum already means "the assistant", so use
+   * the verb alone ("Investigate" on a failed run). Assistive technology hears "Assistant" as its description unless
    * its `label` or plain words already name it (words never do: the `ai-button-words` check enforces it).
    * The height comes from the place.
    */
@@ -73,7 +72,7 @@ type ButtonBase = {
   beforeNavigate?: LinkProps["beforeNavigate"];
   /**
    * With `href`: the browser saves what the address leads to instead of opening it; a text names the file
-   * ("Angebot Küche.pdf"). Such a link never opens in place, and a disabled one downloads nothing.
+   * ("Kitchen quote.pdf"). Such a link never opens in place, and a disabled one downloads nothing.
    */
   download?: boolean | string;
   /** The deed of a button that has no address; never for what has one (use `href`). */
@@ -83,8 +82,8 @@ type ButtonBase = {
   /** The button leads further, to a page with more: a chevron to the right after the label. */
   forward?: boolean;
   /**
-   * A `ghost` button with words that starts a value, such as "Datei hinzufügen" alone in a record's value or
-   * "Hinzufügen" after a field's chips: its words stand on the text edge, as the value's text does, and its surface
+   * A `ghost` button with words that starts a value, such as "Add file" alone in a record's value or
+   * "Add" after a field's chips: its words stand on the text edge, as the value's text does, and its surface
    * reaches 8 px past them on both sides (the gap of a line of chips, so after a chip it covers nothing).
    */
   flush?: boolean;
@@ -162,7 +161,7 @@ type ButtonBase = {
   title?: string;
   /**
    * The id of what the deed is about, such as the title of its row: assistive technology hears the button's words and
-   * then those ("Ansehen Angebot Küche"), so ten rows with the same deed are told apart. The words stay first.
+   * then those ("View Kitchen quote"), so ten rows with the same deed are told apart. The words stay first.
    */
   about?: string;
 };
@@ -174,7 +173,7 @@ export type ButtonProps = ButtonBase &
         children: JSX.Element;
         /**
          * The name assistive technology hears instead of the words, only where they alone do not say enough: it begins
-         * with the words ("Öffnen: Hausordnung" for "Öffnen"), so a person who says them by voice still reaches it.
+         * with the words ("Open house rules" for "Open"), so a person who says them by voice still reaches it.
          * No hint under the pointer (that is `title`).
          */
         label?: string;
@@ -218,7 +217,7 @@ const textOf = (value: unknown): string => (Array.isArray(value) ? value.map(tex
 const hasWord = (text: string, word: string) => new RegExp(`(?<![\\p{L}\\p{N}])${word}\\p{L}{0,3}(?![\\p{L}\\p{N}])`, "iu").test(text);
 
 /** The button and link behavior shared by Button, the floating action and TileButton. */
-export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { descriptionId?: string; current?: boolean } }) => {
+export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { current?: boolean } }) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
   const label = resolveChildren(() => props.children);
   // A row's closing × (a `closes` button without words) sets the row's own "…" right before itself, so the row reads
@@ -336,7 +335,6 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { descri
       aria-busy={busy() ? "true" : undefined}
       aria-pressed={nativeButton()?.pressed}
       aria-current={isLink() && props.tile?.current ? "page" : undefined}
-      aria-describedby={props.tile?.descriptionId}
       aria-label={props.label}
       id={props.about ? self : undefined}
       aria-labelledby={props.about ? `${self} ${props.about}` : undefined}

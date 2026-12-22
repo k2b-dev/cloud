@@ -1,0 +1,5 @@
+html, body.k2-ui, #view, #catalog, .sample { height: 100%; margin: 0; }
+body.k2-ui { background: var(--k2-surface); color: var(--k2-text); }
+#view { overflow: hidden; }
+#pageTitle { margin: 0; font: inherit; }
+#view > [role=status] { padding: 20px; font: var(--k2-t-body); }

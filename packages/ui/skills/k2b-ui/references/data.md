@@ -102,7 +102,7 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
 - The bound `Button` is busy while the call runs and takes no second press.
   Each failure shows one toast with a retry that repeats the failed call
   with its variables.
-  - `failed="Nicht gespeichert"` sets the sentence, and
+  - `failed="Not saved"` sets the sentence, and
     `failed={(error) => error.message}` shows the server's words.
   - `failed={false}` keeps a fixable error at its place (a field error, a
     `Notice`).

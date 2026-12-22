@@ -49,7 +49,7 @@ The skill `k2b-ui` ships the mockup kit (`mockup/starter.html` with every state 
 A small change to an existing screen needs no mockup of its own. Anything else built without a mockup is a draft: it can show an idea or serve as the base for the mockup, but a new or rebuilt screen does not go ready from it. A draft starts from a recipe. A screen is a component that returns one `Workspace`. Do not compose it from scratch:
 
 1. Find the job on a [topic page](/en/ui) and open its example. The code tab is the whole recipe file, the same file the skill `k2b-ui` ships in `packages/ui/skills/k2b-ui/recipes/`.
-2. Copy the recipe, keep its structure, replace the data. Strings come from the app's message catalog; recipes write German sample text only to look like the real thing.
+2. Copy the recipe, keep its structure, replace the data. Strings come from the app's message catalog; recipes use English sample text.
 3. Something has no part? Use the nearest one and write `// k2b-ui gap: <what is missing>` at that place. Each topic's "Not in v2 yet" lists the known gaps.
 
 ## Check what you built

@@ -228,39 +228,39 @@ const capabilityViewBlocks: Block[] = [
   {
     kind: "Stats",
     items: [
-      { label: "Girokonto", value: 2481.2, format: { style: "currency", currency: "EUR" }, icon: "ti ti-building-bank" },
-      { label: "Tagesgeld", value: 12050, format: { style: "currency", currency: "EUR" }, icon: "ti ti-pig-money" },
+      { label: "Current account", value: 2481.2, format: { style: "currency", currency: "EUR" }, icon: "ti ti-building-bank" },
+      { label: "Savings account", value: 12050, format: { style: "currency", currency: "EUR" }, icon: "ti ti-pig-money" },
     ],
   },
   {
     kind: "Detail",
-    title: "Zuständigkeit",
+    title: "Responsibility",
     items: [
-      { label: "Zuständig", value: "Tim Brandt", before: "Jana Berger" },
-      { label: "Fällig", value: "12.11.2026" },
+      { label: "Responsible", value: "Tim Brandt", before: "Jana Berger" },
+      { label: "Due", value: "12.11.2026" },
     ],
   },
   {
     kind: "Cards",
-    title: "Für Freitag, ab 19:00",
+    title: "For Friday, from 19:00",
     items: [
-      { id: "lucia", name: "Trattoria Lucia", kind: "Toskanisch", distance: "350 m" },
-      { id: "pozzo", name: "Osteria del Pozzo", kind: "Hausmannskost", distance: "600 m" },
+      { id: "lucia", name: "Trattoria Lucia", kind: "Tuscan", distance: "350 m" },
+      { id: "pozzo", name: "Osteria del Pozzo", kind: "Home cooking", distance: "600 m" },
     ],
-    card: { id: ["id"], title: ["name"], subtitle: ["kind"], facts: [{ label: "Zu Fuß", value: ["distance"] }] },
+    card: { id: ["id"], title: ["name"], subtitle: ["kind"], facts: [{ label: "On foot", value: ["distance"] }] },
     choose: "restaurant",
   },
   {
     kind: "Choice",
     id: "restaurant",
-    title: "Wo möchtest du essen?",
+    title: "Where would you like to eat?",
     mode: "one",
     options: [
       { id: "lucia", name: "Trattoria Lucia" },
       { id: "pozzo", name: "Osteria del Pozzo" },
     ],
     option: { id: ["id"], title: ["name"] },
-    submit: "Tisch anfragen",
+    submit: "Request a table",
   },
 ];
 
@@ -271,12 +271,12 @@ const CapabilityViewsDemo = () => (
     description="An app's result as checked blocks: flat key figures, a detail with its old value, and text cards that are the options of a choice."
     code={`import { BlockTree } from "@k2b/cloud/blocks/ui";
 
-<BlockTree blocks={view.blocks} host="result" locale="de" timeZone="Europe/Berlin" choice={{ state: "open" }} />;`}
+<BlockTree blocks={view.blocks} host="result" locale="en-GB" timeZone="Europe/Berlin" choice={{ state: "open" }} />;`}
   >
     <BlockTree
       blocks={capabilityViewBlocks}
       host="result"
-      locale="de"
+      locale="en-GB"
       timeZone="Europe/Berlin"
       choice={{ state: "open", submit: async () => true }}
     />

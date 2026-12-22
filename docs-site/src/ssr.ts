@@ -19,11 +19,19 @@ export type PageOptions = {
   lang?: string;
 };
 
+const dev = process.env.NODE_ENV !== "production";
+
+/**
+ * An example inside a page reloads together with that page. A browser opens six connections to one host at most, so a
+ * page full of examples would never finish loading if each one kept its own connection for reloads.
+ */
+const framedReloadScript = dev ? "<script>if (parent !== self) window.__ssr_reload = true;</script>" : "";
+
 const escapeAttribute = (value: string) =>
   value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 export const { config, html, plugin } = createConfig<PageOptions>({
-  dev: process.env.NODE_ENV !== "production",
+  dev,
   rootDir: import.meta.dir,
   external: solidExternals,
   template: ({ body, scripts, title, description, path, theme, styles = [], lang = "en" }) => {
@@ -49,6 +57,7 @@ export const { config, html, plugin } = createConfig<PageOptions>({
     <script>${keyboardPlatformScript}</script>
     <script>${popupPropertiesScript}</script>
     <script>${foldScript}</script>
+    ${framedReloadScript}
   </head>
   <body class="cloud-site cloud-standalone">
     ${body}
@@ -59,7 +68,7 @@ export const { config, html, plugin } = createConfig<PageOptions>({
 });
 
 export const { html: fibelHtml } = createConfig<FibelSsrTemplateOptions>({
-  dev: process.env.NODE_ENV !== "production",
+  dev,
   rootDir: import.meta.dir,
   template: fibelSsrTemplate,
 });

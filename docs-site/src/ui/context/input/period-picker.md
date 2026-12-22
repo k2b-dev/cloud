@@ -37,7 +37,7 @@ An app preset is `{ key, label, resolve }`. `resolve` receives
 ```tsx
 const fiscalYear: PeriodPreset = {
   key: "fiscal-year",
-  label: "Geschäftsjahr",
+  label: "Financial year",
   resolve: ({ today }) => {
     const year = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 4 ? 1 : 0);
     return { start: `${year}-04-01`, end: `${year + 1}-03-31` };
@@ -211,7 +211,7 @@ const presets = [
 const [period, setPeriod] = createSignal<PeriodValue | null>({ preset: "this-month" });
 
 <PeriodPicker
-  aria-label="Zeitraum"
+  aria-label="Period"
   value={period()}
   onValueChange={setPeriod}
   presets={presets}

@@ -41,6 +41,16 @@ by method, for example `POST items`. Other words match names, paths, tags and
 operation IDs. Route links open in the list or alongside it, depending on the
 available width.
 
+Fibel owns the header, sidebar, and footer for Markdown, UI examples, and API
+pages. Use `navParent` when a topic and its children have different URL paths.
+Only the current topic exposes its children. The site supplies names, order,
+and icons in page metadata. For an example, see [page metadata](plugins/page-metadata.ts).
+
+The [API collection](src/api/pages.ts) passes the exported contracts to
+`openApiPages` from `@k2b/fibel/openapi`. A reader can inspect a route or
+copy TypeScript and cURL. The reference never requests credentials or sends
+requests to the documented API.
+
 Production builds require `CLOUD_DOCS_SITE_URL`. Set it to the public origin,
 without a trailing path, so canonical links, social metadata, `robots.txt`, and
 the sitemap use absolute URLs. The intended public origin is

@@ -5,12 +5,27 @@
  * as `ui-v2-reference.json` beside the server, so the running site needs neither the recipe files nor TypeScript.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { basename, relative, resolve } from "node:path";
 import type ts from "@typescript/typescript6";
+import { compileExample } from "../showcase/code/compile";
+import type { Template } from "../showcase/code/template";
 
 const repositoryRoot = resolve(import.meta.dir, "../../../..");
 const recipesDirectory = "packages/ui/skills/k2b-ui/recipes";
 const v2Entry = resolve(repositoryRoot, "packages/ui/src/v2/index.ts");
+/** The charts and the blocks around them are documented with v2 and live beside it: `Chart.Line`, `StatGrid`, … */
+const chartEntries = [
+  "content/Chart",
+  "content/BalanceSummary",
+  "content/FlowAmount",
+  "content/DataTable",
+  "surfaces/BudgetList",
+  "surfaces/StatCell",
+  "surfaces/StatGrid",
+].map((file) => resolve(repositoryRoot, `packages/ui/src/${file}.tsx`));
+const everyChart = new Set(
+  "title subtitle padding class className style labels interactive tooltip selected onSelect cursor locale displayWidth".split(" "),
+);
 const v2Config = resolve(repositoryRoot, "packages/ui/tsconfig.json");
 
 /** Every recipe file by its name without `.tsx`, with its full text. */
@@ -25,7 +40,14 @@ export function recipeSources(): Record<string, string> {
 }
 
 /** One prop of a part: its name, its type as written, whether it is required, and the first sentence of its TSDoc. */
-export type PropRow = { name: string; type: string; required: boolean; description: string };
+export type PropRow = {
+  name: string;
+  type: string;
+  required: boolean;
+  description: string;
+  /** The values of a prop that is a union of strings, also behind a named type. */
+  values?: string[];
+};
 
 /**
  * The props of one part of `@k2b/ui/v2` (`Table`, `Pane.Split`) or of one exported object type (`Column`). Props every
@@ -48,7 +70,7 @@ export const firstSentence = (text: string) => {
       .trim()
       .split(/\n\s*\n/)[0]
       ?.replace(/\s+/g, " ") ?? "";
-  // The first end of a sentence that does not stand inside a quote ("… nicht geladen werden. Deine Ansicht …").
+  // The first end of a sentence that does not stand inside a quote ("… could not load. Your view …").
   for (const end of paragraph.matchAll(/[.!?]"?(?=\s+[A-Z(`"„]|$)/g)) {
     const sentence = paragraph.slice(0, end.index + end[0].length);
     if ((sentence.match(/"/g)?.length ?? 0) % 2 === 0) return sentence;
@@ -59,7 +81,10 @@ export const firstSentence = (text: string) => {
 /** The type of a prop as its author wrote it; a long object literal becomes the list of its keys. */
 const typeText = (ts: TypeScript, symbol: ts.Symbol, checker: ts.TypeChecker, at: ts.Node) => {
   const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
-  const node = declaration && (ts.isPropertySignature(declaration) || ts.isPropertyDeclaration(declaration)) ? declaration.type : undefined;
+  const written =
+    declaration && (ts.isPropertySignature(declaration) || ts.isPropertyDeclaration(declaration)) ? declaration.type : undefined;
+  // `K extends "pareto" ? … : …` says nothing on the page of one chart; the checker has resolved it.
+  const node = written && ts.isConditionalTypeNode(written) ? undefined : written;
   let text = node ? node.getText() : checker.typeToString(checker.getTypeOfSymbolAtLocation(symbol, at));
   text = text.replace(/\s+/g, " ").replace(/;\s*}/g, " }").trim();
   if (text.startsWith("{") && text.length > 48 && node && ts.isTypeLiteralNode(node)) {
@@ -74,12 +99,17 @@ const typeText = (ts: TypeScript, symbol: ts.Symbol, checker: ts.TypeChecker, at
 
 type TypeScript = typeof ts;
 
-const propRow = (ts: TypeScript, symbol: ts.Symbol, checker: ts.TypeChecker, at: ts.Node): PropRow => ({
-  name: symbol.getName(),
-  type: typeText(ts, symbol, checker, at),
-  required: (symbol.flags & ts.SymbolFlags.Optional) === 0,
-  description: firstSentence(ts.displayPartsToString(symbol.getDocumentationComment(checker))),
-});
+const propRow = (ts: TypeScript, symbol: ts.Symbol, checker: ts.TypeChecker, at: ts.Node): PropRow => {
+  const type = checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(symbol, at));
+  const values = type.isUnion() && type.types.every((member) => member.isStringLiteral()) ? type.types.map((member) => member.value) : [];
+  return {
+    name: symbol.getName(),
+    type: typeText(ts, symbol, checker, at),
+    required: (symbol.flags & ts.SymbolFlags.Optional) === 0,
+    description: firstSentence(ts.displayPartsToString(symbol.getDocumentationComment(checker))),
+    ...(values.length ? { values } : {}),
+  };
+};
 
 const byRequired = (rows: PropRow[]) => [...rows.filter((row) => row.required), ...rows.filter((row) => !row.required)];
 
@@ -132,7 +162,7 @@ export async function v2PropsTables(): Promise<Record<string, PropsDoc>> {
     { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} },
   );
   if (!parsed) throw new Error(`cannot read ${v2Config}`);
-  const program = ts.createProgram({ rootNames: [v2Entry], options: parsed.options });
+  const program = ts.createProgram({ rootNames: [v2Entry, ...chartEntries], options: parsed.options });
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(v2Entry);
   const module = source && checker.getSymbolAtLocation(source);
@@ -189,16 +219,30 @@ export async function v2PropsTables(): Promise<Record<string, PropsDoc>> {
       ...describeProps(ts, type, checker, source),
     };
   }
+  for (const file of chartEntries) {
+    const entry = program.getSourceFile(file);
+    const found = entry && checker.getSymbolAtLocation(entry)?.exports?.get("default" as ts.__String);
+    if (!entry || !found) throw new Error(`${file} has no default export`);
+    const symbol = found.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(found) : found;
+    component(basename(file, ".tsx"), checker.getTypeOfSymbolAtLocation(symbol, entry), symbol, 2);
+  }
+  for (const [name, table] of Object.entries(tables)) {
+    if (!name.startsWith("Chart.")) continue;
+    table.file = relative(repositoryRoot, chartEntries[0]!);
+    // What one chart takes reads first; what every chart takes follows under a heading of its own.
+    const common = table.rows.filter((row) => everyChart.has(row.name) && !row.required);
+    table.rows = table.rows.filter((row) => !common.includes(row));
+    table.groups.push({ title: "Every chart", rows: common });
+  }
   return tables;
 }
 
 /** The file the production build writes beside `server.js` (see src/build.ts). */
 export const referenceFile = "ui-v2-reference.json";
 
-/** Each live sample is a standalone exported function. Keep just its named imports for the copy button. */
-async function sampleSources(): Promise<Record<string, string>> {
+/** In a module with several iPad scenes, show a single function with the named imports it uses. */
+async function sampleSources(file: string): Promise<Record<string, string>> {
   const ts: TypeScript = (await import("@typescript/typescript6")).default;
-  const file = resolve(import.meta.dir, "../showcase/form-samples.tsx");
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
   const imports = source.statements.filter(ts.isImportDeclaration);
   const samples: Record<string, string> = {};
@@ -223,11 +267,46 @@ async function sampleSources(): Promise<Record<string, string>> {
   return samples;
 }
 
+/** The files the iPad examples run. Present self-contained samples without their other scenes. */
+async function pwaSources(): Promise<Record<string, string>> {
+  const directory = resolve(import.meta.dir, "../touch");
+  const source: Record<string, string> = {};
+  for (const file of readdirSync(directory).sort()) {
+    if (!file.endsWith(".tsx")) continue;
+    const path = resolve(directory, file);
+    if (["forms.tsx", "feedback.tsx", "visit-samples.tsx"].includes(file)) {
+      Object.assign(source, await sampleSources(path));
+    } else source[file.slice(0, -4)] = readFileSync(path, "utf8");
+  }
+  return source;
+}
+
+/** The code of every example file, with its options left open (see `showcase/code/compile.ts`). */
+async function showcaseTemplates(): Promise<Record<string, Template>> {
+  const ts: TypeScript = (await import("@typescript/typescript6")).default;
+  const directory = resolve(import.meta.dir, "../showcase/components");
+  return Object.fromEntries(
+    readdirSync(directory)
+      .filter((file) => file.endsWith(".tsx"))
+      .sort()
+      .map((file) => {
+        const name = file.slice(0, -".tsx".length);
+        return [name, compileExample(ts, name, readFileSync(resolve(directory, file), "utf8"))];
+      }),
+  );
+}
+
 /** Everything the topic pages read from the repository, in one value the production build writes as JSON. */
-export type UiV2Reference = { recipes: Record<string, string>; props: Record<string, PropsDoc>; samples: Record<string, string> };
+export type UiV2Reference = {
+  recipes: Record<string, string>;
+  props: Record<string, PropsDoc>;
+  pwa: Record<string, string>;
+  showcases: Record<string, Template>;
+};
 
 export const uiV2Reference = async (): Promise<UiV2Reference> => ({
   recipes: recipeSources(),
   props: await v2PropsTables(),
-  samples: await sampleSources(),
+  pwa: await pwaSources(),
+  showcases: await showcaseTemplates(),
 });

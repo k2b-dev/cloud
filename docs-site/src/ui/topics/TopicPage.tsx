@@ -1,11 +1,20 @@
 import type { FibelCustomPageRenderContext } from "@k2b/fibel";
 import { For, type JSX, Match, Show, Switch } from "solid-js";
+import { ComponentGrid } from "../showcase/ComponentGrid";
 import type { Collection } from "../showcase/collections";
+import FitPictures from "../showcase/FitPictures.island";
 import { type Crumb, componentsHref, type OutlineItem, UiArticle, uiHome } from "../showcase/UiArticle";
 import Example from "./Example.island";
 import { Props } from "./Props";
-import { exampleStates, type ParsedTopic, recipeFile, type TopicBlock, type TopicSection, type TopicSubsection } from "./topic-markdown";
-import type { Topic } from "./topics";
+import {
+  detailsHeading,
+  exampleStates,
+  type ParsedTopic,
+  recipeFile,
+  type TopicBlock,
+  type TopicSection,
+  type TopicSubsection,
+} from "./topic-markdown";
 
 type Render = (markdown: string) => string;
 
@@ -20,7 +29,7 @@ export const Blocks = (props: { blocks: readonly TopicBlock[]; render: Render; s
     {(block) => (
       <Switch>
         <Match when={block.kind === "markdown" && block}>
-          {(prose) => <div class="ui-topic__prose fibel-prose" innerHTML={props.render(prose().text)} />}
+          {(prose) => <div class="ui-topic__prose fibel-prose" innerHTML={props.render(prose().text.replace(detailsHeading, ""))} />}
         </Match>
         <Match when={block.kind === "example" && block}>
           {(found) => {
@@ -50,37 +59,6 @@ export const Blocks = (props: { blocks: readonly TopicBlock[]; render: Render; s
 const headingHtml = (render: Render, text: string) => render(`## ${text}`);
 const headingId = (html: string) => html.match(/<h2[^>]*\sid="([^"]+)"/)?.[1];
 
-/** A part in one line; its props fold open beneath it. */
-const Part = (props: { part: TopicSubsection; render: Render }) => {
-  const line = () => props.part.blocks.find((block) => block.kind === "markdown");
-  const rest = () => props.part.blocks.filter((block) => block !== line());
-  const summary = (): JSX.Element => (
-    <>
-      <span class="ui-topic__part-name">{props.part.heading}</span>
-      <span
-        class="ui-topic__part-line"
-        innerHTML={line()?.kind === "markdown" ? inline(props.render, (line() as { text: string }).text) : ""}
-      />
-    </>
-  );
-  return (
-    <Show when={rest().length > 0} fallback={<div class="ui-topic__part">{summary()}</div>}>
-      <details class="ui-topic__part">
-        <summary>
-          {summary()}
-          <span class="ui-topic__part-tag">
-            Props
-            <i class="ti ti-chevron-down" aria-hidden="true" />
-          </span>
-        </summary>
-        <div class="ui-topic__part-body">
-          <Blocks blocks={rest()} render={props.render} />
-        </div>
-      </details>
-    </Show>
-  );
-};
-
 export const Section = (props: { section: TopicSection; heading: string; render: Render }) => (
   <Switch>
     <Match when={props.section.kind === "missing"}>
@@ -108,23 +86,19 @@ export const Section = (props: { section: TopicSection; heading: string; render:
         <div class="ui-topic__heading fibel-prose" innerHTML={props.heading} />
         <Blocks blocks={props.section.blocks} render={props.render} sectionId={headingId(props.heading)} />
         <Show when={props.section.subsections.length > 0}>
-          <div class={props.section.kind === "parts" ? "ui-topic__parts" : "ui-topic__columns"}>
+          <div class="ui-topic__columns">
             <For each={props.section.subsections}>
-              {(sub) =>
-                props.section.kind === "parts" ? (
-                  <Part part={sub} render={props.render} />
-                ) : (
-                  <div class="ui-topic__column" data-side={sub.heading === "Do" ? "do" : sub.heading === "Don't" ? "dont" : undefined}>
-                    <h3>
-                      <Show when={sub.heading === "Do" || sub.heading === "Don't"}>
-                        <i class={sub.heading === "Do" ? "ti ti-check" : "ti ti-x"} aria-hidden="true" />
-                      </Show>
-                      {sub.heading}
-                    </h3>
-                    <Blocks blocks={sub.blocks} render={props.render} />
-                  </div>
-                )
-              }
+              {(sub) => (
+                <div class="ui-topic__column" data-side={sub.heading === "Do" ? "do" : sub.heading === "Don't" ? "dont" : undefined}>
+                  <h3>
+                    <Show when={sub.heading === "Do" || sub.heading === "Don't"}>
+                      <i class={sub.heading === "Do" ? "ti ti-check" : "ti ti-x"} aria-hidden="true" />
+                    </Show>
+                    {sub.heading}
+                  </h3>
+                  <Blocks blocks={sub.blocks} render={props.render} />
+                </div>
+              )}
             </For>
           </div>
         </Show>
@@ -146,8 +120,11 @@ export const MarkdownArticle = (props: {
   crumbs: readonly Crumb[];
   badge?: JSX.Element;
   context: FibelCustomPageRenderContext;
-  /** Headings the children add, for "On this page". */
+  /** Headings of the intro and of the children, for "On this page". */
+  before?: readonly OutlineItem[];
   outline?: readonly OutlineItem[];
+  /** Parts without a page of their own; they stand before the rules. */
+  notes?: readonly TopicSubsection[];
   intro?: JSX.Element;
   children?: JSX.Element;
 }) => {
@@ -156,7 +133,9 @@ export const MarkdownArticle = (props: {
     const html = headingHtml(render, section.heading);
     return { section, html, id: headingId(html) };
   });
+  const rules = sections.findIndex(({ section }) => section.kind === "missing" || section.kind === "rules" || section.kind === "next");
   const outline = [
+    ...(props.before ?? []),
     ...sections.flatMap(({ section, id }) => (listed(section) && id ? [{ id, title: section.heading.replaceAll("`", "") }] : [])),
     ...(props.outline ?? []),
   ];
@@ -170,30 +149,63 @@ export const MarkdownArticle = (props: {
       outline={outline}
     >
       {props.intro}
-      <For each={sections}>{({ section, html }) => <Section section={section} heading={html} render={render} />}</For>
+      <For each={sections}>
+        {({ section, html }, index) => (
+          <>
+            <Show when={index() === rules}>
+              <For each={props.notes}>{(part) => <Note part={part} render={render} />}</For>
+            </Show>
+            <Section section={section} heading={html} render={render} />
+          </>
+        )}
+      </For>
       {props.children}
     </UiArticle>
   );
 };
 
-/** One topic page, under the components of the UI showcase; "in work" while it is a stub. */
-export const TopicPage = (props: { topic: Topic; collection: Collection; context: FibelCustomPageRenderContext }) => (
-  <MarkdownArticle
-    parsed={props.topic.parsed}
-    context={props.context}
-    crumbs={[{ label: "UI", href: uiHome }, { label: "Components", href: componentsHref }, { label: props.topic.parsed.title }]}
-    intro={
-      <nav class="ui-part-index" aria-label="Components in this topic">
-        <For each={props.collection.components}>{(part) => <a href={part.href}>{part.label}</a>}</For>
-        <a href={props.collection.examplesHref}>
-          Examples <i class="ti ti-arrow-right" aria-hidden="true" />
-        </a>
-      </nav>
-    }
-    badge={
-      <Show when={props.topic.parsed.front.status === "stub"}>
-        <span class="ui-topic__chip">in work</span>
-      </Show>
-    }
-  />
+/** Guidance on a part that has no page of its own, because it is no component. */
+const Note = (props: { part: TopicSubsection; render: Render }) => (
+  <section class="ui-topic__section">
+    <div class="ui-topic__heading fibel-prose" innerHTML={headingHtml(props.render, props.part.heading)} />
+    <Blocks blocks={props.part.blocks} render={props.render} />
+  </section>
 );
+
+/** One topic page: its components as live pictures, then how they work together; "in work" while it is a stub. */
+export const TopicPage = (props: { collection: Collection; context: FibelCustomPageRenderContext }) => {
+  const { topic, components, groups, examplesHref } = props.collection;
+  const parts = topic.parsed.sections.find((section) => section.kind === "parts")?.subsections ?? [];
+  return (
+    <MarkdownArticle
+      parsed={{ ...topic.parsed, sections: topic.parsed.sections.filter((section) => section.kind !== "parts") }}
+      context={props.context}
+      crumbs={[{ label: "UI", href: uiHome }, { label: "Components", href: componentsHref }, { label: topic.parsed.title }]}
+      before={groups.map(({ id, title }) => ({ id, title }))}
+      intro={
+        <>
+          <For each={groups}>
+            {(group) => (
+              <>
+                <h2 id={group.id}>{group.title}</h2>
+                <ComponentGrid components={components.filter((part) => group.names.includes(part.label))} />
+              </>
+            )}
+          </For>
+          <FitPictures />
+          <nav class="ui-part-index" aria-label="Examples of this topic">
+            <a href={examplesHref}>
+              All examples of this topic <i class="ti ti-arrow-right" aria-hidden="true" />
+            </a>
+          </nav>
+        </>
+      }
+      badge={
+        <Show when={topic.parsed.front.status === "stub"}>
+          <span class="ui-topic__chip">in work</span>
+        </Show>
+      }
+      notes={parts.filter((part) => !part.blocks.some((block) => block.kind === "props"))}
+    />
+  );
+};

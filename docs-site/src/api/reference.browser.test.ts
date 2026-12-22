@@ -1,13 +1,21 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { type ApiOperation, extractOperations } from "../../../packages/api-docs/src/openapi";
 import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../packages/ui/test/ssr-test-plugin";
-import { keyFor, operationLink, readCatalog } from "./catalog";
+import { readCatalog } from "./catalog";
 
 registerSsrTestPlugin(await import("../ssr"));
 await (await import("../build-assets")).buildAssets();
-const catalog = readCatalog();
+// Compare the Fibel renderer with the operations in the independent, signed-in API Docs app.
+const catalog = readCatalog().map((source) => ({
+  ...source,
+  href: `/en/apps${source.path}`,
+  operations: extractOperations(source, source.document),
+}));
+const keyFor = (op: ApiOperation) => `${op.method} ${op.path}`;
+const operationLink = (op: ApiOperation) => `/en/apps/${op.app.id}/api?${new URLSearchParams({ op: keyFor(op) })}`;
 const { default: app } = await import("../server");
 const shots = process.env.CLOUD_DOCS_DEMO_SHOTS;
 
@@ -67,7 +75,7 @@ test("app guides, automation and API pages are discoverable in search and the Ma
     .map((name) => name.slice(0, -3));
   for (const path of apps.flatMap(appPages)) {
     const html = await read(path);
-    const nav = html.match(/<nav class="app-nav".*?<\/nav>/s)?.[0];
+    const nav = html.match(/<nav class="fibel-subnav".*?<\/nav>/s)?.[0];
     expect(nav).toContain(`href="${path}" aria-current="page"`);
     expect(index).toContain(`${path}.md`);
     const source = await read(`${path}.md`);
@@ -99,20 +107,23 @@ for (const width of [320, 390, 1440]) {
     const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width, height: 900 } });
     try {
       await page.goto(new URL(spacesPages[0], server.url).href);
-      const links = page.locator("[data-sidebar] .app-nav a");
+      const links = page.locator("[data-sidebar] .fibel-subnav a");
       for (const [index, path] of spacesPages.entries()) {
-        if (index) await links.nth(index).click({ timeout: 5000 });
+        if (index) {
+          await links.nth(index).click({ timeout: 5000 });
+          await page.waitForURL(new URL(path, server.url).href, { waitUntil: "load", timeout: 5000 });
+        }
         expect(new URL(page.url()).pathname).toBe(path);
         expect(await links.allTextContents()).toEqual(["Overview", "User guide", "Automation", "API"]);
         expect(await links.nth(index).getAttribute("aria-current")).toBe("page");
-        expect(await page.locator('[data-sidebar] .app-nav [aria-current="page"]').count()).toBe(1);
+        expect(await page.locator('[data-sidebar] .fibel-subnav [aria-current="page"]').count()).toBe(1);
         expect(await page.locator('.fibel-sidebar .fibel-sidebar-link[href^="/en/apps/spaces"]').allTextContents()).toEqual(["Spaces"]);
         expect(await page.locator('.fibel-sidebar details[open] .is-active[href="/en/apps/spaces"]').count()).toBe(1);
         expect(await page.locator("main h1").count()).toBe(1);
         // JavaScript is disabled here, so there is no ResizeObserver callback for settled().
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         await links.nth(index).waitFor({ state: "visible" });
-        const starts = await page.locator("[data-sidebar] :is([data-app-parent], .app-nav a)").evaluateAll((items) =>
+        const starts = await page.locator("[data-sidebar] :is([data-parent], .fibel-subnav a)").evaluateAll((items) =>
           items.map((item) => {
             const label = document.createRange();
             label.selectNodeContents(item.lastChild!);
@@ -120,15 +131,26 @@ for (const width of [320, 390, 1440]) {
           }),
         );
         expect(starts).toHaveLength(5);
-        expect(Math.max(...starts) - Math.min(...starts)).toBeLessThan(1);
+        const [parent, ...children] = starts;
+        expect(Math.max(...children) - Math.min(...children), `${path} label starts ${starts.join(", ")}`).toBeLessThan(1);
+        expect(children[0]! - parent!).toBeGreaterThan(4);
+        expect(children[0]! - parent!).toBeLessThan(10);
+        const alignment = await page.locator("[data-sidebar] [data-parent]").evaluate((link) => {
+          const icon = link.querySelector("i")!.getBoundingClientRect();
+          const nav = link.nextElementSibling!;
+          const rule = parseFloat(getComputedStyle(nav).borderInlineStartWidth);
+          return { rule, offset: nav.getBoundingClientRect().left + rule / 2 - (icon.left + icon.width / 2) };
+        });
+        expect(alignment.rule).toBe(1);
+        expect(Math.abs(alignment.offset)).toBeLessThan(1);
         expect(
           await links.evaluateAll((items) =>
             items.every((item, i) => i === 0 || item.getBoundingClientRect().top >= items[i - 1]!.getBoundingClientRect().bottom),
           ),
         ).toBe(true);
         expect(await page.locator("[data-sidebar] details:not([open])").count()).toBe(0);
-        expect(await page.locator("[data-sidebar] .app-nav").count()).toBe(1);
-        expect(await page.locator("main .app-nav").count()).toBe(0);
+        expect(await page.locator("[data-sidebar] .fibel-subnav").count()).toBe(1);
+        expect(await page.locator("main .fibel-subnav").count()).toBe(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(await page.locator('link[href$="cloud-ui.css"], link[href$="ui-catalog.css"]').count()).toBe(0);
         if (path.endsWith("/automation")) {
@@ -144,7 +166,7 @@ for (const width of [320, 390, 1440]) {
           }
         }
         if (path.endsWith("/api")) {
-          expect(await page.locator(".api-search .ti-search").evaluate((el) => getComputedStyle(el, "::before").content)).not.toBe("none");
+          await page.locator(".api-search svg.api-icon").waitFor({ state: "visible" });
         }
         if (shots) await page.screenshot({ path: join(shots, `spaces-${index}-light-${width}.png`) });
       }
@@ -162,10 +184,10 @@ test("Quotes links the widget instructions directly to Automation and API", asyn
     await page.goto(new URL("/en/apps/quotes", server.url).href);
     expect(await page.locator("main").textContent()).toContain("Quote of the hour");
     for (const [index, path] of appPages("quotes").entries()) {
-      const links = page.locator(".app-nav a");
+      const links = page.locator(".fibel-subnav a");
       if (index) await links.nth(index).click();
       expect(await links.allTextContents()).toEqual(["Overview", "Automation", "API"]);
-      expect(await page.locator('.app-nav [aria-current="page"]').getAttribute("href")).toBe(path);
+      expect(await page.locator('.fibel-subnav [aria-current="page"]').getAttribute("href")).toBe(path);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   } finally {
@@ -278,7 +300,7 @@ for (const width of [390, 1440]) {
       await page.locator(".api-detail").waitFor({ state: "hidden" });
       expect(documents).toEqual([]);
       expect(new URL(page.url()).searchParams.has("op")).toBe(false);
-      expect(await page.getByRole("combobox", { name: "HTTP method" }).inputValue()).toBe("");
+      expect(await page.getByRole("searchbox", { name: "Search operations" }).inputValue()).toBe("");
       await page.getByRole("searchbox", { name: "Search operations" }).fill("POST Create item");
       await page.locator(".api-search button").click();
       const create = page
@@ -340,7 +362,7 @@ test("the selected route follows the available space and stays usable after a fa
     const row = page.locator(".api-row").nth(52);
     await row.scrollIntoViewIfNeeded();
     const top = (await row.boundingBox())?.y;
-    await page.route("**/api/reference/spaces?*", (route) => route.fulfill({ status: 503 }), { times: 1 });
+    await page.route("**/en/apps/spaces/api?*detail=1*", (route) => route.fulfill({ status: 503 }), { times: 1 });
     await row.focus();
     await page.keyboard.press("Space");
     await page.getByRole("button", { name: "Try again" }).click({ timeout: 5000 });
@@ -443,7 +465,7 @@ test("the path can be copied, or selected manually when clipboard access fails",
 }, 30_000);
 
 for (const width of [320, 1440]) {
-  test(`the API reference only copies examples and keeps the selected method at ${width}px`, async () => {
+  test(`the API reference only copies examples and keeps the method searched for at ${width}px`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 600, reducedMotion: "reduce" });
     try {
       await page.goto(new URL("/en/apps/spaces/api?op=GET+%2F", server.url).href);
@@ -495,12 +517,14 @@ for (const width of [320, 1440]) {
       await page.getByRole("heading", { name: "Create space" }).waitFor();
       await tabs.filter({ hasText: "TypeScript" }).click();
       expect(await sample.textContent()).toContain('method: "POST"');
-      await page.getByRole("combobox", { name: "HTTP method" }).selectOption("PATCH");
-      await page.waitForURL(/method=PATCH/);
+      const search = page.getByRole("searchbox", { name: "Search operations" });
+      await search.fill("PATCH");
+      await search.press("Enter");
+      await page.waitForURL(/q=PATCH/);
       expect(await page.locator(".api-row").first().getAttribute("aria-expanded")).toBe("false");
       expect(await page.locator('.api-row [data-method]:not([data-method="PATCH"])').count()).toBe(0);
       await page.reload();
-      expect(await page.getByRole("combobox", { name: "HTTP method" }).inputValue()).toBe("PATCH");
+      expect(await search.inputValue()).toBe("PATCH");
     } finally {
       await page.close();
     }
@@ -575,14 +599,14 @@ test("Escape closes search before the mobile navigation and returns focus to the
     const menu = page.locator("[data-nav-toggle]");
     const sidebar = page.locator("[data-sidebar]");
     await menu.click();
-    await sidebar.locator(".app-nav [aria-current]").focus();
+    await sidebar.locator(".fibel-subnav [aria-current]").focus();
     await page.keyboard.press("Control+k");
     const search = page.locator("[data-search-input]");
     await search.waitFor();
     await page.keyboard.press("Escape");
     await search.waitFor({ state: "hidden" });
     expect(await menu.getAttribute("aria-expanded")).toBe("true");
-    await sidebar.locator(".app-nav [aria-current]").focus();
+    await sidebar.locator(".fibel-subnav [aria-current]").focus();
     await page.keyboard.press("Shift+Escape");
     expect(await menu.getAttribute("aria-expanded")).toBe("true");
     await page.keyboard.press("Escape");
@@ -672,15 +696,28 @@ test("the reader keeps its navigation in place and links to the current operatio
       sidebarWidth ??= bounds?.width;
       expect(bounds?.width).toBe(sidebarWidth);
       expect(bounds?.width).toBeGreaterThan(200);
+      expect(await page.locator("[data-sidebar] .fibel-navigation").count()).toBe(1);
+      expect(await page.locator(".fibel-brand > img.fibel-logo").getAttribute("src")).toBe("/assets/logo.svg");
+      expect(await page.locator("[data-sidebar] details details").count()).toBe(0);
+      const hierarchy = await page.locator("[data-sidebar] details.group[open]").evaluateAll((groups) =>
+        groups.every((group) => {
+          const heading = getComputedStyle(group.querySelector("summary")!);
+          const links = Array.from(group.querySelectorAll("a"));
+          return links.every((link) => {
+            const css = getComputedStyle(link);
+            return parseFloat(css.fontSize) < parseFloat(heading.fontSize) && Number(css.fontWeight) <= Number(heading.fontWeight);
+          });
+        }),
+      );
+      expect(hierarchy).toBe(true);
+      if (path === "/en/docs/build/define-app") {
+        expect(await page.locator("[data-sidebar] [data-parent]").innerText()).toBe("Build an app");
+        expect(await page.locator("[data-sidebar] .fibel-subnav a").first().innerText()).toBe("Overview");
+        expect(await page.locator(".fibel-subnav [aria-current=page]").getAttribute("href")).toBe(path);
+      }
       if (path === "/en/ui/v2/lists-and-tables") {
         const groups = page.locator("[data-sidebar] details.group");
-        expect(await groups.locator(":scope > summary").allInnerTexts()).toEqual([
-          "Start",
-          "Components",
-          "PWA",
-          "Chart gallery",
-          "Existing",
-        ]);
+        expect(await groups.locator(":scope > summary").allInnerTexts()).toEqual(["Start", "Components", "PWA", "Existing"]);
         expect(await page.locator("[data-sidebar] details.group[open] > summary").allInnerTexts()).toEqual(["Start", "Components"]);
       } else {
         expect(await page.locator("[data-sidebar] details:not([open])").count()).toBe(0);

@@ -7,7 +7,6 @@ import { writeExampleRegistry } from "./generate";
 writeExampleRegistry();
 const { showcaseDashboards } = await import("../dashboards");
 const { resolveDrawing } = await import("../resolve");
-const { specToTsx } = await import("../tsx");
 const { GUIDANCE_LIMIT, kindGuidance, schemaValues } = await import("../guidance");
 const { chartShowcaseExamples, chartShowcaseKinds, chartShowcaseQuestions } = await import(".");
 
@@ -82,51 +81,6 @@ test("a description with an option this build does not know becomes a slot inste
   expect(unknown).toMatchObject({ mode: "slot", kind: "line" });
   expect(resolveDrawing({ kind: "notAKind", title: "Flows", nodes: [] })).toMatchObject({ mode: "slot", kind: "notAKind" });
   expect(resolveDrawing({ block: "notABlock", items: [] })).toMatchObject({ mode: "slot", kind: "notABlock" });
-});
-
-test("every showcase page has non-empty TSX and JSON, generated from the same description", () => {
-  for (const example of chartShowcaseExamples) {
-    const tsx = specToTsx(example.spec);
-    const json = JSON.stringify(example.spec, null, 2);
-    // Both code views of every kind page, blocks included, show real code.
-    expect(tsx.split("\n").length, `${example.id} TSX`).toBeGreaterThan(3);
-    expect(tsx, `${example.id} TSX`).toMatch(/^import \{ [A-Za-z, ]+ \} from "@k2b\/ui";\n\n(<[A-Z>]|\/\/ )/);
-    expect(json.length, `${example.id} JSON`).toBeGreaterThan(2);
-    const spec = example.spec as Record<string, unknown>;
-    // Blocks keep their content: one tile per key figure, one amount per flow entry, the table's columns and rows.
-    if (Array.isArray(example.spec)) {
-      expect(tsx.match(/<FlowAmount\n/g)?.length, example.id).toBe(example.spec.length);
-      expect(tsx.endsWith("</>"), example.id).toBe(true);
-      continue;
-    }
-    if (spec.block === "stats") {
-      expect(tsx.match(/<StatCell\n/g)?.length, example.id).toBe((spec.items as unknown[]).length);
-      expect(tsx.endsWith("</StatGrid>"), example.id).toBe(true);
-      continue;
-    }
-    if (spec.block === "table") {
-      for (const key of ["columns={", "rows={", "ariaLabel="]) expect(tsx, `${example.id} ${key}`).toContain(key);
-      for (const column of spec.columns as { id: string }[]) expect(tsx, `${example.id} ${column.id}`).toContain(`value: "${column.id}"`);
-      continue;
-    }
-    if (typeof spec.block === "string") {
-      for (const key of Object.keys(spec).filter((key) => !["block", "title", "subtitle"].includes(key)))
-        expect(tsx, `${example.id}.${key}`).toMatch(new RegExp(`\\n  ${key}(=|\\n)`));
-      continue;
-    }
-    // A kind with a typed component reads as Chart.Kind (F7); otherwise as the dispatcher with kind.
-    expect(tsx).toMatch(
-      new RegExp(`<Chart\\.${String(spec.kind)[0]!.toUpperCase()}${String(spec.kind).slice(1)}\\n|kind=${JSON.stringify(spec.kind)}`),
-    );
-    for (const key of Object.keys(spec).filter((key) => key !== "kind"))
-      expect(tsx, `${example.id}.${key}`).toMatch(new RegExp(`\\n  ${key}(=|\\n)`));
-  }
-  expect(specToTsx({ kind: "line", title: "A", series: [] })).toContain("<Chart.Line");
-  // Blocks read as the components that draw them.
-  expect(specToTsx({ block: "budget", currency: "EUR", items: [] })).toContain("<BudgetList");
-  expect(specToTsx({ block: "balance", start: 1, in: 2, out: 3, currency: "EUR" })).toContain("<BalanceSummary");
-  expect(specToTsx([{ type: "flow", value: 1, currency: "EUR" }])).toContain("<FlowAmount");
-  expect(specToTsx({ block: "table", columns: [{ id: "a", label: "A" }], rows: [] })).toContain("<DataTable");
 });
 
 test("a dashboard panel draws as soon as an example with its kind, layout and options draws", () => {

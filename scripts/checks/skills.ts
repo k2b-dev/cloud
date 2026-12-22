@@ -42,7 +42,7 @@ const recipeFindings = (skillDir: string): Finding[] => {
 };
 
 /**
- * Skills that Fibel publishes, in directory order. Each is one SKILL.md and keeps the guidance that only it owns:
+ * Skills for application authors, in directory order. Each is one SKILL.md and keeps the guidance that only it owns:
  * cloud-dev the documentation sources and the server contract, cloud-ui the screens, pages and browser code. cloud-ui
  * names the files that @k2b/ui ships under skills/k2b-ui; each named file must exist there.
  */
@@ -50,6 +50,8 @@ const publishedSkillSet = [
   {
     name: "cloud-dev",
     required: [
+      "https://cloud.k2b.dev/api/search",
+      "https://cloud.k2b.dev/api/pages/",
       "cloud-dev-mcp",
       "https://cloud.k2b.dev/_fibel/mcp",
       "list_collections",
@@ -206,10 +208,9 @@ const validateEvals = (violations: Finding[], file: string, skillName: string, r
 
 export const rule: Rule = {
   name: "skills",
-  description: "Repository skills and the published Fibel skills stay valid",
+  description: "The skills in skills/ and the package skills stay valid",
   run: async ({ workspaceRoot }) => {
     const skillsRoot = join(workspaceRoot, "skills");
-    const publishedSkillsRoot = join(workspaceRoot, "docs-site", "agent-skills");
     const publishedEvalsRoot = join(workspaceRoot, "docs-site", "evals");
     const violations: Finding[] = [];
 
@@ -229,7 +230,7 @@ export const rule: Rule = {
     }
 
     for (const actual of actualSkills) {
-      if (!expectedSkills.includes(actual as (typeof expectedSkills)[number])) {
+      if (![...expectedSkills, ...publishedSkillSet.map(({ name }) => name)].some((name) => name === actual)) {
         violations.push({
           file: join(skillsRoot, actual),
           message: "Unexpected skill folder found (skill set is strict).",
@@ -374,80 +375,67 @@ export const rule: Rule = {
       }
     }
 
-    if (!isDirectory(publishedSkillsRoot)) {
-      violations.push({ file: publishedSkillsRoot, message: "Missing Fibel agent-skills directory." });
-    } else {
-      const publishedSkills = readdirSync(publishedSkillsRoot)
-        .filter((entry) => isDirectory(join(publishedSkillsRoot, entry)))
-        .sort();
+    for (const { name, required } of publishedSkillSet) {
+      const publishedSkillDir = join(skillsRoot, name);
+      if (!isDirectory(publishedSkillDir)) {
+        violations.push({ file: publishedSkillDir, message: "Expected skill folder is missing." });
+        continue;
+      }
 
-      const expectedPublished = publishedSkillSet.map(({ name }) => name).join(",");
-      if (publishedSkills.join(",") !== expectedPublished) {
+      const entries = readdirSync(publishedSkillDir).sort();
+      if (entries.join(",") !== "SKILL.md") {
         violations.push({
-          file: publishedSkillsRoot,
-          message: `Fibel must publish exactly these developer skills: ${expectedPublished}.`,
+          file: publishedSkillDir,
+          message: "A skill for application authors must be self-contained and contain only SKILL.md.",
         });
       }
 
-      for (const { name, required } of publishedSkillSet) {
-        const publishedSkillDir = join(publishedSkillsRoot, name);
-        if (!isDirectory(publishedSkillDir)) continue;
+      const skillMd = join(publishedSkillDir, "SKILL.md");
+      if (!existsSync(skillMd)) continue;
 
-        const entries = readdirSync(publishedSkillDir).sort();
-        if (entries.join(",") !== "SKILL.md") {
-          violations.push({
-            file: publishedSkillDir,
-            message: "A Fibel skill must be self-contained and contain only SKILL.md.",
-          });
+      const source = readFileSync(skillMd, "utf8");
+      const fields = parseFrontmatter(source);
+      const frontmatterKeys = fields ? Object.keys(fields).sort().join(",") : "";
+      if (
+        !fields ||
+        frontmatterKeys !== "description,name" ||
+        fields.name !== name ||
+        !fields.description ||
+        fields.description.length < 80 ||
+        !/^description: >$/m.test(source)
+      ) {
+        violations.push({
+          file: skillMd,
+          message: `Published skill needs valid ${name} frontmatter and a useful description.`,
+        });
+      }
+
+      const lineCount = source.split("\n").length;
+      if (lineCount > MAX_PUBLISHED_SKILL_LINES) {
+        violations.push({
+          file: skillMd,
+          message: `Published skill is ${lineCount} lines (max ${MAX_PUBLISHED_SKILL_LINES}); detailed knowledge belongs in Fibel.`,
+        });
+      }
+
+      if (/\]\((?:\.\/)?references\//.test(source)) {
+        violations.push({
+          file: skillMd,
+          message: "Published skill must not depend on bundled references; link the documentation.",
+        });
+      }
+
+      for (const guidance of required) {
+        if (!source.includes(guidance)) {
+          violations.push({ file: skillMd, message: `Published skill is missing required guidance: '${guidance}'.` });
         }
+      }
 
-        const skillMd = join(publishedSkillDir, "SKILL.md");
-        if (!existsSync(skillMd)) continue;
-
-        const source = readFileSync(skillMd, "utf8");
-        const fields = parseFrontmatter(source);
-        const frontmatterKeys = fields ? Object.keys(fields).sort().join(",") : "";
-        if (
-          !fields ||
-          frontmatterKeys !== "description,name" ||
-          fields.name !== name ||
-          !fields.description ||
-          fields.description.length < 80 ||
-          !/^description: >$/m.test(source)
-        ) {
-          violations.push({
-            file: skillMd,
-            message: `Published skill needs valid ${name} frontmatter and a useful description.`,
-          });
-        }
-
-        const lineCount = source.split("\n").length;
-        if (lineCount > MAX_PUBLISHED_SKILL_LINES) {
-          violations.push({
-            file: skillMd,
-            message: `Published skill is ${lineCount} lines (max ${MAX_PUBLISHED_SKILL_LINES}); detailed knowledge belongs in Fibel.`,
-          });
-        }
-
-        if (/\]\((?:\.\/)?references\//.test(source)) {
-          violations.push({
-            file: skillMd,
-            message: "Published skill must not depend on bundled references; use the Fibel MCP.",
-          });
-        }
-
-        for (const guidance of required) {
-          if (!source.includes(guidance)) {
-            violations.push({ file: skillMd, message: `Published skill is missing required guidance: '${guidance}'.` });
-          }
-        }
-
-        // A file of a package skill that a published skill names (`k2b-ui/references/rules.md`) exists in that skill.
-        for (const { name: packageSkill, dir } of packageSkills) {
-          for (const match of source.matchAll(new RegExp(`\`${packageSkill}/([\\w./-]+)\``, "g"))) {
-            if (existsSync(join(workspaceRoot, dir, match[1]!))) continue;
-            violations.push({ file: skillMd, message: `Names '${match[0]}', which ${dir} does not ship.` });
-          }
+      // A file of a package skill that a published skill names (`k2b-ui/references/rules.md`) exists in that skill.
+      for (const { name: packageSkill, dir } of packageSkills) {
+        for (const match of source.matchAll(new RegExp(`\`${packageSkill}/([\\w./-]+)\``, "g"))) {
+          if (existsSync(join(workspaceRoot, dir, match[1]!))) continue;
+          violations.push({ file: skillMd, message: `Names '${match[0]}', which ${dir} does not ship.` });
         }
       }
     }

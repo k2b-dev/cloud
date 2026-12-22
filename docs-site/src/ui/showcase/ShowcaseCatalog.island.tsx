@@ -1,7 +1,6 @@
 import { Chart } from "@k2b/ui";
 import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Icon } from "./icons";
-import { today } from "./traffic";
 
 export type CatalogTopic = { slug: string; title: string; href: string; keys: string };
 
@@ -9,6 +8,9 @@ export type CatalogTopic = { slug: string; title: string; href: string; keys: st
 const chartWords = "chart charts line sparkline visualization trend graph requests area time series api traffic";
 
 const people = ["JL", "AM", "KT", "+4"];
+
+/** One day of API requests per minute, read every two hours. */
+const today = [248, 202, 240, 186, 435, 562, 495, 738, 632, 684, 560, 720, 864];
 
 /** The last reading of the featured day and its change against the reading before. */
 const latest = today[today.length - 1]!;
@@ -205,7 +207,7 @@ export default function ShowcaseCatalog(props: {
             <div class="ui-show__metric">Requests / min</div>
             <b>{latest}</b> <span>{`${change >= 0 ? "↗" : "↘"} ${Math.abs(change)}%`}</span>
             <div class="k2b-ui ui-show__plot" inert>
-              <Chart kind="sparkline" data={[...today]} area showLast style={{ height: "82px" }} />
+              <Chart kind="sparkline" data={today} area showLast style={{ height: "82px" }} />
             </div>
           </div>
         </a>

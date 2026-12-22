@@ -39,28 +39,28 @@ type Thread = {
 const threads: Thread[] = [
   {
     id: "t1",
-    from: "Holzwerk Brandt",
-    subject: "Angebot Eichenplatten – Liefertermin",
-    preview: "Guten Tag Frau Solberg, die Platten können wir in KW 49 liefern …",
+    from: "Brandt Timber",
+    subject: "Quote for oak boards – delivery date",
+    preview: "Hello Ms Solberg, we can deliver the boards in week 49 …",
     at: "09:42",
     unread: true,
     count: 3,
-    tag: "Angebot",
+    tag: "Quote",
     files: true,
   },
   {
     id: "t2",
-    from: "Spedition Kraus",
-    subject: "Abholung Montag",
-    preview: "Wir holen die Paletten am Montag zwischen 8 und 10 Uhr ab.",
+    from: "Kraus Haulage",
+    subject: "Pickup on Monday",
+    preview: "We'll collect the pallets on Monday between 8 and 10.",
     at: "08:15",
   },
   {
     id: "t3",
     from: "Mira Solberg",
-    subject: "Re: Rechnung 4471",
-    preview: "Danke, ist angekommen. Ich gebe sie heute frei.",
-    at: "gestern",
+    subject: "Re: Invoice 4471",
+    preview: "Thanks, it has arrived. I'll approve it today.",
+    at: "yesterday",
   },
 ];
 // the mails received per day: one bounded aggregate of the last 53 weeks, here a fixed pattern (quiet weekends)
@@ -69,7 +69,7 @@ const received: HeatDay[] = Array.from({ length: 369 }, (_, index) => {
   const date = new Date(Date.UTC(2025, 10, 24 + index)).toISOString().slice(0, 10);
   return { date, count: index % 7 >= 5 ? index % 3 : ((index * 37) % 11) + (index % 7 === 0 ? 6 : 1) };
 });
-const number = new Intl.NumberFormat("de-DE");
+const number = new Intl.NumberFormat("en-GB");
 
 type Props = {
   /** No message is open: the reader's place shows the year of mail above its sentence. */
@@ -83,30 +83,30 @@ export default function MailScreen(props: Props) {
     <Heat
       days={received}
       today={today}
-      label="Mails pro Tag"
-      unit={(count) => (count === 1 ? "1 Nachricht" : `${number.format(count)} Nachrichten`)}
+      label="Emails per day"
+      unit={(count) => (count === 1 ? "1 message" : `${number.format(count)} messages`)}
       summary={({ total, days }) =>
-        `${number.format(total)} Mails in den letzten 12 Monaten · Ø ${number.format(Math.round(total / days))} pro Tag`
+        `${number.format(total)} emails in the last 12 months · average ${number.format(Math.round(total / days))} per day`
       }
     />
   );
   return (
     <Workspace
-      // a detail opens beside the list: the sidebar keeps room for it, and its place shows "Nichts ausgewählt" while none is open
+      // a detail opens beside the list: the sidebar keeps room for it, and its place shows "Nothing selected" while none is open
       detail
       detailEmpty={{ hero }}
       sidebar={
         <Nav
-          primary={{ label: "Neue Nachricht", icon: "pencil" }}
+          primary={{ label: "New message", icon: "pencil" }}
           title="Mail"
           icon="mail"
           groups={[
             {
-              label: "Postfächer",
+              label: "Mailboxes",
               items: [
-                { label: "Posteingang", icon: "inbox", current: true, count: 7 },
-                { label: "Lieferanten", icon: "folder", nested: true },
-                { label: "Gesendet", icon: "send" },
+                { label: "Inbox", icon: "inbox", current: true, count: 7 },
+                { label: "Suppliers", icon: "folder", nested: true },
+                { label: "Sent", icon: "send" },
               ],
             },
           ]}
@@ -116,30 +116,24 @@ export default function MailScreen(props: Props) {
         <Bar
           start={
             <Tabs
-              label="Ansichten"
+              label="Views"
               items={[
-                { label: "Alle", count: 42, current: true },
-                { label: "Handlungsbedarf", count: 5 },
+                { label: "All", count: 42, current: true },
+                { label: "Needs action", count: 5 },
               ]}
             />
           }
         />
       }
-      primary={{ label: "Neue Nachricht", icon: "pencil" }}
+      primary={{ label: "New message", icon: "pencil" }}
     >
       <Pane.Split>
         <Pane
-          label="Nachrichten"
+          label="Messages"
           width={{ min: 320, default: 432 }}
-          status={
-            <StatusRow
-              select={{ label: "Alle auswählen" }}
-              lead="7 ungelesen"
-              facts={[{ before: "Heute", value: 12, after: "erledigt" }]}
-            />
-          }
+          status={<StatusRow select={{ label: "Select all" }} lead="7 unread" facts={[{ before: "Today", value: 12, after: "done" }]} />}
         >
-          <List label="Nachrichten">
+          <List label="Messages">
             {threads.map((thread) => (
               <Row
                 unread={thread.unread}
@@ -155,7 +149,7 @@ export default function MailScreen(props: Props) {
                         {thread.tag}
                       </Chip>
                     )}
-                    {thread.files && <Icon name="paperclip" label="Anhang" />}
+                    {thread.files && <Icon name="paperclip" label="Attachment" />}
                   </>
                 }
               />
@@ -165,15 +159,15 @@ export default function MailScreen(props: Props) {
         {open && (
           <Pane
             detail
-            label="Nachricht"
+            label="Message"
             head={
               <Bar
                 start={<Text type="lead">{open.subject}</Text>}
                 end={
                   <>
-                    <Button icon="check">Erledigt</Button>
-                    <Button variant="ghost" icon="archive" label="Archivieren" />
-                    <Button variant="ghost" icon="dots" label="Weitere Aktionen" />
+                    <Button icon="check">Done</Button>
+                    <Button variant="ghost" icon="archive" label="Archive" />
+                    <Button variant="ghost" icon="dots" label="More actions" />
                   </>
                 }
               />
@@ -182,10 +176,10 @@ export default function MailScreen(props: Props) {
               <Bar
                 start={
                   <Inline>
-                    <Text type="meta">3 Nachrichten</Text>
-                    <Chip status="warn">Wartet auf Antwort</Chip>
+                    <Text type="meta">3 messages</Text>
+                    <Chip status="warn">Waiting for reply</Chip>
                     <Chip tag color="#0f766e">
-                      Angebot
+                      Quote
                     </Chip>
                   </Inline>
                 }
@@ -193,34 +187,34 @@ export default function MailScreen(props: Props) {
               />
             }
           >
-            <Notice tone="ai" title="Kurz gesagt" actions={[{ label: "Bearbeiten" }]}>
-              Brandt liefert 14 Eichenplatten in KW 49 und braucht bis Freitag eine Bestätigung.
+            <Notice tone="ai" title="In short" actions={[{ label: "Edit" }]}>
+              Brandt will deliver 14 oak boards in week 49 and needs confirmation by Friday.
             </Notice>
             <Band>
               <Row
-                avatar={{ name: "Holzwerk Brandt", color: "#57534e" }}
+                avatar={{ name: "Brandt Timber", color: "#57534e" }}
                 strong
                 lines={[
-                  <Text href="/contacts/supplier">Holzwerk Brandt</Text>,
+                  <Text href="/contacts/supplier">Brandt Timber</Text>,
                   <>
-                    an <Text href="/people/mira">Mira Solberg</Text> · heute, 09:42
+                    to <Text href="/people/mira">Mira Solberg</Text> · today, 09:42
                   </>,
                 ]}
                 end={
                   <>
-                    <Button variant="ghost" icon="arrow-back-up" label="Antworten" />
-                    <Button variant="ghost" icon="dots" label="Weitere Aktionen" />
+                    <Button variant="ghost" icon="arrow-back-up" label="Reply" />
+                    <Button variant="ghost" icon="dots" label="More actions" />
                   </>
                 }
               />
               <Prose
                 markdown={
-                  "Guten Tag Frau Solberg,\n\ndie 14 Platten können wir in KW 49 liefern. Bitte bestätigen Sie bis Freitag.\n\nViele Grüße  \nJonas Brandt"
+                  "Hello Ms Solberg,\n\nWe can deliver the 14 boards in week 49. Please confirm by Friday.\n\nKind regards, \nJonas Brandt"
                 }
               />
               <Tiles
-                items={[{ icon: "file-type-pdf", title: "Angebot-4471.pdf", meta: "212 KB", href: "/files/offer-4471" }]}
-                more={{ label: "Alle herunterladen" }}
+                items={[{ icon: "file-type-pdf", title: "Quote-4471.pdf", meta: "212 KB", href: "/files/offer-4471" }]}
+                more={{ label: "Download all" }}
               />
             </Band>
           </Pane>

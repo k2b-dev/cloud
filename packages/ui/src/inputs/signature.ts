@@ -166,6 +166,20 @@ export const parseSignature = (input: unknown): SignatureValue | null => {
   return { kind: "typed", name, svg: typedToSvg(name, unescapeXml(match[2] ?? ""), () => Math.max(0, textWidth)) };
 };
 
+let measureContext: CanvasRenderingContext2D | null | undefined;
+const measureText = (text: string, font: string): number | undefined => {
+  measureContext ??= document.createElement("canvas").getContext("2d");
+  if (!measureContext) return undefined;
+  measureContext.font = font;
+  return measureContext.measureText(text).width;
+};
+
+/** Both entry points write the same portable SVG, including the measured name. */
+export function typedSignature(text: string, family = "cursive"): SignatureValue | null {
+  const name = signatureName(text);
+  return name ? { kind: "typed", name, svg: typedToSvg(name, family, measureText) } : null;
+}
+
 export type SignaturePngOptions = {
   /** Device pixels per SVG unit. Defaults to `2`. */
   scale?: number;

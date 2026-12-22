@@ -70,6 +70,9 @@ const frontMatter = (markdown: string): { front: TopicFrontMatter; body: string 
   };
 };
 
+/** Opens the second half of a part's text. */
+export const detailsHeading = "#### Details";
+
 /** Splits Markdown into prose and placeholders, never inside a code block. */
 const blocksOf = (lines: readonly string[]): TopicBlock[] => {
   const blocks: TopicBlock[] = [];
@@ -81,6 +84,8 @@ const blocksOf = (lines: readonly string[]): TopicBlock[] => {
     prose = [];
   };
   for (const line of lines) {
+    // What only some readers need stands apart: a component page shows it after the props.
+    if (!fence && line === detailsHeading) flush();
     const opener = line.match(/^(`{3,}|~{3,})/)?.[1];
     if (fence) {
       if (line.startsWith(fence)) fence = undefined;
@@ -174,7 +179,8 @@ export const topicShapeProblems = (topic: ParsedTopic): string[] => {
 };
 
 const fenceFor = (source: string) => "`".repeat(Math.max(3, ...[...source.matchAll(/`+/g)].map((match) => match[0].length + 1)));
-const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
+/** Text as it stands in a cell of a Markdown table. */
+export const tableCell = (text: string) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
 
 /** The states of a recipe as the Example offers them: the default first, then the file's states in order. */
 export const exampleStates = (example: ExampleAttributes) => [
@@ -202,7 +208,7 @@ export const exampleMarkdown = (example: ExampleAttributes) => {
 const propRows = (rows: readonly PropRow[], variant = false) =>
   rows.map(
     (row) =>
-      `| \`${row.name}\`${row.required ? (variant ? " (required in this variant)" : " (required)") : ""} | \`${cell(row.type)}\` | ${cell(row.description) || "–"} |`,
+      `| \`${row.name}\`${row.required ? (variant ? " (required in this variant)" : " (required)") : ""} | \`${tableCell(row.type)}\` | ${tableCell(row.description) || "–"} |`,
   );
 
 /** One props table as Markdown: shared props, then a table per variant. */

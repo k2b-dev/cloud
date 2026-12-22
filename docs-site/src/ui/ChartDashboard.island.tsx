@@ -2,18 +2,8 @@ import { DashboardGrid, DashboardSection } from "@k2b/ui";
 import { createSignal, For, Show } from "solid-js";
 import { showcaseDashboard } from "./demo-sections/charts/dashboards";
 import { ShowcaseFrame, type ShowcaseState, showcaseStates } from "./demo-sections/charts/ShowcaseFrame";
+import { type Json, shortened } from "./demo-sections/charts/shortened";
 import { Preview, PreviewChoice } from "./showcase/Preview";
-
-type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
-/** Long data lists shortened to their first entries, as the dashboard JSON below the panels shows them. */
-const shorten = (value: Json): Json =>
-  Array.isArray(value)
-    ? value.length > 4
-      ? [...value.slice(0, 3).map(shorten), `… ${value.length - 3} more`]
-      : value.map(shorten)
-    : value !== null && typeof value === "object"
-      ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, shorten(entry)]))
-      : value;
 
 /**
  * A panel's content height: its own, or its phone height where the dashboard grid gives every panel the whole row
@@ -38,7 +28,7 @@ export default function ChartDashboard(props: { slug: string }) {
   const [state, setState] = createSignal<ShowcaseState>("data");
   const description = () =>
     JSON.stringify(
-      shorten({
+      shortened({
         title: dashboard.title,
         stats: dashboard.stats,
         sections: dashboard.sections.map((section) => ({

@@ -1,6 +1,5 @@
 # Known counts of list, row and segment parts that may include parts a person does not see, one per file: <file> | <count>.
 # A file may only lose them; `bun scripts/check.ts visible-counts --fix` lowers or removes entries.
-docs-site/src/ui/v2/screens.browser.test.ts | 1
 packages/accounts/src/frontend/overview/overview-requests.browser.test.ts | 1
 packages/accounts/src/frontend/users/detail/user-screen.browser.test.ts | 1
 packages/assistant/src/frontend/composer-insert.browser.test.ts | 1
