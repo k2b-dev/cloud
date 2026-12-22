@@ -6,8 +6,8 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-grips.client";
 
-// On a touch screen a column grip stays visible (#4291); after a touch on the head it takes a target of 44 x 44 px
-// until a touch lands elsewhere, and before that a tap beside a title stays the title's. A focus in the head shows the
+// On a touch screen a column grip stays visible (#4291) with a 42 × 46 px target from the first press.
+// The column title stays sortable beside it. A focus in the head shows the
 // grips as a pointer on it does. Fixture: test/v2-grips.client.tsx (a table with two column grips) in a 1400 px window,
 // a tablet held across: below 768 px the column grips leave (the table's columns follow their pane). Chromium and
 // WebKit.
@@ -48,13 +48,13 @@ const shown = (page: Page) =>
     [...document.querySelectorAll<HTMLElement>(".k2-table thead .k2-cgrip")].map((grip) => getComputedStyle(grip).opacity === "1"),
   );
 
-test("touch: the grips stay visible; a touch on the head gives each a 44 px target, a touch elsewhere takes it back", async () => {
+test("touch: both sides of each 42 × 46 grip work from the first press, including after a tap elsewhere", async () => {
   await withPage(async (page) => {
     expect((await shown(page)).every(Boolean)).toBe(true);
     const box = (await page.locator('.k2-cgrip[aria-label="Betreff"]').boundingBox())!;
     const head = (await page.locator(".k2-table thead th").first().boundingBox())!;
     const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2, top: head.y };
-    // 20 px to either side of its line, and from the top of the head 44 px down (the scroller ends at the head's top)
+    expect([box.width, box.height]).toEqual([42, 46]);
     const hits = () =>
       page.evaluate(
         ({ x, y, top }) =>
@@ -66,13 +66,13 @@ test("touch: the grips stay visible; a touch on the head gives each a 44 px targ
           ].map(([px, py]) => document.elementFromPoint(px!, py!)?.matches(".k2-cgrip") ?? false),
         centre,
       );
-    expect(await hits()).toEqual([false, false, false, false]);
+    expect(await hits()).toEqual([true, true, true, true]);
     await page.touchscreen.tap(box.x - 60, centre.y);
     await settled(page);
     expect(await hits()).toEqual([true, true, true, true]);
     await page.touchscreen.tap(700, 600);
     await settled(page);
-    expect(await hits()).toEqual([false, false, false, false]);
+    expect(await hits()).toEqual([true, true, true, true]);
   }, true);
 });
 

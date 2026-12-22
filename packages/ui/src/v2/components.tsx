@@ -47,6 +47,7 @@ import { useStatusToolbar } from "./status-toolbar";
 import { useStepsMessages } from "./steps-messages";
 import type { Action, FourActions, OnNavigate, Person, Status, TwoActions } from "./types";
 import { wordsOf } from "./words";
+import { resolveWorkspaceMessages } from "./workspace-messages";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -259,7 +260,6 @@ export const countIn = (count: number | string, locale: string) => (typeof count
 const levelOf = (item: NavItem, within?: number) => within ?? (item.nested ? 2 : 1);
 
 const NavEnd = (props: { item: NavItem; hintId?: string }) => {
-  const t = useUiMessages();
   const locale = useLocale();
   const status = (): Status | undefined => (props.item.dot === "running" ? undefined : props.item.dot);
   return (
@@ -267,7 +267,7 @@ const NavEnd = (props: { item: NavItem; hintId?: string }) => {
       <span class="k2-ni-name">{props.item.label}</span>
       {/* one place for the dot or the running mark, so an entry without either renders as it did before */}
       <Show when={props.item.dot}>
-        <Show when={status()} fallback={<NavRunning label={t().running} />}>
+        <Show when={status()} fallback={<NavRunning label={resolveWorkspaceMessages(locale()).running} />}>
           {(dot) => <Dot status={dot() === "ok" ? "new" : dot()} />}
         </Show>
       </Show>

@@ -104,6 +104,28 @@ test("the dark theme is for the screen only", () => {
 
 type SelectorNode = selectorParser.Node;
 
+// Chromium groups the descendants affected by :has() across the sheet. A rule for a record header alone can
+// make a change to one subject line invalidate every avatar in a virtual list. Check the selectors, not a timer.
+test("a :has() on an ancestor never targets every row lead, avatar or icon", () => {
+  const targets = new Set(["k2-row-lead", "k2-av", "k2-icon"]);
+  const subjectStart = (nodes: readonly SelectorNode[]) => nodes.findLastIndex((node) => node.type === "combinator") + 1;
+  const inSubject = (node: SelectorNode): boolean => {
+    if (node.type === "class") return targets.has(node.value);
+    if (node.type !== "pseudo" || (node.value !== ":is" && node.value !== ":where")) return false;
+    return node.nodes.some((part) => part.nodes.slice(subjectStart(part.nodes)).some(inSubject));
+  };
+  const problems: string[] = [];
+  root.walkRules((rule) => {
+    if (!rule.selector.includes(":has(")) return;
+    for (const selector of selectorParser().astSync(rule.selector).nodes) {
+      const start = subjectStart(selector.nodes);
+      if (!selector.nodes.slice(start).some(inSubject)) continue;
+      if (selector.nodes.slice(0, start).some((node) => node.toString().includes(":has("))) problems.push(selector.toString().trim());
+    }
+  });
+  expect(problems).toEqual([]);
+});
+
 /**
  * What keeps one selector out of v2's namespace: it must stand below `.k2-ui`, its classes are `k2-` classes, and a
  * tag or `*` only stands inside a primitive (`.k2-table th`, `.k2-prose :where(ul)`), never alone below the root, where
@@ -197,6 +219,11 @@ const foreignVariables = new Set([
   "--tree-level",
   "--rating-fill",
   "--k2-quiet-least",
+  "--k2-cell-height", // watchCell writes the row height, text inset and measured draft height on the editor layer.
+  "--k2-cell-inset",
+  "--k2-edit-height",
+  "--k2-pending-rows", // Pending sets both on the grid from its items, including after a list change.
+  "--k2-pending-count",
 ]);
 
 // The one exception: the shared scrollbar is drawn for every scroller in the scope, foreign markup included, between

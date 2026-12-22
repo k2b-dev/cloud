@@ -22,7 +22,6 @@ import {
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
 import { useLocale } from "../intl/locale";
-import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
@@ -410,7 +409,6 @@ const HeadBlockContext = createContext<HeadBlock>();
 export const Workspace = (incoming: WorkspaceProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
-  const t = useUiMessages();
   const locale = useLocale();
   const words = () => resolveWorkspaceMessages(locale());
   const layout = useContext(LayoutContext);
@@ -448,7 +446,7 @@ export const Workspace = (incoming: WorkspaceProps) => {
       ? undefined
       : {
           icon: detailEmpty()?.icon ?? "click",
-          text: detailEmpty()?.text ?? t().nothingSelected,
+          text: detailEmpty()?.text ?? words().nothingSelected,
           hero: emptyHero(),
           widen: detailEmpty()?.widen === true,
         };
@@ -577,8 +575,8 @@ export const Workspace = (incoming: WorkspaceProps) => {
                 class="k2-btn k2-ws-toggle"
                 data-variant="ghost"
                 data-icon-only=""
-                aria-label={t().showSidebar}
-                title={t().showSidebar}
+                aria-label={words().showSidebar}
+                title={words().showSidebar}
               >
                 <Icon name="layout-sidebar" />
               </button>

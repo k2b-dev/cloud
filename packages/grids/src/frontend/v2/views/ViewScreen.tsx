@@ -608,7 +608,7 @@ export default function ViewScreen(props: ViewScreenProps) {
             href: kindHref,
           }}
           columns={<ColumnsMenu query={list()} state={state()} onChange={order} />}
-          order={<ListOrder query={list()} state={state()} onChange={order} grouping={false} />}
+          order={<ListOrder history="push" query={list()} state={state()} onChange={order} grouping={false} />}
           table={{ name: props.table.label, record, total: total() }}
           view={props.view || "alle"}
           newRecord={paths.newRecord}

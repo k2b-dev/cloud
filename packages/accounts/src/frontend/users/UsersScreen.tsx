@@ -344,6 +344,7 @@ export default function UsersScreen(props: UsersScreenProps) {
         status={
           <>
             <FilterBar
+              history="push"
               search={
                 <Input
                   type="search"
@@ -393,7 +394,7 @@ export default function UsersScreen(props: UsersScreenProps) {
                 // grouping arranges the rows of one page; with more pages, say so
                 ...(grouped() && pages() > 1 ? [{ after: t().groupedOnPage }] : []),
               ]}
-              filters={<ListOrder query={query()} state={state()} onChange={change} />}
+              filters={<ListOrder history="push" query={query()} state={state()} onChange={change} />}
             />
           </>
         }

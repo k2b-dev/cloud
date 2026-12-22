@@ -2558,7 +2558,9 @@ status row above it never move.
   "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
   `loading`.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
-  `onRetry`; the button says "Erneut versuchen". Only for data that never
+  `onRetry`. The button follows the text and says "Erneut versuchen" in German.
+  Use `{action}` in the translated sentence to place the button within it and
+  `retryLabel` for the matching words. Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and

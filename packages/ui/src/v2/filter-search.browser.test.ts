@@ -253,13 +253,20 @@ test("a draft stays beside the search until a value is set, and reset keeps the 
     await settled(page);
     expect((await read(page)).flowTop).toBeLessThan((await read(page)).searchBottom);
     await page.getByText("Last seven days", { exact: true }).click();
-    await page.keyboard.press("Escape");
+    expect(await page.locator(".k2-stmt[data-draft]:not([data-button])").count()).toBe(1);
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
     await settled(page);
     expect((await read(page)).flowTop).toBeGreaterThan((await read(page)).searchBottom);
+    // A previous visit included the date filter. Removing it replaces only this visit.
+    const visits = await page.evaluate(() => {
+      history.pushState(history.state, "", location.href);
+      return history.length;
+    });
     await flow.locator(".k2-stmt-x").click();
     await settled(page);
     expect((await read(page)).flowTop).toBeLessThan((await read(page)).searchBottom);
     expect(await page.getByRole("searchbox").inputValue()).toBe("oak");
+    expect(await page.evaluate(() => history.length)).toBe(visits);
     await page.goBack();
     await page.locator(".k2-fbar[data-filtered]").waitFor();
     await settled(page);

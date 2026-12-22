@@ -354,6 +354,7 @@ export default function LogsScreen(props: LogsScreenProps) {
           status={
             <>
               <FilterBar
+                history="push"
                 search={<ListSearch label={t().search} placeholder={t().searchShort} href={href({ page: 1 })} onSearch={search} />}
                 query={query()}
                 state={state()}
@@ -379,7 +380,7 @@ export default function LogsScreen(props: LogsScreenProps) {
                 filters={
                   <>
                     <Check switch label={liveLabel()} checked={live()} disabled={!endsNow(state()) || page() > 1} onChange={setLive} />
-                    <ListOrder query={query()} state={state()} onChange={change} />
+                    <ListOrder history="push" query={query()} state={state()} onChange={change} />
                   </>
                 }
               />

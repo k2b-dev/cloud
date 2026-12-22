@@ -50,7 +50,9 @@ When the whole place of a main page is empty, failed or opened for the first tim
 ### Failed
 
 - Data that never loaded, in the place of that data.
-- Its sentence says what stays as it is; its button loads again.
+- The sentence says what stays in place. The underlined retry button follows
+  the text. To place it within a translation, use `{action}` in `text` and
+  set `retryLabel` to words that fit the sentence.
 
 ### Notice
 
