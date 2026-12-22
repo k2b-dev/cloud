@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
 import { imap, inspector, jmap } from "./message-inspector.test-fixture";
 
 // Whether switching between the pending body states moves anything needs real layout and real text wrapping.
@@ -210,9 +210,9 @@ describe("Mail message inspector", () => {
           await table.evaluate((element) => element.scrollIntoView({ block: "end" }));
           const cell = table.getByText(value, { exact: true });
           await cell.waitFor();
-          await settled(page);
-          expect(await cell.evaluate((element) => element.closest("tr")?.getAttribute("aria-rowindex"))).toBe(String(count));
+          // Wait for this row's position to settle independently of hover transitions on the inspector tabs.
           await cell.scrollIntoViewIfNeeded();
+          expect(await cell.evaluate((element) => element.closest("tr")?.getAttribute("aria-rowindex"))).toBe(String(count));
           expect(
             await cell.evaluate((element) => {
               const row = element.getBoundingClientRect();
