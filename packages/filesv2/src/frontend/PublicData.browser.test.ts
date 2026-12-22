@@ -232,6 +232,13 @@ const said = (page: Page) =>
       ].join(" "),
     );
 
+const expectFolderError = async (page: Page) => {
+  const failure = page.locator(".fp-failed").getByRole("alert");
+  await failure.waitFor();
+  expect((await failure.innerText()).replace(/\s+/g, " ").trim()).toBe("Folder offline Retry");
+  expect(await failure.getByRole("button", { name: "Retry", exact: true }).count()).toBe(1);
+};
+
 /** The shared end of a windowed list: its loading rows while the next page comes, or its failure with a retry. */
 const listEnd = (page: Page) => page.locator(".fp-rows .k2-virtual-end");
 
@@ -437,7 +444,7 @@ test("a download failure remains visible and retryable while its folder row is u
     await retried;
     expect(paths).toEqual(["Report.txt", "Report.txt"]);
     await readGate.release();
-    await page.getByText("Folder offline", { exact: true }).waitFor();
+    await expectFolderError(page);
   } finally {
     releaseDownload();
     readGate.close();
@@ -462,7 +469,7 @@ test.each([1440, 390])(
         );
       });
       await page.getByRole("button", { name: "Docs Folder" }).click();
-      await page.getByText("Folder offline", { exact: true }).waitFor();
+      await expectFolderError(page);
       expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(1);
       expect(await page.getByText("Report.txt", { exact: true }).count()).toBe(0);
       expect(await listEnd(page).count()).toBe(0);
@@ -501,7 +508,7 @@ test.each([1440, 390])(
       const back = await page.getByRole("button", { name: "Back", exact: true }).boundingBox();
       const rows = await page.locator(".fp-rows").boundingBox();
       await page.getByRole("button", { name: "Missing Folder" }).click();
-      await page.getByText("Folder offline", { exact: true }).waitFor();
+      await expectFolderError(page);
       await settled(page);
       expect(await page.getByRole("button", { name: "Back", exact: true }).boundingBox()).toEqual(back);
       const sign = await page.locator('[data-k2-part="Failed"] > .k2-sign').boundingBox();

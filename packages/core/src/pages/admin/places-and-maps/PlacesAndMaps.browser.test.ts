@@ -210,7 +210,10 @@ test("usage that failed to load recovers in place with one loading state", async
     expect(await usage.innerText()).toContain("Der Verbrauch konnte nicht geladen werden.");
     fixture.control.failUsage = true;
     await usage.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
-    await usage.getByText("Der Verbrauch konnte nicht geladen werden.", { exact: true }).waitFor();
+    const failure = usage.getByRole("alert");
+    await failure.waitFor();
+    expect(await failure.innerText()).toContain("Der Verbrauch konnte nicht geladen werden.");
+    expect(await failure.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(1);
     fixture.control.failUsage = false;
     const release = fixture.control.hold("/api/admin/core/geo/usage");
     await usage.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
