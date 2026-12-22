@@ -6,7 +6,8 @@ export type SharesTab = "active" | "ended";
 
 /** What the server loads for the person's shares on v2 (cloud-dev/files-v2-mockup v4, image 18); plain types. */
 export type FilesSharesProps = {
-  bases: BaseSummary[];
+  /** An empty list means no visible storage. A failed storage lookup keeps the links and offers a retry. */
+  bases: BaseSummary[] | null;
   issues: BasesResult["issues"];
   /** The first page of the person's links and upload inboxes, newest first; null when it could not be read. */
   page: SharePage | null;
@@ -29,3 +30,7 @@ export type FilesSharesProps = {
 export const ACCESS_DAYS = 30;
 /** Things of an open link read with their size and preview; the rest stand by name. */
 export const CONTENT_SHOWN = 5;
+
+/** A link belongs to its creator even after its storage disappears from their file browser. */
+export const hasShareStorage = (bases: FilesSharesProps["bases"], share: ShareView) =>
+  bases?.some((base) => base.id === share.base.id && base.status === "existing") ?? false;

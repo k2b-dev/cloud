@@ -289,8 +289,11 @@ new link and revoke the old one.
 Open **Shares** for **Active** and **Ended** links. Links expiring within three
 days appear above the list. Open a link to inspect its content, visitor note,
 expiry, and access statistics for the last 30 days, or choose **Revoke**.
-You can revoke your own links after losing file access. Administrators can
-manage all links separately.
+You can still inspect and revoke your own links if you lose access to their
+storage. The names stay visible, but you cannot follow a link to the original
+file or folder from this view. If the storage list or access statistics fail
+to load, choose **Try again**. You can still revoke the link. Administrators
+can manage all links separately.
 
 Every new public action checks your current account, membership, storage,
 and permissions. Revocation prevents new actions; ordinary transfer leases

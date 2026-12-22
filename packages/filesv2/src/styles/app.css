@@ -88,12 +88,6 @@
   height: 3rem;
   border-radius: var(--k2b-radius-control);
 }
-.filesv2-shares__lead {
-  margin: 0;
-  max-width: 46rem;
-  color: var(--k2b-text-muted);
-  font-size: 0.8125rem;
-}
 @container k2b-app-area (max-width: 47.999rem) {
   .filesv2-overview__section > :not(.k2b-panel-header) {
     margin-inline-start: 0;
