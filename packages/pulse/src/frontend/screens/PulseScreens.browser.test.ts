@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { cloudShellSheets } from "../../../../../scripts/fixtures/cloud-shell-sheets";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
-import { NAV_BASES, NAV_DELETING_BASES } from "../../contracts";
+import { NAV_BASES, NAV_DELETING_BASES, SOURCE_HOURS_MAX_SOURCES } from "../../contracts";
 import { fixtureAdminBases, fixtureTargets } from "../admin/admin-fixtures";
 import { SOURCES_PAGE } from "../workspace/source-page";
 import { sqlTestLimits, sqlTestResult } from "../workspace/sql-test-fixtures";
@@ -34,7 +35,8 @@ type Page = Awaited<ReturnType<BrowserContext["newPage"]>>;
 type Route = Parameters<Extract<Parameters<Page["route"]>[1], (...args: never[]) => unknown>>[0];
 
 const ui = resolve(import.meta.dir, "../../../../ui");
-const origin = "https://cloud.example.test";
+let origin: string;
+let assets: ReturnType<typeof Bun.serve> | undefined;
 const shots = process.env.CLOUD_PULSE_V2_SHOTS;
 const baseId = fixtureBases[0]!.id;
 
@@ -46,9 +48,9 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "PulseScreens.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    // The readiness budget includes transfer and parsing. Match the production SSR browser build.
+    // Match the browser build served by Cloud, including for the cold-start budget.
+    conditions: ["browser", "production"],
     minify: true,
-    conditions: ["browser"],
     plugins: [
       {
         name: "solid-pulse-screens-test",
@@ -71,37 +73,47 @@ const buildHarness = async (): Promise<string> => {
 };
 
 let browser: Browser;
-let css: string;
-let harness: string;
-let icons: { css: string; font: string };
 // Pictures show the screen inside the real Cloud shell; the tests without pictures keep the bare page.
 let shell: Awaited<ReturnType<typeof renderPulseShell>> | undefined;
 beforeAll(async () => {
   if (shots) shell = await renderPulseShell();
-  harness = await buildHarness();
+  const harness = await buildHarness();
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-  // A Cloud page loads the v1 sheet and then v2.css; the SQL editor (a rich v1 component) needs the first.
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
-  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
-  const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
-  for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
-  const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
-  const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
-  css = ["@layer properties, theme, base, components, utilities;", appCss, globalCss, v2Css].join("\n");
+  const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
+  // The actual shell already includes v2 in global.css. Use the same two sheets in the bare page.
+  const sheets = await cloudShellSheets({ id: "pulse", css: resolve(import.meta.dir, "../../styles/app.css") }, ui);
+  // Send the real CSS, scripts and fonts over HTTP. Serializing megabytes through Playwright's
+  // control channel on each navigation would count the test driver's overhead against the start budget.
+  assets = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const { pathname } = new URL(request.url);
+      const sheet = sheets[pathname];
+      if (sheet !== undefined) return new Response(sheet, { headers: { "Content-Type": "text/css" } });
+      if (pathname === "/harness.js") return new Response(harness, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
+      if (pathname === "/tabler-icons.css") return new Response(icons.css, { headers: { "Content-Type": "text/css" } });
+      if (pathname === "/tabler-icons.woff2") return new Response(Bun.file(icons.font));
+      if (pathname === "/branding/logo") return new Response(Bun.file(resolve(ui, "../cloud/public/logo.svg")));
+      if (pathname === "/ui/onest.css" || /^\/ui\/fonts\/onest-[\w-]+\.woff2$/.test(pathname))
+        return new Response(Bun.file(resolve(ui, "dist", pathname.slice(4))));
+      return new Response(null, { status: 404 });
+    },
+  });
+  origin = `http://127.0.0.1:${assets.port}`;
   if (shots) mkdirSync(shots, { recursive: true });
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
+  assets?.stop(true);
   shell?.restore();
   await browser?.close();
 });
 
-const head = () =>
-  `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
+const head = () => `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css">`;
 /** The title each Pulse page gives its layout: Start, Pulse, then the open base and "Einstellungen" where they apply. */
 const pageTitle = (address: string): Crumb[] => {
   const [, app, , id, view] = new URL(address, origin).pathname.split("/");
@@ -125,6 +137,8 @@ const page = async (variant: string, address: string) => {
   return (
     `<!doctype html><html lang="de" class="light" data-variant="${variant}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">${head()}` +
+    `<style>@layer properties, theme, base, components, utilities;</style>` +
+    `<link rel="stylesheet" href="/public/pulse/app.css"><link rel="stylesheet" href="/public/global.css">` +
     `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
     `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`
   );
@@ -266,15 +280,10 @@ const open = async (view: View, address: string, options: { variant?: string; ov
   const errors = pageErrors(tab);
   const calls: Call[] = [];
   await context.addInitScript(pinPageClock, Date.parse(FIXTURE_NOW));
-  await tab.route(`${origin}/**`, async (route) => {
+  await tab.route(`${origin}/{app,admin,api}/**`, async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
-    if (url.pathname === "/branding/logo") return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg") });
-    if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
     if (url.pathname.startsWith("/api/")) return answer(route, calls, options.override);
-    // the shell's own assets (its scripts and sheets) are not part of these pictures
+    // The shell's own scripts are not part of these pictures.
     if (/\.[a-z0-9]+$/.test(url.pathname)) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({
       contentType: "text/html; charset=utf-8",
@@ -295,39 +304,126 @@ const shoot = async (tab: Page, name: string) => {
 const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET");
 
 describe("Pulse on v2", () => {
-  test("a base with more sources than a page shows one page at a time, the next page replaces it and the address keeps it", async () => {
-    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`, { variant: "huge" });
+  const scrollToEnd = (tab: Page) =>
+    tab
+      .locator("[data-virtual-index]:visible")
+      .first()
+      .evaluate((el) => {
+        for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+          if (parent.scrollHeight > parent.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) {
+            parent.scrollTop = parent.scrollHeight;
+            return;
+          }
+        }
+        throw new Error("Missing scroll container");
+      });
+
+  test("source continuation links to the server page near the end of a large batch", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}?q=Quelle&offset=30`, { variant: "huge" });
     try {
-      const rows = tab.locator('[data-k2-part="Table"] tbody tr');
-      await tab.getByText(`1–${SOURCES_PAGE} von 1.000`).waitFor({ state: "visible" });
-      expect(await rows.count()).toBe(SOURCES_PAGE);
-      await tab.getByRole("link", { name: "Nächste Seite" }).click();
-      await tab.waitForURL(`${origin}/app/pulse/${baseId}?offset=${SOURCES_PAGE}`);
-      await tab.waitForSelector('body[data-ready="true"]');
-      const table = tab.locator('[data-k2-part="Table"]');
-      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
-      // the next page replaces the rows: the DOM holds one page, not two
-      expect(await rows.count()).toBe(SOURCES_PAGE);
-      expect(await table.getByText("Quelle 1", { exact: true }).count()).toBe(0);
-      await tab.getByText(`${SOURCES_PAGE + 1}–${2 * SOURCES_PAGE} von 1.000`).waitFor({ state: "visible" });
-      // an opened source keeps its page in the address, so the list beside it, reload and back show the same rows
-      await table.getByText(`Quelle ${SOURCES_PAGE + 2}`, { exact: true }).click();
-      await tab.waitForURL((url) => url.pathname.includes("/sources/") && url.searchParams.get("offset") === String(SOURCES_PAGE));
-      await tab.waitForSelector('body[data-ready="true"]');
-      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
-      expect(await rows.count()).toBe(SOURCES_PAGE);
-      await tab.goBack();
-      await tab.waitForURL(`${origin}/app/pulse/${baseId}?offset=${SOURCES_PAGE}`);
-      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
-      await tab.getByRole("link", { name: "Vorige Seite" }).click();
-      await tab.waitForURL(`${origin}/app/pulse/${baseId}`);
-      await table.getByText("Quelle 1", { exact: true }).waitFor();
-      expect(await rows.count()).toBe(SOURCES_PAGE);
+      await scrollToEnd(tab);
+      await tab.getByText("Quelle 62", { exact: true }).filter({ visible: true }).first().waitFor();
+      await scrollToEnd(tab);
+      const link = tab.getByRole("link", { name: /Quelle 160/ }).first();
+      await link.waitFor();
+      const url = new URL((await link.getAttribute("href"))!, origin);
+      expect(url.searchParams.get("q")).toBe("Quelle");
+      expect(url.searchParams.get("offset")).toBe("150");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
+
+  test("source continuation removes the old base as soon as access ends", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`, {
+      variant: "huge",
+      override: (call) => (call.path.endsWith("/sources") && call.query?.get("offset") === "30" ? { status: 403 } : undefined),
+    });
+    try {
+      await tab.route(`${origin}/app/pulse`, (route) => route.fulfill({ status: 204 }));
+      const leaving = tab.waitForRequest(`${origin}/app/pulse`);
+      await scrollToEnd(tab);
+      await leaving;
+      await tab.getByText("Kein Zugriff", { exact: true }).waitFor();
+      expect(await tab.getByRole("link", { name: "Pulse" }).getAttribute("href")).toBe("/app/pulse");
+      expect(await tab.locator("[data-virtual-index]").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const view of [desktop, phone]) {
+    test(`source continuation at ${view.width} px keeps search, retry, deep links and the first page`, async () => {
+      const address = `/app/pulse/${baseId}?q=Quelle&offset=${SOURCES_PAGE}`;
+      const offset = String(SOURCES_PAGE * 2);
+      let tries = 0;
+      const { context, tab, errors, calls } = await open(view, address, {
+        variant: "huge",
+        override: (call) => {
+          if (call.path.endsWith("/sources") && call.query?.get("offset") === offset && ++tries === 1) return { status: 503 };
+        },
+      });
+      try {
+        const table = tab.locator("[data-virtual-index]:visible");
+        expect(await tab.getByRole("link", { name: "Nächste Seite" }).count()).toBe(0);
+        const first = `Quelle ${SOURCES_PAGE + 1}`;
+        await table.getByText(first, { exact: true }).first().waitFor();
+        await scrollToEnd(tab);
+        await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+        const name = `Quelle ${2 * SOURCES_PAGE + 2}`;
+        const next = table.getByText(name, { exact: true }).first();
+        await next.waitFor();
+        expect(await table.count()).toBeLessThan(2 * SOURCES_PAGE);
+        expect(tries).toBe(2);
+        expect(calls.find((call) => call.query?.get("offset") === offset)?.query?.get("limit")).toBe(String(SOURCE_HOURS_MAX_SOURCES));
+        expect(calls.filter((call) => call.path.endsWith("/sources")).every((call) => call.query?.get("q") === "Quelle")).toBe(true);
+        expect(tab.url()).toBe(origin + address);
+        await tab
+          .getByRole("link", { name: new RegExp(name) })
+          .first()
+          .click();
+        await tab.waitForURL(
+          (url) =>
+            url.pathname.includes("/sources/") && url.searchParams.get("offset") === offset && url.searchParams.get("q") === "Quelle",
+        );
+        await tab.waitForSelector('body[data-ready="true"]');
+        await tab.goBack();
+        await tab.waitForURL(origin + address);
+        await next.waitFor();
+        await tab.getByRole("link", { name: "Vom Anfang anzeigen" }).click();
+        await tab.waitForURL(`${origin}/app/pulse/${baseId}?q=Quelle`);
+        await table.getByText("Quelle 1", { exact: true }).first().waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test(`SQL result window at ${view.width} px reaches the last row without another run`, async () => {
+      const rows = Array.from({ length: 250 }, (_, index) => [41000 + index]);
+      const { context, tab, errors, calls } = await open(view, `/app/pulse/${baseId}/sql?sql=SELECT%201`, {
+        override: (call) =>
+          call.path.endsWith("/sql") && call.method === "POST"
+            ? { status: 200, json: { ...sqlTestResult, rows, rowCount: rows.length, truncated: true } }
+            : undefined,
+      });
+      try {
+        await tab.getByRole("button", { name: "Ausführen" }).click();
+        await tab.getByText("41000", { exact: true }).filter({ visible: true }).first().waitFor();
+        expect(await tab.getByRole("button", { name: "100 weitere Zeilen zeigen" }).count()).toBe(0);
+        await scrollToEnd(tab);
+        await tab.getByText("41249", { exact: true }).filter({ visible: true }).first().waitFor();
+        await tab.getByText(/Die Ergebnisgrenze wurde erreicht/).waitFor();
+        expect(await tab.locator("[data-virtual-index]").count()).toBeLessThan(100);
+        expect(writes(calls).filter((call) => call.path.endsWith("/sql"))).toHaveLength(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
 
   test("the sources search asks the server, keeps the words in the address and the figures cover all sources", async () => {
     const { context, tab, errors, calls } = await open(desktop, `/app/pulse/${baseId}`);
@@ -998,9 +1094,9 @@ describe("Pulse on v2", () => {
       const { context, tab, errors, ready } = await open(desktop, address, { variant: "huge" });
       try {
         const nodes = await tab.evaluate(() => document.querySelectorAll("*").length);
-        // The DOM should contain at most one page even when the server has many more sources.
-        const rows = await tab.locator('[data-k2-part="Table"] tbody tr').count();
+        const rows = await tab.locator('[data-k2-part="Table"] [data-virtual-index]').count();
         console.log(`[scale] ${address}: ready ${ready} ms, ${nodes} elements, ${rows} rows`);
+        expect(rows).toBeGreaterThan(0);
         expect(rows).toBeLessThanOrEqual(SOURCES_PAGE);
         expect(ready).toBeLessThan(1500);
         // the sidebar stays bounded however many bases there are: the first ones and the deletions their admin follows

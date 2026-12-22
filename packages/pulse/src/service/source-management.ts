@@ -3,13 +3,20 @@ import type { RequestActor, ServiceAccount, ServiceAccountCredential } from "@k2
 import { err, fail, ok, type PermissionLevel, type Result } from "@k2b/cloud/server";
 import { encryptSecret, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { SQL } from "bun";
-import { ATTENTION_SOURCES, type PulseSource, type PulseSourceScrape, type SourceFigures, type SourceKind } from "../contracts";
+import {
+  ATTENTION_SOURCES,
+  type PulseSource,
+  type PulseSourceScrape,
+  SOURCE_HOURS_MAX_SOURCES,
+  type SourceFigures,
+  type SourceKind,
+} from "../contracts";
 import { withShortId } from "../lib/short-id";
 import { SourceConfigSchema } from "../metric-filters";
 import { type AccessScope, authorizeBase, baseIdFor, requireBaseActive, type UserScope } from "./access-control";
 import { recordBaseActivity } from "./base-activity";
 import { checkScrapeTarget } from "./scrape-target";
-import { SOURCE_HOURS_MAX_SOURCES, sourceCounts } from "./source-counts";
+import { sourceCounts } from "./source-counts";
 import { tryMirrorSource } from "./source-mirror";
 import { EMPTY_SOURCE_REJECTIONS, sourceRejectionSummaries } from "./source-rejections";
 import { SourceExpectationSchema } from "./source-staleness";
