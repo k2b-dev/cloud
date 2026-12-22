@@ -662,8 +662,13 @@ describe("Gruppen in the Cloud shell", () => {
   }, 60_000);
 
   test("a search goes to the server and to the address, and back returns to every group", async () => {
-    const { context, tab, errors } = await openGroups("", all, 1440, page(groups.filter((group) => group.name === "lager")));
+    const { context, tab, errors } = await openGroups("", all, 1440, page(groups));
+    const response = Promise.withResolvers<void>();
     try {
+      await tab.route("**/api/admin/core/groups?q=lager", async (route) => {
+        await response.promise;
+        await route.fulfill({ json: page(groups.filter((group) => group.name === "lager")) });
+      });
       const every = ["Core\n9", "FreeIPA\n3\nIn FreeIPA verwalten"];
       expect(await headsOnceThey(tab, every)).toEqual(every);
       // A prior visit to this list is already in history. Editing this visit must leave it untouched.
@@ -672,23 +677,30 @@ describe("Gruppen in the Cloud shell", () => {
         return history.length;
       });
       const search = tab.getByRole("searchbox", { name: "Gruppe suchen" });
+      const request = tab.waitForRequest("**/api/admin/core/groups?q=lager");
       await search.focus();
       await search.fill("lager");
-      const request = tab.waitForRequest((wanted) => wanted.url().includes("/api/admin/core/groups?q=lager"));
       await search.press("Enter");
       await request;
-      await tab.getByRole("list", { name: "Gruppen" }).getByText("werkstatt").waitFor({ state: "detached" });
-      expect(new URL(tab.url()).searchParams.get("q")).toBe("lager");
-      expect(await headsOnceThey(tab, ["Core\n1"])).toEqual(["Core\n1"]);
-      const again = tab.waitForRequest(
-        (wanted) => new URL(wanted.url()).pathname === "/api/admin/core/groups" && !wanted.url().includes("q="),
-      );
-      expect(await tab.evaluate(() => history.length)).toBe(visits);
-      await tab.goBack();
-      await again;
+      // The old rows can leave as soon as the placeholders appear. Only the result commits the address.
       expect(new URL(tab.url()).search).toBe("");
+      response.resolve();
+      const filtered = ["Core\n1"];
+      expect(await headsOnceThey(tab, filtered)).toEqual(filtered);
+      expect(new URL(tab.url()).searchParams.get("q")).toBe("lager");
+      const list = tab.getByRole("list", { name: "Gruppen", exact: true });
+      expect(await list.locator(".pl-t:visible").allInnerTexts()).toEqual(["Lager"]);
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
+      await Promise.all([tab.waitForRequest("**/api/admin/core/groups"), tab.goBack()]);
+      expect(await headsOnceThey(tab, every)).toEqual(every);
+      expect(new URL(tab.url()).search).toBe("");
+      await tab.goForward();
+      expect(await headsOnceThey(tab, filtered)).toEqual(filtered);
+      expect(new URL(tab.url()).searchParams.get("q")).toBe("lager");
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       expect(errors).toEqual([]);
     } finally {
+      response.resolve();
       await context.close();
     }
   }, 60_000);
