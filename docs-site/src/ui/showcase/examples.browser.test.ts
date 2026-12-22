@@ -57,13 +57,30 @@ const open = async (path: string, width = 1440) => {
 
 test("the QR scanner may ask for the camera inside its preview", async () => {
   const { page, errors } = await open("/en/ui/v2/forms-and-input/qr-scanner");
-  await page.context().grantPermissions(["camera"], { origin });
-  const stage = stageOf(page);
-  await stage.getByRole("button", { name: "Scan ticket" }).click();
-  // A test browser has no camera. A page that is not allowed to ask would say "blocked" instead.
-  await stage.getByText("This device has no camera.").waitFor();
-  expect(errors).toEqual([]);
-  await page.close();
+  try {
+    const stage = stageOf(page);
+    // The devices a test runner offers vary. Check both policies and supply the same device failure everywhere.
+    const frame = await stage.locator(".ui-stage").evaluate(() => {
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: {
+          getUserMedia: async () => {
+            throw new DOMException("Missing camera", "NotFoundError");
+          },
+        },
+      });
+      return location.href;
+    });
+    expect(new URL(frame).origin).toBe(origin);
+    for (const address of [page.url(), frame]) {
+      const response = await app.fetch(new Request(address));
+      expect(response.headers.get("Permissions-Policy")).toContain("camera=(self)");
+    }
+    await stage.getByRole("button", { name: "Scan ticket" }).click();
+    await stage.getByText("This device has no camera.").waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
 }, 60_000);
 
 test("every file under components is listed and has a template", () => {
@@ -173,12 +190,15 @@ describe("the frame", () => {
       await stage.locator("svg").first().waitFor();
       expect(await retry.count()).toBe(0);
       expect(new URL(page.url()).search).toBe("?p.points=true");
+      await stage.locator(".k2b-chart").focus();
+      await page.getByRole("button", { name: /^Show all \d+ lines$/ }).click();
       expect(await code.innerText()).toMatch(/\bpoints\b/);
       expect(await code.innerText()).not.toContain("onRetry");
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.waitForFunction(showcaseMounted);
       await stage.locator("svg").first().waitFor();
       expect(await retry.count()).toBe(0);
+      await page.getByRole("button", { name: /^Show all \d+ lines$/ }).click();
       expect(await code.innerText()).toMatch(/\bpoints\b/);
       expect(errors).toEqual([]);
     } finally {
@@ -190,7 +210,8 @@ describe("the frame", () => {
     const { page, errors } = await open("/en/ui/stage/chart-pareto?variant=failed&p.rest=false");
     try {
       await page.getByRole("button", { name: "Retry", exact: true }).click();
-      await page.locator(".ui-stage svg").first().waitFor();
+      await page.locator(".ui-stage .k2b-chart").focus();
+      await page.locator(".ui-stage .k2b-chart svg").first().waitFor();
       expect(new URL(page.url()).search).toBe("?p.rest=false");
       expect(await page.getByText("The regions could not be loaded.").count()).toBe(0);
       expect(errors).toEqual([]);
