@@ -2313,6 +2313,13 @@ describe("Mail on the v2", () => {
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.evaluate(() => {
         document.documentElement.dataset.mailTransitions = "0";
+        // Switching folders in one mailbox never moves its sticky root. Reading it here forces the new list to lay out.
+        const tree = document.querySelector<HTMLElement>('[data-k2-part="Nav.Tree"]')!;
+        const box = tree.getBoundingClientRect.bind(tree);
+        tree.getBoundingClientRect = () => {
+          document.documentElement.dataset.measuredMailbox = "yes";
+          return box();
+        };
         Object.defineProperty(document, "startViewTransition", {
           configurable: true,
           value: (update: () => void | Promise<void>) => {
@@ -2330,6 +2337,7 @@ describe("Mail on the v2", () => {
       await page.goBack();
       await page.waitForURL(`${suite.server.url}${MAIL_V2_PATH}`, { timeout: 5000 });
       expect(await page.locator("html").getAttribute("data-mail-transitions")).toBe("0");
+      expect(await page.locator("html").getAttribute("data-measured-mailbox")).toBeNull();
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();

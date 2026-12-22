@@ -176,23 +176,32 @@ const NavTreeView = (props: NavTree) => {
       return undefined;
     },
   }));
+  // Moving within the same root keeps its sticky row in place. Only a change of roots can fold one above it.
+  createComputed(
+    on(
+      activeRoot,
+      (key) => {
+        if (key === undefined) return;
+        queueMicrotask(() => {
+          // Folding a previous root above the selected row can move it outside the viewport.
+          if (!root?.isConnected) return;
+          const row = root.querySelector<HTMLElement>(".k2-nt-row[data-current-root]");
+          if (!row) return;
+          const view = root.getBoundingClientRect();
+          const rect = row.getBoundingClientRect();
+          if (rect.top < view.top) root.scrollTop += rect.top - view.top;
+          else if (rect.bottom > view.bottom) root.scrollTop += rect.bottom - view.bottom;
+        });
+      },
+      { defer: true },
+    ),
+  );
   // Only react to an actual selection change. A controlled expansion replaces the group
   // props, and must not trigger the same expansion again before core sees the new keys.
   createComputed(
     on(
       selected,
       () => {
-        if (props.stickyRoots)
-          queueMicrotask(() => {
-            // Folding a previous root above the selected row can move it outside the viewport.
-            if (!root?.isConnected) return;
-            const row = root.querySelector<HTMLElement>(".k2-nt-row[data-current-root]");
-            if (!row) return;
-            const view = root.getBoundingClientRect();
-            const rect = row.getBoundingClientRect();
-            if (rect.top < view.top) root.scrollTop += rect.top - view.top;
-            else if (rect.bottom > view.bottom) root.scrollTop += rect.bottom - view.bottom;
-          });
         const expanded = props.expanded ?? [...parts.controller.getExpanded()];
         const closed = way().filter((key) => !expanded.includes(key));
         if (closed.length > 0) parts.controller.setExpanded([...expanded, ...closed]);
