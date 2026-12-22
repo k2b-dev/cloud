@@ -130,9 +130,12 @@ describe("Mail v2 Events", () => {
     const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     const errors = pageErrors(page);
     try {
-      await page.clock.install({ time: new Date(MAIL_V2_NOW) });
+      // The simulated minute must start after hydration, even if the build takes a while.
+      await page.clock.install({ time: new Date(Date.parse(MAIL_V2_NOW) - 60_000) });
+      await page.clock.pauseAt(new Date(MAIL_V2_NOW));
       await page.goto(`${server.url}${MAIL_V2_PATH}?view=events`);
       await waitForMailV2(page);
+      await page.clock.resume();
       const link = rows(page).nth(1).locator(".k2-row-open");
       await link.focus();
       await link.evaluate((element) => {

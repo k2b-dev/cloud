@@ -262,7 +262,7 @@ describe("Files administration history", () => {
     await flush();
     const pending = dom.root.querySelector('.fa-events[aria-busy="true"]');
     expect(pending?.querySelectorAll('[data-k2-part="Digest.Entry"]')).toHaveLength(0);
-    expect(pending?.querySelectorAll('[aria-hidden="true"] .fa-pending-event')).toHaveLength(1);
+    expect(pending?.querySelectorAll('[aria-hidden="true"][inert] [data-k2-part="Loading"] [data-timeline]')).toHaveLength(1);
     expect(pending?.querySelectorAll('[data-k2-part="Loading"]')).toHaveLength(1);
     expect(dom.root.textContent).not.toContain("Old result");
     loads[0]!.reply.reject(new Error("offline"));

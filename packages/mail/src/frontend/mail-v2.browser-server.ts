@@ -175,7 +175,9 @@ await Promise.all(Array.from(document.querySelectorAll('main solid-island'),e=>i
 document.documentElement.dataset.mailV2Boot='fonts';
 await fonts;
 document.documentElement.dataset.mailV2Boot="frame";
-await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+// The app clock can stand still while the browser still lays out the page.
+const frame = globalThis.__pwClock?.builtins?.requestAnimationFrame ?? window.requestAnimationFrame.bind(window);
+await new Promise(resolve=>frame(()=>frame(resolve)));
 document.documentElement.dataset.mailV2Ready='true';
 } catch (error) {
 document.documentElement.dataset.mailV2Error='Mail v2 '+document.documentElement.dataset.mailV2Boot+': '+String(error);

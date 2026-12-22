@@ -27,8 +27,12 @@ type Sent = { method: string; path: string; body: Record<string, unknown> };
 /** Opens the demo conversation and answers the collaboration and reminder calls as Mail's server does. */
 const open = async (width = 1440, options: { clock?: boolean } = {}) => {
   const page = await mailV2Page(browser, server, { viewport: { width, height: width < 1024 ? 844 : 900 }, hasTouch: width < 1024 });
-  // Playwright's clock runs on as the real one until a test moves it forward (and with it every timer of the page)
-  if (options.clock) await page.clock.install();
+  if (options.clock) {
+    await page.clock.install({ time: new Date(Date.parse(MAIL_V2_NOW) - 60_000) });
+    await page.clock.pauseAt(new Date(MAIL_V2_NOW));
+  } else {
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+  }
   const errors = pageErrors(page);
   const sent: Sent[] = [];
   await page.route(/\/conversations\/Demo01\/(collaboration|reminder)$/, async (route) => {
@@ -52,9 +56,9 @@ const open = async (width = 1440, options: { clock?: boolean } = {}) => {
         : { conversationId: "Demo01", assignees: [], workStatus: "waiting", snoozedUntil: body.snoozedUntil ?? null, revision: 2 },
     });
   });
-  await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${MAIL_V2_PATH}?conversation=Demo01`);
   await waitForMailV2(page);
+  if (options.clock) await page.clock.resume();
   return { page, errors, sent };
 };
 

@@ -462,7 +462,7 @@ describe("Files administration on UI v2", () => {
     expect(dialog.textContent).not.toContain("Earlier author");
     const pending = dialog.querySelector('.fa-events[aria-busy="true"]');
     expect(pending?.querySelectorAll('[data-k2-part="Digest.Entry"]')).toHaveLength(0);
-    expect(pending?.querySelectorAll('[aria-hidden="true"] .fa-pending-event')).toHaveLength(2);
+    expect(pending?.querySelectorAll('[aria-hidden="true"][inert] [data-k2-part="Loading"] [data-timeline]')).toHaveLength(2);
     expect(pending?.querySelector("button")).toBeNull();
     expect(requests[1]!.input).toMatchObject({ query: { path: "new.txt" } });
     requests[1]!.resolve(Response.json([]));

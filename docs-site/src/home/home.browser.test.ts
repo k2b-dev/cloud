@@ -191,7 +191,10 @@ describe("landing page", () => {
       await page.keyboard.press("Space");
       expect(await page.locator("#step-2").getAttribute("aria-pressed")).toBe("true");
 
-      await settled(page);
+      // Both stacks must show the keyboard choice. Pointer transitions elsewhere on the page can still start.
+      for (const id of ["explain", "screen"]) {
+        await page.locator(`#${id} > :nth-child(3)[aria-hidden="false"]:not([inert])`).waitFor({ state: "visible" });
+      }
       for (const { shown } of Object.values(await choices(page))) for (const panels of shown) expect(panels).toHaveLength(1);
       expect(await layout(page)).toEqual(before);
       expect(errors).toEqual([]);
