@@ -5,7 +5,7 @@ section: Contributing
 order: 1302
 description: How a change on a feature branch becomes a versioned Cloud release with images, CLI, website, PWA, and npm packages.
 tags: [contributing, release, versioning, ci]
-updated: 2026-11-02
+updated: 2026-12-22
 ---
 
 # Release process
@@ -95,8 +95,8 @@ while DB-IP still serves that month: the current or previous month.
 
 release-please runs on every push to `main`:
 
-1. It opens or updates one release pull request per component. The PR bumps
-   `version` fields, updates `CHANGELOG.md`, and records the new version in
+1. It opens or updates a single release pull request for all affected components.
+   The PR updates each component's `version` and `CHANGELOG.md` and records the new versions in
    `.release-please-manifest.json`.
 2. Merging the release PR creates the tag. The Cloud component tags
    `cloud-vX.Y.Z`; the npm packages tag `npm-cloud-vX.Y.Z`, `npm-ui-vX.Y.Z`,
@@ -183,14 +183,16 @@ with the workflow file `main.yml`. Configure it for a new package, such as
 `@k2b/stdlib`, before its first release from here. `release.yml` runs the publish, but it is a
 reusable workflow, and npm checks the workflow that calls it.
 
-release-please updates exact pins between workspace packages but leaves peer
-ranges alone. `@k2b/ui` pins `@k2b/ssr` as a development dependency, so every
-`@k2b/ssr` release also cuts a `@k2b/ui` patch release. `@k2b/ui` also
-declares `@k2b/ssr` as a peer range, so a release PR that moves `@k2b/ssr`
-outside it fails the `dependencies` check. Widen the range in a normal pull
-request on `main` first; the release PR then picks it up. `@k2b/ui`,
-`@k2b/editor`, and `@k2b/cloud` pin `@k2b/stdlib` as a dependency, so every
-`@k2b/stdlib` release also cuts patch releases of all three.
+The `node-workspace` plugin updates exact pins and peer ranges between
+workspace packages. With `updatePeerDependencies` enabled, a new `@k2b/ssr`
+release updates both the development pin and the required peer range in
+`@k2b/ui`. The caret range starts at the SSR version that UI uses to build
+its public types. The `dependencies` check verifies the proposed versions.
+The UI consumer test checks the range against the installed SSR archive.
+
+An SSR release also produces at least a patch release of `@k2b/ui`.
+`@k2b/ui`, `@k2b/editor`, and `@k2b/cloud` pin `@k2b/stdlib` as a dependency,
+so a new `@k2b/stdlib` version also releases all three.
 
 The image builds take their base images, the Dockerfile frontend, BuildKit, and
 the SBOM generator from the public mirror `ghcr.io/k2b-dev/mirror` at the
