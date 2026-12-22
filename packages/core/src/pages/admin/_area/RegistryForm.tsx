@@ -1,6 +1,6 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { createSettingsDraft, SaveRejected, saveFailure, settingsSaveControls } from "@k2b/cloud/ssr/settings-draft";
-import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { readSettingsError, useLocale } from "@k2b/ui";
 import { Bar, Button, Check, Chip, Field, Notice, Section } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
@@ -200,14 +200,14 @@ export default function RegistryForm(props: {
         if (response.status >= 500 && Object.keys(fields).length === 0) throw saveFailure(response.status, message);
         throw new SaveRejected(message);
       }
-      if (keys.some((key) => props.reloadAfter?.includes(key))) {
-        void refreshCurrentPath();
-        return value;
-      }
       setFieldErrors({});
       setConflict(null);
       setResets([]);
       setReplace([]);
+      if (keys.some((key) => props.reloadAfter?.includes(key))) {
+        void refreshCurrentPath();
+        return value;
+      }
       const next = await fetchEntries();
       setEntries(next);
       setSeenAt(Object.fromEntries(next.map((item) => [item.key, item.updatedAt ?? null])));
@@ -334,7 +334,7 @@ export default function RegistryForm(props: {
               {outcome().message} {t().notSavedKeep}
             </Notice>
           ) : (
-            <Notice tone="warn" title={t().unknownOutcome} actions={[{ label: t().checkNow, onClick: () => void refreshCurrentPath() }]}>
+            <Notice tone="warn" title={t().unknownOutcome} actions={[{ label: t().checkNow, onClick: () => void swapPage(window.location.href) }]}>
               {t().unknownOutcomeKeep}
             </Notice>
           )

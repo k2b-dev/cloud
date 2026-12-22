@@ -3,7 +3,7 @@ import { createSettingsDraft, oneStepFailure } from "@k2b/cloud/ssr/settings-dra
 import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { Band, Bar, Button, Check, Choice, Field, Input, Notice, Text, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import {
   type HealthApp,
@@ -60,11 +60,10 @@ export default function WebhookForm(props: { webhook: HealthWebhook | null; apps
   const g = () => gatewayOpsMessages.resolve([locale()]).t;
   const toast = useToast();
   const [testing, setTesting] = createSignal(false);
+  const [created, setCreated] = createSignal<string>();
   const form = createSettingsDraft<HealthWebhookInput>({
     initial: props.webhook ? toInput(props.webhook) : newWebhook(),
     locale,
-    // A new alert has nothing stored yet, so it can always be created once its fields are valid.
-    pending: () => props.webhook === null,
     validate: (value): Record<string, string> => ({
       ...(value.name.trim() ? {} : { name: t().nameRequired }),
       ...(value.url.trim() ? {} : { url: t().urlRequired }),
@@ -80,10 +79,14 @@ export default function WebhookForm(props: { webhook: HealthWebhook | null; apps
           g().saveWebhookFailed,
         );
       const saved = await readHealthWebhookResponse(response, g().unexpectedWebhookResponse);
-      // A created alert opens as itself, so its address names it.
-      if (!props.webhook) void swapPage(webhookHref(saved.id));
+      if (!props.webhook) setCreated(saved.id);
       return toInput(saved);
     },
+  });
+  // A created alert opens as itself, so its address names it. Until the save ends, its input counts as unsaved.
+  createEffect(() => {
+    const id = created();
+    if (id && !form.saving()) void swapPage(webhookHref(id));
   });
   const draft = () => form.draft();
   // A field says what is missing once the person has been in it, not before the first word.

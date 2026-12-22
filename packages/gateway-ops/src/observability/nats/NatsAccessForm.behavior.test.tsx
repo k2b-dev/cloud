@@ -1,5 +1,4 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { settingsSaveControls } from "@k2b/cloud/ssr/settings-draft";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
@@ -8,6 +7,10 @@ const props = {
   values: { servers: ["nats://system"], kind: "creds", ca: "" },
   unreadable: { servers: false, kind: false, access: false, ca: false },
 };
+// The draft's question before leaving is a dialog, so its module needs a document to load.
+const bootstrap = createDomTestHarness();
+const { settingsSaveControls } = await import("@k2b/cloud/ssr/settings-draft");
+bootstrap.cleanup();
 const settled = async () => {
   for (let i = 0; i < 100 && settingsSaveControls()?.state === "saving"; i++) await Bun.sleep(10);
   expect(settingsSaveControls()?.state).not.toBe("saving");

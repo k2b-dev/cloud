@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { settingsSaveControls } from "@k2b/cloud/ssr/settings-draft";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import {
@@ -79,6 +80,8 @@ export default function SettingsScreen(props: SettingsScreenProps) {
       toast(await responseErrorMessage(response, g().deleteWebhookFailed), { status: "bad" });
       return;
     }
+    // Changes to an alert that is gone have nowhere to be saved.
+    settingsSaveControls()?.discard();
     void swapPage(ALERTS_PATH);
   };
   const appsOf = (webhook: HealthWebhook) =>
