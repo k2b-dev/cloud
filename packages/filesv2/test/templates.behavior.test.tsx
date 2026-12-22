@@ -75,6 +75,22 @@ mock.module("@k2b/ssr/nav", () => ({
 mock.module("@k2b/cloud/browser/files", () => ({
   chooseFiles: async () => [new File(["new content"], "updated.md")],
 }));
+
+// Load the two screens after installing the transports. Each interaction gets a fresh document and its full timeout.
+const loadScreens = async () => {
+  const dom = createDomTestHarness();
+  try {
+    return {
+      TemplatePicker: (await import("../src/frontend/Templates")).TemplatePicker,
+      Templates: (await import("../src/frontend/admin-v2/Templates")).default,
+      AdminLocationSchema: (await import("../src/frontend/admin-location")).AdminLocationSchema,
+    };
+  } finally {
+    await dom.cleanup();
+  }
+};
+const { TemplatePicker, Templates, AdminLocationSchema } = await loadScreens();
+
 let cleanup = async () => {};
 beforeEach(() => setSystemTime(new Date("2026-09-21T00:00:00Z")));
 afterEach(async () => {
@@ -91,7 +107,6 @@ const next = async () => {
 };
 const mount = async () => {
   const dom = createDomTestHarness();
-  const { TemplatePicker } = await import("../src/frontend/Templates");
   delegateEvents(["click", "input", "submit", "keydown"], dom.document);
   const picked: (FileTemplate | null)[] = [];
   const dispose = render(() => <TemplatePicker close={(value) => picked.push(value)} />, dom.root);
@@ -182,8 +197,6 @@ test("leaving the picker aborts a pending request", async () => {
 
 const mountAdmin = async () => {
   const dom = createDomTestHarness();
-  const { default: Templates } = await import("../src/frontend/admin-v2/Templates");
-  const { AdminLocationSchema } = await import("../src/frontend/admin-location");
   const location = AdminLocationSchema.parse({ view: "templates" });
   delegateEvents(["click", "input", "keydown"], dom.document);
   const dispose = render(
