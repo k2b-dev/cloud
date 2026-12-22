@@ -1,7 +1,7 @@
 import { query } from "@k2b/stdlib/solid";
 import { batch, createEffect, createSignal, onCleanup } from "solid-js";
 import type { ActivityChain, ActivityEntry, ActivityPage } from "../activity-contracts";
-import type { BasesResult, DirectoryResult, EditorLaunch, EntryResult, FileEntry, MarkedEntry, SharePage } from "../contracts";
+import type { BasesResult, DirectoryResult, EditorLaunch, EntryResult, FileEntry, MarkedEntry } from "../contracts";
 import type { ActivityFilters } from "./history-requests";
 
 /** An old folder address whose item the reader saw move away; shown instead of "not found". */
@@ -27,7 +27,6 @@ export type WorkspaceSnapshot = {
   directory: DirectoryView | null;
   errorCode: string | null;
   detail?: EntryResult | null;
-  shares?: SharePage;
   editor?: EditorLaunch | null;
   /** Favorites for their page, or the files opened for "Me" in Activity; each authorized for this read. */
   marks?: MarkedEntry[];
