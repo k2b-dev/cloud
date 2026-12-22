@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
-import type { MailboxOperationalHealth } from "../../contracts";
+import type { MailboxOperationalHealth, RedactedOperatorCommand } from "../../contracts";
 import { health, mailbox, operations } from "./mail-operations.test-fixture";
 
 describe("Mail folder maintenance", () => {
@@ -12,12 +12,14 @@ describe("Mail folder maintenance", () => {
   }
 
   const originalFetch = globalThis.fetch;
+  beforeEach(() => setSystemTime(new Date(operations.generatedAt)));
   afterEach(() => {
+    setSystemTime();
     globalThis.fetch = originalFetch;
   });
 
-  test("names each folder by its full path", async () => {
-    globalThis.fetch = Object.assign(async () => Response.json(operations), { preconnect: originalFetch.preconnect });
+  const renderStatus = async (respond: () => Promise<Response>) => {
+    globalThis.fetch = Object.assign(respond, { preconnect: originalFetch.preconnect });
     const dom = createDomTestHarness();
     const [{ default: MailOperationalSettings }, { LocaleProvider }] = await Promise.all([
       import("./MailOperationalSettings"),
@@ -42,13 +44,78 @@ describe("Mail folder maintenance", () => {
         }),
       dom.root,
     );
+    return { dom, dispose };
+  };
+
+  test("keeps the time of the last synchronization and names each folder by its full path", async () => {
+    const { dom, dispose } = await renderStatus(async () => Response.json(operations));
     try {
-      await Bun.sleep(30);
+      await Bun.sleep(0);
+      expect(dom.root.textContent).toContain("Mailbox synchronized");
+      expect(dom.root.querySelector("time[datetime]")?.getAttribute("datetime")).toBe(operations.sync.lastAt);
       dom.document.querySelector<HTMLButtonElement>('[aria-expanded="false"]')?.click();
       const text = dom.document.body.textContent ?? "";
       expect(text).toContain("Folder maintenance");
       expect(text).toContain("Projekte / 2025 / Archiv");
       expect(dom.document.querySelector('[title="Projekte / 2025 / Archiv"]')).not.toBeNull();
+    } finally {
+      dispose();
+      dom.cleanup();
+    }
+  });
+
+  test("does not claim a synchronization for a new mailbox", async () => {
+    const { dom, dispose } = await renderStatus(async () => Response.json({ ...operations, sync: { ...operations.sync, lastAt: null } }));
+    try {
+      await Bun.sleep(0);
+      expect(dom.root.querySelector('[data-k2-part="Empty"]')?.textContent).toContain("No maintenance activity yet.");
+      expect(dom.root.textContent).not.toContain("Mailbox synchronized");
+    } finally {
+      dispose();
+      dom.cleanup();
+    }
+  });
+
+  test("recent maintenance recovers in the shared timeline with status, attempt, error and time", async () => {
+    const first = Promise.withResolvers<Response>();
+    const command: RedactedOperatorCommand = {
+      id: "00000000-0000-4000-8000-000000000001",
+      kind: "sync_mailbox",
+      state: "failed",
+      errorCode: "OFFLINE",
+      attempt: 1,
+      providerEffectStarted: false,
+      createdAt: operations.generatedAt,
+      updatedAt: operations.generatedAt,
+      actions: [],
+    };
+    const recentCommands: RedactedOperatorCommand[] = [
+      command,
+      { ...command, id: "00000000-0000-4000-8000-000000000002", kind: "sync_folder", state: "confirmed", attempt: 2, errorCode: null },
+    ];
+    let requests = 0;
+    const { dom, dispose } = await renderStatus(async () =>
+      ++requests === 1 ? first.promise : Response.json({ ...operations, recentCommands }),
+    );
+    try {
+      await Bun.sleep(0);
+      expect(dom.root.querySelector('[data-k2-part="Loading"] [data-timeline]')).not.toBeNull();
+      first.resolve(Response.json({ message: "Unavailable" }, { status: 503 }));
+      await Bun.sleep(0);
+      expect(dom.root.textContent).toContain("Unavailable");
+      dom.root.querySelector<HTMLButtonElement>('[data-k2-part="Failed"] button')!.click();
+      await Bun.sleep(0);
+      expect(requests).toBe(2);
+      expect(dom.root.textContent).not.toContain("Unavailable");
+      const list = dom.root.querySelector('[role="list"][aria-label="Recent mailbox activity"][data-timeline]');
+      const rows = list!.querySelectorAll('[data-k2-part="Digest.Entry"]');
+      expect(rows).toHaveLength(2);
+      expect(rows[0]!.textContent).toContain("Mailbox synchronization");
+      expect(rows[0]!.textContent).toContain("Failed");
+      expect(rows[0]!.textContent).toContain("Error OFFLINE");
+      expect(rows[0]!.querySelector("time")?.dateTime).toBe(command.updatedAt);
+      expect(rows[1]!.textContent).toContain("Folder synchronization");
+      expect(rows[1]!.textContent).toContain("Attempt 2");
     } finally {
       dispose();
       dom.cleanup();

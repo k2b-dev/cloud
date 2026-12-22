@@ -2570,8 +2570,24 @@ describe("Mailbox actions and settings", () => {
         return route.fulfill({ json: { ...context, mailbox: { ...context.mailbox, id: "Box001", name: "Kontakt" } } });
       });
       await page.route("**/Box001/health", (route) => route.fulfill({ json: { ...health, mailboxId: "Box001" } }));
-      await page.route("**/Box001/operations?*", (route) => route.fulfill({ json: { ...operations, mailboxId: "Box001" } }));
-      await page.route("**/Box001/commands", (route) => route.fulfill({ json: {} }));
+      const status = { ...operations, mailboxId: "Box001" };
+      await page.route("**/Box001/operations?*", (route) => route.fulfill({ json: status }));
+      await page.route("**/Box001/commands", (route) => {
+        status.recentCommands = [
+          {
+            id: "00000000-0000-4000-8000-000000000001",
+            kind: "sync_mailbox",
+            state: "queued",
+            errorCode: null,
+            attempt: 1,
+            providerEffectStarted: false,
+            createdAt: MAIL_V2_NOW,
+            updatedAt: MAIL_V2_NOW,
+            actions: [],
+          },
+        ];
+        return route.fulfill({ json: {} });
+      });
       await page.route("**/Box001/details", (route) =>
         route.fulfill({
           json: {
@@ -2632,11 +2648,22 @@ describe("Mailbox actions and settings", () => {
       const dialog = page.getByRole("dialog");
       await dialog.getByText("1 aktiver Link").waitFor();
       await dialog.getByRole("button", { name: "Status ansehen" }).click();
+      const recent = dialog.getByRole("list", { name: "Letzte Postfachaktivitäten" });
+      await recent.getByText("Postfach synchronisiert").waitFor();
+      expect(await recent.getAttribute("data-timeline")).toBe("");
       const request = page.waitForRequest("**/Box001/commands");
       const refreshed = page.waitForResponse("**/Box001/health");
       await dialog.getByRole("button", { name: "Jetzt abrufen", exact: true }).click();
       expect((await request).postDataJSON()).toMatchObject({ kind: "sync_mailbox" });
       await refreshed;
+      await recent.getByText("Postfachsynchronisierung", { exact: true }).waitFor();
+      expect(await recent.getByRole("listitem").count()).toBe(1);
+      expect(await recent.textContent()).toContain("Eingeplant");
+      expect(await recent.locator("time").getAttribute("datetime")).toBe(MAIL_V2_NOW);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await settled(page);
+      expect(await recent.evaluate((element) => element.clientWidth > 0 && element.scrollWidth <= element.clientWidth)).toBe(true);
+      await page.setViewportSize({ width: 1440, height: 900 });
       await dialog.getByRole("tab", { name: "Postfach", exact: true }).click();
       await dialog.getByRole("button", { name: "Verwalten", exact: true }).click();
       await dialog.getByText("Preisliste.pdf").waitFor();

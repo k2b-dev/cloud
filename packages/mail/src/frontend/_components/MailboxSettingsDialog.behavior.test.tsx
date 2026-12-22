@@ -31,6 +31,17 @@ if (!isServer)
       return null;
     },
   }));
+// The UI module needs a document. Compile the settings graph once, outside the time budget of the first interaction.
+const load = async () => {
+  const dom = createDomTestHarness();
+  try {
+    return await import("./MailboxSettingsDialog");
+  } finally {
+    dom.cleanup();
+  }
+};
+const modules = isServer ? undefined : await load();
+
 const close = () => document.querySelector<HTMLButtonElement>('[data-k2-part="Dialog"] button[aria-label="Close"]')?.click();
 const settle = async () => {
   await Promise.resolve();
@@ -46,6 +57,7 @@ describe("Mailbox settings dialog query lifecycle", () => {
     return;
   }
 
+  const { openMailboxSettingsDialog } = modules!;
   const originalFetch = globalThis.fetch;
   afterEach(async () => {
     globalThis.fetch = originalFetch;
@@ -57,7 +69,6 @@ describe("Mailbox settings dialog query lifecycle", () => {
     const dom = createDomTestHarness();
     delegateEvents(["click", "input"], dom.document);
     globalThis.fetch = responseFetch(Response.json(context));
-    const { openMailboxSettingsDialog } = await import("./MailboxSettingsDialog");
 
     const result = openMailboxSettingsDialog({
       mailboxId,
@@ -81,7 +92,6 @@ describe("Mailbox settings dialog query lifecycle", () => {
     delegateEvents(["click", "input"], dom.document);
     const responses = [Response.json(null), Response.json(context)];
     globalThis.fetch = Object.assign(() => Promise.resolve(responses.shift()!), { preconnect: globalThis.fetch.preconnect });
-    const { openMailboxSettingsDialog } = await import("./MailboxSettingsDialog");
 
     const result = openMailboxSettingsDialog({
       mailboxId,
@@ -127,7 +137,6 @@ describe("Mailbox settings dialog query lifecycle", () => {
       },
       { preconnect: globalThis.fetch.preconnect },
     );
-    const { openMailboxSettingsDialog } = await import("./MailboxSettingsDialog");
 
     const result = openMailboxSettingsDialog({
       mailboxId,
@@ -257,7 +266,6 @@ describe("Mailbox settings dialog query lifecycle", () => {
       },
       { preconnect: globalThis.fetch.preconnect },
     );
-    const { openMailboxSettingsDialog } = await import("./MailboxSettingsDialog");
     const buttons = () => Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button"));
     const button = (text: string) => buttons().find((node) => node.textContent?.trim() === text);
 
@@ -339,7 +347,6 @@ describe("Mailbox settings dialog query lifecycle", () => {
       },
       { preconnect: globalThis.fetch.preconnect },
     );
-    const { openMailboxSettingsDialog } = await import("./MailboxSettingsDialog");
     const buttons = () => Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button"));
     const button = (text: string) =>
       buttons()

@@ -63,6 +63,11 @@ the mailbox there. With access to the whole mailbox, open **Settings** to
 review the addresses, connection and access under **Mailbox**. Administrators
 can also check **Status**, start synchronization and manage **Shared attachments**.
 
+Under **Status**, **Recent activity** shows the latest synchronization, discovery,
+and repair jobs in a timeline. Each entry gives the time and outcome. When a job
+fails, look for its error code. If there are no recent jobs, Mail shows the last
+synchronization time when available.
+
 Use **Mailing lists** to review subscriptions and **External images** to
 change which senders can load images. Under **Email links**, choose
 **Set up in browser** and confirm the browser prompt. An email link on a
