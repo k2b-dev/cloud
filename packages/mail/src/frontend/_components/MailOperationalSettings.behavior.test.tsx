@@ -5,12 +5,28 @@ import { createDomTestHarness } from "../../../../ui/test/dom";
 import type { MailboxOperationalHealth, RedactedOperatorCommand } from "../../contracts";
 import { health, mailbox, operations } from "./mail-operations.test-fixture";
 
+// Compile the browser modules with a document before timing each interaction.
+async function loadSettings() {
+  const dom = createDomTestHarness();
+  try {
+    const [{ default: MailOperationalSettings }, { LocaleProvider }] = await Promise.all([
+      import("./MailOperationalSettings"),
+      import("@k2b/ui"),
+    ]);
+    return { MailOperationalSettings, LocaleProvider };
+  } finally {
+    dom.cleanup();
+  }
+}
+const modules = isServer ? undefined : await loadSettings();
+
 describe("Mail folder maintenance", () => {
-  if (isServer) {
+  if (!modules) {
     test.skip("runs in the dedicated browser-conditions test process", () => {});
     return;
   }
 
+  const { MailOperationalSettings, LocaleProvider } = modules;
   const originalFetch = globalThis.fetch;
   beforeEach(() => setSystemTime(new Date(operations.generatedAt)));
   afterEach(() => {
@@ -18,13 +34,9 @@ describe("Mail folder maintenance", () => {
     globalThis.fetch = originalFetch;
   });
 
-  const renderStatus = async (respond: () => Promise<Response>) => {
+  const renderStatus = (respond: () => Promise<Response>) => {
     globalThis.fetch = Object.assign(respond, { preconnect: originalFetch.preconnect });
     const dom = createDomTestHarness();
-    const [{ default: MailOperationalSettings }, { LocaleProvider }] = await Promise.all([
-      import("./MailOperationalSettings"),
-      import("@k2b/ui"),
-    ]);
     const dispose = render(
       () =>
         createComponent(LocaleProvider, {
@@ -48,7 +60,7 @@ describe("Mail folder maintenance", () => {
   };
 
   test("keeps the time of the last synchronization and names each folder by its full path", async () => {
-    const { dom, dispose } = await renderStatus(async () => Response.json(operations));
+    const { dom, dispose } = renderStatus(async () => Response.json(operations));
     try {
       await Bun.sleep(0);
       expect(dom.root.textContent).toContain("Mailbox synchronized");
@@ -65,7 +77,7 @@ describe("Mail folder maintenance", () => {
   });
 
   test("does not claim a synchronization for a new mailbox", async () => {
-    const { dom, dispose } = await renderStatus(async () => Response.json({ ...operations, sync: { ...operations.sync, lastAt: null } }));
+    const { dom, dispose } = renderStatus(async () => Response.json({ ...operations, sync: { ...operations.sync, lastAt: null } }));
     try {
       await Bun.sleep(0);
       expect(dom.root.querySelector('[data-k2-part="Empty"]')?.textContent).toContain("No maintenance activity yet.");
@@ -94,7 +106,7 @@ describe("Mail folder maintenance", () => {
       { ...command, id: "00000000-0000-4000-8000-000000000002", kind: "sync_folder", state: "confirmed", attempt: 2, errorCode: null },
     ];
     let requests = 0;
-    const { dom, dispose } = await renderStatus(async () =>
+    const { dom, dispose } = renderStatus(async () =>
       ++requests === 1 ? first.promise : Response.json({ ...operations, recentCommands }),
     );
     try {
@@ -122,13 +134,9 @@ describe("Mail folder maintenance", () => {
     }
   });
 
-  test("offers Sync now only when the account is connected", async () => {
+  test("offers Sync now only when the account is connected", () => {
     globalThis.fetch = Object.assign(async () => Response.json(operations), { preconnect: originalFetch.preconnect });
     const dom = createDomTestHarness();
-    const [{ default: MailOperationalSettings }, { LocaleProvider }] = await Promise.all([
-      import("./MailOperationalSettings"),
-      import("@k2b/ui"),
-    ]);
     const [state, setState] = createSignal<MailboxOperationalHealth["health"]>("connection_required");
     const dispose = render(
       () =>
@@ -165,13 +173,9 @@ describe("Mail folder maintenance", () => {
     }
   });
 
-  test("counts messages that could not be loaded quietly while the mailbox stays active", async () => {
+  test("counts messages that could not be loaded quietly while the mailbox stays active", () => {
     globalThis.fetch = Object.assign(async () => Response.json(operations), { preconnect: originalFetch.preconnect });
     const dom = createDomTestHarness();
-    const [{ default: MailOperationalSettings }, { LocaleProvider }] = await Promise.all([
-      import("./MailOperationalSettings"),
-      import("@k2b/ui"),
-    ]);
     const [failed, setFailed] = createSignal(1);
     const dispose = render(
       () =>
@@ -209,13 +213,9 @@ describe("Mail folder maintenance", () => {
     }
   });
 
-  test("explains a timed-out synchronization instead of the generic degraded status", async () => {
+  test("explains a timed-out synchronization instead of the generic degraded status", () => {
     globalThis.fetch = Object.assign(async () => Response.json(operations), { preconnect: originalFetch.preconnect });
     const dom = createDomTestHarness();
-    const [{ default: MailOperationalSettings }, { LocaleProvider }] = await Promise.all([
-      import("./MailOperationalSettings"),
-      import("@k2b/ui"),
-    ]);
     const [reason, setReason] = createSignal<string | null>("Failed to establish connection in required time");
     const dispose = render(
       () =>
