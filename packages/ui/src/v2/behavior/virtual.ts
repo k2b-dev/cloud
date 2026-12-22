@@ -1,6 +1,7 @@
 import type { InfiniteQueryResult } from "@k2b/stdlib/solid";
 import { createVirtualizer, type VirtualItem } from "@ui-sdk/core";
-import { batch, createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
+import { batch, createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, sharedConfig, untrack } from "solid-js";
+import { isServer } from "solid-js/web";
 import { announce } from "../announce";
 import { heights } from "../tokens";
 import { layerOrigin } from "./layer-origin";
@@ -220,11 +221,7 @@ export const useVirtualPaging = <T>(options: {
 export const VIRTUAL_OVERSCAN = 4;
 // Fetch one phone screen ahead, independent of page size or the speed of the connection.
 export const VIRTUAL_PREFETCH_PX = 600;
-/**
- * Before a list knows its view (on the server and in the browser's first render, which must draw the same), it draws the
- * rows that fill this many px by their heights, as VirtualFeed's server render does: taller than the visible area of
- * almost every screen, so the first picture is full. A spacer stands for the rest; once mounted, the window takes over.
- */
+/** Server markup and hydration share this height. A fresh browser render can start with a shorter viewport. */
 export const VIRTUAL_FIRST_VIEW_PX = 1_600;
 
 // The status-height failure owns its compact control and touch target; loading reserves three real rows. The end is the
@@ -324,12 +321,18 @@ const isPlace = (value: unknown): value is Place =>
   typeof value.count === "number" &&
   Number.isSafeInteger(value.count) &&
   value.count >= 0;
-const placeOf = (key: string): Place | undefined => {
-  const stored: unknown = JSON.parse(sessionStorage.getItem(`${PLACES}:${key}`) ?? "null");
-  if (!isPlace(stored)) return undefined;
-  const { row, at } = stored;
-  const anchored = (typeof row === "string" || typeof row === "number") && typeof at === "number" && Number.isFinite(at);
-  return anchored ? { offset: stored.offset, count: stored.count, row, at } : { offset: stored.offset, count: stored.count };
+const placeOf = (key?: string): Place | undefined => {
+  if (!key) return undefined;
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(`${PLACES}:${key}`) ?? "null");
+    if (!isPlace(stored)) return undefined;
+    const { row, at } = stored;
+    const anchored = (typeof row === "string" || typeof row === "number") && typeof at === "number" && Number.isFinite(at);
+    return anchored ? { offset: stored.offset, count: stored.count, row, at } : { offset: stored.offset, count: stored.count };
+  } catch {
+    // Storage is optional. A missing or unreadable place falls back to the initial row.
+    return undefined;
+  }
 };
 const keepPlace = (key: string, place: Place) => {
   sessionStorage.setItem(`${PLACES}:${key}`, JSON.stringify(place));
@@ -457,14 +460,8 @@ export const useVirtualRows = (options: {
         keepUnder(shownKey);
         shownKey = key;
         saved = undefined;
-        let place: Place | undefined;
-        try {
-          place = key ? placeOf(key) : undefined;
-        } catch {
-          /* An unavailable snapshot keeps the list where it is. */
-        }
         // the old name's restore, if one still runs, is over
-        setRestore(place ?? untrack(initialPlace));
+        setRestore(placeOf(key) ?? untrack(initialPlace));
       },
       { defer: true },
     ),
@@ -504,11 +501,18 @@ export const useVirtualRows = (options: {
     // The continuation stays in flow after the data spacer, but its estimate belongs to this same engine.
     return Math.max(0, (core?.size() ?? 0) - (options.endHeight?.() ?? 0));
   };
-  /** How many rows the first view holds before the list knows its view: those that start within its height. */
+  // Hydration must match the server even on a short screen. On a later visit there are no existing rows to match.
+  const served = isServer || sharedConfig.context !== undefined;
+  // A return deep into a table needs the original sample of row heights to keep its anchor during restoration.
+  const firstPlace = createMemo(() => (isServer || mounted() ? undefined : placeOf(named())));
   const firstView = createMemo(() => {
+    if (mounted() || !enabled()) return 0;
+    const atStart = !served && !firstPlace()?.offset && options.initialKey?.() === undefined;
+    const viewport = atStart ? window.innerHeight : VIRTUAL_FIRST_VIEW_PX;
+    const height = viewport > 0 ? Math.min(viewport, VIRTUAL_FIRST_VIEW_PX) : VIRTUAL_FIRST_VIEW_PX;
     const at = starts();
     let end = 0;
-    while (end < at.length && at[end]! < VIRTUAL_FIRST_VIEW_PX) end++;
+    while (end < at.length && at[end]! < height) end++;
     return end;
   });
   const indices = createMemo(() => {
@@ -760,16 +764,9 @@ export const useVirtualRows = (options: {
         read();
       };
       measureWindow = measure;
-      const key = untrack(() => options.restoreKey?.());
-      shownKey = key;
-      if (key) {
-        try {
-          const place = placeOf(key);
-          if (place) setRestore(place);
-        } catch {
-          /* An unavailable snapshot starts at the server's first page. */
-        }
-      }
+      shownKey = named();
+      const place = mounted() ? placeOf(shownKey) : firstPlace();
+      if (place) setRestore(place);
       if (!restore()) setRestore(initialPlace());
       const stop = core?.subscribe(sync);
       measure();

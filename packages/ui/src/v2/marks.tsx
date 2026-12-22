@@ -51,7 +51,7 @@ export type AvatarProps = Person & {
  * The outcome belongs to one load. A reused row gets a fresh element and signal for the new address, so a late
  * event from the previous picture cannot hide its replacement. A change to the name or colour keeps the picture.
  */
-const createPicture = (src: () => string | undefined, video?: () => string | undefined) => {
+const createPicture = (src: () => string | undefined, video?: () => string | undefined, loading?: "lazy") => {
   const image = createMemo(src);
   const clip = video && createMemo(video);
   const picture = createMemo(() => {
@@ -64,7 +64,20 @@ const createPicture = (src: () => string | undefined, video?: () => string | und
     // decode also covers pictures that loaded or failed before hydration.
     const render = () =>
       photo ? (
-        <img src={photo} alt="" decoding="async" ref={(element) => onMount(() => element.decode().then(shown, failed))} />
+        <img
+          loading={loading}
+          src={photo}
+          alt=""
+          decoding="async"
+          onLoad={shown}
+          onError={failed}
+          ref={(element) =>
+            onMount(() => {
+              // Calling decode on a pending lazy image would fetch it even when it is far offscreen.
+              if (element.complete) void element.decode().then(shown, failed);
+            })
+          }
+        />
       ) : (
         <video
           inert
@@ -223,6 +236,7 @@ const markFace = (props: MarkProps, record?: boolean) => {
   const picture = createPicture(
     () => props.image,
     () => props.video,
+    record ? undefined : "lazy",
   );
   return (
     <span
