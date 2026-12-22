@@ -4,9 +4,11 @@ import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import {
+  CLIENTS_PER_PAGE,
   CreateProxyAuthClientSchema,
   ErrorResponseSchema,
   MessageResponseSchema,
+  ProxyAuthClientListQuerySchema,
   ProxyAuthClientParamSchema,
   ProxyAuthClientSchema,
   UpdateProxyAuthClientSchema,
@@ -29,13 +31,20 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Proxy Auth"],
       summary: "List proxy auth clients",
+      description: "Supply a page number to read 50 clients at a time, blocked clients first. Omit page for the full list by name.",
       ...requiresAdmin,
       responses: {
         200: jsonResponse(ProxyAuthClientListSchema, "List of proxy auth clients"),
+        400: jsonResponse(ErrorResponseSchema, "Invalid client list query"),
       },
     }),
+    v("query", ProxyAuthClientListQuerySchema),
     async (c) => {
-      const clientsPage = await proxyAuthService.client.list();
+      const { page, search } = c.req.valid("query");
+      const clientsPage = await proxyAuthService.client.list({
+        pagination: page ? { page, perPage: CLIENTS_PER_PAGE } : undefined,
+        filter: { query: search },
+      });
       return respond(c, ok(clientsPage.items));
     },
   )

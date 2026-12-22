@@ -1,4 +1,4 @@
-import { type AuthContext, auth, jsonResponse, rateLimit, requiresAdmin, respond, respondMessage, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, jsonResponse, middleware, rateLimit, requiresAdmin, respond, respondMessage, v } from "@k2b/cloud/server";
 import { err, fail, ok } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -33,6 +33,7 @@ const getUserBackedActor = (c: Context<AuthContext>) => {
  * Admin routes for managing OAuth clients
  */
 const app = new Hono<AuthContext>()
+  .use("/", middleware.noTransform())
   .use(rateLimit())
   .use(auth.requireRole("admin"))
 
@@ -44,7 +45,8 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["OAuth Admin"],
       summary: "List OAuth clients",
-      description: "List a filtered page of registered OAuth clients (admin only).",
+      description:
+        "List a filtered page of registered OAuth clients (admin only). Set includeConnections=true for activity and recent names by client ID on this page.",
       ...requiresAdmin,
       responses: {
         200: jsonResponse(OAuthClientListResponseSchema, "Paginated OAuth clients"),
@@ -58,10 +60,15 @@ const app = new Hono<AuthContext>()
         pagination: { page: pagination.page, perPage: pagination.perPage },
         filter: { query: query.search, serviceAccountId: query.serviceAccountId },
       });
+      const connections =
+        query.includeConnections === "true"
+          ? await oauthService.client.connections({ clientIds: clientsPage.items.map((client) => client.clientId) })
+          : undefined;
       return respond(
         c,
         ok({
           clients: clientsPage.items,
+          connections,
           pagination: createPagination(pagination, clientsPage.total),
         }),
       );

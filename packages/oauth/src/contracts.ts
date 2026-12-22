@@ -71,14 +71,28 @@ export const OAuthClientWithSecretSchema = OAuthClientSchema.extend({
   clientSecret: z.string(),
 });
 
+/** Connection data for a bounded page in the administrator's client directory. */
+const ClientConnectionsSchema = z.object({
+  active: z.number().int().nonnegative(),
+  peopleCount: z.number().int().nonnegative(),
+  /** Names of the three most recent people. */
+  people: z.array(z.object({ name: z.string() })),
+  /** New connections per day, oldest first. */
+  perDay: z.array(z.number().int().nonnegative()),
+  lastUsedAt: z.string().nullable(),
+});
+export type ClientConnections = z.infer<typeof ClientConnectionsSchema>;
+
 export const OAuthClientListQuerySchema = z.object({
   ...PaginationQuerySchema.shape,
   search: z.string().trim().max(200).optional(),
   serviceAccountId: z.uuid().optional(),
+  includeConnections: z.enum(["true", "false"]).optional(),
 });
 
 export const OAuthClientListResponseSchema = z.object({
   clients: z.array(OAuthClientSchema),
+  connections: z.record(z.string(), ClientConnectionsSchema).optional(),
   pagination: PaginationResponseSchema,
 });
 

@@ -2,7 +2,7 @@ import type { ProxyAuthClient } from "@/contracts";
 
 /**
  * Whether a client matches a search: its name, its client ID, its description or the name of one of its groups, case
- * ignored. The service's list and every page that lists clients search with this one rule.
+ * ignored. A selected client outside the current batch must match the same fields as the SQL list.
  */
 export const matchesClientSearch = (client: ProxyAuthClient, query: string): boolean => {
   const needle = query.trim().toLowerCase();

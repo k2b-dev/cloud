@@ -2038,6 +2038,50 @@ export type FeedbackQuery = {
   page?: number;
 };
 
+const feedbackStart = (venue: Pick<Venue, "timezone">, options: FeedbackQuery) => {
+  const days = Math.max(1, Math.min(30, options.days ?? 30));
+  const today = localDateKey(new Date(), venue.timezone);
+  return instantFor(dateKeyAfterDays(today, -(days - 1), venue.timezone), "00:00", venue.timezone);
+};
+
+type FeedbackPageQuery = Omit<FeedbackQuery, "includeEntries"> & { initialTotal?: number };
+
+/** The dashboard and its continuation read the same window and page. Scrolling skips the chart and schedule. */
+const readFeedbackEntries = async (venueId: string, windowStart: Date, options: FeedbackPageQuery) => {
+  const search = options.search?.trim() || null;
+  const pattern = search ? `%${search}%` : null;
+  const withComment = options.withComment === true;
+  const [matching] = await sql<{ total: number }[]>`
+    SELECT COUNT(*)::int AS total
+    FROM venue.feedback_entries
+    WHERE venue_id = ${venueId}::uuid
+      AND created_at >= ${windowStart}
+      AND (${pattern}::text IS NULL OR COALESCE(comment, '') ILIKE ${pattern})
+      AND (NOT ${withComment}::boolean OR comment IS NOT NULL)
+  `;
+  // New ratings enter at the head. Skip those that arrived after the first page without exposing any rating IDs.
+  const current = matching?.total ?? 0;
+  const total = Math.min(options.initialTotal ?? current, current);
+  const page = Math.min(Math.max(1, options.page ?? 1), Math.max(1, Math.ceil(total / FEEDBACK_PAGE_SIZE)));
+  const offset = current - total + (page - 1) * FEEDBACK_PAGE_SIZE;
+  const entries = await sql<DbFeedbackEntry[]>`
+    SELECT * FROM venue.feedback_entries
+    WHERE venue_id = ${venueId}::uuid
+      AND created_at >= ${windowStart}
+      AND (${pattern}::text IS NULL OR COALESCE(comment, '') ILIKE ${pattern})
+      AND (NOT ${withComment}::boolean OR comment IS NOT NULL)
+    ORDER BY created_at DESC, id DESC
+    LIMIT ${FEEDBACK_PAGE_SIZE} OFFSET ${offset}
+  `;
+  return { entries: entries.map(mapFeedback), entriesPage: { page, pageSize: FEEDBACK_PAGE_SIZE, total } };
+};
+
+const feedbackEntries = async (target: Pick<Venue, "id" | "timezone">, permissions: PermissionContext, options: FeedbackPageQuery) => {
+  const allowed = await permissions.require(venueRule, target.id, "write", venueDenied());
+  if (!allowed.ok) return allowed;
+  return ok(await readFeedbackEntries(authorizedId(allowed.data, venueRule, "write"), feedbackStart(target, options), options));
+};
+
 /**
  * Visitor feedback of the last `days` calendar days in the Venue's time zone.
  * Counts, daily buckets, and the entry list share that one window, so without
@@ -2047,9 +2091,7 @@ const readFeedbackSummary = async (
   venue: Pick<Venue, "id" | "timezone">,
   options: FeedbackQuery = {},
 ): Promise<{ summary: FeedbackSummary; entries: FeedbackEntry[]; entriesPage: VenueDashboard["feedbackEntriesPage"] }> => {
-  const days = Math.max(1, Math.min(30, options.days ?? 30));
-  const today = localDateKey(new Date(), venue.timezone);
-  const windowStart = instantFor(dateKeyAfterDays(today, -(days - 1), venue.timezone), "00:00", venue.timezone);
+  const windowStart = feedbackStart(venue, options);
   const [summary] = await sql<{ count: number; average_rating: number | null; comment_count: number; low_count: number }[]>`
     SELECT COUNT(*)::int AS count, ROUND(AVG(rating)::numeric, 2)::float AS average_rating, COUNT(comment)::int AS comment_count,
       COUNT(*) FILTER (WHERE rating <= ${FEEDBACK_LOW_RATING})::int AS low_count
@@ -2063,33 +2105,7 @@ const readFeedbackSummary = async (
     GROUP BY 1
     ORDER BY 1
   `;
-  const search = options.search?.trim() || null;
-  const pattern = search ? `%${search}%` : null;
-  const withComment = options.withComment === true;
-  let entries: DbFeedbackEntry[] = [];
-  let entriesPage: VenueDashboard["feedbackEntriesPage"] = null;
-  if (options.includeEntries) {
-    const [matching] = await sql<{ total: number }[]>`
-      SELECT COUNT(*)::int AS total
-      FROM venue.feedback_entries
-      WHERE venue_id = ${venue.id}::uuid
-        AND created_at >= ${windowStart}
-        AND (${pattern}::text IS NULL OR COALESCE(comment, '') ILIKE ${pattern})
-        AND (NOT ${withComment}::boolean OR comment IS NOT NULL)
-    `;
-    const total = matching?.total ?? 0;
-    const page = Math.min(Math.max(1, options.page ?? 1), Math.max(1, Math.ceil(total / FEEDBACK_PAGE_SIZE)));
-    entries = await sql<DbFeedbackEntry[]>`
-      SELECT * FROM venue.feedback_entries
-      WHERE venue_id = ${venue.id}::uuid
-        AND created_at >= ${windowStart}
-        AND (${pattern}::text IS NULL OR COALESCE(comment, '') ILIKE ${pattern})
-        AND (NOT ${withComment}::boolean OR comment IS NOT NULL)
-      ORDER BY created_at DESC, id DESC
-      LIMIT ${FEEDBACK_PAGE_SIZE} OFFSET ${(page - 1) * FEEDBACK_PAGE_SIZE}
-    `;
-    entriesPage = { page, pageSize: FEEDBACK_PAGE_SIZE, total };
-  }
+  const page = options.includeEntries ? await readFeedbackEntries(venue.id, windowStart, options) : null;
   return {
     summary: {
       count: summary?.count ?? 0,
@@ -2098,8 +2114,8 @@ const readFeedbackSummary = async (
       lowCount: summary?.low_count ?? 0,
       buckets: buckets.map((bucket) => ({ date: toDateKey(bucket.date), count: bucket.count, averageRating: bucket.average_rating })),
     },
-    entries: entries.map(mapFeedback),
-    entriesPage,
+    entries: page?.entries ?? [],
+    entriesPage: page?.entriesPage ?? null,
   };
 };
 
@@ -2657,7 +2673,7 @@ export const venueService = {
     cancel: cancelAssignment,
   },
   sections: { create: createSection, update: updateSection, reorder: reorderSections, delete: deleteSection },
-  feedback: { create: createFeedback, summary: feedbackSummary },
+  feedback: { create: createFeedback, summary: feedbackSummary, entries: feedbackEntries },
   canSeeInternal,
   status: readStatus,
   preview: previewStatus,

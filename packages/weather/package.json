@@ -6,7 +6,7 @@
   "module": "src/index.ts",
   "scripts": {
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
-    "test": "bun test --path-ignore-patterns '**/*.behavior.test.*'"
+    "test": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*'"
   },
   "dependencies": {
     "@k2b/cloud": "workspace:*",

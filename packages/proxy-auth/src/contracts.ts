@@ -29,6 +29,18 @@ export const ProxyAuthClientSchema = z.object({
 });
 export type ProxyAuthClient = z.infer<typeof ProxyAuthClientSchema>;
 
+/** The administration page and its continuation reads share one batch size. */
+export const CLIENTS_PER_PAGE = 50;
+export const ProxyAuthClientListQuerySchema = z.object({
+  page: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(Math.floor(Number.MAX_SAFE_INTEGER / CLIENTS_PER_PAGE))
+    .optional(),
+  search: z.string().trim().max(200).optional(),
+});
+
 export const ProxyAuthClientParamSchema = z.object({
   id: z.uuid(),
 });

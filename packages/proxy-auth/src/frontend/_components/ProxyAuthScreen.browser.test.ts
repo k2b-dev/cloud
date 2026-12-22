@@ -139,6 +139,82 @@ const shoot = async (tab: Page, name: string) => {
 };
 
 describe("Proxy Auth on v2", () => {
+  const scrollToEnd = (tab: Page) =>
+    tab
+      .locator("[data-virtual-index]:visible")
+      .first()
+      .evaluate((el) => {
+        for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+          if (parent.scrollHeight > parent.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) {
+            parent.scrollTop = parent.scrollHeight;
+            return;
+          }
+        }
+        throw new Error("Missing scroll container");
+      });
+  for (const view of [desktop, phone]) {
+    test(`client continuation at ${view.width}px keeps search and reaches a deep link after retry`, async () => {
+      const address = "/admin/proxy-auth?search=Depot";
+      const { context, tab, errors } = await open(view, address, "large");
+      const pages: string[] = [];
+      await tab.route("**/api/proxy-auth?*", (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        pages.push(params.toString());
+        if (pages.length === 1) return route.fulfill({ status: 503, json: {} });
+        const start = (Number(params.get("page")) - 1) * 50;
+        return route.fulfill({
+          json: fixtureClients("large")
+            .filter((c) => c.name.startsWith("Depot"))
+            .slice(start, start + 50),
+        });
+      });
+      try {
+        expect(await tab.locator("[data-virtual-index]").count()).toBeGreaterThan(0);
+        await tab.getByText("103 von 118 Clients").first().waitFor();
+        await scrollToEnd(tab);
+        await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+        await tab.getByText("Depot 051", { exact: true }).filter({ visible: true }).first().waitFor();
+        await scrollToEnd(tab);
+        await tab.getByText("Depot 103", { exact: true }).filter({ visible: true }).first().waitFor();
+        expect(pages.map((text) => new URLSearchParams(text).get("page"))).toEqual(["2", "2", "3"]);
+        expect(pages.every((text) => new URLSearchParams(text).get("search") === "Depot")).toBe(true);
+        expect(await tab.locator("[data-virtual-index]:visible").count()).toBeLessThan(50);
+        await tab
+          .getByRole("link", { name: /Depot 103/ })
+          .first()
+          .click();
+        await tab.waitForURL(
+          (url) =>
+            url.searchParams.get("page") === "3" &&
+            url.searchParams.get("search") === "Depot" &&
+            url.searchParams.get("client")?.endsWith("302") === true,
+        );
+        await tab.getByText("https://cloud.example.test/proxy-auth/verify/pa_depot-103", { exact: true }).first().waitFor();
+        await tab.goBack();
+        await tab.waitForURL(origin + address);
+        await tab.getByText("Depot 103", { exact: true }).filter({ visible: true }).first().waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+
+  test("client continuation clears the list when access ends", async () => {
+    const { context, tab, errors } = await open(desktop, "/admin/proxy-auth?search=Depot", "large");
+    try {
+      await tab.route("**/api/proxy-auth?*", (route) => route.fulfill({ status: 403, json: {} }));
+      expect(await tab.locator("[data-virtual-index]").count()).toBeGreaterThan(0);
+      await scrollToEnd(tab);
+      await tab.getByText("Kein Zugriff auf die Clients.").first().waitFor();
+      expect(await tab.locator("[data-virtual-index]").count()).toBe(0);
+      expect(await tab.getByRole("button", { name: "Neuer Client" }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   /** The cases of the screen's v2 rules: each is checked with the outline and the measured layout. */
   const layoutCases: [string, string, View][] = [
     ["normal", "", desktop],

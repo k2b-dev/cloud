@@ -212,6 +212,20 @@ const open = async (view: View, address: string, options: { variant?: string; pe
   return { context, tab, errors, calls, ready };
 };
 
+const scrollFeedback = (tab: Page) =>
+  tab
+    .locator('[data-virtual-index="0"]:visible')
+    .first()
+    .evaluate((el) => {
+      for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+        if (parent.scrollHeight > parent.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) {
+          parent.scrollTop = parent.scrollHeight;
+          return;
+        }
+      }
+      throw new Error("Missing scroll container");
+    });
+
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
@@ -780,6 +794,7 @@ describe("Venue on v2", () => {
     const { context, tab, errors, calls } = await open(desktop, "/app/venue/Cafe01/my-shifts", { permission: "write" });
     try {
       await shoot(tab, "my-shifts-1440");
+      expect(await tab.locator('[data-virtual-index="0"]:visible').count()).toBe(1);
       // the row opens the shift in the schedule; leaving stands in its head
       await tab.locator('[data-k2-part="Table"]').getByRole("link", { name: "Inventur" }).first().click();
       await tab.waitForURL(/shift=/);
@@ -1015,6 +1030,69 @@ describe("Venue on v2", () => {
         "PATCH /api/venue/venues/Cafe01",
       ]);
       expect(after[1]?.body).toMatchObject({ publicEnabled: false, name: "Campus-Café Nord", slug: "campus-cafe" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const view of [desktop, phone]) {
+    test(`feedback at ${view.width} px continues from the saved page, retries and preserves the filters`, async () => {
+      const address = "/app/venue/Cafe01/feedback?days=7&comments=1&q=Kaffee&page=2";
+      const { context, tab, errors, calls } = await open(view, address, { variant: "many-ratings" });
+      try {
+        expect(calls).toEqual([]);
+        expect(await tab.getByRole("link", { name: "Nächste Seite" }).count()).toBe(0);
+        const requests: string[] = [];
+        await tab.route("**/api/venue/venues/Cafe01/dashboard/feedback?**", (route) => {
+          requests.push(new URL(route.request().url()).search);
+          if (requests.length === 1) return route.fulfill({ status: 503 });
+          return route.fulfill({
+            json: {
+              feedbackEntries: [{ ...fixtureDashboard().feedbackEntries[0]!, comment: "Kaffee zum Schluss" }],
+              feedbackEntriesPage: { page: 3, pageSize: 50, total: 101 },
+            },
+          });
+        });
+        expect(await tab.locator("[data-virtual-index]:visible").count()).toBeLessThan(50);
+        await scrollFeedback(tab);
+        const retry = tab.getByRole("button", { name: "Erneut versuchen" });
+        await retry.waitFor();
+        expect(await tab.locator('[data-virtual-index="49"]:visible').textContent()).toContain("Kaffee 50");
+        await retry.click();
+        await tab.locator('[data-virtual-index="50"]:visible').filter({ hasText: "Kaffee zum Schluss" }).waitFor();
+        const expected = { feedbackDays: "7", feedbackComments: "true", feedbackSearch: "Kaffee", feedbackPage: "3", initialTotal: "101" };
+        expect(requests.map((search) => Object.fromEntries(new URLSearchParams(search)))).toEqual([expected, expected]);
+        expect(tab.url()).toBe(origin + address);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+
+  test("feedback disappears on loss of access and can be loaded again after a new grant", async () => {
+    const { context, tab, errors } = await open(desktop, "/app/venue/Cafe01/feedback", { variant: "many-ratings" });
+    try {
+      const pages: string[] = [];
+      await tab.route("**/api/venue/venues/Cafe01/dashboard/feedback?**", (route) => {
+        pages.push(new URL(route.request().url()).searchParams.get("feedbackPage") ?? "");
+        if (pages.length === 1) return route.fulfill({ status: 403 });
+        return route.fulfill({
+          json: {
+            feedbackEntries: [{ ...fixtureDashboard().feedbackEntries[0]!, comment: "Wieder sichtbar" }],
+            feedbackEntriesPage: { page: 1, pageSize: 50, total: 1 },
+          },
+        });
+      });
+      await scrollFeedback(tab);
+      const retry = tab.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(await tab.locator("[data-virtual-index]").count()).toBe(0);
+      expect(await tab.getByText(/Kaffee [0-9]/).count()).toBe(0);
+      await retry.click();
+      await tab.locator('[data-virtual-index="0"]:visible').filter({ hasText: "Wieder sichtbar" }).waitFor();
+      expect(pages).toEqual(["2", "1"]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

@@ -698,6 +698,9 @@ export default function HostsScreen(props: HostsScreenProps) {
       top={
         emptyMirror() ? undefined : (
           <Canvas label={t().mirror}>
+            <Show when={!props.group && !props.host}>
+              <h1 class="sr-only">{t().hosts}</h1>
+            </Show>
             <Port accent={props.accent}>
               <Band
                 ctx={ctx()}

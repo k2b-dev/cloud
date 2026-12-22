@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { toPgTextArray } from "@k2b/cloud/services";
+import type { ClientConnections } from "@/contracts";
 
 /**
  * Connections are refresh token families: one per person and application that signed in with "stay connected"
@@ -25,18 +26,6 @@ export type ConnectionFigures = {
   perDay: number[];
   /** Clients that can keep connections but were not used for `UNUSED_AFTER_DAYS` days, by name. */
   unused: { count: number; names: string[] };
-};
-
-export type ClientConnections = {
-  active: number;
-  /** Distinct people with an active connection. */
-  peopleCount: number;
-  /** The people who used it last, at most three. */
-  people: { name: string }[];
-  /** New connections per day, oldest first. */
-  perDay: number[];
-  /** The last sign-in or refresh, ISO; null when it was never used. */
-  lastUsedAt: string | null;
 };
 
 type FigureRow = { active: number; people: number; new_last_7: number; per_day: number[] };
@@ -82,7 +71,7 @@ export const figures = async (): Promise<ConnectionFigures> => {
     active: row?.active ?? 0,
     people: row?.people ?? 0,
     newLast7: row?.new_last_7 ?? 0,
-    perDay: row?.per_day ?? Array.from({ length: CONNECTION_DAYS }, () => 0),
+    perDay: row ? Array.from(row.per_day) : Array.from({ length: CONNECTION_DAYS }, () => 0),
     unused: { count: unused[0]?.total ?? 0, names: unused.map((client) => client.name) },
   };
 };
@@ -137,7 +126,7 @@ export const forClients = async (clientIds: readonly string[]): Promise<Record<s
         active: row.active,
         peopleCount: row.people_count,
         people: (row.people ?? []).map((name) => ({ name })),
-        perDay: row.per_day,
+        perDay: Array.from(row.per_day),
         lastUsedAt: row.last_used_at ? new Date(row.last_used_at).toISOString() : null,
       },
     ]),

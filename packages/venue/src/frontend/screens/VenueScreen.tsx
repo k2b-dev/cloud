@@ -12,6 +12,7 @@ import {
   Canvas,
   Dialog,
   Empty,
+  Failed,
   FilterBar,
   Illustration,
   Inline,
@@ -29,7 +30,8 @@ import {
   Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
-import { FEEDBACK_LOW_RATING, type ShiftAssignment, type UpcomingSlot } from "../../contracts";
+import { apiClient } from "../../api/client";
+import { FEEDBACK_LOW_RATING, type ShiftAssignment, type UpcomingSlot, type VenueDashboard } from "../../contracts";
 import { formatDateKey, formatVenueDateTime, formatVenueSpan, formatVenueWeekdayTime, timeZoneName } from "../../time-format";
 import { feedbackRatingTooltip, formatFeedbackRating } from "../_components/venue-workspace/feedback-chart-tooltips";
 import { PublicPageEditor } from "../_components/venue-workspace/public-page-editor";
@@ -363,6 +365,9 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
               width={selection() ? { min: 520, default: 1000 } : undefined}
               scrollKey={`venue-schedule-${venue().id}`}
             >
+              <Canvas label={t().schedule}>
+                <h1 class="sr-only">{t().schedule}</h1>
+              </Canvas>
               <Show when={dashboardQuery.error()}>
                 <Notice
                   tone="bad"
@@ -452,6 +457,9 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
         </Show>
         <Show when={view() === "my-shifts"}>
           <Pane label={t().myShifts} scrollKey={`venue-mine-${venue().id}`}>
+            <Canvas label={t().myShifts}>
+              <h1 class="sr-only">{t().myShifts}</h1>
+            </Canvas>
             <TimeZoneNote
               timeZone={venue().timezone}
               times={dashboard().myUpcomingShifts.flatMap((shift) => [shift.startsAt, shift.endsAt])}
@@ -472,6 +480,7 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
               <Table
                 label={t().myShifts}
                 rows={dashboard().myUpcomingShifts}
+                virtual={{ restoreKey: `venue-my-shifts-${venue().id}` }}
                 rowKey={(shift) => shift.id}
                 open={(shift) => ({
                   href: scheduleHref(venue().id, {
@@ -620,6 +629,48 @@ const feedbackList = (props: VenueWorkspaceProps, locale: string) => {
   return { query, state: query.parse(params).state };
 };
 
+type FeedbackPage = Pick<VenueDashboard, "feedbackEntries" | "feedbackEntriesPage">;
+
+function createFeedbackPages(props: VenueWorkspaceProps, source: string) {
+  const first = props.dashboard.feedbackEntriesPage?.page ?? 1;
+  const initialTotal = props.dashboard.feedbackEntriesPage?.total;
+  const paging = query.createInfinite<string, FeedbackPage | null, number>({
+    source: () => source,
+    initial: {
+      source,
+      pages: [{ feedbackEntries: props.dashboard.feedbackEntries, feedbackEntriesPage: props.dashboard.feedbackEntriesPage }],
+    },
+    loadPage: async (_, { cursor = first, abortSignal }) => {
+      const response = await apiClient.venues[":id"].dashboard.feedback.$get(
+        {
+          param: { id: props.dashboard.venue.id },
+          query: {
+            feedbackDays: String(props.initialFeedbackDays),
+            feedbackComments: props.initialFeedbackComments ? "true" : undefined,
+            feedbackSearch: props.initialFeedbackSearch || undefined,
+            feedbackPage: String(cursor),
+            initialTotal: initialTotal === undefined ? undefined : String(initialTotal),
+          },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if ([401, 403, 404].includes(response.status)) return null;
+      if (!response.ok) throw new Error("Could not load visitor feedback");
+      const data = await response.json();
+      // The service clamps obsolete addresses. Never append a previously loaded page again.
+      if (data.feedbackEntriesPage.page !== cursor) throw new Error("Feedback page changed");
+      return data;
+    },
+    getNextCursor: (result) => {
+      const page = result?.feedbackEntriesPage;
+      return page && page.page * page.pageSize < page.total ? page.page + 1 : null;
+    },
+  });
+  // An anonymous rating has no public id. Two people may give identical ratings at the same time.
+  const entries = createMemo(() => paging.pages().flatMap((page) => page?.feedbackEntries ?? []));
+  return { paging, entries, first };
+}
+
 /** Visitor feedback: the three key numbers, the average and the count per day, then the entries, newest first. */
 function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
   const { t, words } = useVenueWords();
@@ -649,164 +700,150 @@ function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
     },
   }));
   const yAxis = { domain: [1, 5] as [number, number], ticks: 5, format: (value: number) => `${value}/5` };
-  const page = () => {
-    const current = props.dashboard.feedbackEntriesPage;
-    return current && current.total > 0 ? current : null;
+  const source = feedbackHref(venue().id, query(), state(), props.dashboard.feedbackEntriesPage?.page);
+  const { paging, entries, first } = createFeedbackPages(props, source);
+  const results = () => {
+    const page = paging.pages().at(-1)?.feedbackEntriesPage;
+    const total = page?.total ?? 0;
+    const from = page && total ? (first - 1) * page.pageSize + 1 : 0;
+    const range = { from, to: total ? from + entries().length - 1 : 0, total };
+    return props.initialFeedbackSearch
+      ? t().feedbackMatchesRange({ ...range, search: props.initialFeedbackSearch })
+      : t().feedbackEntriesRange(range);
   };
-  const pages = () => (page() ? Math.ceil(page()!.total / page()!.pageSize) : 1);
   // a rating stays quiet; only a bad one (FEEDBACK_LOW_RATING stars or fewer) carries colour (identity B, rule 7)
   const stars = (rating: number) => (
     <Text tone={rating <= FEEDBACK_LOW_RATING ? "bad" : undefined}>{`${"★".repeat(rating)}${"☆".repeat(5 - rating)} ${rating}/5`}</Text>
   );
   return (
-    <Pane
-      label={t().feedback}
-      scrollKey={`venue-feedback-${venue().id}`}
-      status={
-        <FilterBar
-          history="manual"
-          statements="below"
-          search={
-            <Input
-              type="search"
-              icon="search"
-              name="q"
-              label={t().searchFeedbackComments}
-              placeholder={words().searchShort}
-              value={state().search ?? ""}
-              send={{
-                action: feedbackHref(venue().id, query(), query().reset()),
-                params: query().serialize(state()),
-                clearOnEscape: true,
-                onSearch: (text) =>
-                  void swapPage(feedbackHref(venue().id, query(), { ...state(), search: text.trim() || undefined }), { replace: true }),
-              }}
-            />
-          }
-          resultsState={props.refreshing ? "loading" : undefined}
-          query={query()}
-          state={state()}
-          onChange={(next) => void swapPage(feedbackHref(venue().id, query(), next), { replace: true })}
-          results={t().feedbackEntriesRange({
-            from: 1,
-            to: props.dashboard.feedbackEntries.length,
-            total: props.dashboard.feedbackEntriesPage?.total ?? 0,
-          })}
-        />
+    <Show
+      when={paging.pages().at(-1) !== null}
+      fallback={
+        <Pane label={t().feedback}>
+          <Failed text={words().feedbackUnavailable} onRetry={() => void paging.refresh()} />
+        </Pane>
       }
     >
-      <Band label={t().averageRating}>
-        <Canvas label={t().averageRating}>
-          <VenueHeroDrawing
-            figure={average() === null ? "—" : formatFeedbackRating(average()!, locale())}
-            label={average() === null ? words().noRatingsYet : t().averageRating}
-            color={venue().accentColor}
-            chart={
-              <Show when={ratingData().length > 0}>
-                <Chart
-                  kind={ratingData().length > 1 ? "line" : "scatter"}
-                  style={{ height: "100%" }}
-                  series={[{ label: t().averageRating, data: ratingData() }]}
-                  xAxis={xAxis()}
-                  yAxis={yAxis}
-                  smooth={false}
-                  tooltip={feedbackRatingTooltip({
-                    dayLabels: labels(),
-                    label: t().averageRating,
-                    locale: locale(),
-                    counts: { label: t().ratings, values: buckets().map((bucket) => bucket.count) },
-                  })}
-                />
-              </Show>
-            }
-            exceptions={[
-              ...((props.dashboard.feedback?.lowCount ?? 0) > 0
-                ? [
-                    {
-                      tone: "bad" as const,
-                      count: String(props.dashboard.feedback!.lowCount),
-                      word: words().lowRatings({ stars: FEEDBACK_LOW_RATING }),
-                    },
-                  ]
-                : []),
-              ...((props.dashboard.feedback?.commentCount ?? 0) > 0
-                ? [{ tone: "off" as const, count: String(props.dashboard.feedback!.commentCount), word: words().withComment }]
-                : []),
-            ]}
-          />
-        </Canvas>
-        <Show when={venue().feedbackEnabled}>
-          <Button variant="text" icon="external-link" href={`/app/venue/public/${venue().id}/feedback`}>
-            {t().feedbackPage}
-          </Button>
-        </Show>
-      </Band>
-      <Table
+      <Pane
         label={t().feedback}
-        rows={props.dashboard.feedbackEntries}
-        empty={{
-          illustration: <Illustration name={props.initialFeedbackSearch ? "search" : comments() ? "filter" : "calendar"} />,
-          inlineAction: props.initialFeedbackSearch
-            ? { label: t().clearSearch, href: clearSearchHref(), onNavigate: () => swapPage(clearSearchHref(), { replace: true }) }
-            : undefined,
-          text: props.initialFeedbackSearch
-            ? t().noMatchingFeedback({ search: props.initialFeedbackSearch })
-            : comments()
-              ? t().noFeedbackWithComment({ count: days() })
-              : t().noFeedbackInDays({ count: days() }),
-        }}
-        phone={(entry) => ({
-          lines: [stars(entry.rating), entry.comment || "–"],
-          time: formatVenueDateTime(entry.createdAt, venue().timezone, locale()),
-        })}
-        columns={[
-          { title: words().ratingColumn, width: { min: 120, default: 130 }, cell: (entry) => stars(entry.rating) },
-          // a rating without words leaves its cell quiet instead of saying "Kein Kommentar" in every such row
-          { title: words().commentColumn, wrap: true, cell: (entry) => entry.comment || "" },
-          {
-            title: words().submittedColumn,
-            width: { min: 150, default: 170 },
-            drop: true,
-            cell: (entry) => formatVenueDateTime(entry.createdAt, venue().timezone, locale()),
-          },
-        ]}
-      />
-      {/* Show the range with the page controls. */}
-      <Show when={pages() > 1 ? page() : null}>
-        {(current) => {
-          const from = () => (current().page - 1) * current().pageSize + 1;
-          const range = () => ({ from: from(), to: from() + props.dashboard.feedbackEntries.length - 1, total: current().total });
-          return (
-            <Bar
-              start={
-                <Text type="meta" muted>
-                  {props.initialFeedbackSearch
-                    ? t().feedbackMatchesRange({ ...range(), search: props.initialFeedbackSearch })
-                    : t().feedbackEntriesRange(range())}
-                </Text>
+        scrollKey={`venue-feedback-${venue().id}`}
+        status={
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={
+              <Input
+                type="search"
+                icon="search"
+                name="q"
+                label={t().searchFeedbackComments}
+                placeholder={words().searchShort}
+                value={state().search ?? ""}
+                send={{
+                  action: feedbackHref(venue().id, query(), query().reset()),
+                  params: query().serialize(state()),
+                  clearOnEscape: true,
+                  onSearch: (text) =>
+                    void swapPage(feedbackHref(venue().id, query(), { ...state(), search: text.trim() || undefined }), { replace: true }),
+                }}
+              />
+            }
+            resultsState={props.refreshing ? "loading" : undefined}
+            query={query()}
+            state={state()}
+            onChange={(next) => void swapPage(feedbackHref(venue().id, query(), next), { replace: true })}
+            results={results()}
+          />
+        }
+      >
+        <Band label={t().averageRating}>
+          <Canvas label={t().averageRating}>
+            <VenueHeroDrawing
+              figure={average() === null ? "—" : formatFeedbackRating(average()!, locale())}
+              label={average() === null ? words().noRatingsYet : t().averageRating}
+              color={venue().accentColor}
+              chart={
+                <Show when={ratingData().length > 0}>
+                  <Chart
+                    kind={ratingData().length > 1 ? "line" : "scatter"}
+                    style={{ height: "100%" }}
+                    series={[{ label: t().averageRating, data: ratingData() }]}
+                    xAxis={xAxis()}
+                    yAxis={yAxis}
+                    smooth={false}
+                    tooltip={feedbackRatingTooltip({
+                      dayLabels: labels(),
+                      label: t().averageRating,
+                      locale: locale(),
+                      counts: { label: t().ratings, values: buckets().map((bucket) => bucket.count) },
+                    })}
+                  />
+                </Show>
               }
-              end={
-                <>
-                  <Button
-                    icon="chevron-left"
-                    disabled={current().page <= 1}
-                    href={current().page > 1 ? feedbackHref(venue().id, query(), state(), current().page - 1) : undefined}
-                  >
-                    {words().previous}
-                  </Button>
-                  <Button
-                    icon="chevron-right"
-                    disabled={current().page >= pages()}
-                    href={current().page < pages() ? feedbackHref(venue().id, query(), state(), current().page + 1) : undefined}
-                  >
-                    {words().next}
-                  </Button>
-                </>
-              }
+              exceptions={[
+                ...((props.dashboard.feedback?.lowCount ?? 0) > 0
+                  ? [
+                      {
+                        tone: "bad" as const,
+                        count: String(props.dashboard.feedback!.lowCount),
+                        word: words().lowRatings({ stars: FEEDBACK_LOW_RATING }),
+                      },
+                    ]
+                  : []),
+                ...((props.dashboard.feedback?.commentCount ?? 0) > 0
+                  ? [{ tone: "off" as const, count: String(props.dashboard.feedback!.commentCount), word: words().withComment }]
+                  : []),
+              ]}
             />
-          );
-        }}
-      </Show>
-    </Pane>
+          </Canvas>
+          <Show when={venue().feedbackEnabled}>
+            <Button variant="text" icon="external-link" href={`/app/venue/public/${venue().id}/feedback`}>
+              {t().feedbackPage}
+            </Button>
+          </Show>
+        </Band>
+        <Show when={first > 1}>
+          <Bar
+            start={
+              <Button icon="arrow-up" href={feedbackHref(venue().id, query(), state())}>
+                {words().fromStart}
+              </Button>
+            }
+          />
+        </Show>
+        <Table
+          label={t().feedback}
+          rows={entries()}
+          virtual={{ restoreKey: source }}
+          paging={paging}
+          empty={{
+            illustration: <Illustration name={props.initialFeedbackSearch ? "search" : comments() ? "filter" : "calendar"} />,
+            inlineAction: props.initialFeedbackSearch
+              ? { label: t().clearSearch, href: clearSearchHref(), onNavigate: () => swapPage(clearSearchHref(), { replace: true }) }
+              : undefined,
+            text: props.initialFeedbackSearch
+              ? t().noMatchingFeedback({ search: props.initialFeedbackSearch })
+              : comments()
+                ? t().noFeedbackWithComment({ count: days() })
+                : t().noFeedbackInDays({ count: days() }),
+          }}
+          phone={(entry) => ({
+            lines: [stars(entry.rating), entry.comment || "–"],
+            time: formatVenueDateTime(entry.createdAt, venue().timezone, locale()),
+          })}
+          columns={[
+            { title: words().ratingColumn, width: { min: 120, default: 130 }, cell: (entry) => stars(entry.rating) },
+            // a rating without words leaves its cell quiet instead of saying "Kein Kommentar" in every such row
+            { title: words().commentColumn, wrap: true, cell: (entry) => entry.comment || "" },
+            {
+              title: words().submittedColumn,
+              width: { min: 150, default: 170 },
+              drop: true,
+              cell: (entry) => formatVenueDateTime(entry.createdAt, venue().timezone, locale()),
+            },
+          ]}
+        />
+      </Pane>
+    </Show>
   );
 }

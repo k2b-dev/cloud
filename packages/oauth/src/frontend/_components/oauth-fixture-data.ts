@@ -1,5 +1,5 @@
-import type { OAuthClient } from "@/contracts";
-import type { ClientConnections, ConnectedPerson, ConnectionFigures } from "../../service/connections";
+import type { ClientConnections, OAuthClient } from "@/contracts";
+import type { ConnectedPerson, ConnectionFigures } from "../../service/connections";
 import type { ClientRow } from "./OAuthScreen";
 
 // Invented clients for render and browser tests and pictures: fixed dates, no production data. The secrets are fakes
@@ -149,7 +149,7 @@ export const WORST: ClientRow[] = [
       "https://werkstatt-nord-auftragsverwaltung-und-materialbestellung.intern.example/oauth2/callback?tenant=werkstatt-nord-schichtbetrieb",
     ],
   }),
-  ...Array.from({ length: 48 }, (_, index) =>
+  ...Array.from({ length: 46 }, (_, index) =>
     fixtureClient(102 + index, {
       name: `Standort ${String(index + 1).padStart(3, "0")} · Kasse`,
       description: index % 3 ? `Kassensystem am Standort ${index + 1}` : null,

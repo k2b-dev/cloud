@@ -14,7 +14,7 @@ import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
 import { launchBrowser, launchHookMs } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { proxyAuthService } from "../service";
-import { fixtureClients, type ProxyAuthFixtureData } from "./_components/proxy-auth-fixture-data";
+import { fixtureClients, fixtureFigures, fixtureList, type ProxyAuthFixtureData } from "./_components/proxy-auth-fixture-data";
 
 // The real page in the Cloud shell, from invented clients: its first HTML with the shell's own stylesheets, fonts
 // (Plex) and icons keeps the v2 layout rules at 1440 and 390 px, with its own entry current in the admin navigation; its
@@ -79,7 +79,10 @@ const pages = (data: ProxyAuthFixtureData) => {
   const spies = () => [
     stubRailSnapshot(),
     spyOn(services, "get").mockResolvedValue("cloud.example.test" as never),
-    spyOn(proxyAuthService.client, "list").mockResolvedValue({ items: fixtureClients(data) } as never),
+    spyOn(proxyAuthService.client, "list").mockImplementation(async (config) =>
+      fixtureList(fixtureClients(data), config?.filter?.query, config?.pagination?.page),
+    ),
+    spyOn(proxyAuthService.client, "summary").mockResolvedValue(fixtureFigures(fixtureClients(data))),
   ];
   return {
     /** The first HTML of an address, as the page renders it for invented clients. */

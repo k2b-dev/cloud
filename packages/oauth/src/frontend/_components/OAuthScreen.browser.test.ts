@@ -6,7 +6,7 @@ import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testin
 import type { Browser, BrowserContext, Page } from "playwright";
 import { cloudShellSheets } from "../../../../../scripts/fixtures/cloud-shell-sheets";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
-import { FAKE_SECRET, fixtureClient, NORMAL } from "./oauth-fixture-data";
+import { FAKE_SECRET, fixtureClient, fixtureConnections, NORMAL } from "./oauth-fixture-data";
 
 // OAuth on v2, from invented clients: the screen keeps the v2 layout rules at desktop, tablet and phone width with
 // normal, worst-case and no data; a client opens beside the list, and every deed sends the contract it sent before,
@@ -130,6 +130,7 @@ const open = async (view: View, address: string, state = "normal", answers: Answ
         return route.fulfill({
           json: {
             clients: [...NORMAL, fixtureClient(90, { name: "Wiki", clientId: "b84e1f27-3d6c-4a95-8e02-7c1f9a4d6b35" })],
+            connections: fixtureConnections(NORMAL),
             pagination: { page: 1, per_page: 50, total: NORMAL.length + 1, total_pages: 1, has_next: false },
           },
         });
@@ -161,6 +162,96 @@ const PAPERLESS = "00000000-0000-4000-8000-000000000003";
 const CLAUDE = "00000000-0000-4000-8000-000000000005";
 
 describe("OAuth on v2", () => {
+  const scrollClients = async (tab: Page) => {
+    const first = tab.locator('[data-virtual-index="0"]:visible').first();
+    await first.evaluate((el) => {
+      for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+        if (parent.scrollHeight > parent.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) {
+          parent.scrollTop = parent.scrollHeight;
+          return;
+        }
+      }
+      throw new Error("Missing scroll container");
+    });
+  };
+
+  test("a denied client continuation hides the list and lets the administrator start again", async () => {
+    const { tab, context, errors } = await open(desktop, "/admin/oauth", "worst");
+    try {
+      let reads = 0;
+      await tab.route(`**${API}?**`, (route) => {
+        if (++reads === 1) return route.fulfill({ status: 403 });
+        return route.fulfill({
+          json: {
+            clients: NORMAL,
+            connections: fixtureConnections(NORMAL),
+            pagination: { page: 1, per_page: 50, total: NORMAL.length, total_pages: 1, has_next: false },
+          },
+        });
+      });
+      await scrollClients(tab);
+      await tab.getByText("Die Clientliste ist nicht verfügbar.").waitFor();
+      expect(await tab.locator("[data-virtual-index]").count()).toBe(0);
+      expect(await tab.getByRole("button", { name: "Neuer Client" }).count()).toBe(0);
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.getByText("Grafana", { exact: true }).filter({ visible: true }).first().waitFor();
+      expect(reads).toBe(2);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+
+  for (const view of [desktop, phone]) {
+    test(`client continuation at ${view.width} px keeps search, retry, connections and the detail link`, async () => {
+      const address = "/admin/oauth?search=Standort&page=2";
+      const { tab, context, calls, errors } = await open(view, address, "worst");
+      try {
+        const requests: string[] = [];
+        const last = fixtureClient(301, { name: "Standort Ende", scopes: ["openid", "offline_access"] });
+        await tab.route(`**${API}?**`, (route) => {
+          requests.push(new URL(route.request().url()).search);
+          if (requests.length === 1) return route.fulfill({ status: 503 });
+          return route.fulfill({
+            json: {
+              clients: [last],
+              connections: {
+                [last.clientId]: {
+                  active: 8,
+                  peopleCount: 1,
+                  people: [{ name: "Mira Test" }],
+                  perDay: Array(30).fill(0),
+                  lastUsedAt: "2026-11-25T10:00:00Z",
+                },
+              },
+              pagination: { page: 3, per_page: 50, total: 101, total_pages: 3, has_next: false },
+            },
+          });
+        });
+        expect(calls).toEqual([]);
+        expect(await tab.getByRole("link", { name: "Nächste Seite" }).count()).toBe(0);
+        await scrollClients(tab);
+        await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+        const item = tab.locator('[data-virtual-index="50"]:visible').filter({ hasText: "Standort Ende" });
+        await item.waitFor();
+        if (!view.touch) expect(await item.textContent()).toContain("+7");
+        const expected = { page: "3", per_page: "50", search: "Standort", includeConnections: "true" };
+        expect(requests.map((search) => Object.fromEntries(new URLSearchParams(search)))).toEqual([expected, expected]);
+        expect(await tab.locator("[data-virtual-index]:visible").count()).toBeLessThan(50);
+        const link = tab.getByRole("link", { name: /Standort Ende/ }).first();
+        expect(Object.fromEntries(new URL((await link.getAttribute("href"))!, origin).searchParams)).toEqual({
+          search: "Standort",
+          page: "3",
+          client: last.id,
+        });
+        expect(tab.url()).toBe(origin + address);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60000);
+  }
+
   /** The cases of the screen's v2 rules: each is checked with the outline and the measured layout. */
   const layoutCases: [name: string, state: string, search: string, view: View][] = [
     ["clients-normal-1440", "normal", "", desktop],
@@ -282,7 +373,13 @@ describe("OAuth on v2", () => {
           return route.fulfill({ status: 503, json: {} });
         }
         await paneRetryHold;
-        return route.fulfill({ json: { clients: NORMAL, pagination: { total: NORMAL.length } } });
+        return route.fulfill({
+          json: {
+            clients: NORMAL,
+            connections: fixtureConnections(NORMAL),
+            pagination: { page: 1, per_page: 50, total: NORMAL.length, total_pages: 1, has_next: false },
+          },
+        });
       });
       try {
         expect(calls).toEqual([]);

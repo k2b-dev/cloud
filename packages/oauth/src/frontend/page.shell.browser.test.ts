@@ -245,6 +245,7 @@ describe("OAuth in the Cloud shell", () => {
                   }),
                   ...NORMAL,
                 ],
+                connections: fixtureConnections(NORMAL),
                 pagination: { page: 1, per_page: 50, total: NORMAL.length + 1, total_pages: 1, has_next: false },
               }),
             },

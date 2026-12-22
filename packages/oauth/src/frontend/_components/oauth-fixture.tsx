@@ -25,7 +25,7 @@ export const OAuthFixture = (props: { search: string; data?: OAuthFixtureData; n
         baseUrl="https://cloud.example.test"
         tab={params.get("tab") === "endpoints" ? "endpoints" : "clients"}
         search={params.get("search") ?? ""}
-        paging={{ page: 1, pages: props.data === "worst" ? 247 : 1 }}
+        paging={{ page: Number(params.get("page") ?? 1), total: props.data === "worst" ? 12_345 : clients.length }}
         clients={clients}
         figures={
           props.data === "worst"

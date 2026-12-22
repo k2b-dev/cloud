@@ -123,6 +123,7 @@ databaseSuite()("Venue permission entry", () => {
         { name: "section update", minimum: "admin", run: (p) => venueService.sections.update(id, p, id, {}) },
         { name: "section reorder", minimum: "admin", run: (p) => venueService.sections.reorder(id, p, []) },
         { name: "section delete", minimum: "admin", run: (p) => venueService.sections.delete(id, p, id) },
+        { name: "feedback entries", minimum: "write", run: (p) => venueService.feedback.entries(resource.data, p, {}) },
         { name: "feedback summary", minimum: "write", run: (p) => venueService.feedback.summary(resource.data, p) },
         { name: "settings context", minimum: "read", run: (p) => loadVenueSettingsContext(resource.data, p) },
         { name: "API key list", minimum: "admin", run: (p) => listVenueApiKeys(id, p) },
