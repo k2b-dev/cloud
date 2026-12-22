@@ -1171,6 +1171,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       newConversation.loading() ||
       [...creationRequests.keys()].some((key) => !emptyCreationCovered(key, exit)) ||
       dictation.busy() ||
+      dictation.hasLocalAudio() ||
       artifactWorkspace.hasDirty() ||
       Object.entries(chat.uncertainSubmissions()).some(([id, revision]) => exit?.revisions[id] !== revision) ||
       [...sessions].some(([key, local]) => {
@@ -2394,6 +2395,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const dictationKey = () => (activeProject() ? projectComposerKey(activeProject()!.id) : composerSessionKey());
   const dictationTarget = () => (activeProject() ? (pendingProjectChats()[activeProject()!.id]?.id ?? null) : chat.activeConversationId());
   const liveDictationSource = createLiveDictationSource({ app: "assistant" });
+  const showRecordingControl = () => dictation.busy() || dictation.pendingResult() || Boolean(dictation.problem());
   const dictation = createAssistantDictation({
     // At a place the first sent message creates the chat (O2); dictation needs a chat to upload to, so it starts there
     // once the chat exists.
@@ -2667,7 +2669,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         <Show
           when={
             props.embedded &&
-            ((panelLeaveAttempted() && hasUnsavedPanelState()) || panelStorageFailed() || hasUnknownSends() || hasUnknownCreations())
+            ((panelLeaveAttempted() && hasUnsavedPanelState() && !dictation.hasLocalAudio()) ||
+              panelStorageFailed() ||
+              hasUnknownSends() ||
+              hasUnknownCreations())
           }
         >
           <NoticeCard tone="warning" title={t().panelUnsaved}>
@@ -2748,6 +2753,16 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
               </Button>
             </Show>
           </NoticeCard>
+        </Show>
+        <Show
+          when={dictation.problem()}
+          fallback={
+            <Show when={panelLeaveAttempted() && dictation.hasLocalAudio()}>
+              <NoticeCard role="status" tone="warning" title={audioCopy().navigateRecording} />
+            </Show>
+          }
+        >
+          {(problem) => <NoticeCard role="alert" tone="danger" icon={true} title={problem()} />}
         </Show>
         <dictation.Status />
         <Show when={(sessionVersion(), session(sessionKey()).conflict) && !submissionUnknown(sessionKey())}>
@@ -2979,19 +2994,13 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                 lockedReason={t().modelLockedWhileRunning}
               />
               {/* Without live dictation or an audio model there is nothing to start, so no greyed microphone stands there. */}
-              <Show
-                when={
-                  dictation.busy() ||
-                  dictation.pendingResult() ||
-                  (!props.status.liveDictationAvailable && props.status.audioModelConfigured)
-                }
-              >
+              <Show when={showRecordingControl() || (!props.status.liveDictationAvailable && props.status.audioModelConfigured)}>
                 <dictation.Control />
               </Show>
             </>
           }
           dictation={
-            props.status.liveDictationAvailable && canUseComposer() && !dictation.busy() && !dictation.pendingResult()
+            props.status.liveDictationAvailable && canUseComposer() && !showRecordingControl()
               ? {
                   source: liveDictationSource,
                   alternative: props.status.audioModelConfigured

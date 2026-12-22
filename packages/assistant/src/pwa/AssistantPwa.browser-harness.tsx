@@ -2,6 +2,7 @@ import type { AiConversation, AiOpenQuestion, AiQueuedMessage, AiStoredMessage, 
 import type { AiPeopleModels } from "@k2b/cloud/shared";
 import { ButtonLink, LocaleProvider, MobileShell, Placeholder, TabBar, type TabBarItem } from "@k2b/ui";
 import { render } from "solid-js/web";
+import { installTestMicrophone } from "../frontend/recording.browser-fixture";
 import AssistantPwa, { type AssistantPwaProps } from "./AssistantPwa.island";
 import { type PwaAddress, pwaAddress } from "./paths";
 
@@ -455,23 +456,7 @@ if (params.get("mic") === "blocked")
   });
 // `record=1`: an audio model is set up, and the microphone hears a steady tone instead of a person.
 const recording = Boolean(params.get("record"));
-if (recording)
-  Object.defineProperty(navigator, "mediaDevices", {
-    configurable: true,
-    value: {
-      getUserMedia: async () => {
-        const context = new AudioContext();
-        const tone = context.createOscillator();
-        const output = context.createMediaStreamDestination();
-        tone.connect(output);
-        tone.start();
-        return output.stream;
-      },
-      enumerateDevices: () => Promise.resolve([]),
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    },
-  });
+if (recording) installTestMicrophone();
 // `standalone=1`: the page runs as the installed app, without browser chrome.
 if (params.get("standalone")) {
   const original = window.matchMedia.bind(window);

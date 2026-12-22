@@ -67,6 +67,10 @@ The microphone saves a recording with the chat. Look under **Voice inputs**
 in the file picker by date and time. Gustav can transcribe the recording again.
 Audio you attach yourself stays with the other chat files.
 
+If the upload fails, the recording stays in the current window. Open the
+retry menu by the message field to try again or discard the recording.
+Gustav keeps the side panel open until you resolve the failure.
+
 ## Review an action
 
 Open **Waiting for you** to find unanswered requests. Check the app, target,

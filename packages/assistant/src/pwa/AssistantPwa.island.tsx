@@ -559,7 +559,6 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     // The field's text is taken along when the recording is inserted, so later edits never block inserting.
     generation: () => 0,
     live: liveHub,
-    quiet: true,
     ensureTarget: async () => {
       const key = draftKey();
       if (key !== NEW_DRAFT) return recordingTarget() ? { key, target: key } : null;
@@ -627,6 +626,13 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       await refresh();
       return result.disposition === "applied";
     },
+  });
+  onMount(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (recorder.hasLocalAudio()) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    onCleanup(() => window.removeEventListener("beforeunload", beforeUnload));
   });
   /** Above the field: the recording's level with Discard and Stop, then its text on the way, a failure, or the result. */
   const Recording = () => (

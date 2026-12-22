@@ -10,6 +10,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
 import { FIXTURE_NOW as APPS_NOW, myAppsFixture } from "../code-overview.fixture";
+import { installTestMicrophone } from "../recording.browser-fixture";
 import {
   type AssistantV2FixtureState,
   FIXTURE_APPROVAL,
@@ -288,6 +289,7 @@ const chapters = chapterMessages
     createdAt: row.createdAt,
   }));
 type Scene = {
+  recording?: boolean;
   chapters?: boolean;
   state?: AssistantV2FixtureState;
   open?: boolean;
@@ -568,6 +570,7 @@ const propsOf = (scene: Scene, url: URL) => {
       effectiveDefault: { class: "balanced" },
       classes: [{ class: "balanced", variantId: "standard" }],
       visionModelConfigured: false,
+      audioModelConfigured: scene.recording,
       error: null,
       options: MODELS,
     },
@@ -744,6 +747,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     locale: "de",
     timezoneId: "Europe/Berlin",
   });
+  if (scene.recording) await context.addInitScript(installTestMicrophone);
   await context.addInitScript(pinPageClock, Date.parse(scene.now ?? FIXTURE_NOW));
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
@@ -1581,6 +1585,58 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 60_000);
+  test("a failed recording upload stays in Gustav's side panel until discarded", async () => {
+    const { context, page, errors, unanswered } = await open(panelViews[1]!, "/app/assistant/panel", { recording: true });
+    const canLeave = () =>
+      page.evaluate(() => {
+        const detail = { allowed: true };
+        window.dispatchEvent(new CustomEvent("cloud.panel.before-leave", { detail }));
+        return detail.allowed;
+      });
+    const canReload = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+    let attempts = 0;
+    await page.route("**/dictations", (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      attempts++;
+      return route.fulfill({ status: 503 });
+    });
+    await page.route("**/dictations/discard", (route) => route.fulfill({ json: { disposition: "discarded" } }));
+    try {
+      expect(await canLeave()).toBe(true);
+      await page.getByRole("button", { name: "Diktieren" }).click();
+      await page.locator(".assistant-recording-wave [style]").first().waitFor({ state: "attached" });
+      await page.waitForFunction(() =>
+        Array.from(document.querySelectorAll<HTMLElement>(".assistant-recording-wave [style]")).some(
+          (bar) => Number(bar.style.getPropertyValue("--audio-scale")) > 0.12,
+        ),
+      );
+      expect(await canLeave()).toBe(false);
+      await page.getByRole("button", { name: "Aufnahme stoppen" }).click();
+      const retry = page.locator(".assistant-dictation-error");
+      await retry.waitFor();
+      expect(attempts).toBe(1);
+      const failure = page.getByRole("alert").filter({ hasText: "Upload fehlgeschlagen" });
+      await failure.waitFor();
+      await retry.click();
+      const second = page.waitForResponse((response) => response.url().endsWith("/dictations") && response.request().method() === "POST");
+      await page.getByRole("menuitem", { name: "Erneut versuchen" }).click();
+      expect((await second).status()).toBe(503);
+      await failure.waitFor();
+      expect(attempts).toBe(2);
+      expect(await canReload()).toBe(false);
+      expect(await canLeave()).toBe(false);
+      await retry.click();
+      await page.getByRole("menuitem", { name: "Diktat verwerfen" }).click();
+      await retry.waitFor({ state: "detached" });
+      await page.getByRole("button", { name: "Diktieren" }).waitFor();
+      expect(await canLeave()).toBe(true);
+      expect(await canReload()).toBe(true);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
   for (const view of panelViews)
     test(`${view.name}: Gustav's side panel draws the chat as the phone's page: its row, the sheet, the plan and the queue`, async () => {
       const { context, page, errors, unanswered } = await open(view, "/app/assistant/panel", { results: true, busy: true });
