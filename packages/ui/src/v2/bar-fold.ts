@@ -103,12 +103,14 @@ const fold = (bars: Iterable<Watched>) => {
   // keeps its width and the name its words: a fold that frees room for a line less never moves what stands below (no
   // layout shift). A new width or new words let it go. A row made in the browser is measured before it is first
   // painted, so it keeps nothing.
-  const names = list.map((entry) => (entry.parts.name ? entry.bar.querySelector<HTMLElement>(entry.parts.name) : null));
-  const drawn = list.map((entry, index) => (entry.first ? names[index]?.getBoundingClientRect().height : undefined));
-  // Folding can free a line of metadata as well as a line of the title.
-  const heights = list.map((entry, index) => (entry.first && names[index] ? entry.bar.getBoundingClientRect().height : undefined));
-  const widths = list.map((entry) => entry.bar.clientWidth);
-  const words = names.map((name) => name?.parentElement?.textContent ?? "");
+  const drawn = list.map(({ first, kept, parts, bar }) => {
+    if ((!first && !kept) || !parts.name) return;
+    const name = bar.querySelector<HTMLElement>(parts.name);
+    if (!name) return;
+    // Folding can free a line of metadata as well as a line of the title.
+    const height = first ? { name: name.getBoundingClientRect().height, bar: bar.getBoundingClientRect().height } : undefined;
+    return { name, height, width: bar.clientWidth, words: name.parentElement?.textContent ?? "" };
+  });
   for (const entry of list) entry.bar.setAttribute("data-k2-measuring", "");
   const found = list.map((entry, index) => measureBar(entry.bar, entry.parts, entry.parts === barParts, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
@@ -129,14 +131,13 @@ const fold = (bars: Iterable<Watched>) => {
       entry.folded = next;
     }
     entry.bar.toggleAttribute("data-k2-fitted", fitted);
-    const name = names[index];
-    const height = drawn[index];
-    if (name && height !== undefined) {
-      name.style.minHeight = `${height}px`;
-      entry.bar.style.setProperty("--k2-drawn-height", `${heights[index]}px`);
-      entry.kept = { width: widths[index]!, words: words[index]! };
-    } else if (name && entry.kept && (entry.kept.width !== widths[index] || entry.kept.words !== words[index])) {
-      name.style.removeProperty("min-height");
+    const before = drawn[index];
+    if (before?.height) {
+      before.name.style.minHeight = `${before.height.name}px`;
+      entry.bar.style.setProperty("--k2-drawn-height", `${before.height.bar}px`);
+      entry.kept = { width: before.width, words: before.words };
+    } else if (before && entry.kept && (entry.kept.width !== before.width || entry.kept.words !== before.words)) {
+      before.name.style.removeProperty("min-height");
       entry.bar.style.removeProperty("--k2-drawn-height");
       entry.kept = undefined;
     }
