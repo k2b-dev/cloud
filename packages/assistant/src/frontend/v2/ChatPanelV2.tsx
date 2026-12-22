@@ -5,6 +5,7 @@ import {
   type Accessor,
   createEffect,
   createMemo,
+  createRenderEffect,
   createSignal,
   For,
   type JSX,
@@ -15,6 +16,7 @@ import {
   Show,
   Suspense,
 } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import { type ContextBoxActions, createHeldContextSnapshot } from "../AssistantChatContextBox";
 import { type ChatSidebarActions, type ChatSidebarState, createReadingFreeze } from "../AssistantChatSidebar";
 import { chatSidebarMessages } from "../chat-sidebar-messages";
@@ -70,9 +72,10 @@ export const createChatPanel = (props: {
       context: project ? null : { meta },
     });
   });
+  const chatId = createMemo(() => held.shown()?.chatId);
   const fileSource = createMemo(() => {
-    const chatId = held.shown()?.chatId;
-    return chatId ? conversationFileSource("/api/ai", chatId) : null;
+    const id = chatId();
+    return id ? conversationFileSource("/api/ai", id) : null;
   });
   // A refresh may replace every row object. Indicate only new identities, once per batch.
   const [fresh, setFresh] = createSignal<ReadonlySet<string>>(new Set());
@@ -121,6 +124,7 @@ export const createChatPanel = (props: {
     }),
   );
   return {
+    chatId,
     model,
     state: props.state,
     project: props.project,
@@ -169,7 +173,6 @@ export function ChatPanelContent(props: {
     setDetail(null);
     setChosen("live");
   };
-  createEffect(on(() => props.panel.held.shown()?.chatId, closeDetail, { defer: true }));
   createEffect(
     on(
       () => props.request,
@@ -180,6 +183,16 @@ export function ChatPanelContent(props: {
 
   // Rows of Now that show their file unfolded under them (mockup: "Einträge aufklappen"); a click folds them again.
   const [unfolded, setUnfolded] = createSignal<ReadonlySet<string>>(new Set());
+  createRenderEffect(
+    on(
+      props.panel.chatId,
+      () => {
+        closeDetail();
+        setUnfolded(new Set<string>());
+      },
+      { defer: true },
+    ),
+  );
   const toggleUnfold = (key: string) =>
     setUnfolded((now) => {
       const next = new Set(now);
@@ -318,48 +331,53 @@ export function ChatPanelContent(props: {
     }
     if (key === "next" && model.alarms.length > 2) return { label: t().tabAlarms, run: () => choose("alarms") };
   };
-  const Live = (live: { shown: ChatPanelModel }) => (
-    <>
-      <For each={live.shown.live.groups}>
-        {(group) => (
-          <section class="gv-grp" aria-label={group.label} data-group={group.key}>
-            <div class="gv-heading">
-              <h3 class="gv-feedgrp">{group.label}</h3>
-              <Show when={groupAction(group.key, live.shown)}>
-                {(action) => (
-                  <button class="gv-all" type="button" aria-label={action().label} onClick={() => action().run()}>
-                    {t().all}
-                    <i class="ti ti-chevron-right" aria-hidden="true" />
-                  </button>
-                )}
-              </Show>
-            </div>
-            <ul class="gv-rows">
-              <For each={group.rows}>
-                {(row) => (
-                  <>
-                    <Row row={row} unfolds onActivate={row.detail ? () => choose("context") : undefined} />
-                    <Show when={row.unfold && unfolded().has(row.key) ? row.unfold : null}>
-                      {(file) => <Unfolded row={row} file={file()} />}
-                    </Show>
-                  </>
-                )}
-              </For>
-              <Show when={group.key === "context" && props.actions.sidebar.onOpenSecrets}>
-                {(open) => (
-                  <Row
-                    row={{ key: "secrets", title: box().secrets, meta: "", icon: "ti ti-key", open: { kind: "none" } }}
-                    onActivate={open()}
-                  />
-                )}
-              </Show>
-            </ul>
-          </section>
-        )}
-      </For>
-      <More label={t().allResults} show={live.shown.live.more} onClick={() => props.actions.onOpenAll()} />
-    </>
-  );
+  const Live = (live: { shown: ChatPanelModel }) => {
+    // Keep an open viewer mounted while a refresh changes other rows or moves this one.
+    const [groups, setGroups] = createStore<ChatPanelModel["live"]["groups"]>([]);
+    createRenderEffect(() => setGroups(reconcile(live.shown.live.groups, { key: "key" })));
+    return (
+      <>
+        <For each={groups}>
+          {(group) => (
+            <section class="gv-grp" aria-label={group.label} data-group={group.key}>
+              <div class="gv-heading">
+                <h3 class="gv-feedgrp">{group.label}</h3>
+                <Show when={groupAction(group.key, live.shown)}>
+                  {(action) => (
+                    <button class="gv-all" type="button" aria-label={action().label} onClick={() => action().run()}>
+                      {t().all}
+                      <i class="ti ti-chevron-right" aria-hidden="true" />
+                    </button>
+                  )}
+                </Show>
+              </div>
+              <ul class="gv-rows">
+                <For each={group.rows}>
+                  {(row) => (
+                    <>
+                      <Row row={row} unfolds onActivate={row.detail ? () => choose("context") : undefined} />
+                      <Show keyed when={unfolded().has(row.key) && row.unfold}>
+                        {(file) => <Unfolded row={row} file={file} />}
+                      </Show>
+                    </>
+                  )}
+                </For>
+                <Show when={group.key === "context" && props.actions.sidebar.onOpenSecrets}>
+                  {(open) => (
+                    <Row
+                      row={{ key: "secrets", title: box().secrets, meta: "", icon: "ti ti-key", open: { kind: "none" } }}
+                      onActivate={open()}
+                    />
+                  )}
+                </Show>
+              </ul>
+            </section>
+          )}
+        </For>
+        <More label={t().allResults} show={live.shown.live.more} onClick={() => props.actions.onOpenAll()} />
+      </>
+    );
+  };
 
   const Files = (files: { shown: ChatPanelModel }) => (
     <>

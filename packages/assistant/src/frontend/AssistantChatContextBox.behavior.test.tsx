@@ -91,9 +91,12 @@ test("a dictation is new once, even across refresh, focus and a held reading sna
     const file = { ...upload("speech.wav", SIDEBAR_NOW, "audio/wav"), dictationRecordedAt: SIDEBAR_NOW };
     const refresh = (version: number) => setSnapshot(emptySidebarSnapshot({ files: [{ ...file, version }], fileCount: 1 }));
     refresh(1);
+    const source = panel.source();
+    expect(source).not.toBeNull();
     expect([...panel.fresh()]).toEqual(["file:speech.wav"]);
     jest.advanceTimersByTime(1800);
     refresh(2);
+    expect(panel.source()).toBe(source);
     jest.advanceTimersByTime(450);
     expect(panel.fresh().size).toBe(0);
     setFrozen(true);
@@ -104,6 +107,7 @@ test("a dictation is new once, even across refresh, focus and a held reading sna
     setFrozen(false);
     expect([...panel.fresh()]).toEqual(["file:other.pdf"]);
     setSnapshot(emptySidebarSnapshot({ chatId: "another" }));
+    expect(panel.source()).not.toBe(source);
     expect(panel.fresh().size).toBe(0);
   } finally {
     jest.useRealTimers();
